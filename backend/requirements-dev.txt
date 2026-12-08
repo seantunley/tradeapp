@@ -103,6 +103,8 @@ et-xmlfile==2.0.0
     # via
     #   -r requirements.txt
     #   openpyxl
+execnet==2.1.2
+    # via pytest-xdist
 fastapi==0.165.0
     # via -r requirements.txt
 frozenlist==1.8.0
@@ -270,6 +272,10 @@ pypdfium2==5.12.1
     #   -r requirements.txt
     #   pdfplumber
 pytest==9.1.1
+    # via
+    #   -r requirements-dev.in
+    #   pytest-xdist
+pytest-xdist==3.8.0
     # via -r requirements-dev.in
 python-dateutil==2.9.0.post0
     # via

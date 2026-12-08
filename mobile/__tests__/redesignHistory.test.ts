@@ -1,11 +1,10 @@
 /** Dealer portal redesign (#211), History and VIN reports: statuses, timeframes, the summary, the CSV and the order checks. */
 import { describe, expect, it } from "@jest/globals";
 
-import { cell, range, statusOf, toCsv, view } from "@/src/redesign/history/model";
+import { cell, range, statusOf, TIMEFRAMES, toCsv, view } from "@/src/redesign/history/model";
 import { ambiguous, missing, newRequestId, outcomeOf } from "@/src/redesign/vin/model";
 
 const NOW = new Date(2026, 11, 3); // 3 December 2026
-const M = 2026 * 12 + 11;
 const at = (y: number, m: number, d: number) => new Date(y, m, d, 12).toISOString();
 const ROWS = [
   { id: "a", reference: "TA-1", status: "pending", created_at: at(2026, 11, 3), make_name: "Suzuki", model_name: "Swift" },
@@ -20,26 +19,28 @@ describe("history", () => {
   it("maps statuses onto the design's", () => {
     expect(ROWS.map(statusOf)).toEqual(["Awaiting valuation", "Ready to sell", "Deal done", "No valuation", "No deal", "Ready to sell"]);
   });
-  it("names the timeframes", () => {
-    expect(range("this", NOW, [M, M]).label).toBe("December 2026");
-    expect(range("last", NOW, [M, M]).label).toBe("November 2026");
-    expect(range("3m", NOW, [M, M]).label).toBe("Oct – Dec 2026");
-    expect(range("custom", NOW, [M, M - 13]).label).toBe("Nov 2025 – Dec 2026");
+  it("names the timeframes as their chips do (prototype vHistory, #622)", () => {
+    expect(range("this", NOW).label).toBe("This month");
+    expect(range("last", NOW).label).toBe("Last month");
+    expect(range("3m", NOW).label).toBe("Last 3 months");
+    expect(range("year", NOW).label).toBe("This year");
+    expect(range("all", NOW).label).toBe("All time");
+    expect(TIMEFRAMES.map((t) => t.label)).toEqual(["This month", "Last month", "Last 3 months", "This year", "All time"]);
   });
   it("counts this month, newest first, without retracted cars", () => {
-    const v = view(ROWS, "this", "All", "", NOW, [M, M]);
+    const v = view(ROWS, "this", "All", "", NOW);
     expect(v.shown.map((r) => r.raw.id)).toEqual(["a", "b"]);
-    expect(v.summary).toBe("December 2026 · 2 vehicles submitted · 0 deals done");
+    expect(v.summary).toBe("This month · 2 vehicles submitted · 0 deals done");
   });
   it("chips, counts and search over all time", () => {
-    const v = view(ROWS, "all", "Deal done", "", NOW, [M, M]);
+    const v = view(ROWS, "all", "Deal done", "", NOW);
     expect(v.counts).toEqual({ All: 5, "Ready to sell": 1, "Awaiting valuation": 1, "Deal done": 1, "No deal": 1, "No valuation": 1 });
     expect(v.shown.map((r) => r.raw.id)).toEqual(["c"]);
     expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
-    expect(view(ROWS, "all", "All", "bmw", NOW, [M, M]).shown.map((r) => r.raw.id)).toEqual(["b"]);
+    expect(view(ROWS, "all", "All", "bmw", NOW).shown.map((r) => r.raw.id)).toEqual(["b"]);
   });
   it("exports plain values and quotes commas", () => {
-    const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW, [M, M]).shown).split("\n");
+    const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW).shown).split("\n");
     expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,Ready to sell`);
   });
   it("never lets a cell run as a spreadsheet formula (#244)", () => {
@@ -53,7 +54,7 @@ describe("history", () => {
     expect(cell("a\rb")).toBe(`"a\rb"`);
     expect(cell(-5)).toBe("-5"); // a number stays a number
     expect(cell("TA-24834")).toBe("TA-24834");
-    const csv = toCsv(view([{ ...ROWS[1], make_name: "=cmd|' /C calc'!A0" }], "all", "All", "", NOW, [M, M]).shown).split("\n");
+    const csv = toCsv(view([{ ...ROWS[1], make_name: "=cmd|' /C calc'!A0" }], "all", "All", "", NOW).shown).split("\n");
     expect(csv[1].split(",")[1]).toBe("'=cmd|' /C calc'!A0 X3");
   });
 });

@@ -4,8 +4,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import WheelPicker from "@/src/components/WheelPicker";
 import MonthYearPicker from "@/src/components/MonthYearPicker";
-import { type PhotoKey } from "@/src/features/submit/options";
-import { WebDesktopSubmit } from "@/src/features/submit/WebDesktopSubmit";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { SubmitReconditioning } from "@/src/features/submit/sections/SubmitReconditioning";
 import { SubmitCondition } from "@/src/features/submit/sections/SubmitCondition";
@@ -13,90 +11,27 @@ import { SubmitVehicleDetails } from "@/src/features/submit/sections/SubmitVehic
 import { SubmitVehicleIdentity } from "@/src/features/submit/sections/SubmitVehicleIdentity";
 import { SubmitModals } from "@/src/features/submit/sections/SubmitModals";
 import { SubmitDealershipPicker } from "@/src/features/groups/DealershipSwitcher";
-import { REDESIGN } from "@/src/redesign/tokens";
+import { useAuth } from "@/src/context/AuthContext";
 import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 
-/** Dealer portal redesign (#211): the four-step Submit while the flag is on; today's form otherwise. */
+/** Dealers get the Car Feed four-step Submit (#622: the only dealer UI); an admin on a phone or narrow web keeps the form. */
 export default function SubmitEntry() {
-  return REDESIGN ? <SubmitRedesign /> : <SubmitVehicle />;
+  const { user } = useAuth();
+  return user?.role === "dealer" ? <SubmitRedesign /> : <SubmitVehicle />;
 }
 
 function SubmitVehicle() {
   const view = useSubmitVehicle();
   const {
     styles,
-    isWebDesktop,
-    make,
-    fuelType,
-    yearOfProduction,
-    transmission,
-    model,
-    derivative,
-    yearRegistered,
-    colour,
-    mileage,
-    vin,
-    engineNo,
-    unseen,
-    manualEntry,
-    mechanicalRating,
-    cosmeticRating,
-    interiorRating,
-    historyRating,
-    serviceHistory,
-    lastServiceDate,
-    lastServiceMileage,
-    factoryWarrantyStatus,
-    maintenancePlanStatus,
-    servicePlanStatus,
-    photos,
-    paintEvidence,
-    paintQuality,
-    accidentDamage,
-    accidentTypes,
-    reconItems,
-    reconTotal,
-    submitting,
-    savingDraft,
-    error,
-    loadedDraftId,
     resubmitFromId,
-    webScanning,
-    webScanError,
-    licenseDiskInfo,
-    manualLicenseNumber,
-    derivativeMmCode,
-    setMileage,
-    setMechanicalRating,
-    setCosmeticRating,
-    setInteriorRating,
-    setHistoryRating,
+    loadedDraftId,
+    savingDraft,
+    lastServiceDate,
     setLastServiceDate,
-    setLastServiceMileage,
-    setFactoryWarrantyStatus,
-    setMaintenancePlanStatus,
-    setServicePlanStatus,
-    setPaintEvidence,
-    setPaintQuality,
-    setAccidentDamage,
-    setAccidentTypes,
-    setUnseen,
-    setManualEntry,
     setDatePickerOpen,
-    setManualLicenseNumber,
     router,
-    openWheel,
-    pickPhoto,
-    setPhotos,
-    addReconItem,
-    updateReconItem,
-    removeReconItem,
-    addReconPhoto,
-    removeReconPhoto,
-    handleSubmit,
     handleResetPress,
-    handleWebDesktopScan,
-    handleDroppedLicenseFile,
     colors,
     tabBarHeight,
     wheelField,
@@ -107,46 +42,6 @@ function SubmitVehicle() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <SubmitDealershipPicker />
-      {isWebDesktop ? (
-        <WebDesktopSubmit
-          state={{
-            make, fuelType, yearOfProduction, transmission, model, derivative,
-            yearRegistered, colour, mileage, vin, engineNo,
-            unseen, manualEntry,
-            mechanicalRating, cosmeticRating, interiorRating, historyRating,
-            serviceHistory, lastServiceDate, lastServiceMileage,
-            factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus,
-            photos, paintEvidence, paintQuality, accidentDamage, accidentTypes,
-            reconItems, reconTotal,
-            submitting, savingDraft, error,
-            loadedDraftId, resubmitFromId,
-            webScanning, webScanError,
-            licenseDiskInfo,
-            manualLicenseNumber,
-            derivativeMmCode,
-          }}
-          setters={{
-            setMileage, setMechanicalRating, setCosmeticRating,
-            setInteriorRating, setHistoryRating,
-            setLastServiceDate, setLastServiceMileage,
-            setFactoryWarrantyStatus, setMaintenancePlanStatus,
-            setServicePlanStatus, setPaintEvidence, setPaintQuality,
-            setAccidentDamage, setAccidentTypes, setUnseen,
-            setManualEntry, setDatePickerOpen,
-            setManualLicenseNumber,
-          }}
-          actions={{
-            router, openWheel, pickPhoto, removePhoto: (k: PhotoKey) =>
-              setPhotos((p) => ({ ...p, [k]: "" })),
-            addReconItem, updateReconItem, removeReconItem,
-            addReconPhoto, removeReconPhoto,
-            handleSubmit, handleResetPress,
-            onScanPress: handleWebDesktopScan,
-            onDroppedImageFile: handleDroppedLicenseFile,
-          }}
-          colors={colors}
-        />
-      ) : (
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back"><Ionicons name="chevron-back" size={22} color={colors.text} /></TouchableOpacity>
@@ -180,7 +75,6 @@ function SubmitVehicle() {
           <SubmitReconditioning view={view} />
         </ScrollView>
       </KeyboardAvoidingView>
-      )}
 
       <WheelPicker
         visible={wheelField != null}
@@ -210,4 +104,3 @@ function SubmitVehicle() {
     </SafeAreaView>
   );
 }
-

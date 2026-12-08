@@ -1,7 +1,8 @@
 /**
  * Antonio (display: car names, headings, plates, money; always uppercase, tabular figures) and Schibsted Grotesk
- * (everything you read), loaded only while the redesign is on (Car Feed, #476). The prototype self-hosts both as
- * variable fonts; the app loads the static weights it uses: Antonio 400/600/700 and Schibsted 400/500/600/700.
+ * (everything you read), the Car Feed's fonts (#476); always loaded, as sign in uses them for everyone (#622). The
+ * prototype self-hosts both as variable fonts; the app loads the static weights it uses: Antonio 400/600/700 and
+ * Schibsted 400/500/600/700.
  */
 import { useEffect } from "react";
 import { Platform, type TextStyle } from "react-native";
@@ -14,7 +15,7 @@ import { SchibstedGrotesk_500Medium } from "@expo-google-fonts/schibsted-grotesk
 import { SchibstedGrotesk_600SemiBold } from "@expo-google-fonts/schibsted-grotesk/600SemiBold";
 import { SchibstedGrotesk_700Bold } from "@expo-google-fonts/schibsted-grotesk/700Bold";
 
-import { C, REDESIGN } from "./tokens";
+import { C } from "./tokens";
 
 type Weight = 400 | 500 | 600 | 700;
 
@@ -80,9 +81,9 @@ body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.whi
 /** Loads the fonts and, on the web, adds the page CSS. True once the fonts are ready (or failed to load). */
 export function useRedesignAssets(enabled: boolean): boolean {
   // Not tied to `enabled`: useFonts reads its map only on first mount, which comes before the signed-in user is known.
-  const [loaded, error] = useFonts(REDESIGN ? FONTS : {});
+  const [loaded, error] = useFonts(FONTS);
   useEffect(() => {
-    if (!REDESIGN || !enabled || Platform.OS !== "web" || typeof document === "undefined") return;
+    if (!enabled || Platform.OS !== "web" || typeof document === "undefined") return;
     const style = document.createElement("style");
     style.textContent = PAGE_CSS;
     document.head.appendChild(style);
