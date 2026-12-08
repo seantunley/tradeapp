@@ -1,14 +1,17 @@
 """Where uploaded photos, scans and generated PDFs live.
 
-Owner decision (2 December 2026): Cloudinary is not used. In development, files stay in the database (base64 in the
-document, as before when no host was configured); private Cloudflare R2 storage with short-lived links comes later
-(SEC-04). These three functions are the only seam: R2 replaces their bodies, and no caller changes. List screens read
-the small `thumbnail` made at submission time, never the photos themselves (#160).
+Owner decision (2 December 2026): Cloudinary is not used. Car photos (BLOBS) and stored PDFs (store_pdf/load_pdf)
+go to private Cloudflare R2 when MEDIA_STORE=r2 (#148, core/r2.py), otherwise to the database as before; every
+reader goes through this module, so no caller knows which. Other files (drafts, dealer pictures, supplier PDFs) are
+still kept in their records: later stages of #148. List screens read the small `thumbnail` made at submission time,
+never the photos themselves (#160).
 """
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import os
 from typing import Optional
 
 from PIL import Image, ImageOps
@@ -43,14 +46,27 @@ def store_photos(photos: Optional[dict], sub_id: str, folder: Optional[str] = No
     return photos
 
 
-def store_pdf(pdf: bytes, key: str) -> dict:
-    """The stored form of a generated PDF (core/stored_documents, #383): for now the bytes themselves, base64, kept
-    in its stored_documents row. `key` names where private storage (#148) will put it; then this returns a pointer."""
+async def store_pdf(pdf: bytes) -> dict:
+    """The stored form of a generated PDF (core/stored_documents, #383), kept in its stored_documents row. With
+    MEDIA_STORE=r2: a pointer, {"r2": "pdf/<sha256>"}, to the PDF sealed in R2 (#148). Otherwise the bytes themselves,
+    base64: {"pdf_b64": ...}."""
+    if pdfs_in_r2():
+        from core.r2 import pdf_key
+        key = pdf_key(hashlib.sha256(pdf).hexdigest())
+        await documents().put(key, pdf, "application/pdf")
+        return {"r2": key}
     return {"pdf_b64": base64.b64encode(pdf).decode("ascii")}
 
 
-def load_pdf(stored: dict) -> bytes:
-    """The bytes of a PDF stored by store_pdf."""
+async def load_pdf(stored: dict) -> bytes:
+    """The bytes of a PDF stored by store_pdf, wherever it was stored (whatever MEDIA_STORE says now). Raises when
+    they can't be read; the caller builds the PDF again."""
+    if "r2" in stored:
+        docs = documents()
+        got = docs and await docs.get(stored["r2"])
+        if not got:
+            raise LookupError("a stored PDF is in R2, which isn't configured or doesn't have it")
+        return got[0]
     return base64.b64decode(stored["pdf_b64"])
 
 
@@ -92,8 +108,7 @@ class PostgresBlobs:
     """Photo bytes by key (#546), today in the database: one `photo_blobs` row per blob, base64 in JSON.
 
     The key is `<kind>/<content hash>` (kind: original, display), so the same bytes are stored once and a changed
-    photo always has a new key. Private R2 storage (#148) is a second class with these same calls (put/get/get_many/
-    delete/keys, and a `url_for` that signs an R2 link); core.photo_store is the only caller, so nothing else changes."""
+    photo always has a new key. core.r2.R2Blobs (#148) has these same calls; core.photo_store is the only caller."""
     COLL = "photo_blobs"
 
     @property
@@ -126,5 +141,93 @@ class PostgresBlobs:
     async def keys(self) -> set:
         return {r["id"] for r in await self._c.find({}, {"_id": 0, "id": 1}).to_list(None)}
 
+    async def exists(self, key: str) -> bool:
+        return bool(await self._c.find_one({"id": key}, {"_id": 0, "id": 1}))
 
-BLOBS = PostgresBlobs()
+
+class Tiered:
+    """Two stores as one, while files move between them (#148): writes go to `first`; a read tries `first`, then
+    `then` for what `first` hasn't got. So the switch can be flipped either way at any time and every file stays
+    readable: before the copy has finished, and after a switch back (rollback). Deletes and listings cover both."""
+    COLL = PostgresBlobs.COLL
+
+    def __init__(self, first, then):
+        self.first, self.then = first, then
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        await self.first.put(key, data, content_type)
+
+    async def get_many(self, keys) -> dict:
+        keys = set(keys)
+        got = await self.first.get_many(keys)
+        if rest := keys - got.keys():
+            got |= await self.then.get_many(rest)
+        return got
+
+    async def get(self, key: str):
+        return (await self.get_many([key])).get(key)
+
+    async def exists(self, key: str) -> bool:
+        return await self.first.exists(key) or await self.then.exists(key)
+
+    async def delete(self, keys) -> None:
+        keys = set(keys or ())
+        await self.first.delete(keys)
+        await self.then.delete(keys)
+
+    async def keys(self) -> set:
+        return await self.first.keys() | await self.then.keys()
+
+
+# Where files are written (#148): "postgres" (the default; Neon) or "r2" (private Cloudflare R2, core/r2.py). Read once
+# at start-up. With R2 configured, files are read from both whichever is chosen (Tiered).
+MEDIA_STORE = (os.environ.get("MEDIA_STORE") or "postgres").strip().lower()
+_R2: dict = {}
+
+
+def r2_problem() -> Optional[str]:
+    """What stops R2 being used, or None when it is configured."""
+    from core import r2
+    if miss := r2.missing():
+        return ", ".join(miss) + " not set"
+    return r2.endpoint_problem()
+
+
+def r2_store(namespace: str):
+    """The R2 store for one file type (one per namespace and process, so its connections are reused), or None when
+    R2 isn't configured. A later file type is one more namespace here (#148, stage 2). Every file in R2 is sealed."""
+    if r2_problem():
+        return None
+    if namespace not in _R2:
+        from core.r2 import R2Blobs
+        _R2[namespace] = R2Blobs(namespace)
+    return _R2[namespace]
+
+
+def documents():
+    """Stored PDFs in R2, or None without R2."""
+    return r2_store("documents")
+
+
+def pdfs_in_r2() -> bool:
+    """Whether new stored PDFs go to R2: MEDIA_STORE=r2 and R2 configured."""
+    return MEDIA_STORE == "r2" and documents() is not None
+
+
+def configuration_problem() -> Optional[str]:
+    """For the start-up report (System Log): why files are not where MEDIA_STORE asks, or None."""
+    if MEDIA_STORE not in ("postgres", "r2"):
+        return "MEDIA_STORE must be postgres or r2; files stay in Postgres"
+    if MEDIA_STORE == "r2" and (why := r2_problem()):
+        return f"MEDIA_STORE=r2 but R2 can't be used ({why}): files stay in Postgres"
+    return None
+
+
+def _photo_store():
+    pg, r2 = PostgresBlobs(), r2_store("photos")
+    if r2 is None:
+        return pg
+    return Tiered(r2, pg) if MEDIA_STORE == "r2" else Tiered(pg, r2)
+
+
+BLOBS = _photo_store()
