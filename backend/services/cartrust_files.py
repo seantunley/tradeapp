@@ -1,4 +1,5 @@
-"""The supplier's ownership report PDF and its certificate (#588), kept beside the record, not in it.
+"""The supplier's ownership report PDF and its certificate, on a car (#588) or a standalone VIN order (#589), kept
+beside the record, not in it.
 
 They used to live on the record itself, sealed in place (`pdf_b64` / `certificate_b64` = "fe1:…", services/
 cartrust_store), so every full read of a car moved up to two 13 MB values. Now, once the cutover is recorded (below):
@@ -39,7 +40,8 @@ from services.cartrust_store import MAX_PDF_BYTES
 logger = logging.getLogger(__name__)
 
 # The records that hold a CarTrust report, and where in them. A holder is added here, in the build whose sweep knows it.
-HOLDERS = {"submissions": "reports.kredo_cartrust"}
+HOLDERS = {"submissions": "reports.kredo_cartrust",
+           "vin_report_orders": "result_data"}  # a standalone VIN order's ownership report (#589)
 # Each supplier document: the record's inline field -> (its key field, its field-encryption kind, its folder).
 FILES = {"pdf_b64": ("pdf_key", field_crypto.CARTRUST_PDF, "cartrust/pdf"),
          "certificate_b64": ("certificate_key", field_crypto.CARTRUST_CERT, "cartrust/certificate")}

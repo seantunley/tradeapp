@@ -193,6 +193,70 @@ def test_the_move_and_the_way_back_are_exact_and_fail_closed(monkeypatch):
     assert lost["failed"] == ["car-l"] and lost["uncovered"] == ["car-l"]
 
 
+def test_a_vin_orders_pdfs_leave_the_order_only_once_recorded_for_orders(monkeypatch):
+    """#589: a standalone VIN order's ownership PDF and certificate. A cutover recorded by a build whose sweep knew only
+    cars (#588's) keeps them on the order, as before; recorded by this build, only a key. Served only through the
+    order's routes: the admin the originals, the ordering dealer TradeAPP's own report, another dealer nothing. The
+    move takes the older order's copies into the store, the sweep keeps both, and the way back puts both back."""
+    import test_cartrust_at_rest
+    from test_ownership_report import VENDOR
+    monkeypatch.setattr(test_cartrust_at_rest, "REPORT_PDF", VENDOR)
+    _keyed(monkeypatch)
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from services import cartrust_files
+        _fake_downloads(monkeypatch, {}, [])
+        for n in (1, 2):
+            await db.vin_report_orders.insert_one({"id": f"o-{n}", "user_id": "ub", "report_type": "kredo_cartrust",
+                                                   "kredo_client_guid": f"g-o{n}", "status": "processing",
+                                                   "vin": "WVWZZZ1KZAW000001", "make": "VW"})
+        await db.migrations.insert_one({"id": cartrust_files.CUTOVER, "confirmed": True, "holders": ["submissions"]})
+        await cartrust_files.load_cutover()  # recorded by #588's build: its sweep doesn't know orders
+        await _callback(api, guid="g-o1")
+        order = lambda n: db.vin_report_orders.find_one({"id": f"o-{n}"}, {"_id": 0})  # noqa: E731
+        first = (await order(1))["result_data"]
+        await cartrust_files.confirm_cutover("test")  # recorded by this build
+        await _callback(api, guid="g-o2", request_id="r-2")
+        second = (await order(2))["result_data"]
+        h = {who: auth(tokens[who]) for who in ("admin", "a", "b")}
+        url = "/api/vin-reports/o-2/pdf"
+        served = {"admin": ((await api.get(f"{url}?original=1", headers=h["admin"])).content,
+                            (await api.get(f"{url}?certificate=1", headers=h["admin"])).content),
+                  "owner": [(r.status_code, r.content) for r in (await api.get(url, headers=h["b"]),
+                                                                 await api.get(f"{url}?certificate=1", headers=h["b"]))],
+                  "other": [(await api.get(f"{url}{q}", headers=h["a"])).status_code for q in ("", "?original=1")]}
+        shown = [(await api.get("/api/vin-reports/o-2", headers=h["b"])).json(),
+                 (await api.get("/api/vin-reports/mine", headers=h["b"])).json()]
+        await photo_store.move_existing()
+        moved = (await order(1))["result_data"]
+        kept = await photo_store.BLOBS.keys()
+        back = await photo_store.restore_inline()
+        restored = [(await order(n))["result_data"] for n in (1, 2)]
+        return first, second, served, shown, moved, kept, back, restored
+
+    first, second, served, shown, moved, kept, back, restored = run(monkeypatch, scenario)
+    assert first["pdf_b64"].startswith("fe1:") and first["certificate_b64"].startswith("fe1:")
+    assert not first.get("pdf_key") and not first.get("certificate_key")
+    assert second.get("pdf_b64") is None and second.get("certificate_b64") is None
+    assert second["pdf_key"].startswith("cartrust/pdf/") and second["certificate_key"].startswith("cartrust/certificate/")
+    assert served["admin"] == (VENDOR, CERT_PDF)
+    (code, body), (cert_code, _) = served["owner"]
+    assert code == 200 and body.startswith(b"%PDF") and body != VENDOR and cert_code == 403
+    assert served["other"] == [403, 403]
+    for view in shown:
+        assert not leaks(view) and "pdf_key" not in json.dumps(view) and "certificate_key" not in json.dumps(view)
+    assert "pdf_b64" not in moved and moved["pdf_key"] and moved["certificate_key"]
+    assert {second["pdf_key"], second["certificate_key"], moved["pdf_key"], moved["certificate_key"]} <= kept
+    assert back["failed"] == [] and back["uncovered"] == [] and back["cartrust"] == 2
+    from core import field_crypto
+    from routes.cartrust_reports import _decode
+    for report in restored:  # sealed in place again, as an older server reads them
+        assert _decode(report["pdf_b64"]) == VENDOR
+        assert _decode(report["certificate_b64"], field_crypto.CARTRUST_CERT) == CERT_PDF
+
+
 def test_in_r2_the_file_is_sealed_twice_and_the_way_back_brings_it_home(fake, monkeypatch):  # noqa: F811
     """MEDIA_STORE=r2: a new car's PDF goes to R2 (sealed under its kind, then under its object name), is served from
     there, is named by the references R2's copy, drop and way back certify, and comes back into Postgres, certified."""
