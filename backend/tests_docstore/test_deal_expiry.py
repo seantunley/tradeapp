@@ -6,6 +6,7 @@ their prices on every dealer Home load.
 """
 from conftest import use_test_db
 import asyncio
+import docstore
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -48,6 +49,7 @@ def test_dealer_scoped_sweep_keeps_recorded_outcomes(monkeypatch):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     changed, docs = asyncio.run(scenario())
     assert changed == 1

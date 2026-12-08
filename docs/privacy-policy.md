@@ -1,7 +1,7 @@
 # Privacy Policy — TradeAPP
 
 **Effective date:** 8 October 2026
-**Last updated:** 8 October 2026
+**Last updated:** 6 December 2026
 
 ## 1. Who we are
 
@@ -33,12 +33,10 @@ This policy describes how we collect, use, store, and share your personal inform
 - Licence disc contents: VIN, Register Number, Licence Number, Make, Model, Engine Number, Year, Expiry Date
 - Vehicle photos uploaded by the dealer
 - Odometer / mileage, condition notes, pricing requests
-- Associated owner details only where the dealer explicitly captures them for roadworthy or CarTrust reports (plate number, mileage, owner ID for CarTrust)
+- Associated owner details only where the dealer explicitly captures them for roadworthy or ownership reports (plate number, mileage, owner ID for ownership reports)
 
 ### 3.3 Billing and transaction data
-- Wallet balance, credit/debit history
-- Invoices and statements
-- Payment records (if you pay via Stripe, Stripe stores card details — we only see masked card metadata and transaction IDs)
+TradeAPP does not currently take payments, hold card details or keep wallet balances. We keep your dealership's invoice details (see 3.1) so they can be printed on documents. If a billing service is added, this policy will be updated before it starts.
 
 ### 3.4 Usage data
 - Login timestamps, actions taken in the app, features used
@@ -46,16 +44,17 @@ This policy describes how we collect, use, store, and share your personal inform
 - IP address and approximate location (for security logging)
 
 ### 3.5 Third-party VIN report data
-- When you order a VIN report (Outvin, Kredo CarTrust, Kredo VIN History, Land Rover OSH), we pass the VIN and (where required) plate number to the relevant vendor. The vendor returns vehicle data which we store and display to you.
+When you order a VIN report (factory options, ownership, accident history or service history), we pass the VIN and (where required) plate number to the vehicle data provider for that report. The provider returns vehicle data which we store and display to you.
 
 ### 3.6 Communications
 - Support emails you send us
 - Push notification tokens (for in-app alerts)
+- Your mobile number, where you ask for a link by SMS or choose WhatsApp alerts
 
 ## 4. How we use this information
 
 - **Service delivery** — valuations, submissions, VIN reports, deal tracking, stock management
-- **Billing** — invoicing, wallet management, payments
+- **Invoice details** — printing your dealership's invoice details on documents
 - **Account management** — authentication, role-based access, security
 - **Platform improvement** — understanding usage patterns to improve features
 - **Legal compliance** — tax records, consumer protection, dispute resolution
@@ -70,14 +69,18 @@ We use the following third-party processors. Each handles only the data strictly
 
 | Processor | Role | Data processed | Location |
 |---|---|---|---|
-| **Cloudinary** | Hosting of older vehicle photos and PDF reports only (no new uploads; being moved to our own storage) | Vehicle photos, PDF reports | USA (Cloudinary data centres) |
-| **Stripe** | Payment processing | Masked card data, transaction records | USA / EU |
-| **Resend** | Transactional email delivery | Email address, email content | USA / EU |
-| **Kredo (Pty) Ltd** | VIN reports (CarTrust, VIN History, Vehicle Values) | VIN, plate, make, model, year | South Africa |
-| **Outvin** | VIN OEM factory decode | VIN | Netherlands |
-| **Jaguar Land Rover (OSH portal)** | Land Rover service history lookups | VIN | United Kingdom |
-| **Emergent LLM Platform** (GPT, Gemini, Sora) | Licence disc OCR, text/image generation | Licence disc photos, make/model text | USA |
-| **MongoDB (via Emergent cloud infrastructure)** | Primary database | All operational data | Google Cloud Platform, us-central1 region (Council Bluffs, Iowa, USA) |
+| **Neon** | Primary database, including uploaded photos, licence disc scans and PDF reports | All data held in TradeAPP | Germany (Frankfurt) |
+| **Railway** | Hosting of the TradeAPP server | All data passing through the server | Netherlands (Amsterdam) |
+| **Vercel** | Hosting of the web app | IP address, browser and request details | Global network (region as configured by the provider) |
+| **Cloudflare** | Network security and traffic routing in front of the app; bot checks on public forms | IP address, browser and request details, and the content of requests that pass through it | Global network (region as configured by the provider) |
+| **Cloudinary** | Older vehicle photos and PDF reports stored before we moved to our own storage (no new uploads) | Vehicle photos, PDF reports | Region as configured by the provider |
+| **Resend** | Transactional email delivery | Name, email address, email content | Region as configured by the provider |
+| **BulkSMS** | SMS delivery (a link to scan a licence disc with your phone) | Mobile number, message text | Region as configured by the provider |
+| **Meta (WhatsApp)** | WhatsApp alerts you choose to receive | Mobile number, name, vehicle description | USA (region as configured by the provider) |
+| **Apple, Google (Firebase) and your web browser's push service** | Push notifications | Device push token, notification content | USA (region as configured by the provider) |
+| **Google** | Text and image processing provider (licence disc reading) | Licence disc photos (the vehicle details printed on the disc) | USA (region as configured by the provider) |
+| **OpenAI or Anthropic** (one at a time, as chosen by TradeAPP) | Text processing provider (market estimates, tyre estimates, recall guidance, advert copy) | Vehicle details only (VIN, make, model, year, mileage, condition, specification, market values, vehicle report findings) | USA (region as configured by the provider) |
+| **Vehicle data providers** | VIN reports (ownership, accident history, factory options, service history) and vehicle values | VIN, plate, make, model, year | South Africa, Netherlands, United Kingdom |
 
 ### 5.2 Legal disclosures
 We may disclose data if compelled by South African law, a court order, or to protect the rights, property or safety of TradeAPP, our users, or the public.
@@ -87,10 +90,9 @@ If TradeAPP is sold or restructured, data may transfer to the new entity under t
 
 ## 6. International transfers of personal information
 
-Some of our processors (Cloudinary, Stripe, Resend, Outvin, Jaguar Land Rover, Emergent LLM) are located outside South Africa. In line with POPIA Section 72, we only transfer personal information to countries that:
+Some of our processors are located outside South Africa or process data outside it: Neon (Germany), Railway (Netherlands), Vercel and Cloudflare (global networks), Cloudinary, Resend, Meta, Apple, Google, OpenAI, Anthropic, and some vehicle data providers. In line with POPIA Section 72, we only transfer personal information to countries that:
 - Have substantially similar data protection laws, OR
-- Where the processor is bound by binding corporate rules / adequate safeguards, OR
-- Where you have consented to the transfer (by using the service)
+- Where the processor is bound by binding corporate rules / adequate safeguards
 
 ## 7. How long we keep your information
 

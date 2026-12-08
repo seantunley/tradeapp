@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -115,7 +116,7 @@ export function SubmissionsWebTable({ view }: { view: DashboardScreenVM }) {
                     [item?.year, item?.make_name].filter(Boolean).join(" ") ||
                     "Vehicle";
                   const titleBottomT =
-                    item?.derivative_name || item?.model_name || "";
+                    item?.derivative_name || modelLabel(item?.model_name);
                   const _mmCodeT = resolveSubMmCode(item || {});
                   return (
                     <TouchableOpacity

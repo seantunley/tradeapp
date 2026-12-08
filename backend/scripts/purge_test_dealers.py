@@ -101,6 +101,8 @@ async def main() -> int:
     # --- Delete in dependency order ---
     r = await db.report_orders.delete_many({"submission_id": {"$in": del_sub_ids}})
     print(f"deleted report_orders:   {r.deleted_count}")
+    r = await db.stored_documents.delete_many({"submission_id": {"$in": del_sub_ids}})  # their stored PDFs (#383)
+    print(f"deleted stored_documents: {r.deleted_count}")
     r = await db.reward_ledger.delete_many({"user_id": {"$in": del_user_ids}})
     print(f"deleted reward_ledger:   {r.deleted_count}")
     r = await db.reward_redemptions.delete_many({"user_id": {"$in": del_user_ids}})

@@ -1,0 +1,135 @@
+"""#332 (reviews of #339): the lists' "anything new?" check, scoped and without the database.
+- A committed write to a car or cover moves the version of the dealerships it concerns (before and after), the cover
+  queue only for cars that are or were open for cover, and admins; a rolled-back one never does. Opaque.
+- GET /api/changes needs a signed session token and answers from the copy the caller's last ordinary request left:
+  `null` before one, after any change to a user, dealership or group (fail closed), after PROFILE_TTL_S, and when an
+  older request tries to restore a dropped copy (the fence). It opens no database connection."""
+import contextlib
+
+import docstore
+import governance
+from core import live_changes
+from test_api_core import RECENT, auth, run
+from test_api_core import pytestmark  # noqa: F401
+
+UA = {"id": "ua", "role": "dealer", "dealership_id": "DA"}
+UB = {"id": "ub", "role": "dealer", "dealership_id": "DB", "is_cover_agent": True}
+ADM = {"id": "adm", "role": "admin"}
+
+
+def _claims(user_id, sv=0, iat=10**12):
+    return {"sub": user_id, "sv": sv, "iat": iat}
+
+
+def _remember(*users):
+    for u in users:
+        live_changes.remember(u, 0, live_changes.fence())
+
+
+def _read():
+    return {u: live_changes.version_for(_claims(u)) for u in ("ua", "ub", "adm")}
+
+
+def test_writes_move_only_the_versions_they_concern(monkeypatch):
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # as at server start
+        _remember(UA, UB, ADM)
+        seen = [_read()]
+        await db.submissions.insert_one({"id": "s1", "dealership_id": "DA", "created_at": RECENT})  # open for cover
+        seen.append(_read())
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": "s1", "agent_dealership_id": "DB"})
+        seen.append(_read())
+        await db.makes.insert_one({"id": "m1"})  # not on any list
+        seen.append(_read())
+        try:
+            async with docstore.transaction(db):
+                await db.submissions.insert_one({"id": "s2", "dealership_id": "DA"})
+                raise RuntimeError("roll back")
+        except RuntimeError:
+            pass
+        seen.append(_read())
+        await db.submissions.insert_one({"id": "s3", "dealership_id": "DA", "status": "declined"})  # not open
+        seen.append(_read())
+        return seen
+
+    start, car, cover, other, rolled_back, closed = run(monkeypatch, scenario)
+    assert car["ua"] != start["ua"] and car["ub"] != start["ub"] and car["adm"] != start["adm"]  # owner, queue, admin
+    assert cover["ub"] != car["ub"] and cover["ua"] == car["ua"]  # the agent's dealership; the owner via the route
+    assert other == cover and rolled_back == cover  # another collection, or a rollback: nothing moves
+    assert closed["ua"] != rolled_back["ua"] and closed["ub"] == rolled_back["ub"]  # not open: not the queue
+    assert all(v.count(".") == 1 and "=" not in v for v in start.values())  # opaque: no counts readable
+
+
+def test_a_car_of_another_dealership_does_not_reach_a_plain_dealer(monkeypatch):
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+        _remember(UA)
+        before = live_changes.version_for(_claims("ua"))
+        await db.submissions.insert_one({"id": "s9", "dealership_id": "DB"})
+        return before, live_changes.version_for(_claims("ua"))
+
+    before, after = run(monkeypatch, scenario)
+    assert before == after  # DA isn't a cover agent: DB's activity is none of its business
+
+
+def test_the_copy_fails_closed(monkeypatch):
+    """A dealership or group change drops every copy (a suspension or membership change has no user write); an
+    older request can't restore a dropped copy; a copy expires."""
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+        _remember(UA, UB)
+        r = {"start": _read()}
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": False}}, upsert=True)  # DA suspended
+        r["dealership changed"] = _read()
+        _remember(UA)
+        await db.dealer_groups.update_one({"id": "G1"}, {"$set": {"dealership_ids": ["DB"]}}, upsert=True)
+        r["group changed"] = _read()
+        old = live_changes.fence()  # a request read the user here...
+        live_changes.forget(["ua"])  # ...then the account changed...
+        live_changes.remember(UA, 0, old)  # ...and that request finished: its copy is refused
+        r["fenced"] = live_changes.version_for(_claims("ua"))
+        _remember(UA)
+        monkeypatch.setattr(live_changes, "PROFILE_TTL_S", -1)
+        r["expired"] = live_changes.version_for(_claims("ua"))
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["start"]["ua"] and r["start"]["ub"]
+    assert r["dealership changed"] == {"ua": None, "ub": None, "adm": None}
+    assert r["group changed"]["ua"] is None
+    assert r["fenced"] is None and r["expired"] is None
+
+
+def test_the_check_needs_a_current_session_and_never_touches_the_database(monkeypatch):
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+        live_changes.forget(["ua", "ub", "adm"])
+        url, a = "/api/changes", auth(tokens["a"])
+        before = (await api.get(url, headers=a)).json()  # no ordinary request yet: no signal
+        await api.get("/api/auth/me", headers=a)  # its first call fills in a referral code: a user write, copy dropped
+        await api.get("/api/submissions/my", headers=a)  # an ordinary request leaves the session's copy
+        opened = []
+        real = docstore._pooled
+
+        @contextlib.asynccontextmanager
+        async def counting(pool):
+            opened.append(1)
+            async with real(pool) as c:
+                yield c
+        monkeypatch.setattr(docstore, "_pooled", counting)
+        polls = [await api.get(url, headers=a) for _ in range(3)]
+        used = len(opened)
+        monkeypatch.setattr(docstore, "_pooled", real)
+        await db.users.update_one({"id": "ua"}, {"$set": {"active": False}})  # suspended
+        after = (await api.get(url, headers=a)).json()
+        refused = [(await api.get(url, headers=h)).status_code
+                   for h in ({}, auth("not-a-token"), auth(tokens["a"][:-4] + "abcd"))]
+        return before, polls, used, after, refused
+
+    before, polls, used, after, refused = run(monkeypatch, scenario)
+    assert before == {"version": None}
+    assert [p.status_code for p in polls] == [200] * 3 and polls[0].json()["version"]
+    assert polls[0].headers["cache-control"].startswith("private, no-store")
+    assert used == 0  # no database connection for the check
+    assert after == {"version": None}  # the account changed: no more signal until an ordinary request
+    assert refused == [401, 401, 401]

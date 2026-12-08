@@ -73,6 +73,17 @@ and commits are named instead of line numbers, because line numbers drift with e
 | **31** (new) | In-flight purchases expire (sync 60 minutes, CarTrust 7 days), released uncharged. **RR-23 (open, fix `eba1fbf`):** a late completion could still charge; it is now re-authorised under the wallet lock or held. | `2955c60`, `eba1fbf` | Runs on every instance (harmless, compare-and-set); moves under the job lease with row 2. Held reports appear on the operations page. | P1 |
 | **32** (new) | **RR-26 (open, fix `8ffdc47`):** a missing catalogue marker failed open in production. **RR-27 (open, fix `9b2ea92`):** reconciliation loaded all history; now bounded pages and a cursor. | `8ffdc47`, `9b2ea92` | Open until accepted. HA-05b's leased job renews between reconciliation months. | P1 |
 
+## Per-server state added on 5 December 2026 (main `351295f`)
+
+Each of these is correct on one server, which is how TradeAPP runs, and each says so in its code. They join the
+release gate's list of things to settle before a second replica.
+
+| State | Where | What it holds | With two or more servers |
+|---|---|---|---|
+| Change versions and the profile cache | `backend/core/live_changes.py` (PR #339) | a counter per audience (a dealership, the cover queue, admins), bumped by writes to cars and covers, and each signed-in user's audiences (15-minute TTL, at most 5,000) | Each server's signal covers only its own writes (the app keeps a baseline per server), so a list reloads late for a write made on another server. Needs a shared change signal (#110). |
+| Readiness answer | `backend/core/ops_readiness.py` (PR #348) | one database check per burst, reused for 2 seconds | Harmless: each server checks its own readiness. |
+| TransUnion lookup lock and hourly cap | `backend/services/tu_valuation.py` `lookup_lock`, `charge_lookup` (PR #340) | one lock per person, dealership and car while a paid lookup runs; each person's fresh lookups in the last hour (`TU_LOOKUPS_PER_HOUR`, default 40) | Two servers can each pay for the same lookup when the requests arrive together, though a later repeat still reuses the stored quote (`recent_quote`). The cap is counted per server, so N servers allow N times the cap. |
+
 ## Already in place (reuse, do not rebuild)
 
 - Atomic multi-collection writes with audit: `docstore.transaction` (`backend/docstore/__init__.py:112-155`).

@@ -25,7 +25,7 @@ async def send_email(
     # Name kept for its call sites; it now sends through your own Resend account (email_direct.py).
     from email_direct import resend_configured, send_via_resend
     if not resend_configured():
-        logging.getLogger(__name__).warning("RESEND_API_KEY / EMAIL_FROM_ADDRESS not set — skipping email to %s", to)
+        logging.getLogger(__name__).warning("RESEND_API_KEY / EMAIL_FROM_ADDRESS not set — skipping an email")
         return False
     return await send_via_resend(
         to=to, subject=subject, html=html,

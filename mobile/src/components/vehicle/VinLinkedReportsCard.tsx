@@ -25,11 +25,12 @@ import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import OwnerTimelineModal from "@/src/components/vehicle/OwnerTimelineModal";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
+import { withoutSource } from "@/src/utils/dataSources";
 
 export type CartrustState = {
   status: "pending" | "completed" | "failed" | string;
   error?: string | null;
-  ownership_status?: "populated" | "pending" | "unknown" | null;
+  ownership_status?: "populated" | "no_record" | "not_included" | "pending" | "unknown" | null;
   last_callback_at?: string | null;
 } | null | undefined;
 
@@ -332,6 +333,27 @@ export function VinLinkedReportsCard({
                         </Text>
                       </View>
                     ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "no_record" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-no-record">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          No ownership record returned
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "not_included" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-not-included">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership history not included in this report
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "unknown" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-unknown">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership details couldn&apos;t be read: open the report
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
                     cartrust.ownership_status === "populated" ? (
                       (() => {
                         // Build the owner-history peek text from
@@ -415,10 +437,10 @@ export function VinLinkedReportsCard({
                     ) : (
                       <Text style={styles.reportStatusMeta}>
                         {cartrust.status === "pending"
-                          ? "Kredo is preparing your report…"
+                          ? "Preparing your report…"
                           : cartrust.status === "completed"
                             ? "Ready to view"
-                            : (cartrust.error || "Please try again")}
+                            : withoutSource(cartrust.error, "Please try again")}
                       </Text>
                     )}
                   </View>
@@ -472,8 +494,8 @@ export function VinLinkedReportsCard({
             <Text style={styles.vinRequiredTitle}>License disk required</Text>
             <Text style={styles.vinRequiredHint}>
               The VIN-Linked report requires you to capture the license
-              disk. Scan it to unlock Lightstone, Kredo accident history,
-              CarTrust and factory-option reports. Won&apos;t create a
+              disk. Scan it to unlock the accident history, ownership
+              and factory-option reports. Won&apos;t create a
               new valuation.
             </Text>
             {!isAdmin && !isCoverMode ? (

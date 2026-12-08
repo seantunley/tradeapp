@@ -31,6 +31,23 @@ def test_rotation_keeps_old_tokens_until_the_old_key_is_removed(monkeypatch):
     assert jwt_keys.decode(new)["sub"] == "v"
 
 
+def test_an_ended_session_says_so_in_plain_words(monkeypatch):
+    """#520: the app shows a 401's reason on the sign-in screen, so it is never "Token expired" or a header name."""
+    import time
+    from core import jwt_keys
+    from core.auth import LINK_ENDED, SESSION_ENDED
+
+    async def scenario(api, tokens, db):
+        expired = jwt_keys.encode({"sub": "ua", "sv": 0, "iat": int(time.time()) - 7200, "exp": int(time.time()) - 60})
+        bearer = {"Authorization": f"Bearer {expired}"}
+        out = [await api.get("/api/auth/me", headers=bearer), await api.get("/api/auth/me"),
+               await api.get("/api/changes", headers=bearer),
+               await api.get("/api/submissions/s1/valuation.pdf", params={"access_token": expired})]
+        return [(r.status_code, r.json()["detail"]) for r in out]
+
+    assert run(monkeypatch, scenario) == [(401, SESSION_ENDED)] * 3 + [(401, LINK_ENDED)]
+
+
 def test_admin_sessions_are_shorter(monkeypatch):
     from core import mfa
     from core.config import ADMIN_SESSION_SECONDS, JWT_EXPIRES_IN
