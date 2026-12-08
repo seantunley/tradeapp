@@ -6,6 +6,7 @@
 //
 // cars.json: listings_check.py --export-cars (a list of {id, make_name, model_name, derivative_name}).
 // names.json: {car id: {site: {make, model}}}. The app's TypeScript is transpiled on load; nothing is changed.
+/* global __dirname */
 const fs = require("fs");
 const path = require("path");
 const Module = require("module");

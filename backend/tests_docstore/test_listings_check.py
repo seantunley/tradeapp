@@ -50,7 +50,9 @@ def test_the_real_budget_stops_the_run_and_unanswered_searches_are_never_zero(mo
                "model_name": "POLO PLAYA / POLO", "derivative_name": "POLO 2.0 GTI DSG (147KW)", "fuel_type": "Petrol",
                "transmission": "Automatic"}
         await db.submissions.insert_many([{**car, "id": "car-0", "reference": "TA-0", "year": None},
-                                          {**car, "id": "car-1", "reference": "TA-1"},
+                                          # another fuel: its own search (a failed search is remembered per names
+                                          # and criteria, so car-2 must not share car-1's)
+                                          {**car, "id": "car-1", "reference": "TA-1", "fuel_type": "Diesel"},
                                           {**car, "id": "car-2", "reference": "TA-2"},
                                           {**car, "id": "car-3", "reference": "TA-3"}])
         await db.market_searches.insert_one({"id": "car-2:autotrader", "submission_id": "car-2", "source": "autotrader",
