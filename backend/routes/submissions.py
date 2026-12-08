@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import trash
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
 from core import business_events, photo_store
-from core.auth import get_current_user, is_cover_agent
+from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
@@ -646,11 +648,49 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
                                             **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
+    pictures = await _submitter_pictures(sub)
     if original and not agent:
-        stored = await photo_store.originals(sub_id)
-    else:
-        stored = await photo_store.display(sub_id, ("photos",) if agent else photo_store.FIELDS) or {}
-    media = {**stored, **inline} | await _submitter_pictures(sub)
-    if agent:
-        media = _sanitise_sub_for_pricing_agent(media, current.get("id"))
-    return {"media": media}
+        return {"media": {**await photo_store.originals(sub_id), **inline, **pictures}}
+    # Photo links (#546): each display copy is its own file at a hashed URL, cached by the viewer's browser; a cover
+    # agent's links are made for the allowlisted photos only (photo_store.links), and serve only those.
+    stored = await photo_store.links(sub_id, _photo_signer(current), ("photos",) if agent else photo_store.FIELDS,
+                                     agent=agent) or {}
+    if agent:  # the rest (a record not moved yet, the submitter's pictures) through the record's allowlist
+        return {"media": {**_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")), **stored}}
+    return {"media": {**stored, **inline, **pictures}}
+
+
+def _photo_signer(current: dict):
+    from core.auth import sign_photo_grant
+    return lambda path: sign_photo_grant(path, current.get("_session") or {}, current)
+
+
+@router.get("/submissions/{sub_id}/photos/{digest}")
+async def get_submission_photo(sub_id: str, digest: str, request: Request,
+                               current: dict = Depends(get_user_flexible)):
+    """One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the
+    record, on every request; a cover agent from another dealership gets only an allowlisted photo, never the disc.
+    A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
+    that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
+    access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1})
+    ref = re.fullmatch(r"[0-9a-f]{16,64}", digest) and await photo_store.display_ref(
+        sub_id, digest, agent=await _agent_view(current, sub))
+    if not ref:
+        raise HTTPException(404, "Photo not found")
+    if ref["field"] == "license_disk_photo":
+        got = await photo_store.display_bytes(ref["key"])
+        return Response(content=got[0], media_type=got[1]) if got else Response(status_code=404)
+    etag = f'"{digest}"'  # the content hash: a changed photo has another
+    kept = {"Cache-Control": PHOTO_CACHE_CONTROL, "ETag": etag}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=kept)
+    got = await photo_store.display_bytes(ref["key"])
+    if not got:
+        raise HTTPException(404, "Photo not found")
+    return Response(content=got[0], media_type=got[1], headers=kept)
+
+
+# Kept by the viewer's browser only, and revalidated on every view (#561 review). A longer, unchecked cache
+# (max-age) would save the revalidation round trip but serve the photo after a sign-out: an owner decision.
+PHOTO_CACHE_CONTROL = "private, no-cache"
