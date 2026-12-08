@@ -428,9 +428,10 @@ def test_the_drop_checks_each_file_in_r2_right_then_and_keeps_anything_else(fake
 
 @needs_db
 def test_the_drop_waits_for_the_sweep_lock_and_resumes_after_a_stop(fake, monkeypatch):
-    """#593 review: each batch of the drop holds the photo sweep's lock (which the sweep and every photo write take),
-    so it waits while another holder has it, and no sweep or write runs while it checks and deletes. A run stopped
-    mid-way keeps what its finished batches dropped, rolls back the batch it was in, and the next run carries on."""
+    """#593 review: each batch of the drop reads its files from R2 with no lock held, then holds the photo sweep's lock
+    (which the sweep and every photo write take) only to check each object is unchanged and delete: so it waits while
+    another holder has it, deleting nothing, and no sweep or write runs while it deletes. A run stopped mid-way keeps
+    what its finished batches dropped, drops nothing of the batch it was in, and the next run carries on."""
     import docstore
     from test_api_core import run
     from core import photo_store, r2, storage
@@ -464,7 +465,8 @@ def test_the_drop_waits_for_the_sweep_lock_and_resumes_after_a_stop(fake, monkey
         monkeypatch.setattr(r2, "_current", stops)
         dropping = asyncio.ensure_future(r2.drop_postgres_copies())
         await asyncio.sleep(0.5)
-        waited = not dropping.done() and not calls
+        # the first batch was read from R2 without the lock, and waits for it before deleting anything
+        waited = not dropping.done() and len(calls) == 2 and len(await pg.keys()) == 5
         release.set()
         await holding
         stopped = await _refused(dropping)
@@ -480,41 +482,68 @@ def test_the_drop_waits_for_the_sweep_lock_and_resumes_after_a_stop(fake, monkey
 
 
 @needs_db
-def test_the_way_back_copies_every_file_into_postgres_and_checks_it(fake, monkeypatch):
+def test_the_way_back_brings_every_named_file_into_postgres_and_fails_closed(fake, monkeypatch):
     """#593 review: the reverse of the drop (scripts/r2_back_to_postgres.py) refuses until MEDIA_STORE=postgres, then
-    brings every photo and stored PDF that is only in R2 back into Postgres, each checked against its hash before it is
-    written and read back after; a file that doesn't match is never written."""
+    brings back what is named, not what R2 happens to hold: every blob a manifest names, every stored PDF live and in
+    the trash. A PDF made in R2 and then trashed comes back into its trash entry, so restored after R2 is switched off
+    it opens from Postgres alone. A damaged Postgres copy is replaced from R2. A file in neither store intact (never
+    there, or changed in R2) is never written and fails the run closed: counted, logged, and the script exits 1."""
+    import sys
+    import trash
     from test_api_core import run
     from core import r2, storage
-    pdf = _pdf("back")
-    sha = hashlib.sha256(pdf).hexdigest()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    import r2_back_to_postgres
+    pdf, trashed_pdf = _pdf("back"), _pdf("made in R2, then trashed")
+    sha, tsha = hashlib.sha256(pdf).hexdigest(), hashlib.sha256(trashed_pdf).hexdigest()
+
+    def row(row_id, sub, digest, size, stored):
+        return {"id": row_id, "submission_id": sub, "kind": "valuation", "audience": "owner", "version": 1,
+                "sha256": digest, "size_bytes": size, "stored": stored}
 
     async def scenario(api, tokens, db):
         pg, store = storage.PostgresBlobs(), storage.r2_store("photos")
-        blobs = [_blob(n) for n in range(30, 33)]
-        for key, data in blobs:
+        # 0, 1: copied and dropped (R2 only); 2: copied, dropped, then changed in R2; 3: named, in neither store;
+        # 4: in R2, and a damaged copy in Postgres.
+        blobs = [_blob(n) for n in range(30, 35)]
+        for key, data in blobs[:3]:
             await pg.put(key, data, "image/jpeg")
-        await db.stored_documents.insert_one({"id": "sd-2", "submission_id": "sub-b", "kind": "valuation",
-                                              "audience": "owner", "version": 1, "sha256": sha, "size_bytes": len(pdf),
-                                              "stored": {"pdf_b64": base64.b64encode(pdf).decode()}})
+        await db.submission_media.insert_one({"id": "car-y", "photos": {"slots": {
+            str(i): {"original": {"key": k, "prefix": ""}} for i, (k, _) in enumerate(blobs)}}})
+        await db.stored_documents.insert_one(row("sd-2", "car-y", sha, len(pdf),
+                                                 {"pdf_b64": base64.b64encode(pdf).decode()}))
         monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+        made_in_r2 = await storage.store_pdf(trashed_pdf)
+        await db.stored_documents.insert_one(row("sd-t", "sub-b", tsha, len(trashed_pdf), made_in_r2))
         await r2.copy_all()
         dropped = await r2.drop_postgres_copies()
+        entry = await trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="sub-b", reason="test",
+                                          related=[("stored_documents", {"submission_id": "sub-b"})])
+        await store.put(blobs[4][0], blobs[4][1], "image/jpeg")
+        await pg._c.update_one({"id": blobs[4][0]}, {"$set": {"type": "image/jpeg", "size": 6,
+                                                              "data": base64.b64encode(b"broken").decode()}}, upsert=True)
         refused = await _refused(r2.back_to_postgres())
         monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
-        await store.put(blobs[2][0], b"tampered", "image/jpeg")  # doesn't match its content hash any more
-        back = await r2.back_to_postgres()
-        again = await r2.back_to_postgres()
-        row = await db.stored_documents.find_one({"id": "sd-2"}, {"_id": 0})
-        return dropped, refused, back, again, await pg.get_many(k for k, _ in blobs), row, blobs
+        await store.put(blobs[2][0], b"changed in R2", "image/jpeg")
+        first = await r2.back_to_postgres()
+        code = await r2_back_to_postgres.main()  # the two lost files: still exit 1
+        in_pg = await pg.get_many(k for k, _ in blobs)
+        live = await db.stored_documents.find_one({"id": "sd-2"}, {"_id": 0, "stored": 1})
+        monkeypatch.delenv("R2_ENDPOINT")  # R2 switched off
+        monkeypatch.setattr(storage, "_R2", {})
+        await trash.restore(db, entry["id"])
+        restored = await db.stored_documents.find_one({"id": "sd-t"}, {"_id": 0, "stored": 1})
+        return dropped, refused, first, code, in_pg, live, restored, await storage.load_pdf(restored["stored"]), blobs
 
-    dropped, refused, back, again, in_pg, row, blobs = run(monkeypatch, scenario)
+    dropped, refused, first, code, in_pg, live, restored, restored_pdf, blobs = run(monkeypatch, scenario)
     assert dropped["photo_blobs_deleted"] == 3 and dropped["pdfs_moved"] == 1
     assert "MEDIA_STORE=postgres" in refused
-    assert back == {"photos": 2, "pdfs": 1, "bytes": 4000 + len(pdf), "failed": 1}
-    assert again == {"photos": 0, "pdfs": 0, "bytes": 0, "failed": 1}  # only the tampered one is left to do
-    assert in_pg == {k: (d, "image/jpeg") for k, d in blobs[:2]}
-    assert row["stored"] == {"pdf_b64": base64.b64encode(pdf).decode()}
+    assert (first["photos_copied"], first["photos_repaired"], first["pdfs_copied"]) == (2, 1, 2)
+    assert first["missing"] == 2 and first["unresolved"] == 2 and code == 1  # fails closed, never "all done"
+    assert in_pg == {k: (d, "image/jpeg") for k, d in (blobs[0], blobs[1], blobs[4])}
+    assert live["stored"] == {"pdf_b64": base64.b64encode(pdf).decode()}
+    assert set(restored["stored"]) == {"pdf_b64"}  # the trashed PDF, restored with R2 off, opens from Postgres
+    assert restored_pdf == trashed_pdf
 
 
 @needs_db
