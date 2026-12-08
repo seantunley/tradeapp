@@ -1,9 +1,11 @@
 """AI tools on a submission: market analysis, tyre estimate, vehicle insights and the advert blurb."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -11,6 +13,7 @@ from typing import Optional
 import docstore
 from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage, public_error
+from pymongo.errors import DuplicateKeyError
 
 from services import ai_schemas
 
@@ -274,7 +277,13 @@ async def market_estimate_history(sub_id: str, admin: dict = Depends(require_adm
     return {"estimates": sorted(rows, key=lambda r: str(r.get("replaced_at")), reverse=True)}
 
 
-async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
+def _path(doc: dict, path: str):
+    for part in path.split("."):
+        doc = doc.get(part) if isinstance(doc, dict) else None
+    return doc
+
+
+async def _store(sub: dict, current: dict, fields: dict, fp: str, fence: Optional[dict] = None) -> None:
     """Save an AI result only if, after the (long) AI call, the caller may still act and the submission is exactly
     what the prompt was built from. Under row locks, user first then submission (the order the rest of the app
     takes): the caller's account as it is now must still be usable (not deleted, archived, suspended, locked or
@@ -290,9 +299,18 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
         # same session, still allowed.
         if refused or _epoch(me) != _epoch(current):
             raise HTTPException(401, "Your session ended while this was being made. Please sign in again.")
+        if me.get("dealer_group_id") and me.get("role") == "dealer":
+            # A group manager's reach read again now, acting for the dealership the call acted for (review of #634):
+            # without it the row read here holds only their home dealership, and a car of another group dealership
+            # was refused at the save, after the paid call.
+            from core.tenancy import attach_group
+            await attach_group(me, current.get("dealership_id"), True)
         fresh = (await db.submissions.find_locked({"id": sub["id"]}) or [None])[0]
         if not fresh:
             raise HTTPException(404, "Submission not found")
+        # The caller's fence (the ownership report's job: still the order it was made for), on the locked row.
+        if fence and any(_path(fresh, k) != v for k, v in fence.items()):
+            raise HTTPException(404, "The ownership report this was made for was ordered again.")
         await _require_ai_access(fresh, me)
         # Read inside this transaction: a report delivered, corrected or added (a new row) and committed during
         # the AI call is seen here, and the result is refused rather than saved against inputs it never saw.
@@ -447,14 +465,77 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     return payload
 
 
+CALL_DEADLINE_S = 240  # the whole call and its save, whoever asks; then it is stopped
+CLAIM_S = CALL_DEADLINE_S + 60  # outlives its holder: a claim runs out only after its call was stopped (or a crash)
+BEING_MADE = "This is being made just now. It will appear in a moment."
+TOO_LONG = "This took too long to make. Please try again."
+
+
+async def _one_at_a_time(sub_id: str, key: str, current: dict, make):
+    """One paid call per car and result at a time, whoever asks: the dealer's button or the ownership report's job
+    (routes/report_ai, review of #634). Only someone who may use the tools on this car gets that far: anyone else is
+    refused before the claim (never told someone else's car is busy). A second caller meanwhile is told it is being
+    made (409) and pays nothing; once the first is saved, the result is current and reused. The claim is a row per car
+    and result (only _id is unique in the store), taken by insert, or over a claim whose time ran out, and released
+    when the call ends, however it ends. The call is stopped at CALL_DEADLINE_S, before its claim can run out, so an
+    expired claim never has a live holder."""
+    owner = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1})
+    if not owner:
+        raise HTTPException(404, "Submission not found")
+    await _require_ai_access(owner, current)
+    cid, token, now = f"{sub_id}:{key}", uuid.uuid4().hex, time.time()
+    await docstore.prepare(db, ["ai_result_claims"])
+    try:
+        async with docstore.transaction(db):
+            await db.ai_result_claims.insert_one({"_id": cid, "id": cid, "token": token, "until": now + CLAIM_S})
+    except DuplicateKeyError:
+        took = await db.ai_result_claims.update_one({"id": cid, "until": {"$lt": now}},
+                                                    {"$set": {"token": token, "until": now + CLAIM_S}})
+        if not took.modified_count:
+            raise HTTPException(409, BEING_MADE) from None
+    try:
+        return await asyncio.wait_for(make(), CALL_DEADLINE_S)
+    except asyncio.TimeoutError:
+        logger.warning("AI %s for %s passed %ss; stopped", key, sub_id, CALL_DEADLINE_S)
+        raise HTTPException(504, TOO_LONG) from None
+    finally:
+        await db.ai_result_claims.delete_one({"id": cid, "token": token})
+
+
 @router.post("/submissions/{sub_id}/tyre-estimate")
 async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     """GPT-5.2 estimates the cost of replacing all four tyres in South Africa
     for this specific vehicle + rim size combo. Admin-triggered from the
     detail view; result is cached on the submission doc."""
+    return await _one_at_a_time(sub_id, "tyre_estimate", current, lambda: _tyre_estimate(sub_id, current))
+
+
+@router.post("/submissions/{sub_id}/vehicle-insights")
+async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user)):
+    """GPT-5.2 pulls together publicly-known recalls, common failure
+    modes, and things a dealer would want to check on this specific
+    make / model / year before buying it in. Same auth pattern as
+    the tyre estimator — admin or the owning dealer — and the
+    result is cached on the submission doc so we don't burn LLM
+    budget every time the vehicle detail is opened.
+    """
+    return await _one_at_a_time(sub_id, "vehicle_insights", current, lambda: _vehicle_insights(sub_id, current))
+
+
+# The ownership report's job (routes/report_ai) passes `guard` and `fence`. `guard` runs on the handler's own read of the
+# car, inside the claim, just before the call: it refuses (a replaced order, an orderer who may no longer act), says the
+# result is already current (None: nothing paid), or gives the orderer as read now. `fence` (paths and values) must
+# still hold on the car when the result is saved (_store), so a result is never kept for an order replaced meanwhile.
+
+
+async def _tyre_estimate(sub_id: str, current: dict, guard=None, fence: Optional[dict] = None):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
+    if guard:
+        current = await guard(sub)
+        if current is None:
+            return sub.get("tyre_estimate")
     # Aug 2026: dealers can also run the tyre estimator on their own
     # submissions — no longer admin-only. Non-owning dealers are still
     # blocked to keep LLM spend attributable.
@@ -525,22 +606,18 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         "prompt_version": AI_PROMPT_VERSION,
         "input_fp": fp,
     }
-    await _store(sub, current, {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]}, fp)
+    await _store(sub, current, {"tyre_estimate": payload, "tyre_estimate_at": payload["generated_at"]}, fp, fence)
     return payload
 
 
-@router.post("/submissions/{sub_id}/vehicle-insights")
-async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user)):
-    """GPT-5.2 pulls together publicly-known recalls, common failure
-    modes, and things a dealer would want to check on this specific
-    make / model / year before buying it in. Same auth pattern as
-    the tyre estimator — admin or the owning dealer — and the
-    result is cached on the submission doc so we don't burn LLM
-    budget every time the vehicle detail is opened.
-    """
+async def _vehicle_insights(sub_id: str, current: dict, guard=None, fence: Optional[dict] = None):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
+    if guard:  # the ownership report's job: see _tyre_estimate
+        current = await guard(sub)
+        if current is None:
+            return sub.get("vehicle_insights")
     await _require_ai_access(sub, current)
     fp = _result_fp("vehicle_insights", sub)  # its prompt's fields only (#537)
     cached = _recent_ai_result(sub.get("vehicle_insights"), current, fp)
@@ -605,7 +682,8 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         "prompt_version": AI_PROMPT_VERSION,
         "input_fp": fp,
     }
-    await _store(sub, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}, fp)
+    await _store(sub, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}, fp,
+                 fence)
     return payload
 
 

@@ -20,8 +20,8 @@ async def main() -> int:
     from services import cartrust_files
     await cartrust_files.withdraw_cutover()  # #588: nor writes supplier PDFs off the records
     result = await photo_store.restore_inline()
-    print(f"photos restored on {result['restored']} records and {result['trash']} trash entries; supplier PDFs on "
-          f"{result['cartrust']}")
+    print(f"photos restored on {result['restored']} records, {result['trash']} trash entries and {result['drafts']} "
+          f"drafts; supplier PDFs on {result['cartrust']}")
     if result["failed"] or result["uncovered"]:
         print(f"NOT SAFE to deploy an older build: {len(result['failed'])} failed, "
               f"{len(result['uncovered'])} without all their photos on the record; run again or investigate")

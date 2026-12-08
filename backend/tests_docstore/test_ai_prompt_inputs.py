@@ -180,6 +180,6 @@ def test_the_prompts_read_only_their_listed_fields():
     import re
     from routes import submission_ai
     for name in ("tyre_estimate", "vehicle_insights"):
-        src = inspect.getsource(getattr(submission_ai, name))
+        src = inspect.getsource(getattr(submission_ai, f"_{name}"))  # the body behind the one-at-a-time claim
         prompt = src[src.index("prompt = ("):src.index("try:", src.index("prompt = ("))]
         assert not re.search(r"\bsub(?:\[|\.get\()", prompt), name

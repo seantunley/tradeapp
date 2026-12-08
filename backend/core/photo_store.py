@@ -968,8 +968,10 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
-    if await stage2_recorded():  # stage 2 (#591): only once every running sweep knows recon lines
-        await _move_recon_existing(batch)
+    if await stage2_recorded():  # stage 2: only once every running sweep knows recon lines and drafts
+        from core import draft_photos
+        await _move_recon_existing(batch)  # #591
+        await draft_photos.move_existing(batch)  # #590
     from services import cartrust_files
     await cartrust_files.move_existing(batch)  # #588: only for the holders the cutover was recorded with
     swept = await sweep()
@@ -1088,7 +1090,10 @@ async def restore_inline(batch: int = MOVE_BATCH) -> dict:
                 failed.append(sub_id)
         last = ids[-1]
     trash, trash_failed = await _restore_trashed()
+    from core import draft_photos
+    drafts = await draft_photos.restore_inline(batch)  # #590: drafts' photos back in their data too
     from services import cartrust_files
     ct = await cartrust_files.restore_inline(batch)  # #588: the supplier's ownership PDFs back on their records too
-    return {"restored": restored, "recon": recon, "trash": trash, "cartrust": ct["restored"] + ct["trash"],
-            "failed": failed + trash_failed + ct["failed"], "uncovered": await uncovered() + ct["uncovered"]}
+    return {"restored": restored, "recon": recon, "trash": trash, "drafts": drafts["restored"] + drafts["trash"],
+            "cartrust": ct["restored"] + ct["trash"], "failed": failed + trash_failed + drafts["failed"] + ct["failed"],
+            "uncovered": await uncovered() + drafts["uncovered"] + ct["uncovered"]}
