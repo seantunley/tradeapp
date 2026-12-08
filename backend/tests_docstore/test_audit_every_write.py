@@ -20,7 +20,8 @@ CASES = {
     "drop": (lambda c: c.drop(), "drop"),
 }
 READ_ONLY = {"committed_after", "find", "find_one", "count_documents", "estimated_document_count", "distinct", "aggregate", "find_locked",
-             "create_index", "create_indexes", "drop_index", "full_name"}
+             "create_index", "create_indexes", "drop_index", "full_name",
+             "content_checksum", "content_diff"}  # one SELECT each, computed in Postgres (#543)
 
 
 def test_every_write_method_is_listed():
