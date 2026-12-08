@@ -352,13 +352,16 @@ def test_gemini_text_and_image_request_answer_and_history(monkeypatch, caplog):
     assert first == second == '{"vin": "AAAA"}' and (c.provider_used, c.model_used) == ("gemini", "m-test")
     assert len(requests) == 2
     for req in requests:
-        assert req["path"].endswith("/models/m-test:generateContent")
+        # google-genai 3 moved its default to /v1/; llm_compat keeps the endpoint the app has always used.
+        assert req["path"] == "/v1beta/models/m-test:generateContent"
         assert req["headers"]["x-goog-api-key"] == KEY and KEY not in req["query"]
         assert req["json"]["systemInstruction"]["parts"] == [{"text": "Read the disc."}]
         assert req["json"]["generationConfig"]["maxOutputTokens"] == 77
     image, text = requests[0]["json"]["contents"][0]["parts"]
     assert requests[0]["json"]["contents"][0]["role"] == "user" and text == {"text": "Return JSON"}
-    assert image["inlineData"]["mimeType"] == "image/jpeg" and unpadded_b64decode(image["inlineData"]["data"]) == IMAGE
+    # 2.x sends `mimeType`, 3.x the proto field name `mime_type`: Google's JSON parsing accepts either spelling.
+    blob = image["inlineData"]
+    assert (blob.get("mimeType") or blob.get("mime_type")) == "image/jpeg" and unpadded_b64decode(blob["data"]) == IMAGE
     history = requests[1]["json"]["contents"]
     assert [c["role"] for c in history] == ["user", "model", "user"]
     assert history[1]["parts"] == [{"text": '{"vin": "AAAA"}'}] and history[2]["parts"] == [{"text": "And the plate?"}]

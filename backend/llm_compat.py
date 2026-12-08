@@ -261,8 +261,10 @@ class LlmChat:
             max_output_tokens=self.max_tokens,
         )
         # No SDK retries (a resent request is paid twice); the caller bounds the whole read (routes/licence_disc).
+        # v1beta: the endpoint the app has always used (google-genai 3 moved its default to v1).
         client = genai.Client(api_key=key, http_options=types.HttpOptions(
-            timeout=int(API_TIMEOUT_SEC * 1000), retry_options=types.HttpRetryOptions(attempts=1)))
+            api_version="v1beta", timeout=int(API_TIMEOUT_SEC * 1000),
+            retry_options=types.HttpRetryOptions(attempts=1)))
         try:
             resp = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
         finally:
