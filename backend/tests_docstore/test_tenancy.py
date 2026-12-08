@@ -489,8 +489,12 @@ def test_the_prompt_version_names_the_prompt_code_that_was_checked():
     from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, VERIFIED_PROMPTS
     from routes import submission_ai
     from services.market_analysis_context import _market_analysis_context
+    # The tyre estimate's and recall check's prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field
+    # lists (#537): both are part of the checked prompt code, so a field added to a list fails this too.
     src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
-                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights))
+                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights,
+                                                   submission_ai._prompt_inputs))
+    src += repr(sorted(submission_ai._PROMPT_INPUTS.items()))
     now = hashlib.sha256(src.replace("\r\n", "\n").encode()).hexdigest()[:16]
     assert now == AI_PROMPT_SOURCE, (
         f"The AI write-up prompt code changed ({now}). Check it still carries vehicle data only, then set a new "
