@@ -5,8 +5,10 @@
 
 It never imports the app in the caller's environment. It runs itself again in a child process whose environment is
 an allowlist (system paths only) plus placeholder development settings; `.env` loading is switched off
-(PYTHON_DOTENV_DISABLED) and every network connection is refused. After the import it stops if any key, secret,
-token, password or address other than its placeholders is in the environment. It refuses to write when it finds no
+(PYTHON_DOTENV_DISABLED) and every network connection is refused. Before importing the app, the child checks that
+its environment is exactly that allowlist and those placeholders (so a child marker set from outside can never lead
+to an import with real settings), and the file refuses to be imported as a module. After the import it stops again
+if any key, secret, token, password or address other than its placeholders is in the environment. It refuses to write when it finds no
 routes, a route twice, or an override for a route that no longer exists.
 """
 import inspect
@@ -39,10 +41,27 @@ def _secrets_loaded() -> list:
                   if SECRET_NAME.search(k) and k not in ALLOWED_ENV and PLACEHOLDERS.get(k) != v)
 
 
+LOCALE = re.compile(r"^LC_[A-Z]+$")  # locale names some systems add; never a setting of the app
+
+
+def _child_env_problems() -> list:
+    """The child's whole environment, checked BEFORE the app is imported (#307 review): only the allowlisted system
+    names and the placeholders, each placeholder exactly. Anything else (a real DATABASE_URL, a key, a name it doesn't
+    know) means nothing is imported. Names only are reported, never values."""
+    unexpected = sorted(k for k in os.environ if k not in ALLOWED_ENV and k not in PLACEHOLDERS and not LOCALE.match(k))
+    wrong = sorted(k for k, v in PLACEHOLDERS.items() if os.environ.get(k) != v)
+    return unexpected + wrong
+
+
+# Only ever run, never imported, whatever the environment says: a child marker set from outside must not turn an
+# import into a route read with the caller's settings.
+if __name__ != "__main__":
+    raise ImportError("Run gen_api_reference.py as a script: it reads the routes in its own isolated process.")
 if os.environ.get("GEN_API_REFERENCE_CHILD") != "1":
-    if __name__ != "__main__":
-        raise ImportError("Run gen_api_reference.py as a script: it reads the routes in its own isolated process.")
     sys.exit(subprocess.run([sys.executable, os.path.abspath(__file__), *sys.argv[1:]], env=_isolated_env()).returncode)
+if _child_env_problems():  # e.g. the child marker set from outside: refused before anything of the app is imported
+    sys.exit(f"Unexpected settings in the generator's environment, refusing before the app is imported: "
+             f"{_child_env_problems()}")
 
 socket.socket.connect = socket.socket.connect_ex = socket.create_connection = _refuse_network
 socket.getaddrinfo = _refuse_network
