@@ -46,6 +46,8 @@ def clear_cookie() -> bytes:
 
 
 async def _refuse(send, detail: str):
+    from core import edge_refusals
+    edge_refusals.note("session_cookie", 403)  # outside the audit layer: counted, so it isn't silent (#280)
     body = json.dumps({"detail": detail}).encode()
     await send({"type": "http.response.start", "status": 403,
                 "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
