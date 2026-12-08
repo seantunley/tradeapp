@@ -298,28 +298,41 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 # always follows ':', ',' or '[' (json_util writes a space after the first two), and base64 never holds any of them,
 # so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
 # another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
-_RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
-# The same check in Python, worked out once per write and stored in the row's `raw_only` column (#549), so a read no
-# longer scans every row's whole text. A row written before the column existed has NULL there and reads fall back to
-# _RAW_ONLY until backfill_raw_only() fills it. `\s` matches at least what [[:space:]] does: never a missed row.
-_EXPONENT = re.compile(r"[,:\[]\s*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]")
+def _raw_only_sql(raw: str) -> str:
+    """The check on `raw` (the column, or NEW.raw in the trigger)."""
+    return rf"position(chr(92) || 'u0000' in {raw}) > 0 OR {raw} ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
 
 
-def _raw_only(raw: str) -> bool:
-    return "\\u0000" in raw or _EXPONENT.search(raw) is not None
+_RAW_ONLY = _raw_only_sql("raw")
+# #549: a trigger works the check out on every insert and update, whoever writes (this code, an older release still
+# running during a deploy or after a rollback, the importer, plain SQL), and stores it in `raw_only`, so a read no
+# longer scans every row's whole text. A row written before the trigger existed has NULL there and reads fall back to
+# _RAW_ONLY until backfill_raw_only() sets it. The function lives in its own schema, so dropping or moving a
+# database's schema (tests, the importer) never takes it from another table; a new rule gets a new name, never a
+# replace under running triggers.
+_RAW_ONLY_FN = "docstore_internal.raw_only_v1"
 
 
 async def _add_raw_only(conn, tbl: str) -> None:
-    """Give a table created before #549 its `raw_only` column: nullable, no default, so Postgres only changes the
-    catalogue (no table rewrite). Looked up first, because ALTER TABLE takes an exclusive lock even when it does
-    nothing."""
+    """Inside a transaction: give `tbl` its `raw_only` column (nullable, no default: Postgres only changes the
+    catalogue, no table rewrite) and its trigger, in one commit. Each is looked up first, because ALTER TABLE and
+    CREATE TRIGGER lock the table even when there is nothing to do."""
+    if not await conn.fetchval("SELECT to_regprocedure($1::text)", _RAW_ONLY_FN + "()"):
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))")
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS docstore_internal")
+        await conn.execute(f"CREATE OR REPLACE FUNCTION {_RAW_ONLY_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$ "
+                           f"BEGIN NEW.raw_only := {_raw_only_sql('NEW.raw')}; RETURN NEW; END $f$")
     if not await conn.fetchval("SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
                                "AND NOT attisdropped", tbl):
         await conn.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS raw_only boolean")
+    if not await conn.fetchval("SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+                               "AND tgname = 'docstore_raw_only'", tbl):
+        await conn.execute(f"CREATE TRIGGER docstore_raw_only BEFORE INSERT OR UPDATE ON {tbl} "
+                           f"FOR EACH ROW EXECUTE FUNCTION {_RAW_ONLY_FN}()")
 
 
 async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
-    """Set `raw_only` on the rows written before the column existed (#549), `batch` rows per statement so no lock or
+    """Set `raw_only` on the rows written before the trigger existed (#549), `batch` rows per statement so no lock or
     statement runs long; returns the rows set. Each table is marked done (a comment on the column) so later start-ups
     skip it. Speed only: until a row is set, reads work it out from `raw` as before."""
     pool = await db.client._pool.get()
@@ -341,7 +354,7 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
             last = 0
             while True:
                 seqs = [r["seq"] for r in await conn.fetch(
-                    f"UPDATE {tbl} SET raw_only = ({_RAW_ONLY}) WHERE seq IN (SELECT seq FROM {tbl} "
+                    f"UPDATE {tbl} SET raw_only = NULL WHERE seq IN (SELECT seq FROM {tbl} "  # the trigger sets it
                     f"WHERE seq > $1 AND raw_only IS NULL ORDER BY seq LIMIT $2) RETURNING seq", last, batch)]
                 done += len(seqs)
                 if len(seqs) < batch:
@@ -395,8 +408,9 @@ def _read_col(proj, flt, sort, args: list) -> str:
     if any(fields.values()):
         trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
     else:
-        keep = {p.split(".")[0] for p in read}
-        drop = sorted(k for k in fields if k.split(".")[0] not in keep)
+        # an excluded path stays when a path the filter or sort reads is it, inside it or above it
+        drop = sorted(k for k in fields if not any(r == k or r.startswith(k + ".") or k.startswith(r + ".")
+                                                   for r in read))
         # A nested path is deleted with #- only when every part is a plain name (#- reads a number as an array index,
         # Mongo a field name) and, row by row, only where every step above it is an object: through an array #-
         # fails, so that row keeps the field and _project removes it in Python.
@@ -717,8 +731,8 @@ class Collection:
         raw = _dump(doc)
         try:
             await conn.execute(
-                f"INSERT INTO {self._tbl} (_id, raw, doc, raw_only) VALUES ($1, $2, $3::jsonb, $4)",
-                _key(doc["_id"]), raw, _jsonb_text(raw), _raw_only(raw),
+                f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
+                _key(doc["_id"]), raw, _jsonb_text(raw),
             )
         except asyncpg.exceptions.UniqueViolationError as e:
             raise _to_raise(e) from None
@@ -753,11 +767,11 @@ class Collection:
             rows = []
             for d in documents:
                 raw = _dump(d)
-                rows.append((_key(d["_id"]), raw, _jsonb_text(raw), _raw_only(raw)))
+                rows.append((_key(d["_id"]), raw, _jsonb_text(raw)))
             async with conn.transaction():
                 try:
                     async with conn.transaction():  # savepoint: a duplicate falls back to one-by-one
-                        await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc, raw_only) VALUES ($1, $2, $3::jsonb, $4)", rows)
+                        await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)", rows)
                     inserted = documents
                 except asyncpg.exceptions.UniqueViolationError:
                     # Mongo semantics: ordered keeps the docs before the first duplicate and stops;
@@ -780,8 +794,7 @@ class Collection:
     async def _write(self, conn, key: str, doc: dict):
         raw = _dump(doc)
         try:
-            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb, raw_only = $4 WHERE _id = $1",
-                               key, raw, _jsonb_text(raw), _raw_only(raw))
+            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb WHERE _id = $1", key, raw, _jsonb_text(raw))
         except asyncpg.exceptions.UniqueViolationError as e:
             raise _to_raise(e) from None
 
