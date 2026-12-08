@@ -510,6 +510,8 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
+# Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
+PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
 
@@ -957,9 +959,25 @@ class Collection:
         return [await self.create_index(i.document["key"].items(), **{k: v for k, v in i.document.items() if k != "key"}) for i in indexes]
 
     async def drop(self, **_ignored):
+        """Remove the whole collection. With the audit hook installed the drop is recorded, with how many documents
+        went, in the same transaction (#296); the governance stores themselves can't be dropped."""
+        audited = AUDIT_HOOK is not None
+        if audited and self.name in PROTECTED_FROM_DROP:
+            raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
+        if audited:
+            await self.database[AUDIT_COLLECTION]._conn_pool()  # the audit table exists before the transaction
         pool = await self._pool.get()
         async with _acquire(pool) as conn:
-            await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
+            async with conn.transaction():
+                count = None
+                if audited and await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None:
+                    # The lock DROP needs, taken before counting: writers finish or wait, so the count on the
+                    # trail is the number of documents that actually went (not a count a concurrent insert outran).
+                    await conn.execute(f"LOCK TABLE {self._tbl} IN ACCESS EXCLUSIVE MODE")
+                    count = await conn.fetchval(f"SELECT count(*) FROM {self._tbl}")
+                await conn.execute(f"DROP TABLE IF EXISTS {self._tbl}")
+                if count is not None:
+                    await self._record(conn, "drop", [({"count": count}, None)])
         self._ready = False
         self.database._collections.pop(self.name, None)
 
