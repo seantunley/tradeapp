@@ -138,6 +138,8 @@ async def admin_get_dealership(dealership_id: str, current: dict = Depends(requi
     for u in users:
         u["active"] = u.get("active", True)
     d["users"] = users
+    await business_events.viewed("viewed.user_details", f"Opened a dealership's details, with its {len(users)} user(s)",
+                                 "dealerships", dealership_id, dealership_id=dealership_id)
     d["submission_count"] = await db.submissions.count_documents({"dealership_id": dealership_id})
     return {"dealership": d}
 
@@ -497,6 +499,8 @@ async def admin_get_dealer(dealer_id: str, current: dict = Depends(require_admin
     user = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
+    await business_events.viewed("viewed.user_details", "Opened a dealer's details", "users", dealer_id,
+                                 dealership_id=user.get("dealership_id"))
     return {"dealer": user}
 
 

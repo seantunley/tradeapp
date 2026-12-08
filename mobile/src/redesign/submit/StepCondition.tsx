@@ -3,6 +3,7 @@ import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/src/features/submit/options";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -26,6 +27,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
     PRESET[word].forEach((p, i) => rating[AREAS[i][0]][1](PILL_SCORE[p]));
   };
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
+  const touch = isTouchScreen();
   const yesNo = (label: string, v: boolean, set: (b: boolean) => void, id: string) => (
     <Box label={label}><Pills label={label} options={["No", "Yes"]} value={v ? "Yes" : "No"} onChange={(x) => set(x === "Yes")} testID={id} /></Box>
   );
@@ -58,15 +60,26 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
           {PHOTO_ORDER.map(({ key }) => {
             const uri = vm.photos[key];
             return (
-              <Pressable key={key} onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
-                accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
-                style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
-                  uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
-                {/* A taken photo shows itself under its name and a tick (owner, 5 December 2026); tap to replace it. */}
-                {uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
-                <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? C.white : C.sand} />
-                <Text numberOfLines={1} style={[body(600), { fontSize: 12, lineHeight: 18, color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
-              </Pressable>
+              <View key={key}>
+                {/* Tapping the slot opens the live camera on a phone and the file picker on a computer (#619). */}
+                <Pressable onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
+                  accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
+                  style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
+                    uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
+                  {/* A taken photo shows itself under its name and a tick (owner, 5 December 2026); tap to replace it. */}
+                  {uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
+                  <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? C.white : C.sand} />
+                  <Text numberOfLines={1} style={[body(600), { fontSize: 12, lineHeight: 18, color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
+                </Pressable>
+                {/* The gallery, a smaller choice in the corner: a sibling of the slot, never inside it, so one tap
+                    never fires both. */}
+                {touch ? (
+                  <Pressable onPress={() => vm.pickPhoto(key, "gallery")} testID={`photo-gallery-${key}`} accessibilityRole="button"
+                    accessibilityLabel={`Choose the ${PHOTO_LABEL[key]} photo from your gallery`} hitSlop={8} style={s.gallery}>
+                    <NavIcon name="gallery" size={14} color={C.white} />
+                  </Pressable>
+                ) : null}
+              </View>
             );
           })}
         </Grid>
@@ -101,4 +114,6 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
 
 const s = StyleSheet.create({
   shot: { aspectRatio: 4 / 3, borderWidth: 1.5, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 4, overflow: "hidden", paddingHorizontal: 4 },
+  gallery: { position: "absolute", top: 5, right: 5, width: 26, height: 26, borderRadius: 999, borderWidth: 1, borderColor: C.mist,
+    backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
 });

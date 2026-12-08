@@ -5,7 +5,13 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { Download, History, Link2, ListFilter, RefreshCw, ScrollText, X } from "lucide-react-native";
+import Download from "lucide-react-native/icons/download";
+import History from "lucide-react-native/icons/history";
+import Link2 from "lucide-react-native/icons/link-2";
+import ListFilter from "lucide-react-native/icons/list-filter";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import ScrollText from "lucide-react-native/icons/scroll-text";
+import X from "lucide-react-native/icons/x";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";

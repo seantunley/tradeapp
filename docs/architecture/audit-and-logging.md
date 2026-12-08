@@ -8,11 +8,21 @@ Tracking issue: #294. Built in six pull requests (#301, #302, #303, #306, #309 a
 
 | Store | Holds | Kept |
 | --- | --- | --- |
-| `audit_events` | Every database change (who, what, before and after, when, from where), every request that changes something, every document handed out, every refusal, and named business events | Indefinitely |
+| `audit_events` | Every database change (who, what, before and after, when, from where), every request that changes something, every document handed out, every refusal, named business events, and views of sensitive records | Indefinitely |
 | `system_logs` | Every warning and error, unhandled exceptions, the web server's own errors, and errors the phone and web app report | 90 days |
 | `audit_seals` | A digest of each audit entry, chained to the one before | Indefinitely |
 | `audit_findings` | What the log scans found, open until acknowledged | Indefinitely (no retention yet) |
 | `trash` | Deleted records, restorable | `TRASH_RETENTION_DAYS` |
+
+### Views of sensitive records (#283)
+
+Reading is recorded for a short list only (owner's decision, 5 December 2026): an admin opening a user's, dealer's or dealership's details (`viewed.user_details`), reading the audit trail or a record's history (`viewed.audit_trail`), reading the system log (`viewed.system_log`), and anyone, dealers included, opening a paid vehicle report's contents or PDF (`viewed.paid_report`). Lists of users, findings, reports and exports are not views (reports and exports have their own events).
+
+- One entry per person per thing per 10 minutes (`VIEW_REPEAT_S`): a refresh, a poll or the next page is the same view. The thing is the record, the question asked (a list's filters: different filters are a new view) and the paid reports the answer carried, by type and order (`details.reports`, for example `lightstone:<order id>`): another report on the same car is another view, and so is a PDF, the original or the certificate after the report itself.
+- A view's key (`details.view_key`) is a SHA-256 digest (first 32 hex characters) of those parts as canonical JSON, so filter text can't make two views collide and no filter value is kept in it. This is pseudonymisation, not anonymisation: the parts are often guessable (a person's id, a short search) and anyone with a guess can hash it and compare. The key only finds a repeat; it is personal data like the rest of the entry.
+- Cost: a repeat on the same server is answered from memory (at most `VIEW_SEEN_MAX` views, oldest dropped), with no database work. A first sighting reads the trail once, so a view another server recorded in the window isn't recorded again. That check is best effort: two servers seeing the same view at the same moment can both record it (a duplicate, never a missed view). A view counts as recorded only once its entry is written, in its own small transaction so a failure is seen. While one request writes it, others for the same view wait: written, they record nothing more; failed, they try themselves. A failed write leaves nothing remembered, so the next request records the view again (its queued copy may also land: a duplicate is possible, a missing view is not).
+- A view is recorded once the content is in hand: after the record is read, and for a PDF after it is built and the caller checked again. A failed build is not a view. The write is best effort: a failed write is logged, counted and retried like any event outside a transaction, and never stops the person seeing the record.
+- **What a view keeps.** Who, when, from where, the record and the reports, as for any event. Of the filters, only those on an allowlist (`VIEW_FILTERS`) whose value has the expected shape are kept as given: record ids (which must hold a letter, so an ID or phone number typed into one is not kept), names such as a collection or event, dates, and the errors-only flag. Typed search text (`q`), unknown filters and values of any other shape are kept only as their length, since they can hold a name, e-mail address or ID number. Summaries name what was opened, never the person's details.
 
 ## How a change reaches the trail
 
@@ -110,7 +120,6 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 
 ## Not built
 
-- Recording who **viewed** sensitive records (#283, awaiting a decision).
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
 - A separate database owner role for the audit tables (a deployment change; see "What only the deployment can close").
