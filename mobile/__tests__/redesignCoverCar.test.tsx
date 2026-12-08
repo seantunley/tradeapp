@@ -107,6 +107,10 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("reports-sheet")).toBeTruthy();
     expect(screen.getByText("BMW factory options")).toBeTruthy(); // the reports the seller ordered, read only
     expect(screen.queryByText(/Order a/)).toBeNull();
+    await fireEvent.press(screen.getByTestId("report-view-bmw_options")); // the report's own Car Feed sheet
+    expect(screen.queryByTestId("reports-sheet")).toBeNull();
+    expect(screen.getByTestId("report-sheet")).toBeTruthy();
+    expect(screen.getByTestId("open-report-pdf")).toBeTruthy();
   });
 
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {

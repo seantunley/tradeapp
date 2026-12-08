@@ -115,6 +115,8 @@ export type LiveListingsResultsProps = {
   colors: any;
   /** Desktop-width layout: bigger photos and a wider summary grid. */
   wide?: boolean;
+  /** Another look for the same results (the Car Feed listings sheet, #621): styles with these keys. */
+  skin?: { styles: (wide: boolean) => ListingsStyles };
 };
 
 const km = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString("en-ZA")} km`);
@@ -125,9 +127,9 @@ const openSafe = (url: unknown, site: ListingsSite) => {
 const asAt = (t?: number) => (t ? new Date(t * 1000).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
-  site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, colors, wide,
+  site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, colors, wide, skin,
 }: LiveListingsResultsProps) {
-  const styles = React.useMemo(() => makeStyles(colors, !!wide), [colors, wide]);
+  const styles = React.useMemo(() => skin?.styles(!!wide) ?? makeStyles(colors, !!wide), [colors, wide, skin]);
   const meta = SITE_META[site];
   const names = siteNames(site, make, model, derivative);
   const toYear = yearTo && year && yearTo >= year ? yearTo : year;
@@ -401,6 +403,7 @@ function SiteLink({ url, site, styles, colors }: { url: string; site: ListingsSi
 }
 
 type Styles = ReturnType<typeof makeStyles>;
+export type ListingsStyles = Styles;
 const makeStyles = (colors: any, wide: boolean) => {
   const photoW = wide ? 168 : 112;
   return StyleSheet.create({
