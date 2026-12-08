@@ -138,6 +138,8 @@ export type MarketAnalysisPayload = {
   outdated?: boolean;
   /** Made before input fingerprints: its inputs can't be confirmed (the server marks it). */
   inputs_unverified?: boolean;
+  /** Over 30 days old (the server marks it): still shown, with a note to tap Refresh (owner, 8 Dec 2026). */
+  aged?: boolean;
   generated_at?: string;
   model?: string;
 };

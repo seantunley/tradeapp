@@ -101,7 +101,9 @@ def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = N
 
     Refresh semantics (#371 review): an estimate is as of these reads. It is never re-run on its own (a paid call,
     owner's rule): it goes out of date when one of its own fields or the delivered reports change, and otherwise
-    stays, with each site's read time and the TransUnion look-up date said with it; the dealer's Refresh reads again."""
+    stays, with each site's read time and the TransUnion look-up date said with it; the dealer's Refresh reads again.
+    Over 30 days old it is still shown, marked as possibly out of date (routes/submission_ai.mark_aged, owner 8 Dec
+    2026), so the dealer knows to refresh it."""
     tu = None
     trade, retail = _pos(sub.get("tu_values_trade")), _pos(sub.get("tu_values_retail"))
     if trade or retail:

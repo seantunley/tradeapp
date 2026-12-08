@@ -60,6 +60,8 @@ def add_insights(ctx: PdfContext) -> None:
             stamp_bits.append(f"Updated {fmt_datetime(ma_wrap['generated_at'])}")
         if ma.get("confidence"):
             stamp_bits.append(f"Confidence: {str(ma['confidence']).upper()}")  # AI may return a non-string
+        if ma_wrap.get("aged"):  # over 30 days old (routes/submission_ai.mark_aged, owner 8 Dec 2026)
+            stamp_bits.append("This estimate is over 30 days old: refresh it in the app for a current one.")
         if ma_wrap.get("inputs_unverified"):
             stamp_bits.append("Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.")
         if stamp_bits:

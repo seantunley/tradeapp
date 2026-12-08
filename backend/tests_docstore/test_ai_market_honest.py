@@ -320,6 +320,64 @@ def test_an_estimate_from_an_older_prompt_is_never_reused():
         assert _recent_ai_result({**current, "prompt_version": old}, dealer, "f") is None, old
 
 
+def test_an_estimate_over_30_days_old_is_shown_marked_aged():
+    """Owner, 8 Dec 2026: over 30 days old, a current estimate is still shown (figures and text) but marked `aged`, so
+    the app and the PDF say it may be out of date and the dealer can tap Refresh; it is never re-run on its own."""
+    _env()
+    from datetime import timedelta
+    from routes.submission_ai import mark_aged
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    est = {"prompt_version": "vehicle-only-8", "analysis": {"retail_price_estimate_zar": 200000}}
+
+    def view(**kw):
+        return mark_aged({"market_analysis": {**est, **kw}}, now)["market_analysis"]
+    assert "aged" not in view(generated_at=(now - timedelta(days=29)).isoformat())
+    assert "aged" not in view(generated_at=(now - timedelta(days=30)).isoformat())  # exactly 30 days: not yet
+    old = view(generated_at=(now - timedelta(days=31)).isoformat())
+    assert old["aged"] is True and old["analysis"] == est["analysis"]  # still shown in full
+    assert view(generated_at="not a date")["aged"] is True  # an unreadable date can't be shown as recent
+    assert mark_aged({"market_analysis": {"outdated": True}}, now)["market_analysis"] == {"outdated": True}
+    assert mark_aged({}, now) == {}
+
+
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_the_car_page_and_pdf_view_mark_an_old_estimate_and_run_nothing(monkeypatch, fake):
+    from datetime import timedelta
+    from routes import submission_ai
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({**SUB, "market_values": {"status": "ok", "retail": 210000}})
+        stored = await db.submissions.find_one({"id": "sub-h"}, {"_id": 0, "photos": 0})
+        fp = submission_ai._result_fp("market_analysis", stored, await submission_ai._reports(stored))
+        made = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
+        await db.submissions.update_one({"id": "sub-h"}, {"$set": {"market_analysis": {
+            "prompt_version": "vehicle-only-8", "input_fp": fp, "generated_at": made,
+            "analysis": {"retail_price_estimate_zar": 200000}}, "market_analysis_at": made}})
+        used = []
+        fake_api(monkeypatch, used)
+        shown = (await api.get("/api/submissions/sub-h", headers=auth(tokens["a"]))).json()["submission"]
+        printed = await submission_ai.current_ai_results(dict(await db.submissions.find_one({"id": "sub-h"},
+                                                                                             {"_id": 0})))
+        return shown, printed, used
+
+    shown, printed, used = run(monkeypatch, scenario)
+    for v in (shown, printed):
+        assert v["market_analysis"]["aged"] is True and v["market_analysis"]["analysis"]["retail_price_estimate_zar"]
+    assert used == []  # nothing re-run on its own
+
+
+def test_the_pdf_says_an_old_estimate_is_over_30_days_old():
+    _env()
+    from types import SimpleNamespace
+    from pdf_valuation.market import add_insights
+    story: list = []
+    ma = {"aged": True, "generated_at": "2026-11-01T00:00:00+00:00", "analysis": {"confidence": "medium"}}
+    add_insights(SimpleNamespace(sub={"market_analysis": ma}, story=story))
+    text = " ".join(getattr(p, "text", "") for p in story)
+    assert "This estimate is over 30 days old: refresh it in the app for a current one." in text
+    assert "AI" not in text
+
+
 class _Logged(dict):
     """A submission that records every field read from it."""
     def __init__(self, *a):

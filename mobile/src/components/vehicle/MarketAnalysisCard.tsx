@@ -77,6 +77,11 @@ export function MarketAnalysisCard({
           Updated {new Date(analysis.generated_at).toLocaleString()}
         </Text>
       ) : null}
+      {analysis?.aged && analysis.analysis ? (
+        <Text style={[styles.disclaimer, { marginBottom: spacing.sm }]} testID="market-analysis-aged">
+          This estimate is over 30 days old: tap Refresh for a current one.
+        </Text>
+      ) : null}
 
       {analysis?.analysis ? (
         <View style={styles.analysisCard} testID="market-analysis-card">

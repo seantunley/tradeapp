@@ -210,6 +210,26 @@ async def current_ai_results(view: dict) -> dict:
     if isinstance(ma, dict) and ma.get("prompt_version") not in MARKET_ESTIMATE_PROMPTS:
         view["market_analysis"] = {"outdated": True}
         view.pop("market_analysis_at", None)
+    return mark_aged(view)
+
+
+MARKET_ESTIMATE_MAX_AGE_DAYS = 30  # owner, 8 Dec 2026
+
+
+def mark_aged(view: dict, now: Optional[datetime] = None) -> dict:
+    """A current market estimate made over MARKET_ESTIMATE_MAX_AGE_DAYS ago is still shown, marked `aged`: the adverts
+    and values it rests on may have moved, so the app and the PDF say so and the dealer can tap Refresh. It is never
+    re-run on its own (a paid call). An unreadable date is treated as aged."""
+    ma = view.get("market_analysis")
+    if not isinstance(ma, dict) or ma.get("outdated") or "analysis" not in ma:
+        return view
+    try:
+        made = datetime.fromisoformat(str(ma.get("generated_at")))
+        age = ((now or datetime.now(timezone.utc)) - made).total_seconds()
+    except (TypeError, ValueError):
+        age = None
+    if age is None or age > MARKET_ESTIMATE_MAX_AGE_DAYS * 86400:
+        view["market_analysis"] = {**ma, "aged": True}
     return view
 
 
