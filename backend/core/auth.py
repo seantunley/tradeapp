@@ -241,8 +241,14 @@ async def reload_user(user: dict) -> dict:
     return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
 
 
+# A user row without the account's two photos (base64, up to ~0.7 MB together; every other field is under 1 KB).
+# The request's user is read this way, so the photos stay in Postgres (docstore drops them in SQL); the few
+# screens that show them read them themselves (GET /auth/me, a car's submitter, its covers) (#548).
+WITHOUT_PHOTOS = {"_id": 0, "profile_pic": 0, "cover_photo": 0}
+
+
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
-    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
+    user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS)
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, SESSION_ENDED)
