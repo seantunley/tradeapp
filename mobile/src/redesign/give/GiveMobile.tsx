@@ -14,8 +14,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon, type IconName } from "../NavIcon";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
-import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, bandOf, timeLeft, transOf, type GiveCar } from "./filters";
+import { timeLeft, type GiveCar } from "./filters";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { TABS, type GiveScreenProps } from "./shared";
@@ -115,7 +114,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
                 <Text style={[TYPE.displayMd, { color: C.white }]}>{carTitle(c)}</Text>
                 <Text style={[TYPE.textMd, { color: C.sand }]}>{[c.body_type, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
                 <View style={s.figs}>
-                  {[["Mileage for its age", BAND_LABELS[bandOf(c)]], ["Condition", conditionLabel(c) || "—"], ["Gearbox", transOf(c) || "—"]].map(([k, v]) => (
+                  {[["Trade value", rand(c.tu_values_trade)], ["Retail value", rand(c.tu_values_retail)], ["Covers", String(c.open_cover_count ?? "—")]].map(([k, v]) => (
                     <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{v}</Text></View>
                   ))}
                 </View>
