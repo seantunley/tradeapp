@@ -4,7 +4,9 @@
  * the acting dealership changes. A newer load cancels the one in flight, and data from another user or dealership is
  * never shown. A failure keeps what loaded before and reports the error, for a Retry. Economy mode (manualMonitoring)
  * skips the foreground refresh; focus and Retry still load. With `watch`, a list also reloads when the server says
- * something changed (useChangeWatch, #332); that reload counts as the person's (`auto` false), not a visit.
+ * something changed (useChangeWatch, #332); that reload counts as the person's (`auto` false), not a visit. With
+ * `skipUnchanged`, for data the change version covers (cars and covers), an automatic load is skipped while nothing
+ * changed since the last good one (reloadGate, #556).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -13,39 +15,66 @@ import { useFocusEffect } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { reloadGate } from "./reloadGate";
 import { useChangeWatch } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
 export type Loader<T> = (signal: AbortSignal, auto: boolean) => Promise<T>;
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false }: { watch?: boolean } = {}) {
+const SKIP = Symbol("skip");
+
+/** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
+ * question is never taken as the answer to another. */
+type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string };
+
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key }: Options = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
-  const loader = useRef(load);
-  useEffect(() => { loader.current = load; });
+  const loader = useRef({ load, key });
+  useEffect(() => { loader.current = { load, key }; });
+  const [gate] = useState(reloadGate);
 
   const refresh = useCallback((auto: boolean) => {
+    // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
+    // too (#574 review). It is checked before anything is cancelled.
+    if (auto && skipUnchanged && flight.current) return;
     flight.current?.abort();
     const c = new AbortController();
     flight.current = c;
-    loader.current(c.signal, auto).then(
-      (data) => { if (!c.signal.aborted) setState({ scope, data, error: null }); },
+    const { load: fn, key: ask } = loader.current; // the loader and its question, from the same render
+    const k = `${scope}|${ask?.() ?? ""}`;
+    const run = async () => {
+      const g = skipUnchanged ? await gate.check(k) : null;
+      if (auto && g?.fresh) return SKIP;
+      const data = await fn(c.signal, auto);
+      if (g && !c.signal.aborted) gate.loaded(k, g.v);
+      return data;
+    };
+    run().then(
+      (data) => { if (data !== SKIP && !c.signal.aborted) setState({ scope, data: data as T, error: null }); },
       (e: any) => {
-        if (!c.signal.aborted) setState((s) => ({ scope, data: s.scope === scope ? s.data : null, error: e?.message || "Couldn't load" }));
+        if (c.signal.aborted) return;
+        gate.loaded(k, null); // a failure: the next automatic load tries again
+        setState((s) => ({ scope, data: s.scope === scope ? s.data : null, error: e?.message || "Couldn't load" }));
       },
-    );
-  }, [scope]);
+    ).finally(() => { if (flight.current === c) flight.current = null; });
+  }, [scope, skipUnchanged, gate]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);
     const sub = manualMonitoring() ? null : AppState.addEventListener("change", (s) => { if (s === "active") refresh(true); });
-    return () => { sub?.remove(); flight.current?.abort(); };
+    return () => {
+      sub?.remove();
+      flight.current?.abort();
+      flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
+    };
   }, [refresh]));
   useChangeWatch(() => refresh(false), watch);
+  const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;
-  return { data: mine ? state.data : null, error: mine ? state.error : null, loading: !mine, reload: () => refresh(false) };
+  return { data: mine ? state.data : null, error: mine ? state.error : null, loading: !mine, reload };
 }
