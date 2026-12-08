@@ -18,7 +18,8 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 export default function CoverDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
-  if (user && user.role !== "admin" && id) return <CoverOpening id={id} />;
+  if (!user || !id) return null; // a cold link waits for the account: nothing is read or redirected before it
+  if (user.role !== "admin") return <CoverOpening id={id} />;
   return <AdminRedirect id={id} />;
 }
 

@@ -300,6 +300,8 @@ async def _seed_and_migrate():
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     from core import photo_store
     await photo_store.load_cutover()  # #552: writes go off-record only once the cutover is recorded
+    from services import cartrust_files
+    await cartrust_files.load_cutover()  # #588: and supplier PDFs, once it is recorded by a build whose sweep knows them
     _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
     _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on

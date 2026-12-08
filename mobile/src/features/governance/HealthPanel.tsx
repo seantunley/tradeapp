@@ -10,7 +10,8 @@
  */
 import React, { useCallback, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { RefreshCw, ShieldCheck } from "lucide-react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
 import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { toast } from "@/src/components/feedback/toast";

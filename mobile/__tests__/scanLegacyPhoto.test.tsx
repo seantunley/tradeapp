@@ -32,7 +32,7 @@ const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>
 jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: (o?: any) => mockPicker.launchImageLibraryAsync(o), launchCameraAsync: (o?: any) => mockPicker.launchCameraAsync(o),
   requestMediaLibraryPermissionsAsync: () => mockPicker.requestMediaLibraryPermissionsAsync(),
-  requestCameraPermissionsAsync: () => mockPicker.requestCameraPermissionsAsync(), MediaTypeOptions: { Images: "Images" } }));
+  requestCameraPermissionsAsync: () => mockPicker.requestCameraPermissionsAsync(), MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View };

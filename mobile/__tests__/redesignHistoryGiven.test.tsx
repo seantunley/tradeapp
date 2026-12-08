@@ -36,7 +36,7 @@ beforeEach(() => {
   mockPush.mockClear();
   mockApiFetch.mockReset();
   mockApiFetch.mockImplementation(async (path: string) => {
-    if (path === "/api/history") return { submissions: [] };
+    if (path.startsWith("/api/history")) return { submissions: [] }; // this month on (#556)
     if (path.endsWith("page=0&limit=50")) return { submissions: [cover("a", 0), cover("b", 400, "expired")], has_more: true };
     if (path.endsWith("page=1&limit=50")) return { submissions: [cover("c", 500, "accepted")], has_more: false };
     throw new Error(`unexpected ${path}`);

@@ -176,7 +176,11 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   const [bar, setBar] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  const isCurrent = () => alive.current;
+  // The report on show: each open and close of its sheet is a new showing, so a PDF still on its way when the sheet
+  // closes (or opens another report, or the same one again) is dropped, never shown into a later showing.
+  const showing = useRef(0);
+  const show = (r: any) => { showing.current += 1; setViewing(r); };
+  const pdfFor = () => { const at = showing.current; return () => alive.current && showing.current === at; };
   // An owner who followed a cover link to their own car (an old ?cover=1 link, a shared link): the cover endpoint
   // refuses it without any owner-side read, and the car opens as theirs (VehicleRedesign).
   const ownStock = d.errorStatus === 403 && d.error === OWN_STOCK;
@@ -212,8 +216,8 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} />;
   const sheets = (
     <>
-      <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); setViewing(r); }} />
-      <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => setViewing(null)} onOpenPdf={(type) => openReport(sub, type, isCurrent)} />
+      <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); show(r); }} />
+      <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
     </>
   );
 

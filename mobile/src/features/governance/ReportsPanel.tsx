@@ -1,7 +1,9 @@
 /** Reports (#292): a period's audit trail and system log as tables, each downloadable as CSV. Running one is recorded. */
 import React, { useEffect, useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { Download, FileBarChart, Play } from "lucide-react-native";
+import Download from "lucide-react-native/icons/download";
+import FileBarChart from "lucide-react-native/icons/file-bar-chart";
+import Play from "lucide-react-native/icons/play";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";

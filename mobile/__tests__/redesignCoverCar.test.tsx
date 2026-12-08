@@ -198,6 +198,28 @@ describe("the covering dealer's car page (#621)", () => {
     expect(mockToast.error).not.toHaveBeenCalled();
   });
 
+  it("a PDF still on its way when its sheet closes, or the same report opens again, is dropped", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("open-reports"));
+    await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
+    await fireEvent.press(screen.getByTestId("open-report-pdf"));
+    const opts = mockPdf[0].args[3] as { isCurrent: () => boolean };
+    expect(opts.isCurrent()).toBe(true);
+    await fireEvent.press(screen.getByText("Close"));
+    expect(opts.isCurrent()).toBe(false);
+    await fireEvent.press(screen.getByTestId("open-reports"));
+    await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
+    expect(opts.isCurrent()).toBe(false); // the same report again is a new showing
+  });
+
+  it("/cover/{id} waits for the account before deciding anything (a cold link)", async () => {
+    mockUser = null as any;
+    mockParams = { id: "c1" };
+    await render(<Route />);
+    expect(mockPending).toEqual([]);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
   it("an owner's cover link to their own car opens it as theirs, without any owner-side read here", async () => {
     mockParams = { id: "c1" };
     await render(<Route />);
@@ -243,7 +265,8 @@ describe("routes: dealers never get the classic car page (#621)", () => {
     expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/vehicle/[id]", params: { id: "c1", cover: "1" } });
   });
 
-  it("/vehicle/{id}?cover=1 sends a dealer to the Car Feed page before loading anything", async () => {
+  it("/vehicle/{id}?cover=1 sends a cover agent to the Car Feed page before loading anything", async () => {
+    mockUser = { id: "u1", role: "dealer", dealership_id: "DA", is_cover_agent: true };
     mockParams = { id: "c1", cover: "1" };
     const Screen = vehicleRoute();
     await render(<Screen />);

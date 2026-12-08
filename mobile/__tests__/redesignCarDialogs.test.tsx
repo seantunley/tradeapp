@@ -3,20 +3,27 @@
  * dealer can't open (expired, or a failed load) is a Car Feed page that keeps the snapshot download. Admins keep the
  * classic cards.
  */
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
 
 let mockVm: Record<string, any> = {};
 let mockUser: Record<string, unknown> = { id: "u1", role: "dealer" };
+let mockParams: Record<string, string> = { id: "s1" };
+let mockAuthLoading = false;
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
 
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn(() => new Promise(() => {})), TOKEN_KEY: "t", withSession: jest.fn(async () => ({})) }));
 const mockGuardedPdf = jest.fn((..._a: unknown[]) => Promise.resolve("done"));
 jest.mock("@/src/utils/guardedPdf", () => ({ openGuardedPdf: (...a: unknown[]) => mockGuardedPdf(...a) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockAuthLoading ? null : mockUser, loading: mockAuthLoading }) }));
+jest.mock("@/src/redesign/useScopeKey", () => ({ useScopeKey: () => `${(mockUser as any).id}|` }));
 jest.mock("@/src/features/vehicle/useVehicleDetail", () => ({ useVehicleDetail: () => mockVm, deriveVehicleDetailView: () => ({}) }));
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({ id: "s1" }), Redirect: () => null, usePathname: () => "/", Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, Redirect: ({ href }: { href: string }) => {
+  const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  const R = jest.requireActual<typeof import("react")>("react");
+  return R.createElement(Text, { testID: "redirect" }, href);
+}, usePathname: () => "/", Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 jest.mock("@/src/redesign/Sheet", () => {
   const { View, Text } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
@@ -76,6 +83,36 @@ describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
   });
 });
 
+describe("cover links and cold links (#626 review)", () => {
+  const base = { loading: false, sub: null, styles: {}, colors: {}, router: mockRouter, id: "s1", setLoading: jest.fn(), loadSub: jest.fn(), _winWidth: 1440 };
+  afterEach(() => { mockParams = { id: "s1" }; mockUser = { id: "u1", role: "dealer" }; mockAuthLoading = false; });
+
+  it("a cover agent on ?cover=1 goes to the cover page before anything is read", async () => {
+    mockUser = { id: "u1", role: "dealer", is_cover_agent: true };
+    mockParams = { id: "s1", cover: "1" };
+    mockVm = { ...base, expired: true, loadError: null, isAdmin: false };
+    await render(<VehicleRoute />);
+    expect(screen.getByTestId("redirect").props.children).toBe("/cover/s1");
+  });
+
+  it("an owner who isn't a cover agent on ?cover=1 stays here, on their own car", async () => {
+    mockUser = { id: "u1", role: "dealer", is_cover_agent: false };
+    mockParams = { id: "s1", cover: "1" };
+    mockVm = { ...base, expired: true, loadError: null, isAdmin: false };
+    await render(<VehicleRoute />);
+    expect(screen.queryByTestId("redirect")).toBeNull();
+    expect(screen.getByTestId("submission-expired-state")).toBeTruthy(); // the owner-side page, not a cover page
+  });
+
+  it("a cold link waits for the account: nothing renders, reads or redirects", async () => {
+    mockAuthLoading = true;
+    mockParams = { id: "s1", cover: "1" };
+    await render(<VehicleRoute />);
+    expect(screen.queryByTestId("redirect")).toBeNull();
+    expect(screen.queryByTestId("submission-expired-state")).toBeNull();
+  });
+});
+
 describe("a car a dealer can't open (#621)", () => {
   const base = { loading: false, sub: null, styles: {}, colors: {}, router: mockRouter, id: "s1", setLoading: jest.fn(), loadSub: jest.fn(), _winWidth: 1440 };
 
@@ -90,6 +127,21 @@ describe("a car a dealer can't open (#621)", () => {
     const [path, name, mode, opts] = mockGuardedPdf.mock.calls[0] as [string, string, string, { isCurrent: () => boolean }];
     expect([path, name, mode]).toEqual(["/api/submissions/s1/valuation.pdf", "TradeAPP_Trust_Report_s1_expired.pdf", "download"]);
     expect(opts.isCurrent()).toBe(true); // while the page is open; false once it closes
+  });
+
+  it("a snapshot pressed on car A never lands once the page moved to B, nor on A opened again", async () => {
+    mockVm = { ...base, expired: true, loadError: null, isAdmin: false };
+    mockGuardedPdf.mockClear();
+    mockParams = { id: "s1" };
+    const view = await render(<VehicleRoute />);
+    await fireEvent.press(screen.getByTestId("expired-download-pdf"));
+    const opts = mockGuardedPdf.mock.calls[0][3] as { isCurrent: () => boolean };
+    mockParams = { id: "s2" };
+    await view.rerender(<VehicleRoute />);
+    expect(opts.isCurrent()).toBe(false);
+    mockParams = { id: "s1" };
+    await view.rerender(<VehicleRoute />);
+    expect(opts.isCurrent()).toBe(false); // A again is a new screen: the first press stays dropped
   });
 
   it("a failed load: why, with Retry", async () => {
