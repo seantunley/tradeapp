@@ -135,18 +135,107 @@ async def outside_transaction(coro_fn):
         docstore._TX_CONN.reset(token)
 
 
-async def waiting_for_reload_lock(db) -> None:
-    """Return once a transaction is queued on the catalogue reload lock (seen in pg_locks), so a test can order
-    the verifier and a reload exactly."""
+async def advisory_locks(db, key: str, granted: bool) -> int:
+    """How many backends hold (granted=True) or wait for (False) the advisory lock `key`, from pg_locks."""
     pool = await db.client._pool.get()
+    async with pool.acquire() as c:
+        return await c.fetchval("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted = $2 AND "
+                                "((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint", key, granted)
+
+
+async def waiting_for_reload_lock(db, key: str = "vehicle-specs-reload") -> None:
+    """Return once a transaction is queued on the lock (seen in pg_locks), so a test can order two of them exactly."""
     for _ in range(500):
-        async with pool.acquire() as c:
-            if await c.fetchval("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND "
-                                "((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint",
-                                "vehicle-specs-reload"):
-                return
+        if await advisory_locks(db, key, granted=False):
+            return
         await asyncio.sleep(0.01)
-    raise AssertionError("nothing queued on the reload lock")
+    raise AssertionError(f"nothing queued on {key!r}")
+
+
+def test_locked_transaction_waits_and_then_sees_the_holder(monkeypatch):
+    """#543 review (pooler safety): transaction(lock=...) uses a transaction-scoped lock taken by its first
+    statement. Under contention it waits for the holder and its snapshot then includes the holder's commit; once
+    both end, no lock is left anywhere (nothing outlives a transaction, as a transaction-mode pooler needs)."""
+    async def t(db):
+        key = "test-lock-contention"
+        await db.c.insert_one({"n": 0})
+        hold, inside = asyncio.Event(), asyncio.Event()
+
+        async def holder():
+            async with docstore.transaction(db, lock=key):
+                await db.c.insert_one({"n": 1})
+                inside.set()
+                await hold.wait()
+
+        async def reader():
+            async with docstore.transaction(db, isolation="repeatable_read", lock=key):
+                return await db.c.count_documents({})
+        h = asyncio.create_task(holder())
+        await inside.wait()
+        assert await advisory_locks(db, key, granted=True) == 1
+        r = asyncio.create_task(reader())
+        await waiting_for_reload_lock(db, key)
+        hold.set()
+        await h
+        assert await r == 2  # its snapshot was taken once it held the lock: the holder's row is in it
+        assert await advisory_locks(db, key, granted=True) == 0 and await advisory_locks(db, key, granted=False) == 0
+        with pytest.raises(RuntimeError):
+            async with docstore.transaction(db, lock=key):
+                raise RuntimeError("rolled back")
+        assert await advisory_locks(db, key, granted=True) == 0  # released by the rollback too
+    run(t)
+
+
+def test_cancelled_while_waiting_for_the_lock_leaves_nothing_behind(monkeypatch):
+    async def t(db):
+        key = "test-lock-cancel"
+        hold, inside = asyncio.Event(), asyncio.Event()
+
+        async def holder():
+            async with docstore.transaction(db, lock=key):
+                inside.set()
+                await hold.wait()
+
+        async def waiter():
+            async with docstore.transaction(db, lock=key):
+                return "got it"
+        h = asyncio.create_task(holder())
+        await inside.wait()
+        w = asyncio.create_task(waiter())
+        await waiting_for_reload_lock(db, key)
+        w.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await w
+        for _ in range(300):  # the cancel reaches the server: its wait is withdrawn
+            if not await advisory_locks(db, key, granted=False):
+                break
+            await asyncio.sleep(0.01)
+        assert await advisory_locks(db, key, granted=False) == 0
+        hold.set()
+        await h
+        assert await advisory_locks(db, key, granted=True) == 0
+        await asyncio.wait_for(waiter(), 5)  # the key is free at once: nothing was left holding it
+    run(t)
+
+
+def test_lock_wait_is_bounded(monkeypatch):
+    async def t(db):
+        key = "test-lock-bounded"
+        monkeypatch.setattr(docstore, "LOCK_WAIT", 0.3)
+        hold, inside = asyncio.Event(), asyncio.Event()
+
+        async def holder():
+            async with docstore.transaction(db, lock=key):
+                inside.set()
+                await hold.wait()
+        h = asyncio.create_task(holder())
+        await inside.wait()
+        with pytest.raises(TimeoutError):
+            async with docstore.transaction(db, lock=key):
+                pass
+        hold.set()
+        await h
+    run(t)
 
 
 def test_row_changed_between_validation_and_checksum_is_not_blessed(monkeypatch, tmp_path):
@@ -463,3 +552,43 @@ def test_failed_confirm_rolls_back_and_the_preview_can_be_confirmed_again(monkey
     assert unchanged and rows == 4 and staged == 1  # rolled back: old catalogue, preview kept
     assert retried.status_code == 200 and retried.json()["file_saved"] is False
     assert rows_after == 3 and events == 1
+
+
+def test_preview_expiring_while_the_confirm_waits_is_refused(monkeypatch, tmp_path):
+    """#543 review: the token's expiry is checked again where it is used, under the lock. A confirm that passed the
+    first check, then waited for the lock while its 30 minutes ran out, is refused and changes nothing."""
+    _, vehicles = uploads(monkeypatch, tmp_path)
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await vehicles._replace_kredo_specs(seeded_rows(4))
+        token = (await api.post(URL_UPLOAD, headers=admin, files=csv_file())).json()["token"]
+        hold, inside = asyncio.Event(), asyncio.Event()
+
+        async def busy():  # something else holds the catalogue lock, changing nothing
+            async with docstore.transaction(db, lock="vehicle-specs-reload"):
+                inside.set()
+                await hold.wait()
+        holder = asyncio.create_task(busy())
+        await inside.wait()
+        confirm = asyncio.create_task(api.post(URL_CONFIRM, headers=admin, json={"token": token, "acknowledged": True}))
+        await waiting_for_reload_lock(db)  # past the first check, waiting for the lock
+        await db.catalogue_previews.update_many({}, {"$set": {"expires_at": "2000-01-01T00:00:00+00:00"}})
+        hold.set()
+        await holder
+        return await confirm, await db.vehicle_specs.count_documents({})
+
+    refused, rows = run_api(monkeypatch, scenario)
+    assert refused.status_code == 410 and rows == 4
+
+
+def test_expired_previews_are_purged_on_their_own(monkeypatch):
+    async def t(db):
+        import routes.vehicles as vehicles
+        monkeypatch.setattr(vehicles, "db", db)
+        await db.catalogue_previews.insert_many([
+            {"_id": "old", "expires_at": "2000-01-01T00:00:00+00:00", "rows_gz": "x"},
+            {"_id": "live", "expires_at": "2999-01-01T00:00:00+00:00", "rows_gz": "x"}])
+        assert await vehicles.purge_expired_previews() == 1
+        assert [d["_id"] for d in await db.catalogue_previews.find({}).to_list(None)] == ["live"]
+    run(t)

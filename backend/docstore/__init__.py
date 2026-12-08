@@ -230,9 +230,10 @@ async def transaction(db: "Database", isolation: Optional[str] = None, lock: Opt
 
     isolation="repeatable_read": every read sees one snapshot, and a write to a row another transaction changed
     after it raises asyncpg's SerializationError (the caller retries). Default: READ COMMITTED.
-    lock: the lock(key) of the same name, taken BEFORE the transaction begins and held until it ends, so a
-    repeatable-read snapshot is taken only once the lock is held: it already includes every change committed under
-    that lock (taken inside, the snapshot would date from before the wait).
+    lock: lock(key) held for the whole transaction, taken by its FIRST statement, so its snapshot never predates the
+    lock: when the key is busy, that attempt is rolled back, the transaction waits (at most LOCK_WAIT seconds) for the
+    holder to finish, and starts again. Transaction-scoped only: nothing outlives the transaction, so it is safe
+    behind a transaction-mode pooler (Neon's pooled endpoint, PgBouncer).
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
@@ -257,24 +258,53 @@ async def transaction(db: "Database", isolation: Optional[str] = None, lock: Opt
     await db._ensure_schema(pool)
     committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
-        if lock is not None:  # a session lock, same key space as lock(): conflicts with it on other connections
-            await conn.execute("SELECT pg_advisory_lock(hashtext($1))", lock)
+        tx = await _start_locked(conn, isolation, lock)
+        token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
         try:
-            async with conn.transaction(isolation=isolation):
-                token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
-                try:
-                    yield
-                finally:
-                    _TX_CONN.reset(token)
-                    _AFTER_COMMIT.reset(hooks)
+            yield
+        except BaseException:
+            try:
+                await tx.rollback()
+            except Exception:  # a broken connection: the pool discards it, and the transaction with it
+                logging.getLogger(__name__).warning("Transaction rollback failed", exc_info=True)
+            raise
+        else:
+            await tx.commit()
         finally:
-            if lock is not None:
-                try:
-                    await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", lock)
-                except Exception:  # a broken connection: its session, and the lock with it, is gone already
-                    logging.getLogger(__name__).warning("Could not release lock %r", lock, exc_info=True)
+            _TX_CONN.reset(token)
+            _AFTER_COMMIT.reset(hooks)
     for fn in committed:
         after_commit(fn)
+
+
+LOCK_WAIT = 60  # seconds transaction(lock=...) waits for a busy lock before giving up with TimeoutError
+
+
+async def _start_locked(conn, isolation: Optional[str], key: Optional[str]):
+    """A started transaction on `conn`; with `key`, one whose first statement took lock(key). A try that finds the key
+    busy is rolled back (its snapshot would predate the holder's commit), then a short transaction waits for the
+    holder (bounded by lock_timeout) and releases the key again at once, and the next try starts afresh."""
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        tx = conn.transaction(isolation=isolation)
+        await tx.start()
+        try:
+            if key is None or await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", key):
+                return tx
+        except BaseException:
+            await tx.rollback()
+            raise
+        await tx.rollback()
+        left_ms = int((deadline - time.monotonic()) * 1000)
+        busy = TimeoutError(f"docstore: lock {key!r} still busy after {LOCK_WAIT} s")
+        if left_ms <= 0:
+            raise busy
+        try:
+            async with conn.transaction():
+                await conn.execute(f"SET LOCAL lock_timeout = {left_ms}")  # an int: safe to format
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", key)
+        except asyncpg.exceptions.LockNotAvailableError:
+            raise busy from None
 
 
 async def prepare(db: "Database", names) -> None:

@@ -122,11 +122,19 @@ async def _replace_kredo_specs(rows: list[dict], *, preview: bool = False, valid
         r["id"] = str(uuid.uuid4())
         r["spec_source"] = "kredo"
         r["spec_generation"] = generation
-    try:
-        return await _swap_kredo_specs(rows, generation, preview=preview, validate=validate, baseline=baseline,
-                                       before_commit=before_commit)
-    except _Preview as p:  # rolled back: nothing changed
-        return 0, len(rows), p.args[0]
+    import asyncpg
+    from pymongo.errors import DuplicateKeyError
+    for attempt in range(3):
+        try:
+            return await _swap_kredo_specs(rows, generation, preview=preview, validate=validate, baseline=baseline,
+                                           before_commit=before_commit)
+        except _Preview as p:  # rolled back: nothing changed
+            return 0, len(rows), p.args[0]
+        except (asyncpg.exceptions.SerializationError, asyncpg.exceptions.DeadlockDetectedError, DuplicateKeyError):
+            # A direct write raced this snapshot: rolled back, so run it again on a fresh one (re-checking the
+            # baseline). Inside a caller's transaction (start-up repair) the caller retries instead.
+            if attempt == 2 or docstore._TX_CONN.get() is not None:
+                raise
 
 
 async def _swap_kredo_specs(rows: list[dict], generation: str, *, preview: bool, validate: bool,
@@ -540,6 +548,23 @@ async def admin_upload_flatfile(
 PREVIEW_TTL = timedelta(minutes=30)
 
 
+async def purge_expired_previews() -> int:
+    """Delete staged catalogue files whose 30 minutes are up. Returns how many."""
+    return (await db.catalogue_previews.delete_many({"expires_at": {"$lt": now_utc()}})).deleted_count
+
+
+async def preview_purge_loop() -> None:
+    """Hourly, started at server start (server.py): an abandoned preview's staged file doesn't wait for the next
+    upload to be deleted."""
+    from core import economy
+    while True:
+        try:
+            await purge_expired_previews()
+        except Exception:  # noqa: BLE001 - keep the job alive; the next pass retries
+            logger.exception("Catalogue preview clean-up failed")
+        await asyncio.sleep(economy.interval(3600))
+
+
 def _preview_key(token: str) -> str:
     """Staged previews are stored under the token's hash: reading the database never yields a usable token."""
     return hashlib.sha256(token.encode()).hexdigest()
@@ -597,7 +622,9 @@ async def admin_confirm_flatfile(body: FlatfileConfirm, current: dict = Depends(
     async def finish(report: dict) -> None:  # inside the swap's transaction
         if report["warnings"] and not body.acknowledged:
             raise _NeedsAcknowledging()
-        if (await db.catalogue_previews.delete_one({"_id": key})).deleted_count != 1:  # one use, even if sent twice
+        # Used up here, under the lock: once, by its admin, and only while it is still in date.
+        if (await db.catalogue_previews.delete_one(
+                {"_id": key, "admin_id": current.get("id"), "expires_at": {"$gt": now_utc()}})).deleted_count != 1:
             raise _PreviewGone()
         await governance.record(  # inside the transaction: if it can't be written, the swap rolls back too
             "vehicle_specs.upload_confirmed",

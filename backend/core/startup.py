@@ -102,14 +102,16 @@ async def verify_catalogue() -> None:
 
     One REPEATABLE READ transaction under the reload lock (#543 review): the marker, the rows, their digest and the
     checksum recorded all come from one snapshot, so a recorded checksum describes exactly the rows validated, and a
-    row changed meanwhile is caught by the next start. A reload waits for the check; one that committed after the
-    snapshot cannot exist (the lock is taken before the snapshot); a direct write that races the check makes its
-    writes fail to serialize (compare-and-set), and the check runs again."""
+    row changed meanwhile is caught by the next start. A reload waits for the check, and the check waits for a reload
+    and then starts afresh (docstore.transaction(lock=...)). Should anything still commit after the snapshot (a
+    reload in the instant between the snapshot and the lock, or a direct write), the check's writes fail to serialize
+    (compare-and-set) and it runs again; a check that writes nothing has only read one consistent, trusted state."""
     import asyncpg
     from pymongo.errors import DuplicateKeyError
     for attempt in range(3):
         try:
-            # The lock is taken before the snapshot, so a reload that held it has committed and is seen.
+            # Transaction-scoped lock, its first statement: a busy lock is waited for and the transaction started
+            # afresh, so the snapshot includes a reload that held it (safe behind a transaction-mode pooler).
             async with docstore.transaction(db, isolation="repeatable_read", lock=CATALOGUE_LOCK):
                 return await _verify_catalogue_snapshot()
         except (asyncpg.exceptions.SerializationError, asyncpg.exceptions.DeadlockDetectedError, DuplicateKeyError):
