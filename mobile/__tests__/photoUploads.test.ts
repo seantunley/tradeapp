@@ -25,7 +25,9 @@ beforeEach(() => {
   up._resetUploads();
   (global as any).fetch = async (u: string) => ({ blob: async () => ({ type: "image/jpeg", from: u }) });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe("background photo uploads", () => {
   it("sends the bytes, three at a time, and Submit names the uploaded ones by reference", async () => {
@@ -81,5 +83,37 @@ describe("background photo uploads", () => {
     await jest.advanceTimersByTimeAsync(5000);
     expect(mockCalls).toHaveLength(1);
     expect(up.uploadStatus(photo(9))).toBeUndefined(); // nothing of it in the new session
+  });
+});
+
+describe("a submit stays in its session (#570 review)", () => {
+  it("a switch while waiting for uploads sends nothing at all", async () => {
+    up.uploadInBackground(photo(20));
+    await flush();
+    const send = jest.fn(async (_p: Record<string, string>) => "sent");
+    const generation = authGeneration();
+    const submitting = up.sendWithUploads({ front: photo(20) }, generation, send, 1000);
+    bumpAuthGeneration(); // switched account or dealership while the photo was still uploading
+    mockCalls[0].resolve({ ref: "upload:x" });
+    await expect(submitting).rejects.toMatchObject({ cancelled: true });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("the fallback with the photos themselves is sent only in the same session", async () => {
+    const generation = authGeneration();
+    const gone = Object.assign(new Error("A photo didn't finish uploading. Please add it again."), { status: 400 });
+    const calls: Record<string, string>[] = [];
+    const sendThenSwitch = async (p: Record<string, string>) => { calls.push(p); bumpAuthGeneration(); throw gone; };
+    await expect(up.sendWithUploads({ front: photo(21) }, generation, sendThenSwitch, 0)).rejects.toMatchObject({ cancelled: true });
+    expect(calls).toHaveLength(1); // no second post under the new session
+    const again: Record<string, string>[] = [];
+    const g2 = authGeneration();
+    const result = await up.sendWithUploads({ front: photo(22) }, g2, async (p: Record<string, string>) => {
+      again.push(p);
+      if (again.length === 1) throw gone;
+      return "ok";
+    }, 0);
+    expect(result).toBe("ok");
+    expect(again).toEqual([{ front: photo(22) }, { front: photo(22) }]);
   });
 });

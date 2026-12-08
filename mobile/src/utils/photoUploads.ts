@@ -72,14 +72,32 @@ export function uploadStatus(dataUrl: string): State["status"] | undefined {
   return photos.get(keyOf(dataUrl))?.status;
 }
 
-/** The photos to submit: each one uploaded in this session by its reference, every other as it is. Waits up to
- *  `waitMs` for photos still uploading (a short wait beats sending megabytes again). */
-export async function withUploadRefs(slots: Record<string, string>, waitMs = 0): Promise<Record<string, string>> {
-  const generation = authGeneration();
+/** Thrown when the session changed since a submit began: nothing more is sent (quiet, like apiFetch's SessionChanged). */
+const sessionChanged = () => Object.assign(new Error("The session changed, so this wasn't sent."), { cancelled: true, status: 0 });
+
+/** The photos to submit under session `generation`: each one uploaded in it by its reference, every other as it is.
+ *  Waits up to `waitMs` for photos still uploading (a short wait beats sending megabytes again). Throws (cancelled)
+ *  if the session changed meanwhile: a submit never goes on under another account or dealership (#570 review). */
+export async function withUploadRefs(slots: Record<string, string>, waitMs = 0, generation = authGeneration()): Promise<Record<string, string>> {
   const pending = Object.values(slots).map((v) => photos.get(keyOf(v, generation))?.done).filter(Boolean) as Promise<string | null>[];
   if (waitMs > 0 && pending.length) await Promise.race([Promise.all(pending), new Promise((r) => setTimeout(r, waitMs))]);
-  if (authGeneration() !== generation) return { ...slots }; // the session changed while waiting: nothing of the old one
+  if (authGeneration() !== generation) throw sessionChanged();
   return Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, photos.get(keyOf(v, generation))?.ref ?? v]));
+}
+
+/** Send a submission whose photos may have been uploaded already (#565), all within session `generation`, begun when
+ *  the dealer tapped Submit (#570 review). `send(photos)` posts it with that same generation (apiFetch refuses it under
+ *  another). An upload the server no longer has gets the photos themselves, once, if the session is still the same. */
+export async function sendWithUploads<T>(slots: Record<string, string>, generation: number,
+  send: (photos: Record<string, string>) => Promise<T>, waitMs = 4000): Promise<T> {
+  const refs = await withUploadRefs(slots, waitMs, generation);
+  try {
+    return await send(refs);
+  } catch (e: any) {
+    if (!(e?.status === 400 && /finish uploading/.test(e?.message || ""))) throw e;
+    if (authGeneration() !== generation) throw sessionChanged();
+    return send(slots);
+  }
 }
 
 /** For tests. */
