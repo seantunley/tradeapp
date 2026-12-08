@@ -1,0 +1,142 @@
+/**
+ * Review on #506: the outcome dialog, its draft and a save in flight survive a resize that swaps the desktop and phone
+ * layouts (the dialog state lives in useVehicleScreen, above the switch). Also rechecks #465 in both layouts: a done
+ * deal locks a recorded buy-in, a closed deal offers no Sell to or Decline, a dealer who can't edit sees no outcome
+ * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
+ */
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+
+let mockDesk = true;
+type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
+let mockPending: Pending[] = [];
+
+jest.mock("@/src/api", () => ({
+  apiFetch: (path: string, init?: { method?: string; body?: string }) => new Promise((resolve) => { mockPending.push({ path, init, resolve }); }),
+}));
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
+// The shared dialog (its focus and animation have their own tests): shown while open, so closing is visible at once.
+jest.mock("@/src/redesign/Sheet", () => {
+  const { View, Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  const React = jest.requireActual<typeof import("react")>("react");
+  return { Sheet: ({ open, title, children, actions, testID }: any) => (open ? React.createElement(View, { testID }, React.createElement(Text, null, title), children, actions) : null) };
+});
+jest.mock("@/src/components/feedback/dialog", () => ({ dialog: { confirm: jest.fn(async () => true) } }));
+jest.mock("@/src/components/vehicle/VinLinkedReportsCard", () => ({ availableReportTypes: () => [] }));
+jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/redesign/vehicle/Overlays", () => ({ Overlays: () => null }));
+jest.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+jest.mock("react-native-safe-area-context", () => {
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
+});
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }) }));
+jest.mock("@/src/redesign/Page", () => {
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  const React = jest.requireActual<typeof import("react")>("react");
+  const pass = ({ children }: { children?: React.ReactNode }) => React.createElement(View, null, children);
+  return { Page: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null, PhoneHead: () => null };
+});
+
+const { VehicleRedesign } = require("@/src/redesign/vehicle/VehicleRedesign");
+
+const FUTURE = "2099-01-01T00:00:00Z", PAST = "2020-01-01T00:00:00Z";
+const covers = [
+  { id: "a", price_zar: 310000, status: "active", agent_name: "Sipho", updated_at: "2026-12-01T10:00:00Z" },
+  { id: "b", price_zar: 305000, status: "active", agent_name: "Annelie", updated_at: "2026-12-01T11:00:00Z" },
+];
+function view(over: { deal?: object; feed_until?: string; canEdit?: boolean; covers?: object[] } = {}) {
+  let sub: any = { id: "s1", status: "priced", price: 300000, make_name: "VW", model_name: "Polo", deal: over.deal ?? { done: null },
+    tu_values_trade: 300000, tu_values_retail: 340000, feed_until: over.feed_until ?? FUTURE };
+  return {
+    sub, coverOffers: over.covers ?? covers, setSub: (f: (p: any) => any) => { sub = f(sub); }, loadCoverOffers: jest.fn(),
+    canEditDealerOffer: over.canEdit ?? true, orderedReportTypes: new Set(), REPORT_CATALOG: {}, carouselPhotos: [],
+    setLiveListingsBrand: jest.fn(), setLiveListingsOpen: jest.fn(), setCarouselIdx: jest.fn(), handleDownloadPdf: jest.fn(),
+  };
+}
+const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
+
+beforeEach(() => { mockDesk = true; mockPending = []; });
+
+describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
+  it("Sell to, a changed price, then a resize both ways: the dialog, buyer and price are kept", async () => {
+    const v = view();
+    const r = await render(<VehicleRedesign view={v} />);
+    await fireEvent.press(screen.getByTestId("sell-to-b"));
+    await fireEvent.changeText(screen.getByTestId("agreed-price"), "299 000");
+    mockDesk = false;
+    await r.rerender(<VehicleRedesign view={v} />);
+    expect(screen.getByTestId("agreed-price").props.value).toBe("299 000");
+    expect(screen.getByTestId("buyer-b").props.accessibilityState.checked).toBe(true);
+    expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
+    mockDesk = true;
+    await r.rerender(<VehicleRedesign view={v} />);
+    expect(screen.getByTestId("agreed-price").props.value).toBe("299 000");
+  });
+
+  it("No deal with a reason chosen survives a resize", async () => {
+    const v = view();
+    const r = await render(<VehicleRedesign view={v} />);
+    await fireEvent.press(screen.getByTestId("no-deal"));
+    await fireEvent.press(screen.getByTestId("reason-Covers too low"));
+    mockDesk = false;
+    await r.rerender(<VehicleRedesign view={v} />);
+    expect(screen.getByTestId("reason-Covers too low").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId("save-nodeal")).toBeTruthy();
+  });
+
+  it("a save in flight during a resize is sent once and closes the dialog when it answers", async () => {
+    const v = view();
+    const r = await render(<VehicleRedesign view={v} />);
+    await fireEvent.press(screen.getByTestId("sell-to-a"));
+    await fireEvent.press(screen.getByTestId("save-outcome")); // the PATCH is answered below
+    await act(async () => {});
+    expect(patches().length).toBe(1);
+    mockDesk = false;
+    await r.rerender(<VehicleRedesign view={v} />);
+    await fireEvent.press(screen.getByTestId("save-outcome")); // a second press after the resize sends nothing
+    await act(async () => {});
+    expect(patches().length).toBe(1);
+    const body = JSON.parse(patches()[0].init!.body!);
+    expect(body).toMatchObject({ done: true, sold: true, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } });
+    await act(async () => { patches()[0].resolve({ deal: { done: true, buyer: { kind: "cover", cover_id: "a" } } }); });
+    expect(screen.queryByTestId("sale-sheet")).toBeNull(); // closed, in the layout it was swapped to
+    expect(patches().length).toBe(1);
+  });
+});
+
+describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layout", (_name, desk) => {
+  beforeEach(() => { mockDesk = desk as boolean; });
+
+  it("a done deal: a recorded buy-in is locked, and no cover can be sold to or declined", async () => {
+    await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 280000, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } } })} />);
+    expect(screen.getByTestId("buy-in-locked")).toBeTruthy();
+    expect(screen.getByText("Locked: the deal is done")).toBeTruthy();
+    expect(screen.queryByTestId("buy-in")).toBeNull();
+    expect(screen.queryByTestId("sell-to-b")).toBeNull();
+    expect(screen.queryByTestId("decline-cover-b")).toBeNull();
+    expect(screen.getByTestId("cover-result-a").props.children).toBe("Bought for R 310 000");
+  });
+
+  it("a done deal with no buy-in yet: it can still be added", async () => {
+    await render(<VehicleRedesign view={view({ deal: { done: true, buyer: { kind: "stock", cover_id: null } } })} />);
+    expect(screen.queryByTestId("buy-in-locked")).toBeNull();
+    expect(screen.getByTestId("buy-in")).toBeTruthy();
+  });
+
+  it("off the live feed the open covers can still be sold to (covers never expire)", async () => {
+    await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
+    expect(screen.getByTestId("sell-to-a")).toBeTruthy();
+    expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
+  });
+
+  it("a dealer who can't record outcomes sees no outcome actions and can't change the buy-in", async () => {
+    await render(<VehicleRedesign view={view({ canEdit: false })} />);
+    expect(screen.queryByTestId("sell-to-a")).toBeNull();
+    expect(screen.queryByTestId("decline-cover-a")).toBeNull();
+    expect(screen.queryByTestId("record-sale")).toBeNull();
+    expect(screen.getByTestId("buy-in").props.editable).toBe(false);
+  });
+});

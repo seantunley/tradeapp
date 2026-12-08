@@ -116,8 +116,9 @@ def test_search_caches_and_degrades(monkeypatch):
     first = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", y2019, "1.8 Prestige CVT"))
     again = asyncio.run(ll.search("carscoza", "toyota", "corolla", y2019, "1.6 Esteem"))
     assert len(calls) == 1                              # second search served from the cache
-    assert first["summary"]["count"] == 1 and first["derivative_summary"]["count"] == 1
-    assert again["derivative_summary"]["count"] == 0    # matched against the new derivative
+    assert first["summary"]["count"] == 1 and first["wider_summary"]["count"] == 1  # same trim, details unstated
+    assert first["derivative_summary"]["count"] == 0    # exact needs fuel, gearbox, generation, drive, body stated
+    assert again["wider_summary"]["count"] == 0         # matched against the new derivative
     down = asyncio.run(ll.search("autotrader", "Toyota", "Corolla", y2019))
     assert down["status"] == "unavailable"
     assert down["search_url"] == ("https://www.autotrader.co.za/cars-for-sale/toyota/corolla"

@@ -1,22 +1,25 @@
 /**
- * Sign in (10, prototype #1a desktop / #1c phone): email and password, a passkey, Forgot password and Request dealer
- * access. The second step (authenticator code, required in production) is today's SecondStepForm.
+ * Sign in (app.js vSignin, `.si`): the photo with the logo and "Get cover. Give cover." beside the form on the desktop
+ * (above it on the phone). Email and password, a passkey, Forgot password, Request dealer access, Need help and Why
+ * TradeAPP. The second step (authenticator or recovery code, required in production) is SecondStepRedesign.
  */
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
-import SecondStepForm from "@/src/features/auth/SecondStepForm";
 import { signInError } from "@/src/features/auth/signInError";
-import { useThemeColors } from "@/src/theme/ThemeContext";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
-import { body, heading } from "../fonts";
-import { NavIcon } from "../NavIcon";
-import { COLUMN, useTokens } from "../tokens";
-import { Btn, Field, Label, PasswordField } from "../ui";
-import { BrandMark, FontGate, Labelled, TextLink, useWide } from "./parts";
+import { TYPE } from "../fonts";
+import { Logo } from "../TopBar";
+import { C } from "../tokens";
+import { Btn, Field, PasswordField } from "../ui";
+import { FontGate, Labelled, TextLink, useWide } from "./parts";
+import { SecondStepRedesign } from "./SecondStepRedesign";
+
+/** The app's own dealership photo: the prototype's stock photos don't ship (its ASSETS.md). */
+export const SIGN_IN_PHOTO = require("@/assets/brands/hero_lifestyle.jpg");
 
 function useSignIn() {
   const { login, passkeyLogin, notice } = useAuth();
@@ -59,9 +62,8 @@ function useSignIn() {
   });
   // A stale error goes as soon as the dealer retypes (#401).
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
-  const passwordInput = useRef<TextInput>(null);
-  return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), passwordInput, busy, error: error || notice, second,
-    setSecond, signIn, passkey, home, router };
+  return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error: error || notice, second, setSecond,
+    signIn, passkey, home, router };
 }
 
 /** On the web, a real form so password managers pair the email and password (#393); `display: contents` keeps the
@@ -71,96 +73,75 @@ function FormTag({ children }: { children: React.ReactNode }) {
   return <form onSubmit={(e) => e.preventDefault()} style={{ display: "contents" }}>{children}</form>;
 }
 
-function Form({ phone }: { phone: boolean }) {
-  const t = useTokens();
-  const colors = useThemeColors();
-  const x = useSignIn();
-  const tall = phone ? 48 : 44;
+/** `.si-form`: 14 apart, every row at most 400 wide on the desktop. Its state is the screen's (useSignIn in SignIn). */
+function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
+  // Here, not in useSignIn: a ref inside the state object reads as a ref read wherever that object is used in render.
+  const passwordInput = useRef<TextInput>(null);
   if (x.second) {
-    return <SecondStepForm step={x.second} colors={colors} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
+    return <SecondStepRedesign step={x.second} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
   }
   return (
     <FormTag>
       <Labelled label="Email">
         <Field value={x.email} onChangeText={x.setEmail} placeholder="you@dealer.co.za" autoCapitalize="none" keyboardType="email-address"
-          autoComplete="username" returnKeyType="next" onSubmitEditing={() => x.passwordInput.current?.focus()}
-          style={[s.input, { minHeight: tall }]} testID="login-email-input" />
+          autoComplete="username" returnKeyType="next" onSubmitEditing={() => passwordInput.current?.focus()} testID="login-email-input" />
       </Labelled>
       <Labelled label="Password">
-        <PasswordField ref={x.passwordInput} value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn}
-          autoComplete="current-password" returnKeyType="go" style={[s.input, { minHeight: tall }]} testID="login-password-input" />
+        <PasswordField ref={passwordInput} value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn}
+          autoComplete="current-password" returnKeyType="go" testID="login-password-input" />
       </Labelled>
-      {x.error ? (
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[body(400), { fontSize: 13, color: t.danger }]}
-          testID="login-error">{x.error}</Text>
-      ) : null}
-      <Btn kind="primary" size={17} onPress={x.signIn} disabled={x.busy} style={{ minHeight: phone ? 52 : 48 }} testID="login-submit-button"
-        label={x.busy ? (
-          <><ActivityIndicator size="small" color={t.onAccent} /><Text style={[heading(600), { fontSize: 17, lineHeight: 20.4, color: t.onAccent }]}>Signing in…</Text></>
-        ) : "Sign in"} />
+      {x.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="login-error">{x.error}</Text> : null}
+      <Btn kind="primary" block label={x.busy ? "Signing in…" : "Sign in"} onPress={x.signIn} disabled={x.busy} testID="login-submit-button" />
       {passkeysAvailable() ? (
-        <Btn size={16} onPress={x.passkey} disabled={x.busy} style={{ minHeight: phone ? 52 : 48, gap: 8 }} testID="login-passkey-button"
-          label={phone ? "Use Face ID / passkey" : (
-            <><NavIcon name="key" size={18} color={t.text} /><Text style={[heading(600), { fontSize: 16, color: t.text }]}>Sign in with a passkey</Text></>
-          )} />
+        <Btn block icon="key" label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} testID="login-passkey-button" />
       ) : null}
-      <View style={[s.links, phone && { marginTop: 4 }]}>
-        {phone ? (
-          <TextLink plain label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
-        ) : (
-          <TextLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
-        )}
-        <TextLink accent label={phone ? "Request access" : "Request dealer access"} onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
+      <View style={s.links}>
+        <TextLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
+        <TextLink label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
+      </View>
+      <View style={s.links}>
+        <TextLink label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
+        <TextLink label="Why TradeAPP" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
       </View>
     </FormTag>
   );
 }
 
-/** Below the form and the code step alike: the Support page's WhatsApp, phone and email (#391). */
-function NeedHelp() {
-  const router = useRouter();
+/** `.si-photo`: the photo under its scrim, the logo and the headline at its foot. */
+function Photo({ desk }: { desk: boolean }) {
+  const { height } = useWindowDimensions();
   return (
-    <View style={{ alignSelf: "flex-start" }}>
-      <TextLink size={13} label="Need help?" onPress={() => router.push("/support" as never)} testID="login-help-link" />
+    <View style={[s.photo, desk ? { flex: 1 } : { height: Math.max(280, height * 0.42) }]}>
+      {/* Anchored right, full height: the people are on the photo's right; its left is dark showroom. */}
+      <Image source={SIGN_IN_PHOTO} style={s.img} resizeMode="cover" accessibilityIgnoresInvertColors />
+      <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
+      <View style={[s.brand, desk ? { left: 40, bottom: 40, right: 40 } : { left: 22, bottom: 18, right: 22 }]}>
+        <Logo height={26} />
+        <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : TYPE.displayMd, { color: C.white, marginTop: 10 }]}>{"Get cover.\nGive cover."}</Text>
+      </View>
     </View>
   );
 }
 
+/**
+ * One tree for every width (review of #505): the desktop and the phone differ only in styles, so crossing the
+ * breakpoint never unmounts the form or the second step. The sign-in state and its in-flight lock (useSignIn) sit
+ * here, above the layout, and the second step's own state (set-up, recovery codes) stays mounted with it.
+ */
 function SignIn() {
-  const t = useTokens();
-  const wide = useWide();
-  if (wide) {
-    return (
-      <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.wide}>
-        <View style={{ flex: 1, minWidth: 0, gap: 18 }}>
-          <BrandMark height={44} />
-          <Label style={{ letterSpacing: 1.54 }}>Dealer portal</Label>
-          <Text style={[heading(600), { fontSize: 64, lineHeight: 64, letterSpacing: -0.96, color: t.text }]}>{"Get cover.\nGive cover."}</Text>
-          <Text style={[body(400), { fontSize: 16, lineHeight: 24.8, maxWidth: 440, color: t.muted }]}>
-            Trade values and blind cover between verified South African dealerships.
-          </Text>
-        </View>
-        <View style={[s.card, { borderColor: t.divider }]}>
-          <Text style={[heading(600), { fontSize: 32, lineHeight: 35.84, letterSpacing: -0.48, color: t.text }]}>Sign in</Text>
-          <Form phone={false} />
-          <NeedHelp />
+  const desk = useWide();
+  const x = useSignIn();
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.void }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        <View style={[s.si, desk && s.siDesk]}>
+          <Photo desk={desk} />
+          <View style={desk ? s.formDesk : s.formPhone}>
+            <View style={[s.col, desk && s.colDesk]}><Form x={x} /></View>
+          </View>
         </View>
       </ScrollView>
-    );
-  }
-  return (
-    <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={s.phone} keyboardShouldPersistTaps="handled">
-          <BrandMark height={32} />
-          <Text style={[heading(600), { fontSize: 40, lineHeight: 40, letterSpacing: -0.6, marginTop: 6, marginBottom: 10, color: t.text }]}>
-            {"Get cover.\nGive cover."}
-          </Text>
-          <Form phone />
-          <NeedHelp />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -169,10 +150,15 @@ export function SignInRedesign() {
 }
 
 const s = StyleSheet.create({
-  wide: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 64, paddingVertical: 56, paddingHorizontal: 72, minHeight: 680,
-    width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
-  card: { width: 480, padding: 32, borderWidth: 1, borderRadius: 14, gap: 14 },
-  phone: { flexGrow: 1, justifyContent: "center", gap: 14, paddingHorizontal: 20, paddingBottom: 28 },
-  input: { borderRadius: 8 },
-  links: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  si: { flexGrow: 1, backgroundColor: C.void },
+  siDesk: { flexDirection: "row" },
+  photo: { overflow: "hidden", backgroundColor: C.slate },
+  img: { position: "absolute", top: 0, bottom: 0, right: 0, height: "100%", aspectRatio: 1376 / 768 },
+  scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
+  brand: { position: "absolute", alignItems: "flex-start" },
+  formDesk: { flex: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 56 },
+  formPhone: { padding: 22 },
+  col: { width: "100%", gap: 14 },
+  colDesk: { maxWidth: 400 },
+  links: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", columnGap: 16 },
 });

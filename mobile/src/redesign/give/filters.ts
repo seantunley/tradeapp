@@ -6,7 +6,7 @@ export type GiveCar = {
   id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string;
   year_registered?: number; year_of_production?: number; mileage?: number; colour?: string; fuel_type?: string;
   transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;
-  thumbnail?: string | null; my_cover?: { price_zar: number } | null; declined_at?: string;
+  thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
   [k: string]: any;
 };
 
@@ -66,10 +66,13 @@ export const filtersOn = (f: Filters) =>
   (f.trans ? 1 : 0) + (f.fuel ? 1 : 0) + f.make.length + (f.body ? 1 : 0) + (f.prov ? 1 : 0) + (f.cond ? 1 : 0)
   + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0);
 
+/** A car whose owner declined this dealer's cover: back in Waiting to give another price, listed first (#460). */
+const redo = (c: GiveCar) => (c.my_cover?.status === "declined" ? 1 : 0);
+
 export function browse(cars: GiveCar[], f: Filters, sort: "new" | "km", lastVisit: string | null | undefined) {
-  const res = cars.filter((c) => matches(c, f, lastVisit)).sort(sort === "km"
-    ? (a, b) => (a.mileage ?? 0) - (b.mileage ?? 0)
-    : (a, b) => Date.parse(b.created_at || "") - Date.parse(a.created_at || ""));
+  const res = cars.filter((c) => matches(c, f, lastVisit)).sort((a, b) => redo(b) - redo(a) || (sort === "km"
+    ? (a.mileage ?? 0) - (b.mileage ?? 0)
+    : Date.parse(b.created_at || "") - Date.parse(a.created_at || "")));
   return { res, fresh: res.filter((c) => isNew(c, lastVisit)), older: res.filter((c) => !isNew(c, lastVisit)) };
 }
 

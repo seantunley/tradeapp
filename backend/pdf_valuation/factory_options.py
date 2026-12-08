@@ -1,248 +1,228 @@
-"""Factory-fitted options: BMW (Bimmervin), Mercedes (mbtools) and multi-make (Outvin)."""
+"""Factory-fitted options: BMW (Bimmervin), Mercedes (mbtools) and multi-make (Outvin).
+
+One layout for all three: a build specification as two label/value columns, then the fitted options grouped by
+area (Safety, Technology, Interior, Exterior, Other), two to a row and A to Z within each area, each description with
+its code small, grey and flush right at the end of its line. Options that came back with a code and no name are
+listed in one line underneath. Every value from a supplier goes through the shared cleaner."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from reportlab.lib import colors as rl_colors
+from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Table
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
-from .theme import PAPER, row_style, section_title, small, value_cell
+from services.cartrust_ownership import cell
 from .context import PdfContext
+from .theme import (
+    BLOCK_GAP, BORDER, GUTTER_MM, HALF_W_MM, LINE, TEXT_MUTED, esc, fmt_date, kv_table, section, small,
+    subhead, val_style,
+)
+
+_option = ParagraphStyle("option", parent=val_style, fontSize=8.5, leading=11)
+_code = ParagraphStyle("optionCode", parent=val_style, fontName="Courier", fontSize=7, leading=11,
+                       textColor=TEXT_MUTED, alignment=TA_RIGHT)
+_group = ParagraphStyle("optionGroup", parent=subhead, spaceBefore=0, spaceAfter=0, keepWithNext=0)
+_LABEL_MM = 24  # the spec's label column: its labels are short ("Engine", "Built")
+
+
+def _clean(value) -> str:
+    """Supplier text as the report prints it: nested values flattened key by key, then cleaned (#492 review)."""
+    return cell(value, set())
+
+
+def _readable(text: str) -> str:
+    """'HEATED SEATS - DRIVERS/PASSENGERS' -> 'Heated Seats - Drivers/Passengers'. Only text with no lower-case letter
+    is changed. A word of one or two letters stays (UK, ID); one holding '+' or a digit stays too (2XUSB+AU+SD), but
+    for a size in inches (18IN -> 18in).
+    ponytail: a word rule, not a dictionary; a three-letter abbreviation (ACC) becomes 'Acc'."""
+    if not text or re.search(r"[a-z]", text):
+        return text
+
+    def word(w: str) -> str:
+        if re.search(r"[\d+]", w):
+            return re.sub(r"(\d)IN\b", r"\1in", w)
+        return w if len(w) <= 2 else re.sub(r"[A-Z']+", lambda m: m.group(0).capitalize(), w)
+    return " ".join(word(w) for w in text.split(" "))
+
+
+def _options(spec: dict) -> list[dict]:
+    opts = spec.get("options")
+    return [o for o in opts if isinstance(o, dict)] if isinstance(opts, list) else []
+
+
+def _spec_block(rows: list) -> list:
+    """The build specification: label/value pairs split over two columns, the first column taking the extra one."""
+    rows = [(label, value) for label, value in rows if value]
+    if not rows:
+        return []
+    half = (len(rows) + 1) // 2
+    left = kv_table(rows[:half], HALF_W_MM, _LABEL_MM)
+    right = kv_table(rows[half:], HALF_W_MM, _LABEL_MM) if rows[half:] else ""
+    t = Table([[left, "", right]], colWidths=[HALF_W_MM * mm, GUTTER_MM * mm, HALF_W_MM * mm], hAlign="LEFT")
+    t.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    return [t]
+
+
+# The areas options are grouped under, in print order, and the words that put an option there: the first area
+# with a matching word wins, so "Leather Steering Wheel" is Interior before "wheel" makes it Exterior.
+# ponytail: a keyword list, not the manufacturer's own categories (the suppliers send none); an option no word
+# matches goes under "Other equipment".
+_AREAS = [
+    ("Safety and driver assistance", r"airbag|abs|brake|lane|collision|blind\s*spot|camera|park(?:ing)?\s*(?:aid|assist|"
+     r"sensor|distance)|pdc|hill|descent|stability|traction|esp|cruise|alarm|immobili[sz]er|isofix|tyre\s*pressure|"
+     r"assist(?:ance|ant)?\b|warning|emergency|night\s*vision|head-?up"),
+    ("Technology and entertainment", r"media|usb|sync|screen|nav|radio|audio|speaker|sound|hi-?fi|bluetooth|phone|"
+     r"apple|android|carplay|display|dab|wireless|charg|head\s*unit|keyless|comfort\s*access|connected|wi-?fi|tv"),
+    ("Interior", r"interior|seat|steering\s*wheel|trim|leather|upholster|carpet|mat|scuff|climate|air\s*con|a/c|"
+     r"heater|armrest|console|dashboard|headlin|cabin|sun\s*visor|cup|ambient|pedal|gear\s*(?:knob|lever)|"
+     r"insert|veneer|inlay"),
+    ("Exterior", r"wheel|rim|tyre|tire|mudflap|paint|metallic|colou?r|head\s*lamp|headlight|lamp|light|fender|"
+     r"bumper|grille|tailgate|rail|roof|mirror|glass|glazing|wiper|step|tow|bar|load\s*box|liner|canopy|"
+     r"body|door|spoiler|chrome|badge|exhaust|window|sill|bonnet|hood"),
+]
+_AREA_RE = [(name, re.compile(rf"\b(?:{words})", re.I)) for name, words in _AREAS]
+_OTHER = "Other equipment"
+
+
+def _area(description: str) -> str:
+    return next((name for name, rx in _AREA_RE if rx.search(description)), _OTHER)
+
+
+def _named(opts: list[dict]) -> list[tuple[str, str]]:
+    """(description, code) for every option that has a description of its own, once each (a record the supplier
+    sent twice is shown once, #566), A to Z."""
+    out = set()
+    for o in opts:
+        desc, code = _clean(o.get("description")), _clean(o.get("code"))
+        if desc and desc != code:
+            out.add((_readable(desc), code))
+    return sorted(out, key=lambda x: (x[0].lower(), x[1]))
+
+
+def _unnamed_codes(opts: list[dict], named: list[tuple[str, str]]) -> list[str]:
+    """Codes fitted with no description of their own, once each; a code already listed with a description is not
+    repeated here. An empty record (no code, no description) is nothing to show and is not counted."""
+    shown = {c for _, c in named}
+    return sorted({code for o in opts
+                   if (code := _clean(o.get("code"))) and _clean(o.get("description")) in ("", code)
+                   and code not in shown})
+
+
+_CODE_MM = 17      # an option code (a4dab0, S5ACA) set flush right at the end of its line
+_CODE_MAX_MM = 40  # a longer code wraps rather than squeezing its description out
+
+
+def _option_grid(label: str, named: list[tuple[str, str]]) -> list:
+    """`label`'s options two to a row, each description with its code flush right at the end of the line. The label
+    is the table's first row, repeated on each page the list runs onto (a heading kept with the whole list would
+    push it all to a new page). The code column is as wide as this list's longest code (#566), so a long code stays
+    on one line."""
+    widest = max((stringWidth(c, "Courier", _code.fontSize) for _, c in named), default=0) / mm + 1
+    code_mm = min(max(_CODE_MM, widest), _CODE_MAX_MM)
+    desc_mm = HALF_W_MM - code_mm
+    cells = [[Paragraph(esc(d), _option), Paragraph(esc(c), _code)] for d, c in named]
+    rows = [[Paragraph(esc(label), _group), "", "", "", ""]]
+    for i in range(0, len(cells), 2):
+        left, right = cells[i], (cells[i + 1] if i + 1 < len(cells) else ["", ""])
+        rows.append([*left, "", *right])
+    t = Table(rows, colWidths=[desc_mm * mm, code_mm * mm, GUTTER_MM * mm, desc_mm * mm, code_mm * mm],
+              hAlign="LEFT", repeatRows=1, spaceBefore=BLOCK_GAP + 4)
+    style = [
+        ("SPAN", (0, 0), (-1, 0)), ("LINEBELOW", (0, 0), (-1, 0), 0.6, BORDER),
+        ("LINEBELOW", (0, 1), (1, -1), 0.4, LINE),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (1, 0), (1, -1), 0), ("RIGHTPADDING", (4, 0), (4, -1), 0),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        # The smaller code sits on the description's baseline: pushed down by the difference in type size.
+        ("TOPPADDING", (1, 1), (1, -1), 4.5), ("TOPPADDING", (4, 1), (4, -1), 4.5),
+    ]
+    # The right column's rule stops where its options stop.
+    right_rows = len(cells) // 2
+    if right_rows:
+        style.append(("LINEBELOW", (3, 1), (4, right_rows), 0.4, LINE))
+    t.setStyle(TableStyle(style))
+    return [t]
+
+
+def _unnamed(codes: list[str]) -> list:
+    if not codes:
+        return []
+    return [Spacer(1, BLOCK_GAP), Paragraph(
+        f"<b>Fitted, no description from the manufacturer ({len(codes)}):</b> {esc(', '.join(codes))}", small)]
+
+
+def _block(title: str, spec_rows: list, opts: list[dict]) -> list:
+    """One make's section: heading with the count of what is listed (#566: empty and repeated records are not
+    counted), the build specification, then the options grouped by area."""
+    named = _named(opts)
+    unnamed = _unnamed_codes(opts, named)
+    total = len(named) + len(unnamed)
+    out = [section(esc(title), note=f"{total} options fitted" if total else "")]
+    out += _spec_block(spec_rows)
+    if not total:
+        return out + [Spacer(1, BLOCK_GAP), Paragraph("No factory options were returned for this VIN.", small)]
+    if named:
+        # The suppliers send no categories: say whose grouping this is (#566).
+        out += [Spacer(1, BLOCK_GAP), Paragraph("Grouped by TradeAPP from the option names; the manufacturer's "
+                                                "own list is not grouped.", small)]
+    by_area: dict[str, list] = {}
+    for d, c in named:
+        by_area.setdefault(_area(d), []).append((d, c))
+    for name in [a for a, _ in _AREAS] + [_OTHER]:
+        if by_area.get(name):
+            out += _option_grid(f"{name} ({len(by_area[name])})", by_area[name])
+    return out + _unnamed(unnamed)
+
+
+def _title_case(value) -> str:
+    return _readable(_clean(value))
 
 
 def add_factory_options(ctx: PdfContext) -> None:
     sub, story = ctx.sub, ctx.story
 
-    # ============ BMW FACTORY FITTED OPTIONS (Bimmervin) ============
-    # Only rendered for BMW-group vehicles that have a cached Bimmervin
-    # snapshot. Shows the raw factory-fitted option list (SA + E codes)
-    # with plain-English descriptions from the local dictionary. No
-    # chassis/colour/fabric meta — those are already in the vehicle
-    # details table above.
+    # BMW (Bimmervin). Its SA, E and HO kinds are in the codes; the options are grouped by area like the others.
     bs = sub.get("bimmer_spec") or {}
     if isinstance(bs, dict) and bs.get("status") == "ok":
-        story.append(Paragraph("FACTORY FITTED VEHICLE OPTIONS", section_title))
-        # Caption row — VIN reminder + a compact SA / E / HO count
-        # summary so the dealer can gauge the scope at a glance without
-        # counting rows.
-        opt_counts = bs.get("option_counts") or {}
-        sa_n = int(opt_counts.get("sa") or 0)
-        e_n = int(opt_counts.get("e") or 0)
-        ho_n = int(opt_counts.get("ho") or 0)
-        described_n = int(opt_counts.get("described") or 0)
-        total_n = sa_n + e_n + ho_n
-        cap_bits = [f"VIN {bs.get('vin') or '—'}"]
-        if total_n:
-            cap_bits.append(f"{total_n} options")
-        if sa_n:
-            cap_bits.append(f"{sa_n} SA")
-        if e_n:
-            cap_bits.append(f"{e_n} E")
-        if ho_n:
-            cap_bits.append(f"{ho_n} HO")
-        if described_n and total_n:
-            cap_bits.append(f"{described_n}/{total_n} named")
-        story.append(Paragraph(
-            f'<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
-            "</font>",
-            small,
-        ))
-        opts = bs.get("options") or []
-        if opts:
-            # Nicer typography and colour-blocked "Kind" column so SA /
-            # E / HO groups read like proper section chips. Also uses
-            # slightly larger row padding for a calmer, less cramped
-            # feel on print.
-            opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
-            order = {"SA": 0, "E": 1, "HO": 2}
-            sorted_opts = sorted(
-                opts,
-                key=lambda x: (order.get(x.get("kind"), 9), x.get("code") or ""),
-            )
-            for o in sorted_opts:
-                kind = o.get("kind") or ""
-                code = o.get("code") or ""
-                desc = o.get("description") or "—"
-                opt_rows.append([
-                    Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
-                        ParagraphStyle("opt_kind", parent=small, leading=10, alignment=1),
-                    ),
-                    Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
-                        ParagraphStyle("opt_code", parent=small, leading=10),
-                    ),
-                    value_cell(desc),
-                ])
-            t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, 150 * mm], repeatRows=1)
-            ts_opts = row_style()
-            ts_opts.add("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8)
-            ts_opts.add("BACKGROUND", (0, 0), (-1, 0), PAPER)
-            # Colour the Kind column a subtle tint so SA/E/HO groups are
-            # visually separable without adding row-band shading which
-            # can print poorly.
-            ts_opts.add("BACKGROUND", (0, 1), (0, -1), rl_colors.HexColor("#FAFAFA"))
-            ts_opts.add("ALIGN", (0, 0), (0, -1), "CENTER")
-            ts_opts.add("TOPPADDING", (0, 1), (-1, -1), 3)
-            ts_opts.add("BOTTOMPADDING", (0, 1), (-1, -1), 3)
-            t_opts.setStyle(ts_opts)
-            story.append(t_opts)
-        else:
-            story.append(Paragraph("No factory options returned for this VIN.", small))
+        story += _block("FACTORY FITTED VEHICLE OPTIONS", [], _options(bs))
 
-    # ============ MERCEDES FACTORY FITTED OPTIONS (mbtools.com) ============
-    # Mercedes-family twin of the Bimmervin BMW block above. Only rendered
-    # when the submission carries an `mb_spec` snapshot (i.e. the dealer
-    # actually ordered the mb_options report). Layout mirrors the BMW
-    # section so print + on-screen readers get a consistent look; the only
-    # deltas are (a) we surface the mbtools-provided chassis / model year /
-    # head-unit / navi-region metadata in the caption, and (b) we render
-    # SA codes only (Mercedes doesn't return E/HO groups). Codes without a
-    # `salesTerm` from the API fall back to code-only rows.
+    # Mercedes (mbtools): SA codes only, with the head unit and navigation region.
     ms = sub.get("mb_spec") or {}
     if isinstance(ms, dict) and ms.get("status") == "ok":
-        story.append(Paragraph("FACTORY FITTED VEHICLE OPTIONS", section_title))
-        cap_bits = [f"VIN {ms.get('vin') or '—'}"]
-        if ms.get("series"):
-            cap_bits.append(f"Chassis W{ms['series']}")
-        if ms.get("year"):
-            cap_bits.append(str(ms['year']))
-        if ms.get("fuel"):
-            cap_bits.append(ms['fuel'])
-        hu = ms.get("headunit") or {}
-        if hu.get("generation"):
-            cap_bits.append(f"Head Unit {hu['generation']}")
-        if hu.get("navi_region"):
-            cap_bits.append(f"Navi {hu['navi_region']}")
-        total_n = int(ms.get("options_total") or 0)
-        with_desc = int(ms.get("options_with_desc") or 0)
-        if total_n:
-            cap_bits.append(f"{total_n} options")
-        if with_desc and total_n:
-            cap_bits.append(f"{with_desc}/{total_n} named")
-        story.append(Paragraph(
-            '<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
-            "</font>",
-            small,
-        ))
+        hu = ms.get("headunit") if isinstance(ms.get("headunit"), dict) else {}
+        story += _block("FACTORY FITTED VEHICLE OPTIONS", [
+            ("Chassis", f"W{_clean(ms.get('series'))}" if _clean(ms.get("series")) else ""),
+            ("Model year", _clean(ms.get("year"))),
+            ("Fuel", _title_case(ms.get("fuel"))),
+            ("Head unit", _clean(hu.get("generation"))),
+            ("Navigation", _clean(hu.get("navi_region"))),
+        ], _options(ms))
 
-        opts = ms.get("options") or []
-        if opts:
-            # Sort: named codes first (more useful to dealers), then
-            # unnamed alphanumerically. Same visual style as BMW section.
-            sorted_opts = sorted(
-                opts,
-                key=lambda x: (0 if x.get("description") else 1, x.get("code") or ""),
-            )
-            opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
-            for o in sorted_opts:
-                kind = o.get("kind") or "SA"
-                code = o.get("code") or ""
-                desc = o.get("description") or "—"
-                opt_rows.append([
-                    Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
-                        ParagraphStyle("mb_opt_kind", parent=small, leading=10, alignment=1),
-                    ),
-                    Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
-                        ParagraphStyle("mb_opt_code", parent=small, leading=10),
-                    ),
-                    value_cell(desc),
-                ])
-            t_opts = Table(opt_rows, colWidths=[14 * mm, 22 * mm, 150 * mm], repeatRows=1)
-            ts_opts = row_style()
-            ts_opts.add("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8)
-            ts_opts.add("BACKGROUND", (0, 0), (-1, 0), PAPER)
-            ts_opts.add("BACKGROUND", (0, 1), (0, -1), rl_colors.HexColor("#FAFAFA"))
-            ts_opts.add("ALIGN", (0, 0), (0, -1), "CENTER")
-            ts_opts.add("TOPPADDING", (0, 1), (-1, -1), 3)
-            ts_opts.add("BOTTOMPADDING", (0, 1), (-1, -1), 3)
-            t_opts.setStyle(ts_opts)
-            story.append(t_opts)
-        else:
-            story.append(Paragraph("No factory options returned for this VIN.", small))
-
-    # ============ OUTVIN OEM VEHICLE SPEC (any of 30+ makes) ============
-    # Third factory-options renderer — the Outvin multi-make datacard.
-    # Coexists with the BMW/MB blocks above because the data is
-    # complementary: Outvin has cleaner readable model names + richer
-    # engineering fields (production date, engine code, kW, colour name,
-    # interior trim name), while Bimmervin/mbtools carry mature SA-code
-    # description libraries. If a submission has both, we render both.
-    # Section title is dynamic — "VOLKSWAGEN FACTORY OPTIONS", etc.
+    # Any other make (Outvin): the richest build specification of the three.
     os_ = sub.get("outvin_spec") or {}
     if isinstance(os_, dict) and os_.get("status") == "ok":
-        _mk_upper = (os_.get("make") or sub.get("make_name") or "VEHICLE").upper()
-        story.append(Paragraph(f"{_mk_upper} FACTORY OPTIONS", section_title))
-        cap_bits: list[str] = []
-        if os_.get("vin"):
-            cap_bits.append(f"VIN {os_['vin']}")
-        if os_.get("model"):
-            cap_bits.append(str(os_["model"]))
-        if os_.get("production_date"):
-            cap_bits.append(f"Built {os_['production_date']}")
-        eng_bits: list[str] = []
-        if os_.get("engine_code"):  eng_bits.append(f"Engine {os_['engine_code']}")
-        if os_.get("displacement"): eng_bits.append(f"{os_['displacement']}L")
-        if os_.get("power_kw"):     eng_bits.append(f"{os_['power_kw']}kW")
-        if os_.get("fuel_type"):    eng_bits.append(str(os_["fuel_type"]))
-        if os_.get("transmission"): eng_bits.append(str(os_["transmission"]))
-        if os_.get("drive_type"):   eng_bits.append(str(os_["drive_type"]).upper())
-        if eng_bits:
-            cap_bits.append(" · ".join(eng_bits))
-        trim_bits: list[str] = []
-        if os_.get("colour"):   trim_bits.append(f"Colour {os_['colour']}")
-        if os_.get("interior"): trim_bits.append(f"Interior {os_['interior']}")
-        if trim_bits:
-            cap_bits.append(" · ".join(trim_bits))
-        total_n = int(os_.get("options_total") or 0)
-        with_desc = int(os_.get("options_with_desc") or 0)
-        if total_n:
-            cap_bits.append(f"{total_n} options ({with_desc} named)")
-        story.append(Paragraph(
-            '<font name="Helvetica" size="8" color="#555555">' +
-            " · ".join(cap_bits) +
-            "</font>",
-            small,
-        ))
-
-        opts = os_.get("options") or []
-        if opts:
-            # Named first, then coded-only alphabetically.
-            sorted_opts = sorted(
-                opts,
-                key=lambda x: (0 if x.get("description") else 1, x.get("code") or ""),
-            )
-            opt_rows: list[list[Any]] = [["Kind", "Code", "Description"]]
-            for o in sorted_opts:
-                kind = o.get("kind") or "OPT"
-                code = o.get("code") or ""
-                desc = o.get("description") or "—"
-                opt_rows.append([
-                    Paragraph(
-                        f'<font name="Helvetica-Bold" size="8">{kind}</font>',
-                        ParagraphStyle("ov_opt_kind", parent=small, leading=10, alignment=1),
-                    ),
-                    Paragraph(
-                        f'<font name="Courier-Bold" size="8">{code}</font>',
-                        ParagraphStyle("ov_opt_code", parent=small, leading=10),
-                    ),
-                    value_cell(desc),
-                ])
-            t_opts = Table(opt_rows, colWidths=[14 * mm, 26 * mm, 146 * mm], repeatRows=1)
-            ts_opts = row_style()
-            ts_opts.add("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8)
-            ts_opts.add("BACKGROUND", (0, 0), (-1, 0), PAPER)
-            ts_opts.add("BACKGROUND", (0, 1), (0, -1), rl_colors.HexColor("#FAFAFA"))
-            ts_opts.add("ALIGN", (0, 0), (0, -1), "CENTER")
-            ts_opts.add("TOPPADDING", (0, 1), (-1, -1), 3)
-            ts_opts.add("BOTTOMPADDING", (0, 1), (-1, -1), 3)
-            t_opts.setStyle(ts_opts)
-            story.append(t_opts)
-        else:
-            story.append(Paragraph("No factory options returned for this VIN.", small))
+        make = _title_case(os_.get("make") or sub.get("make_name")).upper() or "VEHICLE"
+        engine = ", ".join(x for x in (
+            _title_case(os_.get("engine_code")),
+            f"{_clean(os_.get('displacement'))} L" if _clean(os_.get("displacement")) else "",
+            f"{_clean(os_.get('power_kw'))} kW" if _clean(os_.get("power_kw")) else "") if x)
+        built = _clean(os_.get("production_date"))
+        story += _block(f"{make} FACTORY OPTIONS", [
+            ("Model", _clean(os_.get("model"))),  # the supplier's own wording (owner, 8 Dec 2026)
+            ("Built", fmt_date(built) if built else ""),
+            ("Engine", engine),
+            ("Fuel", _title_case(os_.get("fuel_type"))),
+            ("Gearbox", _title_case(os_.get("transmission"))),
+            ("Drive", _clean(os_.get("drive_type")).upper()),
+            ("Colour", _title_case(os_.get("colour"))),
+            ("Interior", _title_case(os_.get("interior"))),
+        ], _options(os_))

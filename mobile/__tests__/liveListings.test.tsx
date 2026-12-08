@@ -4,7 +4,7 @@
  * falls back to a link. Cars.co.za is offered alongside AutoTrader and WeBuyCars.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
 
 const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
@@ -13,7 +13,8 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 const row = (variant: string, price: number, km: number, colour: string | null, exact: boolean) => ({
   year: 2019, variant, price, mileage_km: km, colour, location: "Durban", url: `https://x/${variant}/${price}`, exact,
   photo: `https://img/${price}.jpg`, transmission: "Automatic", fuel: "Petrol", body: "Sedan", seller: "A Motors",
-  note: exact ? "Good deal" : null,
+  note: exact ? "Good deal" : null, trim: variant, trim_key: variant.toLowerCase(), generation: null,
+  match: exact ? "exact" : null, unconfirmed: [],
 });
 const summary = (count: number, min: number, max: number, colours: { colour: string; count: number }[]) => ({
   count, price: { min, max, avg: (min + max) / 2, median: (min + max) / 2 },
@@ -25,6 +26,7 @@ const OK = {
   derivative_summary: summary(1, 206900, 206900, [{ colour: "White", count: 1 }]),
   listings: [row("1.8 Prestige", 206900, 83115, "White", true), row("1.6 Esteem", 150000, 150000, "Silver", false),
     row("2.0 XR", 260000, 50000, "White", false)],
+  car: { trim: "1.8 Prestige", trim_key: "1.8 prestige", generation: null },
 };
 
 const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsResults");
@@ -53,18 +55,19 @@ describe("live listings results", () => {
     expect(url.pathname).toBe("/api/live-listings");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       source: "carscoza", make: "Toyota", model: "Corolla", year: "2019", year_to: "2019", fuel: "", transmission: "",
-      derivative: "1.8 Prestige CVT",
+      derivative: "1.8 Prestige CVT", model_name: "COROLLA (E210)",            // the car's own model, for its generation
     });
-    expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // same derivative only
+    expect(screen.getAllByTestId("live-listings-row")).toHaveLength(1);      // the exact match only
     expect(screen.getByText("White (1)")).toBeTruthy();
     expect(screen.getByText("2019 Toyota Corolla 1.8 Prestige")).toBeTruthy(); // the card: title, specs, seller, note
-    expect(screen.getByText("83 115 km")).toBeTruthy();
+    expect(screen.getAllByText("83 115 km")).toHaveLength(4);                  // the card, and lowest/highest/average of the one shown
     expect(screen.getByText("Automatic")).toBeTruthy();
     expect(screen.getByText("A Motors · Durban")).toBeTruthy();
     expect(screen.getByText("Good deal")).toBeTruthy();
 
-    await fireEvent.press(screen.getByTestId("live-listings-scope-all"));
+    await fireEvent.press(screen.getByTestId("live-listings-match-all"));
     expect(screen.getAllByTestId("live-listings-row")).toHaveLength(3);
+    expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();      // labelled: not this car's value
     expect(screen.getByText("White (2)")).toBeTruthy();                       // most common colour, all listings
     expect(screen.getByText(/Colours: White 2 · Silver 1/)).toBeTruthy();
   });
@@ -184,5 +187,166 @@ describe("view on site (#341)", () => {
     await fireEvent.press(await screen.findByTestId("live-listings-view-on-site"));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(url);
     expect(screen.getByTestId("live-listings-results")).toBeTruthy();
+  });
+});
+
+describe("exact model, filters and figures (#377)", () => {
+  const { formatZAR } = require("@/src/utils/format");
+  const { applyFilters, defaultFilters, filterOptions, summarise } = require("@/src/components/vehicle/LiveListingsResults");
+  // The owner's example: a 2021 Suzuki Jimny 1.5 GLX, with GA and GL trims, a Gen 3 and a 2026 in the results. The
+  // server says which adverts are confirmed as this car ("exact") and which are its trim with details unstated ("wider").
+  const jimny = (year: number, trim: string, price: number, match: string | null, generation: string | null,
+    unconfirmed: string[] = []) => ({
+    year, variant: trim, price, mileage_km: 40000, colour: "White", location: "Durban", photo: null,
+    url: `https://www.autotrader.co.za/car-for-sale/suzuki/jimny/x/${price}`, transmission: "Manual", fuel: "Petrol",
+    body: null, seller: "A Motors", note: null, trim, trim_key: trim.toLowerCase(), generation,
+    match, unconfirmed, exact: match === "exact",
+  });
+  const LISTINGS = [jimny(2021, "1.5 GLX", 300000, "exact", "Gen 4"),
+    jimny(2021, "1.5 GLX", 320000, "wider", null, ["generation"]), jimny(2026, "1.5 GLX", 420000, "exact", "Gen 4"),
+    jimny(2021, "1.5 GL", 260000, null, "Gen 4"), jimny(2021, "1.5 GA", 240000, null, "Gen 4"),
+    jimny(2016, "1.3", 150000, null, "Gen 3")];
+  const CAR = { trim: "1.5 GLX", trim_key: "1.5 glx", generation: "Gen 4" };
+  const JIMNY = { status: "ok", site: "AutoTrader", search_url: "https://www.autotrader.co.za/cars-for-sale/suzuki/jimny",
+    total_on_site: 6, listings: LISTINGS, car: CAR };
+  const jprops = { make: "SUZUKI", model: "JIMNY", derivative: "1.5 GLX", year: 2018, yearTo: 2026, carYear: 2021, colors: {} };
+  const rows = () => screen.queryAllByTestId("live-listings-row");
+
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+  });
+
+  test("the default view counts only the confirmed exact adverts of this car's year", () => {
+    const f = defaultFilters(2021);
+    expect(f).toEqual({ match: "exact", year: "2021", trim: "all", gen: "all" });
+    expect(applyFilters(LISTINGS, f).map((l: any) => l.price)).toEqual([300000]);   // no unconfirmed, GL, GA, Gen 3, 2026
+    expect(summarise(applyFilters(LISTINGS, f)).price).toEqual({ min: 300000, max: 300000, avg: 300000, median: 300000 });
+    expect(applyFilters(LISTINGS, { ...f, match: "wider" }).map((l: any) => l.price)).toEqual([300000, 320000]);
+    expect(applyFilters(LISTINGS, { ...f, trim: "1.5 gl" }).map((l: any) => l.price)).toEqual([300000]); // match fixes trim
+  });
+
+  test("each filter lists its options with counts, given the others", () => {
+    const f = defaultFilters(2021);
+    const label = (g: any, d: string) => filterOptions(LISTINGS, g, d).map((o: any) => `${o.label} (${o.count})`).join(" · ");
+    expect(label(f, "match")).toBe("Exact match (1) · Same trim, not confirmed (2)");
+    expect(label(f, "year")).toBe("2026 (1) · 2021 (1) · 2016 (0)");
+    const everything = { ...f, match: "all" };
+    expect(label(everything, "trim")).toBe("1.5 GLX (2) · 1.5 GL (1) · 1.5 GA (1) · 1.3 (0)");
+    expect(label(everything, "gen")).toBe("Gen 4 (3) · Not stated (1) · Gen 3 (0)");
+  });
+
+  test("the figures are recalculated on every filter change, and a wider view is labelled", async () => {
+    mockApiFetch.mockResolvedValue(JIMNY);
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(1);
+    expect(screen.getByText("EXACT MATCH")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-filter-match")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-filter-trim")).toBeNull();        // the exact match fixes the trim
+    expect(screen.queryByTestId("live-listings-wider-note")).toBeNull();
+
+    await fireEvent.press(screen.getByTestId("live-listings-match-wider"));
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();         // not this car's exact value
+    expect(screen.getByText("SAME TRIM, NOT CONFIRMED")).toBeTruthy();
+    expect(screen.getByText("Not stated: generation")).toBeTruthy();
+    expect(screen.getAllByText(formatZAR(310000))).toHaveLength(2);              // average and median of the two
+
+    await fireEvent.press(screen.getByTestId("live-listings-year-all"));        // and the 2026
+    expect(rows()).toHaveLength(3);
+    expect(screen.getAllByText(formatZAR(346667))).toHaveLength(1);              // average of 300, 320 and 420 thousand
+    expect(screen.queryAllByText(formatZAR(310000))).toHaveLength(0);           // the old figures are gone
+
+    await fireEvent.press(screen.getByTestId("live-listings-match-all"));
+    expect(rows()).toHaveLength(6);                                             // everything read
+    await fireEvent.press(screen.getByTestId("live-listings-trim-1.5 gl"));     // GL only: never the GLX
+    expect(rows()).toHaveLength(1);
+    expect(screen.getAllByText(formatZAR(260000)).length).toBeGreaterThan(0);
+
+    await fireEvent.press(screen.getByTestId("live-listings-match-exact"));     // back: the trim choice no longer applies
+    expect(rows()).toHaveLength(2);
+    expect(screen.queryByTestId("live-listings-wider-note")).toBeNull();
+    expect(screen.queryByText(/\bAI\b/)).toBeNull();
+  });
+
+  test("with no confirmed advert there is no figure, and wider ones are offered as such", async () => {
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: LISTINGS.filter((l) => l.match !== "exact") });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findByText(/No advert is confirmed as this car for its year/)).toBeTruthy();
+    expect(rows()).toHaveLength(0);
+    expect(screen.queryByTestId("live-listings-summary")).toBeNull();
+    await fireEvent.press(screen.getByTestId("live-listings-match-wider"));
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();
+  });
+
+  test("an exact figure that rests on unstated details says so, and each advert names what it leaves out", async () => {
+    // #519 review: under the owner's rule an exact advert may leave its drive (or generation, or body) unstated.
+    const unstated = { ...jimny(2021, "1.5 GLX", 310000, "exact", "Gen 4", ["drive"]) };
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: [...LISTINGS, unstated] });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(2);
+    expect(screen.getByText("Not stated: drive")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-unstated").props.children).toMatch(/^1 of these 2 adverts doesn't state every detail/);
+  });
+
+  test("another vehicle starts on the default view again", async () => {
+    mockApiFetch.mockResolvedValue(JIMNY);
+    const host = await render(<LiveListingsResults site="autotrader" {...jprops} submissionId="car-a" />);
+    await screen.findAllByTestId("live-listings-row");
+    await fireEvent.press(screen.getByTestId("live-listings-match-all"));
+    expect(rows()).toHaveLength(4);
+    await host.rerender(<LiveListingsResults site="autotrader" {...jprops} submissionId="car-b" />);
+    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+    expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(1);  // exact again, not the wider choice
+    expect(screen.queryByTestId("live-listings-wider-note")).toBeNull();
+  });
+});
+
+describe("market tab figures (useMarket, #377)", () => {
+  const { useMarket } = require("@/src/redesign/vehicle/useMarket");
+  const SUB = { id: "s1", make_name: "SUZUKI", model_name: "JIMNY", derivative_name: "1.5 GLX", year_of_production: 2021 };
+  const broad = { count: 9, price: { min: 1, max: 2, avg: 1, median: 999999 }, mileage_km: null, colours: [] };
+  const listing = (price: number, match: string | null) => ({ year: 2021, variant: "1.5 GLX", price, mileage_km: 1,
+    colour: null, url: `https://www.autotrader.co.za/x/${price}`, match, exact: match === "exact" });
+
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+  });
+
+  test("only confirmed exact adverts make the figure; the broad summary is never shown as this car's", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.includes("source=autotrader")
+      ? { status: "ok", summary: broad, car: { trim_key: "1.5 glx" },
+        listings: [listing(300000, "exact"), listing(320000, "exact"), listing(150000, "wider"), listing(90000, null)] }
+      : { status: "ok", summary: broad, listings: [listing(300000, "exact")] });  // no car: an older server
+    const { result } = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(result.current.every((s: any) => !s.loading)).toBe(true));
+    const by = Object.fromEntries(result.current.map((s: any) => [s.site, s]));
+    expect(by.autotrader).toMatchObject({ price: 310000, count: 2 });           // the two exact, not the wider or broad
+    expect(by.webuycars).toMatchObject({ price: null, count: null });           // nothing, rather than the broad figure
+    expect(mockApiFetch.mock.calls[0][0]).toContain("model_name=JIMNY");
+  });
+
+  test("the tile asks as the pop-up does, for this car, and counts its matches that leave a detail unstated", async () => {
+    // #519 re-review: the car is sent, so the server reads its drive from the catalogue for the tile too.
+    const unstated = { ...listing(310000, "exact"), unconfirmed: ["drive"] };
+    mockApiFetch.mockResolvedValue({ status: "ok", car: { trim_key: "1.5 glx", drive: "4x4" },
+      listings: [listing(300000, "exact"), unstated, listing(150000, "wider")] });
+    const { result } = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(result.current.every((s: any) => !s.loading)).toBe(true));
+    expect(mockApiFetch.mock.calls[0][0]).toContain("submission_id=s1");
+    expect(result.current.find((s: any) => s.site === "autotrader")).toMatchObject({ count: 2, unstated: 1, price: 305000 });
+
+    const { SiteButtons } = require("@/src/redesign/vehicle/Tabs");
+    await render(<SiteButtons sites={result.current} onOpen={() => undefined} />);
+    expect(screen.getByTestId("market-autotrader-unstated").props.children).toBe("1 of 2 without every detail stated");
+  });
+
+  test("another vehicle never shows the last one's figures while its own load", async () => {
+    mockApiFetch.mockResolvedValueOnce({ status: "ok", car: { trim_key: "1.5 glx" }, listings: [listing(300000, "exact")] });
+    mockApiFetch.mockImplementation(() => new Promise(() => undefined));          // the next vehicle's never answer
+    const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: SUB } });
+    await waitFor(() => expect(hook.result.current[0]).toMatchObject({ price: 300000, loading: false }));
+    await hook.rerender({ sub: { ...SUB, id: "s2" } });
+    expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
   });
 });

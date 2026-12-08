@@ -44,7 +44,7 @@ jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
 });
-jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
+jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
 const mockReader = jest.fn<() => Promise<void>>();
 jest.mock("@/src/redesign/scan/zxingWasm", () => ({ prepareBarcodeReader: () => mockReader(), barcodeReaders: () => [] }));
 const mockRecord = jest.fn<(e: any, o?: any) => void>();

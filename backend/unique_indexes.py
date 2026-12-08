@@ -39,6 +39,9 @@ UNIQUE_RULES = [
     ("users", [("referral_code", 1)], "uniq_referral_code", "sparse"),
     # one voucher request per redeem attempt: a retry with the same Idempotency-Key can't create a second (#243)
     ("reward_redemptions", [("user_id", 1), ("idempotency_key", 1)], "uniq_redeem_idempotency_key", {"idempotency_key": _STRING}),
+    # one stored PDF per version number per car, kind and audience (core/stored_documents, #383)
+    ("stored_documents", [("submission_id", 1), ("kind", 1), ("audience", 1), ("version", 1)], "uniq_stored_doc_version",
+     {"submission_id": _STRING}),
     # one record per advert in the vehicle market database, however often it is read (#345)
     ("market_listings", [("source", 1), ("listing_id", 1)], "uniq_market_listing", {"listing_id": _STRING}),
 ]

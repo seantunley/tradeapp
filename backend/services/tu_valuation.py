@@ -147,13 +147,18 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
 
 
 async def queue_reward(doc: dict) -> None:
-    """Inside the car's transaction: its rewards point, durably (a valued car only)."""
-    if doc.get("price") is not None:
+    """Inside the car's transaction: its rewards point, durably (a valued car only, and only while the rewards module
+    is on: #440)."""
+    from core.config import rewards_enabled
+    if doc.get("price") is not None and rewards_enabled():
         await notify_outbox.enqueue(f"reward:{doc['id']}", "reward_award", doc["id"], {})
 
 
 async def _award(to, _payload: dict) -> bool:
+    from core.config import rewards_enabled
     from routes.admin_submissions import award_reward_point_for_submission
+    if not rewards_enabled():  # queued while on, switched off since: kept for when it is on again, never lost (#440)
+        raise notify_outbox.Defer("the rewards module is switched off")
     sub = await db.submissions.find_one({"id": str(to)}, {"_id": 0})
     if sub and sub.get("price") is not None:
         await award_reward_point_for_submission(sub)  # idempotent per car

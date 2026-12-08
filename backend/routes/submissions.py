@@ -14,6 +14,7 @@ from routes.kredo import _ensure_market_values
 
 from core.auth import get_current_user, is_cover_agent
 from core.config import logger
+from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
@@ -273,6 +274,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
 # detail endpoint still returns everything.
 _LIST_EXCLUDE = {
     "_id": 0, "photos": 0, "reports.kredo_cartrust.pdf_b64": 0, "reports.kredo_cartrust.callback_payload": 0,
+    "reports.kredo_cartrust.certificate_b64": 0,
     "market_values.pdf_base64": 0, "license_disk_data": 0, "license_disk_photo": 0,
     "bimmer_spec": 0, "mb_spec": 0, "outvin_spec": 0, "landrover_osh": 0, "porsche_vin_decode": 0,
     "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0, "ad_blurb": 0,
@@ -314,6 +316,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # must not clutter the active workflow.
     visible = []
     for s in subs:
+        without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         bucket = compute_bucket(s)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)
@@ -493,6 +496,8 @@ async def submission_history(
 
     results = []
     for s in subs:
+        if current["role"] != "admin":
+            without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         s["bucket"] = compute_bucket(s)
         s["front_photo"] = s.pop("thumbnail", None)
         if q and not _match_search(s, q):
@@ -519,13 +524,39 @@ async def submission_history(
     return {"submissions": results, "total": len(results)}
 
 
-@router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user)):
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+# The heavy parts of a car's record (#513): its photos (base64), licence disc photo and the submitter's pictures, about
+# 3.7 MB of a 4 MB record. A car page asks for the record without them (light=1) so it shows at once, then fetches them
+# from /submissions/{id}/media. ponytail: still base64 in JSON; signed photo links (#436) are the upgrade.
+_MEDIA = ("photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo")
+_STORED_MEDIA = {"photos": 0, "license_disk_photo": 0}  # on the record itself; the other two come from the submitter
+
+
+async def _readable(sub_id: str, current: dict, projection: dict) -> dict:
+    """The submission (under `projection`) if this user may read it: 404 when it doesn't exist, 403 otherwise."""
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **projection})
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
+    return sub
+
+
+async def _submitter_pictures(sub: dict) -> dict:
+    """The submitter's profile pic and cover photo, shown to every viewer (SD-7) through the view rules below."""
+    uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
+    u = (await db.users.find_one({"id": uid}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) if uid else None) or {}
+    return {f"submitter_{k}": u[k] for k in ("profile_pic", "cover_photo") if u.get(k)}
+
+
+async def _agent_view(current: dict, sub: dict) -> bool:
+    """A cover agent from another dealership: they see the record through cover_view's allowlist."""
+    return current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub)
+
+
+@router.get("/submissions/{sub_id}")
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: bool = False):
+    # light (#513): the photos and licence disc photo never leave the database, nor are the submitter's pictures read
+    sub = await _readable(sub_id, current, _STORED_MEDIA if light else {})
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -554,17 +585,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # owner-dealership members AND pricing agents (SD-7) — so the "Give Cover"
     # network can see who's submitting the vehicle they're pricing. Done before
     # the cover-agent view below, which checks the image addresses.
-    submitter_uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
-    if submitter_uid:
-        submitter = await db.users.find_one(
-            {"id": submitter_uid},
-            {"_id": 0, "profile_pic": 1, "cover_photo": 1},
-        )
-        if submitter:
-            if submitter.get("profile_pic"):
-                sub["submitter_profile_pic"] = submitter["profile_pic"]
-            if submitter.get("cover_photo"):
-                sub["submitter_cover_photo"] = submitter["cover_photo"]
+    if not light:
+        sub.update(await _submitter_pictures(sub))
     # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
     if sub.get("dealership_id"):
         dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
@@ -575,12 +597,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.
-    is_owner = await owns(current, sub)
-    if (
-        current.get("role") != "admin"
-        and is_cover_agent(current)
-        and not is_owner
-    ):
+    if await _agent_view(current, sub):
         sub = _sanitise_sub_for_pricing_agent(sub, current.get("id"))  # price, owner's data, other covers
     else:
         # Non-pricing-agent path (owner dealership member OR admin).
@@ -596,5 +613,25 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user))
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
         await _enrich_submissions_with_covers([sub])
+        if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
+            sub = without_vendor_report(sub)
+        elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
+            # The admin cockpit offers Kredo's original only when one is stored (#469 review).
+            sub["reports"]["kredo_cartrust"]["has_original_pdf"] = bool(sub["reports"]["kredo_cartrust"].get("pdf_b64"))
+            # and the certificate, only when stored (#471)
+            sub["reports"]["kredo_cartrust"]["has_certificate"] = bool(sub["reports"]["kredo_cartrust"].get("certificate_b64"))
 
     return {"submission": sub}
+
+
+@router.get("/submissions/{sub_id}/media")
+async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user)):
+    """The photos of a car page opened with light=1 (#513): only the media fields, with get_submission's access check
+    and the same cover-agent allowlist (cover_view is per field, so it gives exactly the full record's media). Nothing
+    else is read, enriched or written."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                            **{k: 1 for k in _STORED_MEDIA}})
+    media = {k: sub[k] for k in _STORED_MEDIA if k in sub} | await _submitter_pictures(sub)
+    if await _agent_view(current, sub):
+        media = _sanitise_sub_for_pricing_agent(media, current.get("id"))
+    return {"media": media}
