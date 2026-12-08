@@ -52,7 +52,18 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Never set up a background auto-merge without the owner's "clear".
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
-- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code. Never delete branches.
+- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Never delete branches.
+- **No extra CI run for independent changes on `main`** (owner, 8 Dec 2026). A PR whose CI passed on its reviewed head may merge on that run, without merging `main` in, only when all of these hold. Otherwise merge `main` in and re-run as usual.
+  - **No shared files.** Compare `git diff --name-only <passed head>...origin/main` (what `main` gained) with `git diff --name-only origin/main...<passed head>` (the PR's own files). No file may be in both. This is only the first screen.
+  - **Clearly independent.** `main`'s new changes can't interact with the PR. Qualifying examples: documentation that doesn't run, or web-app-only changes against a backend-only PR, with no shared contract.
+  - **No shared ground.** Either side touches none of these: dependency manifests or lockfiles; build, CI or container configuration; database schema, migrations or table setup (`docstore`, `core/startup.py`); authentication, tenancy or security code; or a module, API or contract the other side calls or relies on.
+  - **Anything else gets the reviewer's check.** For any other change with no shared files, the reviewer confirms in writing that the two have no dependency or contract between them. When in doubt, re-run.
+  - **`main` is green on its tip.** `main`'s CI has passed at its exact current tip: finished and successful, not running or cancelled.
+  - **Nothing has moved.** Immediately before merging, the PR's head is still the reviewed head that passed, and `main`'s tip is still the one checked. If either moved, decide again.
+  - **The stack is unchanged.** In a stack, no lower PR has changed since that run.
+  - **Say which case applied.** The merge note states that this rule was used, and lists both sets of files.
+
+  GitHub's merge still creates the combined commit, and `main`'s CI then checks it. `main`'s CI still finishes between merges (next rule).
 - When merging several PRs, wait for `main`'s CI to finish between merges: a newer push cancels the running CI, and Railway treats a cancelled run as failed and skips the deploy.
 - GitHub sometimes drops `pull_request` events. Then dispatch `ci.yml` and `container.yml` on the branch (`gh workflow run ... --ref`) and view those runs by ID.
 - Post code reviews on the PR (as review comments) and audit or security findings as labelled GitHub issues, not in chat (29 Nov 2026). Chat gets a short pointer with the link. Leave approval to the external reviewer.

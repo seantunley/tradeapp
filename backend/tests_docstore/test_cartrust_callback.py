@@ -245,6 +245,25 @@ def test_a_refresh_not_derived_inline_unstamps_the_report_and_asks_the_worker_af
     assert after["ownership_status"] == "populated" and after["ownership_derivation"]["v"] >= 3
 
 
+def test_a_cars_report_arriving_keeps_one_job_for_its_tyre_estimate_and_recall_check(monkeypatch):
+    """#633, review of #634: a car's completed report writes its job with the report (durable); the order delivered
+    again (an update) adds none; a failed delivery and a VIN-only order write none."""
+    async def scenario(db, callback):
+        await db.submissions.insert_many([
+            {"id": "S1", "reports": {"kredo_cartrust": {"status": "pending", "ack": {"client_guid": "g1"}}}},
+            {"id": "S2", "reports": {"kredo_cartrust": {"status": "pending", "ack": {"client_guid": "g2"}}}}])
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed")
+        await callback(client_guid="g1", download_url="https://k/ok2.pdf", status="completed", **OWNERS)
+        await callback(client_guid="g2", status="failed")
+        await callback(client_guid="guid-a", download_url="https://k/ok.pdf", status="completed")
+        return await db.report_ai_jobs.find({}, {"_id": 0}).to_list(None)
+
+    jobs = run(monkeypatch, scenario)
+    assert [(j["id"], j["submission_id"], j["client_guid"], j["status"]) for j in jobs] == [
+        ("S1:g1", "S1", "g1", "pending")]
+
+
 def test_completion_is_set_once(monkeypatch):
     async def scenario(db, callback):
         await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))

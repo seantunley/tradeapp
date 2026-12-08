@@ -43,6 +43,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setReconItems,
     setBodyType,
     setOverallCondition,
+    setExtrasFitted,
+    setExtrasOther,
+    setMarkedPanels,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -124,6 +127,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     );
     setBodyType(d.body_type ?? null);
     setOverallCondition(d.overall_condition ?? null);
+    setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars
+    setExtrasOther(typeof d.extras_other === "string" ? d.extras_other : "");
+    setMarkedPanels(Array.isArray(d.marked_panels) ? d.marked_panels : []);
     // Warranty / Maintenance Plan (optional on legacy drafts)
     setFactoryWarrantyStatus(
       d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"

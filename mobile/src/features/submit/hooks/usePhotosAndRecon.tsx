@@ -98,6 +98,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setReconItems,
     setBodyType,
     setOverallCondition,
+    setExtrasFitted,
+    setExtrasOther,
+    setMarkedPanels,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -230,6 +233,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setAccidentDamage(false); setAccidentTypes([]);
     setReconItems([]);
     setBodyType(null); setOverallCondition(null);
+    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]);
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);

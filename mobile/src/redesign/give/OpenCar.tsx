@@ -8,6 +8,7 @@ import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { rand } from "../format";
@@ -150,6 +151,8 @@ export function OpenCar({ car, tab, session, onProcessed }: {
     ["Condition", conditionLabel(car) || "—"],
     ["Service history", serviceLabel(sub ?? car) || "—"],
     ["Gearbox · fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(" · ") || "—"],
+    ["Extras fitted", extrasText(sub) || "—"], // #631
+    ["Body panels", panelsText(sub) || "—"],
     ["Recon estimate", sub ? rand(reconTotal(sub)) : "—"],
     ["Where", car.dealership_province || "—"],
   ];

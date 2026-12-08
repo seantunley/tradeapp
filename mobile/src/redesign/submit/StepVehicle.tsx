@@ -5,13 +5,13 @@ import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { COLOURS } from "@/src/features/submit/options";
+import { COLOURS, EXTRAS, EXTRAS_OTHER_MAX } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Field, Sec } from "../ui";
-import { Box, Check, Grid, Select } from "./controls";
+import { Box, Check, Grid, Pill, PillRow, Select } from "./controls";
 import { BODY_TYPES, blank, CATALOGUE, digits, grouped, monthYear, provinceFor } from "./model";
 import type { useCatalogue } from "./useCatalogue";
 
@@ -113,7 +113,25 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
       </View>
       <Check on={vm.unseen} onPress={() => vm.setUnseen(!vm.unseen)} testID="unseen"
         label="I haven't seen the car: value it as if perfect, subject to view and less to spend" />
+      <Extras vm={vm} />
     </View>
+  );
+}
+
+/** Extras fitted (#631, app.js vSubmit step 1, desktop and phone): a chip for each extra, and other extras typed. */
+export function Extras({ vm }: { vm: SubmitVehicleVM }) {
+  const toggle = (x: string) => vm.setExtrasFitted(vm.extrasFitted.includes(x) ? vm.extrasFitted.filter((y) => y !== x) : [...vm.extrasFitted, x]);
+  return (
+    <>
+      <Sec title="Extras fitted" style={{ marginTop: 26 }}
+        right={<Text style={[TYPE.textSm, { color: C.sand }]}>Pick all that apply. Covering dealers ask about these.</Text>} />
+      <PillRow label="Extras fitted">
+        {EXTRAS.map((x) => <Pill key={x} label={x} on={vm.extrasFitted.includes(x)} onPress={() => toggle(x)} testID={`extra-${x}`} />)}
+      </PillRow>
+      <Box label="Other extras (optional)" style={{ maxWidth: 363, marginTop: 14 }}>
+        <Field value={vm.extrasOther} onChangeText={vm.setExtrasOther} maxLength={EXTRAS_OTHER_MAX} placeholder="e.g. Spotlights" testID="extras-other" />
+      </Box>
+    </>
   );
 }
 
