@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -13,8 +14,8 @@ from llm_compat import LlmChat, UserMessage, public_error
 
 from services import ai_schemas
 
-from core.auth import _epoch, account_refusal, get_current_user, home_dealership
-from core.cover_view import AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS
+from core.auth import _epoch, account_refusal, get_current_user, home_dealership, require_admin
+from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS
 from core.config import logger
 from core.db import db
 from core.tenancy import require_owner
@@ -217,6 +218,33 @@ async def _fp_now(key: str, sub: dict) -> str:
     return _result_fp(key, sub, None if key in _PROMPT_INPUTS and key not in _WITH_REPORTS else await _reports(sub))
 
 
+# A new market estimate never erases the one before it (owner, 8 Dec 2026: reports change, so it is made again, "but the
+# previous version stored"). The replaced estimate (result, prompt version and source, input fingerprint and summary,
+# when it was made) goes to its own small table, the last ESTIMATE_HISTORY_KEEP per car; no list or car read carries it,
+# only the admin's history read below.
+ESTIMATE_HISTORY = "market_estimate_history"
+ESTIMATE_HISTORY_KEEP = 10
+
+
+async def _keep_previous_estimate(sub_id: str, previous: dict) -> None:
+    """Inside _store's transaction: the estimate being replaced, kept; then only the newest ESTIMATE_HISTORY_KEEP."""
+    await db[ESTIMATE_HISTORY].insert_one({**previous, "id": str(uuid.uuid4()), "submission_id": sub_id,
+                                           "replaced_at": now_utc()})
+    rows = await db[ESTIMATE_HISTORY].find({"submission_id": sub_id}, {"_id": 0, "id": 1, "replaced_at": 1}) \
+        .to_list(None)  # at most KEEP + 1: pruned on every insert
+    rows.sort(key=lambda r: (str(r.get("replaced_at")), r["id"]), reverse=True)
+    if len(rows) > ESTIMATE_HISTORY_KEEP:
+        await db[ESTIMATE_HISTORY].delete_many({"id": {"$in": [r["id"] for r in rows[ESTIMATE_HISTORY_KEEP:]]}})
+
+
+@router.get("/admin/submissions/{sub_id}/market-estimates")
+async def market_estimate_history(sub_id: str, admin: dict = Depends(require_admin)):
+    """Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the
+    car itself). Nothing a dealer sees lists them."""
+    rows = await db[ESTIMATE_HISTORY].find({"submission_id": sub_id}, {"_id": 0}).to_list(ESTIMATE_HISTORY_KEEP + 1)
+    return {"estimates": sorted(rows, key=lambda r: str(r.get("replaced_at")), reverse=True)}
+
+
 async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
     """Save an AI result only if, after the (long) AI call, the caller may still act and the submission is exactly
     what the prompt was built from. Under row locks, user first then submission (the order the rest of the app
@@ -225,9 +253,9 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
     exist and be theirs to act on, with the same fingerprint (every input, _fingerprint); and no other generation
     of this result may have been saved meanwhile (a slower, older one never overwrites a newer one)."""
     key = next(iter(fields))  # the result being saved: "tyre_estimate", "market_analysis", ...
-    await docstore.prepare(db, ["users", "dealerships", "submissions"])
+    await docstore.prepare(db, ["users", "dealerships", "submissions", ESTIMATE_HISTORY])
     async with docstore.transaction(db):
-        me = (await db.users.find_locked({"id": current["id"]}) or [None])[0]
+        me =(await db.users.find_locked({"id": current["id"]}) or [None])[0]
         refused = account_refusal(me, await home_dealership(me, locked=True)) if me else HTTPException(401, "Signed out")
         # The session generation moves on with every sign-out and password change (#83): the same generation is the
         # same session, still allowed.
@@ -243,6 +271,8 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
             raise HTTPException(409, "The vehicle's details or reports changed while this was being made. Try again.")
         if any(fresh.get(k) != sub.get(k) for k in fields):
             raise HTTPException(409, "A newer result was saved while this one was being made. Reload to see it.")
+        if key == "market_analysis" and isinstance(fresh.get(key), dict):
+            await _keep_previous_estimate(fresh["id"], fresh[key])
         await db.submissions.update_one({"id": sub["id"]}, {"$set": fields})
     # Report writers don't take these locks, so a report can still commit in the instant between the check above and
     # this commit. Checked once more now: if so, the caller is told (409) instead of being handed a result that is
@@ -374,7 +404,11 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
+        "prompt_source": AI_PROMPT_SOURCE,
         "input_fp": fp,
+        # What it was made from, in brief, so a kept earlier estimate says so too (with `evidence`).
+        "inputs": {**{k: sub.get(k) for k in ("make_name", "model_name", "derivative_name", "year", "mileage")},
+                   "report_orders": len(ai_reports["report_orders"])},
         "evidence": evidence,
     }
     await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}, fp)

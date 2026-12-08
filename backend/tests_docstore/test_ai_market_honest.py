@@ -440,3 +440,46 @@ def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a
     assert made.status_code == 200 and len(used) == 1 and not made.json().get("cached")
     assert made.json()["prompt_version"] == "vehicle-only-8"
     assert made.json()["analysis"]["confidence"] == "low"  # no TransUnion values, no adverts (switched off here)
+
+
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_a_second_estimate_keeps_the_first_for_the_admin_only(monkeypatch, fake):
+    """Owner, 8 Dec 2026: an estimate is made again when its inputs change, "but the previous version stored". The
+    replaced one (result, prompt version and source, input fingerprint and summary, time) is kept in its own table:
+    the car's own read doesn't carry it, a dealer can't list it, an admin can."""
+    async def scenario(api, tokens, db):
+        # Market values already fetched: opening the car would otherwise fetch them, an input change hiding it.
+        await db.submissions.insert_one({**SUB, "market_values": {"status": "ok", "retail": 210000}})
+        fake_api(monkeypatch, [])
+        dealer, admin = auth(tokens["a"]), auth(tokens["admin"])
+        first = (await api.post("/api/submissions/sub-h/market-analysis", headers=dealer)).json()
+        second = (await api.post("/api/submissions/sub-h/market-analysis", headers=admin)).json()  # admins don't reuse
+        car = (await api.get("/api/submissions/sub-h", headers=dealer)).json()["submission"]
+        as_dealer = await api.get("/api/admin/submissions/sub-h/market-estimates", headers=dealer)
+        as_admin = (await api.get("/api/admin/submissions/sub-h/market-estimates", headers=admin)).json()
+        return first, second, car, as_dealer, as_admin
+
+    first, second, car, as_dealer, as_admin = run(monkeypatch, scenario)
+    assert second["generated_at"] != first["generated_at"] and not second.get("cached")
+    assert car["market_analysis"]["generated_at"] == second["generated_at"]
+    assert "market_estimate_history" not in json.dumps(car) and as_dealer.status_code == 403
+    [kept] = as_admin["estimates"]
+    for k in ("generated_at", "prompt_version", "prompt_source", "input_fp", "inputs", "analysis", "evidence"):
+        assert kept[k] == first[k], k
+    assert kept["submission_id"] == "sub-h" and kept["replaced_at"] and kept["inputs"]["mileage"] == 60000
+
+
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_the_estimate_history_keeps_only_the_newest_ten(monkeypatch):
+    from routes import submission_ai
+    ticks = iter(range(100))
+    monkeypatch.setattr(submission_ai, "now_utc", lambda: f"2026-12-08T10:00:{next(ticks):02d}+00:00")
+
+    async def scenario(api, tokens, db):
+        for n in range(12):
+            await submission_ai._keep_previous_estimate("sub-h", {"generated_at": f"made-{n}"})
+        await submission_ai._keep_previous_estimate("sub-x", {"generated_at": "another car"})
+        return (await api.get("/api/admin/submissions/sub-h/market-estimates", headers=auth(tokens["admin"]))).json()
+
+    rows = run(monkeypatch, scenario)["estimates"]
+    assert [r["generated_at"] for r in rows] == [f"made-{n}" for n in range(11, 1, -1)]  # newest first, ten of them
