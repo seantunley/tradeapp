@@ -74,14 +74,20 @@ TRADEAPP_LOGOS = {"dark": _LOGO_DIR / "logo-tradeapp.png", "light": _LOGO_DIR / 
 
 def tradeapp_logo(height_mm: float, on: str = "dark"):
     """The TradeApp logo as a ReportLab image `height_mm` high, for a dark header band ("dark") or a light page
-    ("light"); None when the file isn't there, and the PDF then names TradeAPP in text as before."""
+    ("light"); None when the file is missing or can't be read (logged), and the PDF then names TradeAPP in text as
+    before: a bad logo never stops a report."""
     from reportlab.lib.units import mm
     from reportlab.lib.utils import ImageReader
     from reportlab.platypus import Image
     path = TRADEAPP_LOGOS[on]
     if not path.exists():
+        logger.warning("PDF logo missing: %s", path.name)
         return None
-    iw, ih = ImageReader(str(path)).getSize()
+    try:
+        iw, ih = ImageReader(str(path)).getSize()
+    except Exception:  # a damaged file: the report is built with the name in text
+        logger.exception("PDF logo can't be read: %s", path.name)
+        return None
     img = Image(str(path), width=iw * height_mm * mm / ih, height=height_mm * mm)
     img.hAlign = "LEFT"
     return img
