@@ -39,7 +39,7 @@ jest.mock("@/src/redesign/scan/WebDiscCamera", () => {
   };
 });
 jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn(async () => ({ canceled: true })), launchCameraAsync: jest.fn(async () => ({ canceled: true })),
-  requestMediaLibraryPermissionsAsync: jest.fn(), MediaTypeOptions: { Images: "Images" } }));
+  requestMediaLibraryPermissionsAsync: jest.fn(), MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
