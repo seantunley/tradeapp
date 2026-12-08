@@ -18,6 +18,10 @@ export function coverGauge(trade: number | null | undefined, retail: number | nu
   };
 }
 
+/** The reconditioning estimate: the stored total, else the sum of its items. */
+export const reconTotal = (sub: { reconditioning_total_zar?: number | null; reconditioning_items?: { amount_zar?: unknown }[] | null } | null | undefined) =>
+  sub?.reconditioning_total_zar ?? (sub?.reconditioning_items ?? []).reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
+
 /** The tag under a car's name in the list: a declined cover to price again, your standing cover, or a declined car. */
 export function rowTag(c: GiveCar, tab: Tab): { label: string; tone: "white" | "green" | "dim" } | null {
   const my = c.my_cover;
