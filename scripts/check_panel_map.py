@@ -8,6 +8,7 @@ of an inspected vehicle with no marked panels. The script never submits a car.
 Requires Python Playwright and Chromium (playwright install chromium).
 """
 import argparse
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -74,12 +75,12 @@ def run(browser, url, out, width, height, touch):
         vehicle = page.get_by_test_id("panel-map-vehicle")
         expect(vehicle).to_be_visible()
         expect(page.get_by_text("No panels marked yet", exact=True)).to_be_visible()
-        vehicle.scroll_into_view_if_needed()
+        vehicle.evaluate("el => el.scrollIntoView({block: 'center', inline: 'nearest'})")
         points = vehicle.evaluate(SAMPLES, list(IDS))
         for panel, coords in points.items():
             button = page.get_by_test_id("panel-" + panel)
             for point in coords:
-                vehicle.scroll_into_view_if_needed()
+                vehicle.evaluate("el => el.scrollIntoView({block: 'center', inline: 'nearest'})")
                 xy = vehicle.evaluate("""(el,p) => {
                   const m = el.querySelector('svg').getScreenCTM();
                   const q = new DOMPoint(p.x,p.y).matrixTransform(m);
@@ -100,10 +101,10 @@ def run(browser, url, out, width, height, touch):
             roof.focus()
             expect(roof).to_be_focused()
             expect(bonnet).to_have_attribute("aria-pressed", "true")
-            expect(page.get_by_test_id("panel-focus-outline")).to_have_attribute("stroke-dasharray", "4 3")
+            expect(page.get_by_test_id("panel-focus-outline")).to_have_attribute("stroke-dasharray", re.compile(r"^4[ ,]+3$"))
             page.keyboard.press("Enter")
             expect(roof).to_have_attribute("aria-pressed", "true")
-        vehicle.scroll_into_view_if_needed()
+        vehicle.evaluate("el => el.scrollIntoView({block: 'center', inline: 'nearest'})")
         page.screenshot(path=str(out / f"panel-map-{width}x{height}.png"))
         # Restore the unmarked draft (do not submit).
         bonnet.click()
