@@ -464,3 +464,46 @@ def test_the_sweep_is_ordered_with_every_reference_transfer(monkeypatch):
     deleted, restored, live = run(monkeypatch, scenario)
     assert deleted[:3] == (True, 0, True) and restored[:3] == (True, 0, True)  # waited, deleted nothing, bytes all there
     assert live == 1  # the manifest is live again, with every byte it names
+
+
+def test_the_way_back_certifies_picture_bytes_not_presence(monkeypatch):
+    """#587 review: a user record holding an empty or damaged picture (live or in the trash) gets the stored original
+    back, verified; a usable value on the record is kept (it may be newer); a picture cleared in the store stays
+    cleared; `uncovered` reports a damaged one until then; and the Profile never shows a damaged value over the stored
+    original."""
+    PROFILE, COVER, NEWER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200)), _img("PNG", "gold", (8, 8))
+    DAMAGED = "data:image/jpeg;base64,!!not base64!!"
+
+    async def scenario(api, tokens, db):
+        import trash
+        from core import user_photos
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await user_photos.move_existing()
+        await user_photos.save("ua", cover_photo=None)  # cleared in the store: nothing to bring back
+        # Older servers wrote these meanwhile (or the values were damaged): ub empty and damaged, ua a newer good one.
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": "", "cover_photo": DAMAGED}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": NEWER}})
+        shown = await user_photos.with_originals({"id": "ub", "cover_photo": DAMAGED})
+        gaps = await user_photos.uncovered()
+        live = await user_photos.restore_inline()
+        ub = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        ua = await db.users.find_one({"id": "ua"}, {"_id": 0})
+        # The trash: a damaged picture on a trashed record comes back the same way, and is read back.
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": DAMAGED}})
+        entry = await trash.move_to_trash(db, "users", {"id": "ub"}, label="ub", reason="test")
+        trash_gaps = await user_photos.uncovered()
+        in_trash = await user_photos.restore_inline()
+        held = await db[__import__("governance").TRASH_COLLECTION].find_one({"id": entry["id"]}, {"_id": 0, "bundle": 1})
+        doc = next(d for p in held["bundle"] if p["collection"] == "users" for d in p["documents"])
+        return shown, gaps, live, ub, ua, entry["id"], trash_gaps, in_trash, doc
+
+    shown, gaps, live, ub, ua, entry_id, trash_gaps, in_trash, doc = run(monkeypatch, scenario)
+    assert shown["cover_photo"] == COVER  # a damaged value never hides the stored original
+    assert gaps == ["user:ub"]  # damaged or empty: not safe yet; ua (newer good value, cleared cover) is
+    assert live["restored"] == 1 and live["failed"] == live["uncovered"] == []
+    assert (ub["profile_pic"], ub["cover_photo"]) == (PROFILE, COVER)  # the originals, verified
+    assert ua["profile_pic"] == NEWER and not ua.get("cover_photo")  # kept; the cleared one stays cleared
+    assert trash_gaps == [f"trash:{entry_id}"]
+    assert in_trash["trash"] == 1 and in_trash["failed"] == in_trash["uncovered"] == []
+    assert (doc["profile_pic"], doc["cover_photo"]) == (PROFILE, COVER)

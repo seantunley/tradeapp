@@ -9,6 +9,8 @@ the admin's photo editor and the valuation PDF get the originals back exactly (`
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import logging
 from typing import Optional
 
@@ -59,10 +61,28 @@ async def _rebuild(doc: Optional[dict], fields=FIELDS, strict: bool = False) -> 
     return {f: v for f in fields if (v := ps._rebuilt(doc.get(f), blobs))}
 
 
+def usable(v) -> bool:
+    """A picture value on a user record that an older server can show: a web link, or an image data URL whose base64
+    decodes to bytes. None, "" or a damaged value isn't (#587 review: the way back certifies bytes, not presence)."""
+    if not isinstance(v, str) or not v:
+        return False
+    if v.startswith(("https://", "http://")):
+        return True
+    head, sep, data = v.partition(",")
+    if not (sep and head.startswith("data:image/") and head.endswith(";base64")):
+        return False
+    try:
+        return bool(base64.b64decode(data, validate=True))
+    except (binascii.Error, ValueError):
+        return False
+
+
 async def with_originals(user: dict, fields=FIELDS) -> dict:
-    """`user` (a record or part of one) with its pictures as uploaded; a value still on the record wins (one not moved
-    yet, or one an older server wrote during a deploy's overlap or after a rollback)."""
-    return {**await originals(user["id"], fields), **user}
+    """`user` (a record or part of one) with its pictures as uploaded. A usable value still on the record wins (one not
+    moved yet, or one an older server wrote during a deploy's overlap or after a rollback); a damaged one never hides
+    the stored original."""
+    stored = await originals(user["id"], fields)
+    return {**user, **{f: v for f, v in stored.items() if not usable(user.get(f))}}
 
 
 def photo_path(sub_id: str, user_id: str, digest: str) -> str:
@@ -157,7 +177,10 @@ async def restore_inline(batch: int = 50) -> dict:
                 await docstore.prepare(db, ["users"])
                 async with docstore.transaction(db):
                     rec = (await db.users.find_locked({"id": user_id}) or [None])[0]
-                    back = {f: v for f, v in stored.items() if rec and f not in rec}
+                    # A usable value on the record is kept (it may be newer); a missing, empty or damaged one gets the
+                    # stored original back. A picture cleared in the store (its manifest entry None) has no original:
+                    # nothing comes back for it.
+                    back = {f: v for f, v in stored.items() if rec and not usable(rec.get(f))}
                     if back:
                         await db.users.update_one({"id": user_id}, {"$set": back})
                         after = await db.users.find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in back}})
@@ -179,11 +202,14 @@ async def restore_inline(batch: int = 50) -> dict:
             for part in entry["bundle"]:
                 for doc in part.get("documents") or [] if part.get("collection") == "users" else []:
                     back = {f: v for f, v in (await _rebuild(manifests.get(doc.get("id")), strict=True)).items()
-                            if f not in doc}
+                            if not usable(doc.get(f))}  # as live: missing, empty or damaged
                     doc.update(back)
                     changed |= bool(back)
             if changed:
                 await db[trash_name].update_one({"id": entry["id"]}, {"$set": {"bundle": entry["bundle"]}})
+                after = await db[trash_name].find_one({"id": entry["id"]}, {"_id": 0, "bundle": 1})
+                if (after or {}).get("bundle") != entry["bundle"]:  # read back, as the live records are
+                    raise RuntimeError(f"picture restore: trash entry {entry['id']} did not verify")
                 trash += 1
         except Exception:
             logger.exception("picture restore: trash entry %s not restored", entry.get("id"))
@@ -197,12 +223,13 @@ async def uncovered() -> list:
     out = []
     for m in await db[COLL].find({}, {"_id": 0}).to_list(None):
         rec = await db.users.find_one({"id": m["id"]}, {"_id": 0, "id": 1, **{f: 1 for f in FIELDS}})
-        if rec is not None and any(m.get(f) and f not in rec for f in FIELDS):
+        if rec is not None and any(m.get(f) and not usable(rec.get(f)) for f in FIELDS):  # bytes, not presence
             out.append(f"user:{m['id']}")
     for entry in await db[governance.TRASH_COLLECTION].find({"collection": "users"},
                                                             {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
         parts = {p.get("collection"): p.get("documents") or [] for p in entry.get("bundle") or []}
         recs = {d.get("id"): d for d in parts.get("users", [])}
-        if any(m.get(f) and f not in (recs.get(m.get("id")) or {}) for m in parts.get(COLL, []) for f in FIELDS):
+        if any(m.get(f) and not usable((recs.get(m.get("id")) or {}).get(f))
+               for m in parts.get(COLL, []) for f in FIELDS):
             out.append(f"trash:{entry['id']}")
     return out
