@@ -163,7 +163,8 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
             const on = sel === id;
             return (
               <Pressable key={id} onPress={() => setSel(id)} testID={`panel-${id}`} accessibilityRole="button"
-                accessibilityLabel={[label, mark?.state?.toLowerCase(), mark?.microns ? `${mark.microns} microns` : null].filter(Boolean).join(", ")}
+                accessibilityLabel={`${label}${mark?.state ? `: ${mark.state.toLowerCase()}` : ""}`}
+                accessibilityHint={mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
                 accessibilityState={{ selected: on }} aria-pressed={on}
                 onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered((v) => v === id ? null : v)}
                 onFocus={() => setFocused(id)} onBlur={() => setFocused((v) => v === id ? null : v)}
