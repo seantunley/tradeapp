@@ -135,7 +135,17 @@ describe("vehicle actions", () => {
   const { useVehicleActions } = require("@/src/features/vehicle/hooks/useVehicleActions");
   const base = (over: Record<string, unknown>) => ({
     id: "sub-1", router: mockRouter, sub: { id: "sub-1", photos: {} }, setSub: jest.fn(), setExpired: jest.fn(),
-    cartrust: { status: "complete" }, ...over,
+    cartrust: { status: "complete" }, loadSub: jest.fn(), ...over,
+  });
+
+  test("opening the car doesn't download the full record again (#539)", async () => {
+    // The open already reads the light record (useVehicleData); the focus refresh used to fetch the full one, with
+    // every photo (2.9 MB, 2.3 s on the owner's line), each time a car opened.
+    const loadSub = jest.fn();
+    await renderHook(() => useVehicleActions(base({ loadSub }) as never));
+    await act(async () => undefined);
+    expect(calls("GET").filter(([path]) => /^\/api\/submissions\/sub-1(\?|$)/.test(path))).toHaveLength(0);
+    expect(loadSub).not.toHaveBeenCalled();                        // the first focus is the open itself
   });
 
   test("a stashed licence-disc scan is attached once and the stash is cleared", async () => {

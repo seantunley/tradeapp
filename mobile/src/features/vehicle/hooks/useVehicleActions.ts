@@ -32,7 +32,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setDeclineNote,
     setDeclining,
     cartrust,
-    setExpired,
+    loadSub,
   } = prev;
   const openCartrust = async () => {
     if (!cartrust || !sub) return;
@@ -87,26 +87,17 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   // back to this vehicle after an admin has posted a price offer). Without
   // this the screen would stay stuck on "AWAITING PRICE OFFER" until the
   // dealer manually pulls to refresh or fully closes and reopens the app.
+  // It reads the light record through useVehicleData's loadSub (#539): the open itself already loads it, so the first
+  // focus doesn't read again, and a refresh never downloads every photo (it used to fetch the full ~3-4 MB record on
+  // every open, 2.3 s on the owner's line). loadSub keeps the photos already shown, fetches them again from /media,
+  // aborts an older read, and shows "expired" on a 404, as the open does.
+  const focusedOnce = useRef<string | null>(null);
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
       (async () => {
-        try {
-          const data = await apiFetch(`/api/submissions/${id}`);
-          if (!cancelled) setSub(data.submission);
-        } catch (e: any) {
-          // If the sub was purged while the user had this screen open
-          // (rare, but possible during a focus-refresh), surface the
-          // same "expired" branch as the initial load handler.
-          const msg: string = (e?.message || "").toLowerCase();
-          if (msg.includes("not found") || msg.includes("404")) {
-            if (!cancelled) {
-              setSub(null);
-              setExpired(true);
-            }
-          }
-          /* other errors are ignored — initial load already surfaced them */
-        }
+        if (focusedOnce.current === id) void loadSub();
+        focusedOnce.current = id ?? null;
 
         // "attach license disk" side-effect: the user just came back from
         // /scan?returnPath=attachDisk. Consume the stashed scan payload,
@@ -156,7 +147,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       return () => {
         cancelled = true;
       };
-    }, [id, attach, owner])
+    }, [id, attach, owner, loadSub])
   );
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!sub) return [];
