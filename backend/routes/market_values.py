@@ -157,16 +157,12 @@ async def fetch_tu_values(
         return await _fetch_tu_values(payload, current)
 
 
-# A car's TransUnion state: all the lookup guard reads, never the whole car (#555's projections can't drop it). The
-# same set as the paid-lookup guard's (#553, #571), defined once: its claim re-read uses this, and _TU_FIELDS adds it.
-_TU_STATE = {"_id": 0, "id": 1, **dict.fromkeys((
-    "tu_values_trade", "tu_values_retail", "tu_values_list_price", "tu_values_mm_code", "tu_values_result_code",
-    "tu_values_result_description", "tu_values_fetched_at", "tu_values_last_attempt_at", "tu_values_key",
-    "tu_values_failure", "tu_values_claim"), 1)}
-# What a lookup from a submission reads, not the whole car (#555): the access fields, the two extractors above, mileage
-# and year, and the TransUnion state.
-_TU_FIELDS = {**car_fields("vin", "license_disk_info", "license_number", "license_plate", "registration",
-                           "license_disk_data", "mileage", "year_of_production", "year", "year_registered"), **_TU_STATE}
+# What a lookup from a submission reads: access, and the inputs (the two extractors above, mileage and year) (#555).
+# The paid-lookup guard (#571) reads the car's TransUnion state with its own _TU_STATE; this set is the same as its
+# _TU_FIELDS, so the two merge onto one definition.
+_TU_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "dealership_id", "dealer_id", "vin", "license_disk_info", "license_number", "license_plate", "registration",
+    "license_disk_data", "mileage", "year_of_production", "year", "year_registered"), 1)}
 
 
 async def _fetch_tu_values(payload: TUValuesRequest, current: dict):

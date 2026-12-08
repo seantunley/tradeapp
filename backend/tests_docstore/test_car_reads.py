@@ -122,38 +122,34 @@ def test_car_routes_read_only_the_fields_they_use(monkeypatch):
         assert not set(p) & BIG, (s, p)
 
 
-# What the paid-lookup guards read from the car (#551, #553, #571): the stored TransUnion answer and its inputs, the
-# lookup claim and the last failure (dedupe and back-off), and the market values' failures in a row. A projection
-# without them would make the guard pay again or reset its back-off, so they are read with the car.
-TU_GUARD = {"tu_values_trade": 140000.0, "tu_values_retail": 170000.0, "tu_values_list_price": 300000.0,
-            "tu_values_mm_code": "04012345", "tu_values_result_code": "MSG000", "tu_values_result_description": "ok",
-            "tu_values_fetched_at": "2026-12-08T10:00:00+00:00", "tu_values_last_attempt_at": "2026-12-08T10:00:00+00:00",
-            "tu_values_key": "VIN|CA123456|61000|2020|G|None|None", "tu_values_claim": {"by": "t", "at": "2026-12-08"},
-            "tu_values_failure": {"at": "2026-12-08", "key": "k", "count": 2}}
 
 
-def test_lookup_reads_carry_the_stored_answer_claim_and_failures(monkeypatch):
+def test_market_values_fetch_reads_its_failures_in_a_row(monkeypatch):
+    """The background fetch reads what it sends and market_values.failures (the back-off count, #551), not the car.
+    The TransUnion lookup's own state is the paid-lookup guard's read (#571, its _TU_STATE)."""
     async def scenario(api, tokens, db):
         from routes import kredo, market_values
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {
-            **TU_GUARD, "photos": {"front": "A" * 5000},
+            "photos": {"front": "A" * 5000}, "license_plate": "CA123456",
             "market_values": {"status": "error", "failures": 2, "fetched_at": "2026-12-08T10:00:00+00:00"}}})
-        tu = await db.submissions.find_one({"id": "sub-b"}, market_values._TU_FIELDS)
-        state = await db.submissions.find_one({"id": "sub-b"}, market_values._TU_STATE)  # the guard's own re-read
-        mv = await db.submissions.find_one({"id": "sub-b"}, kredo._MV_FETCH_FIELDS)
-        return tu, mv, state
+        return (await db.submissions.find_one({"id": "sub-b"}, kredo._MV_FETCH_FIELDS),
+                await db.submissions.find_one({"id": "sub-b"}, market_values._TU_FIELDS))
 
-    tu, mv, state = run(monkeypatch, scenario)
-    assert state == {"id": "sub-b", **TU_GUARD}  # one set for the guard and the lookup read (#571)
-    assert {k: tu.get(k) for k in TU_GUARD} == TU_GUARD and "photos" not in tu
+    mv, tu = run(monkeypatch, scenario)
     assert mv["market_values"] == {"failures": 2} and "photos" not in mv
+    assert tu["license_plate"] == "CA123456" and tu["vin"] == "WVWZZZ1KZAW000001" and "photos" not in tu
 
 
 def test_ownership_order_reads_the_disc_photo_only_to_recover_the_plate(monkeypatch):
-    """The order's car read leaves the disc photo out; it is read on its own only when no plate is known, re-read for the
-    plate, and the recovered plate is sent and kept. With a plate, the photo is never read."""
+    """The order's car read leaves the disc photo out. With no plate known it is read on its own: the record's own copy
+    first (not moved to the photo store yet), else the store's original (moved, #552); the plate read from it is sent
+    and kept. With a plate, the photo is never read."""
+    import sys
+    import types
+
+    import core
     from routes import cartrust
-    reads, sent, ocr = [], [], []
+    reads, sent, ocr, store_asked = [], [], [], []
     orig = docstore.Collection.find_one
 
     async def spy(self, filter=None, projection=None, *a, **k):
@@ -168,26 +164,41 @@ def test_ownership_order_reads_the_disc_photo_only_to_recover_the_plate(monkeypa
 
     async def read_plate(photo):
         ocr.append(photo)
-        return "CA123456"
+        return "CA" + str(len(ocr))
 
+    async def originals(sub_id, fields):  # the photo store (#552): the moved car's original
+        store_asked.append((sub_id, tuple(fields)))
+        return {"license_disk_photo": "data:image/jpeg;base64,U1RPUkU="} if sub_id == "moved" else {}
+
+    store = types.ModuleType("core.photo_store")
+    store.originals = originals
+    monkeypatch.setitem(sys.modules, "core.photo_store", store)
+    monkeypatch.setattr(core, "photo_store", store, raising=False)
     monkeypatch.setattr(docstore.Collection, "find_one", spy)
     monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
     monkeypatch.setattr(cartrust, "_ocr_plate_from_disk_photo", read_plate)
 
     async def scenario(api, tokens, db):
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_disk_photo": "data:image/jpeg;base64,RElTQw==",
-                                                                    "photos": {"front": "A" * 5000}}})
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "vin": "WVWZZZ1KZAW000001",
+               "photos": {"front": "A" * 5000}}
+        await db.submissions.insert_many([
+            {**car, "id": "inline", "license_disk_photo": "data:image/jpeg;base64,SU5MSU5F"},  # not moved yet
+            {**car, "id": "moved"}])  # moved: its disc photo is in the store only
         b = auth(tokens["b"])
-        first = await api.post("/api/kredo/cartrust/order", headers=b, json={"submission_id": "sub-b"})
-        stored = (await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "license_plate": 1})).get("license_plate")
-        await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"reports": ""}})
+        order = lambda sid: api.post("/api/kredo/cartrust/order", headers=b, json={"submission_id": sid})  # noqa: E731
+        codes = [(await order("inline")).status_code, (await order("moved")).status_code]
+        plates = {s: (await db.submissions.find_one({"id": s}, {"_id": 0, "license_plate": 1})).get("license_plate")
+                  for s in ("inline", "moved")}
+        await db.submissions.update_one({"id": "moved"}, {"$unset": {"reports": ""}})
         n = len(reads)
-        second = await api.post("/api/kredo/cartrust/order", headers=b, json={"submission_id": "sub-b"})
-        return (first.status_code, first.json()["status"]), stored, second.status_code, reads[n:]
+        again = (await order("moved")).status_code
+        return codes, plates, again, reads[n:]
 
-    first, stored, second, second_reads = run(monkeypatch, scenario)
-    assert first == (200, "pending") and stored == "CA123456"
-    assert ocr == ["data:image/jpeg;base64,RElTQw=="] and sent == ["CA123456", "CA123456"]
-    assert second == 200 and not any("license_disk_photo" in (p or {}) for p in second_reads)  # the plate is known now
+    codes, plates, again, again_reads = run(monkeypatch, scenario)
+    assert codes == [200, 200] and plates == {"inline": "CA1", "moved": "CA2"}
+    assert ocr == ["data:image/jpeg;base64,SU5MSU5F", "data:image/jpeg;base64,U1RPUkU="]  # inline first, else the store
+    assert store_asked == [("moved", ("license_disk_photo",))]  # the store isn't asked when the record has its own
+    assert sent == ["CA1", "CA2", "CA2"]
+    assert again == 200 and not any("license_disk_photo" in (p or {}) for p in again_reads)  # the plate is known now
     car_reads = [p for p in reads if p and "vin" in p]
     assert car_reads and all("license_disk_photo" not in p and "photos" not in p for p in car_reads)

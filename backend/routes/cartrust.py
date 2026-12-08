@@ -140,10 +140,16 @@ async def kredo_cartrust_order(
 
 async def _disc_photo(sub_id: str) -> Optional[str]:
     """The licence-disc photo as uploaded, read only when the plate must be recovered from it (#555): a second, narrow
-    read instead of carrying the photo on every order. The one place an order reads it, so when the photos move to
-    their own store (#552) its original is read here, and a record not moved yet still has it inline."""
-    row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "license_disk_photo": 1})
-    return (row or {}).get("license_disk_photo")
+    read instead of carrying the photo on every order. A record not moved to the photo store yet has it inline, which
+    comes first; a moved one has its original in the store (core.photo_store, #552)."""
+    row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "license_disk_photo": 1}) or {}
+    if row.get("license_disk_photo"):
+        return row["license_disk_photo"]
+    try:
+        from core import photo_store
+    except ImportError:  # ponytail: before the photo store (#552) is in; drop this branch once it is
+        return None
+    return (await photo_store.originals(sub_id, ("license_disk_photo",))).get("license_disk_photo")
 
 
 async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> dict:
