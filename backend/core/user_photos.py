@@ -61,28 +61,61 @@ async def _rebuild(doc: Optional[dict], fields=FIELDS, strict: bool = False) -> 
     return {f: v for f in fields if (v := ps._rebuilt(doc.get(f), blobs))}
 
 
-def usable(v) -> bool:
-    """A picture value on a user record that an older server can show: a web link, or an image data URL whose base64
-    decodes to bytes. None, "" or a damaged value isn't (#587 review: the way back certifies bytes, not presence)."""
-    if not isinstance(v, str) or not v:
-        return False
-    if v.startswith(("https://", "http://")):
-        return True
+IMAGE_FORMATS = {"JPEG", "PNG", "WEBP", "GIF"}
+MAX_SIDE, MAX_PIXELS = 20_000, 80_000_000  # a profile or cover picture is far smaller; past this it isn't one
+
+
+def _image_ok(v: str) -> bool:
+    """An image data URL whose bytes open as a supported image of a bounded size and decode whole (a truncated file
+    fails). CPU-bound: callers run it in a worker thread."""
+    import io
+
+    from PIL import Image
     head, sep, data = v.partition(",")
     if not (sep and head.startswith("data:image/") and head.endswith(";base64")):
         return False
     try:
-        return bool(base64.b64decode(data, validate=True))
-    except (binascii.Error, ValueError):
-        return False
+        raw = base64.b64decode(data, validate=True)
+        with Image.open(io.BytesIO(raw)) as img:
+            w, h = img.size
+            if img.format not in IMAGE_FORMATS or not (0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE) or w * h > MAX_PIXELS:
+                return False
+            img.load()  # decodes every byte: a truncated or damaged file raises here
+        return True
+    except (binascii.Error, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return False  # not a whole image: the caller treats it as damaged (restores the original, never certifies it)
+
+
+OK, REPLACE, UNVERIFIABLE = "ok", "replace", "unverifiable"
+
+
+def judge(value, original) -> str:
+    """What a picture value on a user record is, against the stored original (#587 review):
+    OK, the original itself or a whole image (it may be newer); REPLACE, missing, empty or damaged (the stored original
+    goes back in its place, never the other way); UNVERIFIABLE, a web link that isn't the original (it can't be
+    checked here, so the way back fails closed for it rather than certify or overwrite it). CPU-bound for a data URL
+    that isn't the original: run it in a worker thread."""
+    if original and value == original:
+        return OK
+    if not isinstance(value, str) or not value:
+        return REPLACE
+    if value.startswith(("https://", "http://")):
+        return UNVERIFIABLE
+    return OK if _image_ok(value) else REPLACE
+
+
+async def judged(values: dict, originals_: dict, fields=FIELDS) -> dict:
+    """{field: judge(...)} for `fields`, off the event loop."""
+    return await asyncio.to_thread(lambda: {f: judge(values.get(f), originals_.get(f)) for f in fields})
 
 
 async def with_originals(user: dict, fields=FIELDS) -> dict:
-    """`user` (a record or part of one) with its pictures as uploaded. A usable value still on the record wins (one not
-    moved yet, or one an older server wrote during a deploy's overlap or after a rollback); a damaged one never hides
-    the stored original."""
+    """`user` (a record or part of one) with its pictures as uploaded. A value still on the record wins when it is the
+    original or a whole image (one not moved yet, or one an older server wrote during a deploy's overlap or after a
+    rollback) or a web link; a missing, empty or damaged one never hides the stored original."""
     stored = await originals(user["id"], fields)
-    return {**user, **{f: v for f, v in stored.items() if not usable(user.get(f))}}
+    verdict = await judged(user, stored, tuple(stored))
+    return {**user, **{f: v for f, v in stored.items() if verdict[f] == REPLACE}}
 
 
 def photo_path(sub_id: str, user_id: str, digest: str) -> str:
@@ -124,23 +157,39 @@ async def display_ref(user_id: str, digest: str, fields=FIELDS, agent: bool = Fa
 # ----------------------------------------------------------------------------- moving pictures off user records
 
 async def _move_one(user_id: str) -> bool:
-    """Copy, verify, then remove one person's pictures from their record, in one transaction on the locked row."""
+    """Copy, verify, then remove one person's pictures from their record, in one transaction on the locked row.
+
+    The record is the newer source, but never at the cost of a good stored original (#587 review: a restart or a
+    second cutover after a rollback): a whole image (or a web link) on the record is stored; the original itself or a
+    missing, empty or damaged value leaves the stored original as it is (a clear in the compatible phase clears the
+    store too, admin_dealers, so a record-only blank is not a clear); and a damaged value with no original to fall back
+    on stays on the record, logged, rather than be stored as a picture."""
     import docstore
     rec = await db.users.find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in FIELDS}})
     media = {f: rec[f] for f in FIELDS if rec and f in rec}
     if not media:
         return False
     await ps.tables()
+    before = await originals(user_id)
+    verdict = await judged(media, before, tuple(media))
+    keep = {f: v for f, v in media.items() if verdict[f] != REPLACE and v != before.get(f)}  # newer: store it
+    stays = [f for f, v in media.items() if verdict[f] == REPLACE and v not in (None, "") and not before.get(f)]
+    if stays:
+        logger.warning("picture move: %s keeps %s on the record (damaged, and no stored original)", user_id, stays)
+    gone = [f for f in media if f not in stays]
+    if not gone:
+        return False
     await docstore.prepare(db, ["users"])
     async with docstore.transaction(db):
         locked = (await db.users.find_locked({"id": user_id}) or [None])[0]
         if not locked or {f: locked[f] for f in FIELDS if f in locked} != media:
             return False  # changed meanwhile: the next run moves what is there then
-        await save(user_id, **media)
+        if keep:
+            await save(user_id, **keep)
         stored = await originals(user_id)
-        if any(stored.get(f) != v for f, v in media.items() if v not in (None, "")):
+        if any(stored.get(f) != keep.get(f, before.get(f)) for f in gone):
             raise RuntimeError(f"picture move: the copy for {user_id} did not verify")  # rolled back
-        await db.users.update_one({"id": user_id}, {"$unset": {f: "" for f in media}})
+        await db.users.update_one({"id": user_id}, {"$unset": {f: "" for f in gone}})
     return True
 
 
@@ -177,10 +226,14 @@ async def restore_inline(batch: int = 50) -> dict:
                 await docstore.prepare(db, ["users"])
                 async with docstore.transaction(db):
                     rec = (await db.users.find_locked({"id": user_id}) or [None])[0]
-                    # A usable value on the record is kept (it may be newer); a missing, empty or damaged one gets the
-                    # stored original back. A picture cleared in the store (its manifest entry None) has no original:
-                    # nothing comes back for it.
-                    back = {f: v for f, v in stored.items() if rec and not usable(rec.get(f))}
+                    # The original or a whole image on the record is kept (it may be newer); a missing, empty or
+                    # damaged one gets the stored original back; a web link that isn't the original can't be checked
+                    # here, so this person fails closed (nothing written). A picture cleared in the store (its
+                    # manifest entry None) has no original: nothing comes back for it.
+                    verdict = await judged(rec or {}, stored, tuple(stored))
+                    if UNVERIFIABLE in verdict.values():
+                        raise RuntimeError(f"picture restore: {user_id} holds a web link that isn't its stored picture")
+                    back = {f: v for f, v in stored.items() if rec and verdict[f] == REPLACE}
                     if back:
                         await db.users.update_one({"id": user_id}, {"$set": back})
                         after = await db.users.find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in back}})
@@ -201,8 +254,11 @@ async def restore_inline(batch: int = 50) -> dict:
             changed = False
             for part in entry["bundle"]:
                 for doc in part.get("documents") or [] if part.get("collection") == "users" else []:
-                    back = {f: v for f, v in (await _rebuild(manifests.get(doc.get("id")), strict=True)).items()
-                            if not usable(doc.get(f))}  # as live: missing, empty or damaged
+                    stored = await _rebuild(manifests.get(doc.get("id")), strict=True)
+                    verdict = await judged(doc, stored, tuple(stored))  # as live
+                    if UNVERIFIABLE in verdict.values():
+                        raise RuntimeError("picture restore: a trashed user holds a web link that isn't its picture")
+                    back = {f: v for f, v in stored.items() if verdict[f] == REPLACE}
                     doc.update(back)
                     changed |= bool(back)
             if changed:
@@ -218,18 +274,25 @@ async def restore_inline(batch: int = 50) -> dict:
 
 
 async def uncovered() -> list:
-    """Anyone, live or in the trash, with a stored picture their record doesn't hold (an older server wouldn't show it)."""
+    """Anyone, live or in the trash, with a stored picture their record doesn't show: missing, empty, damaged, or a
+    web link that isn't it (an older server wouldn't show the picture, or it can't be checked). Bytes, not presence."""
     import governance
+
+    async def short(rec: dict, m: dict) -> bool:
+        named = tuple(f for f in FIELDS if m.get(f))
+        verdict = await judged(rec, await _rebuild(m, named), named)
+        return any(v != OK for v in verdict.values())
     out = []
     for m in await db[COLL].find({}, {"_id": 0}).to_list(None):
         rec = await db.users.find_one({"id": m["id"]}, {"_id": 0, "id": 1, **{f: 1 for f in FIELDS}})
-        if rec is not None and any(m.get(f) and not usable(rec.get(f)) for f in FIELDS):  # bytes, not presence
+        if rec is not None and await short(rec, m):
             out.append(f"user:{m['id']}")
     for entry in await db[governance.TRASH_COLLECTION].find({"collection": "users"},
                                                             {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
         parts = {p.get("collection"): p.get("documents") or [] for p in entry.get("bundle") or []}
         recs = {d.get("id"): d for d in parts.get("users", [])}
-        if any(m.get(f) and not usable((recs.get(m.get("id")) or {}).get(f))
-               for m in parts.get(COLL, []) for f in FIELDS):
-            out.append(f"trash:{entry['id']}")
+        for m in parts.get(COLL, []):
+            if await short(recs.get(m.get("id")) or {}, m):
+                out.append(f"trash:{entry['id']}")
+                break
     return out

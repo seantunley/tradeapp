@@ -473,6 +473,9 @@ def test_the_way_back_certifies_picture_bytes_not_presence(monkeypatch):
     original."""
     PROFILE, COVER, NEWER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200)), _img("PNG", "gold", (8, 8))
     DAMAGED = "data:image/jpeg;base64,!!not base64!!"
+    NOT_IMAGE = "data:image/jpeg;base64,YWJj"  # valid base64 of b"abc": not a picture
+    head, data = COVER.split(",", 1)
+    TRUNCATED = f"{head},{base64.b64encode(base64.b64decode(data)[: len(base64.b64decode(data)) // 2]).decode()}"
 
     async def scenario(api, tokens, db):
         import trash
@@ -482,15 +485,15 @@ def test_the_way_back_certifies_picture_bytes_not_presence(monkeypatch):
         await user_photos.move_existing()
         await user_photos.save("ua", cover_photo=None)  # cleared in the store: nothing to bring back
         # Older servers wrote these meanwhile (or the values were damaged): ub empty and damaged, ua a newer good one.
-        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": "", "cover_photo": DAMAGED}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": NOT_IMAGE, "cover_photo": DAMAGED}})
         await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": NEWER}})
-        shown = await user_photos.with_originals({"id": "ub", "cover_photo": DAMAGED})
+        shown = await user_photos.with_originals({"id": "ub", "profile_pic": "", "cover_photo": TRUNCATED})
         gaps = await user_photos.uncovered()
         live = await user_photos.restore_inline()
         ub = await db.users.find_one({"id": "ub"}, {"_id": 0})
         ua = await db.users.find_one({"id": "ua"}, {"_id": 0})
         # The trash: a damaged picture on a trashed record comes back the same way, and is read back.
-        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": DAMAGED}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": TRUNCATED}})
         entry = await trash.move_to_trash(db, "users", {"id": "ub"}, label="ub", reason="test")
         trash_gaps = await user_photos.uncovered()
         in_trash = await user_photos.restore_inline()
@@ -499,7 +502,7 @@ def test_the_way_back_certifies_picture_bytes_not_presence(monkeypatch):
         return shown, gaps, live, ub, ua, entry["id"], trash_gaps, in_trash, doc
 
     shown, gaps, live, ub, ua, entry_id, trash_gaps, in_trash, doc = run(monkeypatch, scenario)
-    assert shown["cover_photo"] == COVER  # a damaged value never hides the stored original
+    assert (shown["profile_pic"], shown["cover_photo"]) == (PROFILE, COVER)  # empty or cut short: the original shows
     assert gaps == ["user:ub"]  # damaged or empty: not safe yet; ua (newer good value, cleared cover) is
     assert live["restored"] == 1 and live["failed"] == live["uncovered"] == []
     assert (ub["profile_pic"], ub["cover_photo"]) == (PROFILE, COVER)  # the originals, verified
@@ -507,3 +510,34 @@ def test_the_way_back_certifies_picture_bytes_not_presence(monkeypatch):
     assert trash_gaps == [f"trash:{entry_id}"]
     assert in_trash["trash"] == 1 and in_trash["failed"] == in_trash["uncovered"] == []
     assert (doc["profile_pic"], doc["cover_photo"]) == (PROFILE, COVER)
+
+
+def test_a_picture_the_way_back_cant_check_fails_it_closed_and_the_move_keeps_good_originals(monkeypatch):
+    """#587 re-review: a web link on the record that isn't the stored picture can't be checked, so the way back fails
+    closed for that person (nothing written, not certified); and moving pictures off records again (a restart, or a
+    second cutover after a rollback) never overwrites a good stored original with an empty or damaged record value,
+    while a whole newer picture on the record is stored."""
+    PROFILE, COVER, NEWER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200)), _img("PNG", "gold", (8, 8))
+    LINK = "https://images.example.com/someone-else.jpg"
+
+    async def scenario(api, tokens, db):
+        from core import user_photos
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await user_photos.move_existing()
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": LINK}})
+        closed = await user_photos.restore_inline()
+        ub = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        # The move again: ua's record now holds an empty profile picture and a damaged cover; ub a newer whole one.
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": None, "cover_photo": "data:image/jpeg;base64,YWJj"}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": NEWER}, "$unset": {"cover_photo": ""}})
+        await user_photos.move_existing()
+        return (closed, ub, await user_photos.originals("ua"), await user_photos.originals("ub"),
+                await db.users.find_one({"id": "ua"}, {"_id": 0}), await db.users.find_one({"id": "ub"}, {"_id": 0}))
+
+    closed, ub, ua_store, ub_store, ua_rec, ub_rec = run(monkeypatch, scenario)
+    assert "user:ub" in closed["failed"] and "user:ub" in closed["uncovered"]  # not safe: the script exits 1
+    assert ub["profile_pic"] == LINK and "cover_photo" not in ub  # fail closed: nothing written for ub
+    assert ua_store == {"profile_pic": PROFILE, "cover_photo": COVER}  # never overwritten by empty or damaged
+    assert ub_store == {"profile_pic": NEWER, "cover_photo": COVER}  # a whole newer picture is stored
+    assert not {"profile_pic", "cover_photo"} & (set(ua_rec) | set(ub_rec))  # the records hold no pictures again
