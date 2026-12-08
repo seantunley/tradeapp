@@ -22,12 +22,14 @@ The weights, thresholds and tier boundaries are starting values, to be tuned whi
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from pymongo.errors import DuplicateKeyError
 
+import docstore
 from core.util import now_utc, parse_iso
 
 logger = logging.getLogger(__name__)
@@ -163,22 +165,31 @@ def outcome_credits(outcome: str, fault: Optional[str] = None) -> dict:
     return {}
 
 
+def _revision(outcome_doc: dict) -> int:
+    rev = outcome_doc.get("revision", 0)
+    if isinstance(rev, bool) or not isinstance(rev, int) or rev < 0:
+        raise ValueError("an outcome's revision is a whole number from 0")
+    return rev
+
+
 def outcome_events(outcome_doc: dict) -> list[dict]:
-    """The rating events a closed `cover_outcomes` row produces. Keys are stable per outcome and component,
-    so recording them twice (a retry, a re-run) stores them once."""
+    """The rating events a closed `cover_outcomes` row produces. Keys are stable per outcome, revision and
+    component, so recording them twice (a retry, a re-run) stores them once. A changed ruling is a new
+    `revision` of the outcome, with keys of its own (see replace_outcome_events)."""
     credits = outcome_credits(outcome_doc["outcome"], outcome_doc.get("fault"))
+    rev = _revision(outcome_doc)
     events = []
     for (side, component), value in credits.items():
         who = "giver" if side == GIVE else "getter"
         events.append({
-            "event_key": f"outcome:{outcome_doc['id']}:{side}:{component}",
+            "event_key": f"outcome:{outcome_doc['id']}:r{rev}:{side}:{component}",
             "dealership_id": outcome_doc.get(f"{who}_dealership_id"),
             "user_id": outcome_doc.get(f"{who}_user_id"),
             "side": side,
             "component": component,
             "value": value,
             "at": outcome_doc.get("closed_at") or outcome_doc.get("updated_at") or outcome_doc.get("created_at"),
-            "source": {"type": "cover_outcome", "id": outcome_doc["id"]},
+            "source": {"type": "cover_outcome", "id": outcome_doc["id"], "revision": rev},
             "submission_id": outcome_doc.get("submission_id"),
             "cover_offer_id": outcome_doc.get("cover_offer_id"),
         })
@@ -205,10 +216,15 @@ def score_side(side: str, tallies: dict, priors: dict, previous: Optional[dict])
 
 # ----------------------------------------------------------------------------- storage
 
+def _good_value(value) -> bool:
+    """A real number from 0 to 1 (not a bool, NaN or infinity)."""
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and 0 <= value <= 1
+
+
 def _valid_event(side: str, component: str, value: float) -> None:
     if side not in WEIGHTS or component not in WEIGHTS[side]:
         raise ValueError(f"unknown rating component: {side}/{component}")
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+    if not _good_value(value):
         raise ValueError("a rating event's value is a number from 0 to 1")
 
 
@@ -237,22 +253,43 @@ async def record_outcome_events(db, outcome_doc: dict) -> int:
     return sum([await record_event(db, **event) for event in outcome_events(outcome_doc)])
 
 
-async def void_events(db, source_type: str, source_id: str, *, reason: str, by: Optional[str] = None) -> int:
-    """Take a source's events out of the scores (an upheld appeal, a ruling replaced). Events are never
-    deleted: the row stays, marked, with who voided it and why."""
+async def void_events(db, source_type: str, source_id: str, *, reason: str, by: Optional[str] = None,
+                      extra: Optional[dict] = None) -> int:
+    """Take a source's events out of the scores (an upheld appeal). Events are never deleted: the row stays,
+    marked, with who voided it and why. `extra` narrows the match (replace_outcome_events uses it)."""
     result = await db.dealer_rating_events.update_many(
-        {"source.type": source_type, "source.id": source_id, "voided": {"$ne": True}},
+        {"source.type": source_type, "source.id": source_id, "voided": {"$ne": True}, **(extra or {})},
         {"$set": {"voided": True, "voided_at": now_utc(), "voided_reason": reason, "voided_by": by}})
     return getattr(result, "modified_count", 0) or 0
 
 
+async def replace_outcome_events(db, outcome_doc: dict, *, reason: str, by: Optional[str] = None) -> tuple[int, int]:
+    """A ruling changed: record the outcome's new `revision` and void every earlier revision's events, in one
+    transaction, so a scoring run sees the old credits or the new ones, never both or neither. Safe to retry
+    (the new keys are stored once, the old events are already void). Refuses an older revision than one
+    already recorded, so a late retry can't undo a newer ruling. Returns (voided, recorded)."""
+    rev = _revision(outcome_doc)
+    if rev < 1:
+        raise ValueError("a replacement ruling is revision 1 or later")
+    source = {"source.type": "cover_outcome", "source.id": outcome_doc["id"]}
+    async with docstore.transaction(db):
+        await docstore.lock(f"dealer_rating:outcome:{outcome_doc['id']}")
+        if await db.dealer_rating_events.find_one({**source, "source.revision": {"$gt": rev}}, {"_id": 0, "id": 1}):
+            raise ValueError(f"outcome {outcome_doc['id']} already has a revision after {rev}")
+        voided = await void_events(db, "cover_outcome", outcome_doc["id"], reason=reason, by=by,
+                                   extra={"source.revision": {"$ne": rev}})
+        recorded = await record_outcome_events(db, outcome_doc)
+    return voided, recorded
+
+
 def _tally(events: Iterable[dict], now: datetime) -> tuple[dict, dict]:
-    """({dealership: {side: {component: [successes, events, count]}}}, {(side, component): [successes, events]})."""
+    """({dealership: {side: {component: [successes, events, count]}}}, {(side, component): [successes, events]}).
+    Rows are checked again here (a value written by hand or by an older version can't poison every score)."""
     per_dealer: dict = {}
     network: dict = {}
     for e in events:
         side, component, value = e.get("side"), e.get("component"), e.get("value")
-        if side not in WEIGHTS or component not in WEIGHTS[side] or not isinstance(value, (int, float)):
+        if side not in WEIGHTS or component not in WEIGHTS[side] or not _good_value(value):
             continue
         weight = recency_weight(e.get("at"), now)
         if weight <= 0 or not e.get("dealership_id"):
@@ -267,37 +304,56 @@ def _tally(events: Iterable[dict], now: datetime) -> tuple[dict, dict]:
     return per_dealer, network
 
 
-async def recompute_scores(db, now: Optional[datetime] = None) -> int:
-    """Rebuild every dealership's snapshot from the events in the window. Safe to run at any time and any
-    number of times: a run reads events and writes snapshots, nothing else. Returns the number written.
+_TIER_KEYS = ("tier", "pending_tier", "pending_runs")
+
+
+async def recompute_scores(db, now: Optional[datetime] = None, run_id: Optional[str] = None) -> int:
+    """Rebuild every dealership's snapshot from the events in the window. Returns the number written.
+
+    `run_id` names the logical run; it defaults to the day of `now` (the job is nightly) and run ids must sort
+    in time order. A retry of the same run (a crash, two schedulers firing) recomputes from the tier state
+    the run started from, so it never counts twice towards a downgrade; an older run arriving after a newer
+    one writes nothing. Runs take a lock and write in one transaction, so two at once queue instead of
+    overwriting each other's snapshots.
 
     A dealership whose events have all aged out keeps its last snapshot, marked `stale`, so an admin still
     sees what it was."""
     now = now or datetime.now(timezone.utc)
+    run_id = run_id or now.date().isoformat()
     cutoff = (now - timedelta(days=WINDOW_DAYS + 1)).isoformat()
-    events = await db.dealer_rating_events.find(
-        {"at": {"$gte": cutoff}, "voided": {"$ne": True}},
-        {"_id": 0, "dealership_id": 1, "side": 1, "component": 1, "value": 1, "at": 1}).to_list(None)
-    per_dealer, network = _tally(events, now)
-    priors = {side: {name: (network[(side, name)][0] / network[(side, name)][1]
-                            if network.get((side, name), [0, 0])[1] else DEFAULT_PRIOR)
-                     for name in WEIGHTS[side]} for side in WEIGHTS}
     stamp = now.isoformat()
     written = 0
-    for dealership_id, sides in per_dealer.items():
-        previous = await db.dealer_scores.find_one({"dealership_id": dealership_id}, {"_id": 0}) or {}
-        snapshot = {side: score_side(side, sides.get(side, {}), priors[side], previous.get(side))
-                    for side in WEIGHTS}
-        await db.dealer_scores.update_one(
-            {"dealership_id": dealership_id},
-            {"$set": {**snapshot, "priors": priors, "computed_at": stamp, "stale": False},
-             "$setOnInsert": {"id": str(uuid.uuid4()), "created_at": stamp}},
-            upsert=True)
-        written += 1
-    if per_dealer:
-        await db.dealer_scores.update_many(
-            {"dealership_id": {"$nin": list(per_dealer)}, "stale": {"$ne": True}}, {"$set": {"stale": True}})
-    else:
-        await db.dealer_scores.update_many({"stale": {"$ne": True}}, {"$set": {"stale": True}})
-    logger.info("Dealer rating: %d snapshot(s) from %d event(s)", written, len(events))
+    async with docstore.transaction(db):
+        await docstore.lock("dealer_rating:recompute")
+        if await db.dealer_scores.find_one({"run.id": {"$gt": run_id}}, {"_id": 0, "dealership_id": 1}):
+            logger.warning("Dealer rating: run %s skipped, a newer run has already written", run_id)
+            return 0
+        # ponytail: one read of the 365-day window (indexed on `at`); page it by dealership if events outgrow memory.
+        events = await db.dealer_rating_events.find(
+            {"at": {"$gte": cutoff}, "voided": {"$ne": True}},
+            {"_id": 0, "dealership_id": 1, "side": 1, "component": 1, "value": 1, "at": 1}).to_list(None)
+        per_dealer, network = _tally(events, now)
+        priors = {side: {name: (network[(side, name)][0] / network[(side, name)][1]
+                                if network.get((side, name), [0, 0])[1] else DEFAULT_PRIOR)
+                         for name in WEIGHTS[side]} for side in WEIGHTS}
+        # Only the small run record of each snapshot, in one read (not the whole row per dealership).
+        runs = {d["dealership_id"]: d.get("run") or {} for d in await db.dealer_scores.find(
+            {"dealership_id": {"$in": list(per_dealer)}}, {"_id": 0, "dealership_id": 1, "run": 1}).to_list(None)
+        } if per_dealer else {}
+        for dealership_id, sides in per_dealer.items():
+            run = runs.get(dealership_id, {})
+            base = run.get("base") if run.get("id") == run_id else run.get("result")
+            snapshot = {side: score_side(side, sides.get(side, {}), priors[side], (base or {}).get(side))
+                        for side in WEIGHTS}
+            result = {side: {k: snapshot[side][k] for k in _TIER_KEYS} for side in WEIGHTS}
+            await db.dealer_scores.update_one(
+                {"dealership_id": dealership_id},
+                {"$set": {**snapshot, "priors": priors, "computed_at": stamp, "stale": False,
+                          "run": {"id": run_id, "base": base or {}, "result": result}},
+                 "$setOnInsert": {"id": str(uuid.uuid4()), "created_at": stamp}},
+                upsert=True)
+            written += 1
+        quiet = {"dealership_id": {"$nin": list(per_dealer)}} if per_dealer else {}
+        await db.dealer_scores.update_many({**quiet, "stale": {"$ne": True}}, {"$set": {"stale": True}})
+    logger.info("Dealer rating: run %s, %d snapshot(s) from %d event(s)", run_id, written, len(events))
     return written

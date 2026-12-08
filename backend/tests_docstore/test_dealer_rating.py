@@ -92,9 +92,23 @@ def test_outcome_events_carry_each_side_and_stable_keys():
            "giver_dealership_id": "G", "giver_user_id": "gu", "getter_dealership_id": "O", "getter_user_id": "ou"}
     events = dr.outcome_events(doc)
     assert {e["event_key"] for e in events} == {
-        "outcome:o1:give:honour", "outcome:o1:get:follow_through", "outcome:o1:get:accuracy"}
+        "outcome:o1:r0:give:honour", "outcome:o1:r0:get:follow_through", "outcome:o1:r0:get:accuracy"}
     assert {(e["side"], e["dealership_id"], e["user_id"]) for e in events} == {("give", "G", "gu"), ("get", "O", "ou")}
     assert dr.outcome_events({**doc, "getter_dealership_id": None})[0]["dealership_id"] == "G"  # legacy row: skipped side
+    # A changed ruling is a new revision with keys of its own, so its corrected credits can be stored.
+    revised = dr.outcome_events({**doc, "revision": 2})
+    assert all(e["event_key"].startswith("outcome:o1:r2:") and e["source"]["revision"] == 2 for e in revised)
+    for bad in (-1, 1.5, True, "1"):
+        with pytest.raises(ValueError):
+            dr.outcome_events({**doc, "revision": bad})
+
+
+def test_scoring_skips_stored_values_that_are_not_a_number_from_0_to_1():
+    good = {"dealership_id": "G", "side": dr.GIVE, "component": "honour", "at": _ago(1)}
+    rows = [{**good, "value": v} for v in (1, 0.0, float("nan"), float("inf"), -0.1, 2, True, "1", None)]
+    per_dealer, network = dr._tally(rows, NOW)
+    assert per_dealer["G"][dr.GIVE]["honour"] == [1.0, 2.0, 2]
+    assert network[(dr.GIVE, "honour")] == [1.0, 2.0]
 
 
 def test_score_side_names_the_weakest_component():
@@ -180,10 +194,10 @@ def test_scores_from_events_then_a_voided_ruling():
 
         # The appeal is upheld: the ruling's event leaves the score, the row stays.
         assert await dr.void_events(db, "cover_outcome", "o9", reason="appeal upheld", by="ops1") == 1
-        await dr.recompute_scores(db, NOW)
-        await dr.recompute_scores(db, NOW)  # running again changes nothing but the downgrade counter
+        await dr.recompute_scores(db, NOW, run_id="next")
+        await dr.recompute_scores(db, NOW, run_id="next")  # a retry of the same run changes nothing
         after = {d["dealership_id"]: d for d in await db.dealer_scores.find({}, {"_id": 0}).to_list(None)}
-        voided = await db.dealer_rating_events.find_one({"event_key": "outcome:o9:give:honour"}, {"_id": 0})
+        voided = await db.dealer_rating_events.find_one({"event_key": "outcome:o9:r0:give:honour"}, {"_id": 0})
         return before, after, voided, await db.dealer_scores.count_documents({})
 
     before, after, voided, snapshots = _with_db(scenario)
@@ -213,3 +227,57 @@ def test_a_dealership_with_no_recent_events_keeps_a_stale_snapshot():
     fresh, written, later = _with_db(scenario)
     assert fresh["stale"] is False and fresh["give"]["deals"] == 6
     assert written == 0 and later["stale"] is True and later["give"] == fresh["give"]
+
+
+@needs_db
+def test_a_retried_or_doubled_run_counts_once_towards_a_downgrade():
+    async def scenario(db):
+        tiers = []
+
+        async def snap():
+            d = await db.dealer_scores.find_one({"dealership_id": "d"}, {"_id": 0, "give": 1, "run": 1})
+            tiers.append((d["give"]["tier"], d["give"]["pending_runs"], d["run"]["id"]))
+
+        await _events(db, "d", "honour", [1] * 10)
+        await dr.recompute_scores(db, NOW, run_id="d1")
+        await snap()
+        await _events(db, "d", "honour", [0] * 10, days_ago=2)
+        # Two schedulers fire the same run at once, then it is retried: the downgrade waits all the same.
+        await asyncio.gather(dr.recompute_scores(db, NOW, run_id="d2"), dr.recompute_scores(db, NOW, run_id="d2"))
+        await snap()
+        await dr.recompute_scores(db, NOW, run_id="d2")
+        await snap()
+        await dr.recompute_scores(db, NOW, run_id="d3")  # the next run: the downgrade applies
+        await snap()
+        late = await dr.recompute_scores(db, NOW, run_id="d1")  # an older run arriving late writes nothing
+        await snap()
+        return tiers, late, await db.dealer_scores.count_documents({})
+
+    tiers, late, snapshots = _with_db(scenario)
+    assert tiers[0] == ("A", 0, "d1")
+    assert tiers[1] == tiers[2] == ("A", 1, "d2")
+    assert tiers[3][0] != "A" and tiers[3][1:] == (0, "d3")
+    assert late == 0 and tiers[4] == tiers[3] and snapshots == 1
+
+
+@needs_db
+def test_a_changed_ruling_replaces_the_old_credits_in_one_step():
+    async def scenario(db):
+        base = {"id": "o5", "cover_offer_id": "c5", "giver_dealership_id": "G", "getter_dealership_id": "O",
+                "closed_at": _ago(1)}
+        assert await dr.record_outcome_events(db, {**base, "outcome": "disputed", "fault": "giver"}) == 1
+        first = await dr.replace_outcome_events(db, {**base, "outcome": "honoured", "revision": 1},
+                                                reason="ruling corrected", by="ops1")
+        retry = await dr.replace_outcome_events(db, {**base, "outcome": "honoured", "revision": 1},
+                                                reason="ruling corrected", by="ops1")
+        second = await dr.replace_outcome_events(db, {**base, "outcome": "disputed", "fault": "getter",
+                                                      "revision": 2}, reason="appeal", by="ops2")
+        for stale in (1, 0):  # a late retry of an older ruling, or no revision at all, is refused
+            with pytest.raises(ValueError):
+                await dr.replace_outcome_events(db, {**base, "outcome": "honoured", "revision": stale}, reason="x")
+        live = await db.dealer_rating_events.find({"voided": {"$ne": True}}, {"_id": 0, "event_key": 1}).to_list(None)
+        return first, retry, second, sorted(e["event_key"] for e in live), await db.dealer_rating_events.count_documents({})
+
+    first, retry, second, live, total = _with_db(scenario)
+    assert first == (1, 3) and retry == (0, 0) and second == (3, 1)
+    assert live == ["outcome:o5:r2:get:accuracy"] and total == 5  # nothing deleted

@@ -35,12 +35,25 @@ ruled, `fault` (`giver`, `getter`, `none`). The dealerships and users on each si
 
 `dealer_rating_events` is append-only. Each row has a `side` (`give` for the cover agent, `get` for the
 owner), a `component`, and a `value` from 0 (bad) to 1 (good). `event_key` names the fact, for example
-`outcome:<id>:give:honour`, so recording it twice stores it once. A wrong event is voided (`voided`,
+`outcome:<id>:r0:give:honour`, so recording it twice stores it once. A wrong event is voided (`voided`,
 `voided_reason`, `voided_by`), never edited or deleted: every score can be traced to its deals, and an
-upheld appeal is reversible.
+upheld appeal is reversible. The scoring job checks each value again when it reads it (a number from 0 to
+1, not NaN or infinity), so one bad row can't spoil every score.
+
+A changed ruling is a new `revision` of the outcome (`r1`, `r2`, ...), with keys of its own.
+`replace_outcome_events` records the new revision's events and voids every earlier revision's in one
+transaction, so a scoring run sees the old credits or the new ones, never both. It refuses a revision older
+than one already recorded, so a late retry can't undo a newer ruling.
 
 `dealer_scores` is rebuilt from the events by `recompute_scores`. Changing a weight or boundary means
-running it again, not migrating data.
+running it again, not migrating data. Each run has a `run_id` (by default the day; ids must sort in time
+order). A run takes a lock and writes in one transaction, so two at once queue rather than overwrite each
+other. Each snapshot keeps a small `run` record: the run's id, the tier state it started from and the one it
+produced. A retry of the same run starts again from the same state, so it never counts twice towards a
+downgrade; a run older than one already written writes nothing. The job reads one 365-day window of events
+(indexed on `at`) and only the `run` record of each snapshot.
+
+How long events and outcomes are kept after they leave the 365-day window is not decided yet (#575).
 
 ## Scoring
 
