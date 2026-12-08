@@ -36,7 +36,10 @@ async def _readable(sub_id: str, user: dict, allowed=owns) -> dict:
         raise HTTPException(404, "Submission not found")
     if not await allowed(user, sub):
         raise HTTPException(403, "Not authorized")
-    return sub
+    # The PDFs print the photos as uploaded (core/photo_store), under the record's old field names, so a stored copy's
+    # fingerprint is the same as before they moved.
+    from core import photo_store
+    return await photo_store.with_originals(sub)
 
 
 async def _admin_or_owner(user: dict, sub: dict) -> bool:

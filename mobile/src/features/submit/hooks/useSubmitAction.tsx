@@ -5,6 +5,8 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
+import { sendWithUploads } from "@/src/utils/photoUploads";
+import { authGeneration } from "@/src/context/authGeneration";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
@@ -88,6 +90,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       return;
     }
     submitInFlight.current = true;
+    const generation = authGeneration(); // the session this submit belongs to, from the tap on (#570 review)
     if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     setSubmitting(true);
     setError(null);
@@ -98,10 +101,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       const endpoint = resubmitFromId
         ? `/api/submissions/${resubmitFromId}/resubmit`
         : "/api/submissions";
-      const resp: any = await apiFetch(endpoint, {
-        method: "POST",
-        headers: { ...forDealership, "Idempotency-Key": submitKey.current },
-        body: JSON.stringify({
+      const payload = {
           make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
           model, derivative, year_registered: yearRegistered,
           // Free-text / classic-vehicle path. Sending this flag tells
@@ -194,8 +194,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           seeking_cover: seekingCover || params.intent === "cover",
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
-        }),
-      });
+        };
+      // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
+      // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
+      // began in, or not at all (#570 review): a switch of account or dealership meanwhile stops it.
+      const key = submitKey.current as string;
+      const resp: any = await sendWithUploads(photos, generation, (sent) => apiFetch(endpoint, {
+        method: "POST", headers: { ...forDealership, "Idempotency-Key": key }, body: JSON.stringify({ ...payload, photos: sent }),
+        generation,
+      }));
       // If this submission originated from a saved draft, delete the draft now
       // that the vehicle is officially submitted to avoid clutter.
       if (loadedDraftId) {
@@ -233,6 +240,10 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       setSubmitting(false);
       setSubmittedModalOpen(true);
     } catch (e: any) {
+      if (e?.cancelled) { // the session changed during the submit: nothing was sent under the new one (#570 review)
+        setSubmitting(false);
+        return;
+      }
       // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
       // the last step looks the car up again instead of offering the refused one.
       if (e?.status === 409 && tuQuoteId) forgetQuotes();

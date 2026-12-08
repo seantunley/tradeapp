@@ -1,6 +1,7 @@
 """#537: a tyre estimate and a recall check stay current until a field their prompt is built from changes, so they
-stay in the app and the Trust Report after a deal outcome, a status change or an ownership report. Anything else
-(market analysis) still goes stale on any change."""
+stay in the app and the Trust Report after a deal outcome, a status change or an ownership report. The market estimate
+too (#371, owner 8 Dec 2026: read only the fields it needs), with its own longer list and the delivered report orders:
+an ownership report (it reads the CarTrust claim count) or a mileage change makes it stale, a deal outcome doesn't."""
 import pytest
 
 from test_ai_hardening import fake_api
@@ -20,14 +21,14 @@ def _shown(db, submission_ai):
     return read
 
 
-@pytest.mark.parametrize("change, tyre_kept, recalls_kept", [
-    ({"deal_outcome": "sold", "status": "sold", "buy_in_price": 250000}, True, True),   # a deal recorded
-    ({"reports": {"kredo_cartrust": {"status": "completed"}}}, True, True),              # an ownership report arrives
-    ({"tyre_condition": 3}, False, True),                                                # the tyres were rated again
-    ({"mileage": 99000}, True, False),                                                   # the mileage changed
-    ({"derivative_name": "1.5 GA"}, False, False),                                       # a different car
+@pytest.mark.parametrize("change, tyre_kept, recalls_kept, market_kept", [
+    ({"deal_outcome": "sold", "status": "sold", "buy_in_price": 250000}, True, True, True),  # a deal recorded
+    ({"reports": {"kredo_cartrust": {"status": "completed"}}}, True, True, False),       # an ownership report arrives
+    ({"tyre_condition": 3}, False, True, True),                                          # the tyres were rated again
+    ({"mileage": 99000}, True, False, False),                                            # the mileage changed
+    ({"derivative_name": "1.5 GA"}, False, False, False),                                # a different car
 ])
-def test_results_stay_until_their_own_inputs_change(monkeypatch, fake, change, tyre_kept, recalls_kept):
+def test_results_stay_until_their_own_inputs_change(monkeypatch, fake, change, tyre_kept, recalls_kept, market_kept):
     from routes import submission_ai
 
     async def scenario(api, tokens, db):
@@ -46,7 +47,8 @@ def test_results_stay_until_their_own_inputs_change(monkeypatch, fake, change, t
     assert {"tyre_estimate", "vehicle_insights", "market_analysis"} <= set(before)
     assert ("tyre_estimate" in after) is tyre_kept
     assert ("vehicle_insights" in after) is recalls_kept
-    assert "market_analysis" not in after  # built from the whole record: any change makes it stale
+    # Its own fields only (#371): shown in full while current, never as out of date (it is a vehicle-only-8 estimate).
+    assert (after.get("market_analysis", {}).get("prompt_version") == "vehicle-only-8") is market_kept
 
 
 def test_a_result_saved_before_this_change_still_counts_while_nothing_changed(monkeypatch, fake):

@@ -421,7 +421,7 @@ def test_personal_details_are_masked_and_the_answering_model_is_recorded(monkeyp
     assert res.status_code == 200, res.text
     assert stored["provider"] == "chatgpt" and stored["model"] == "gpt-6-sol-2026-11-20"  # what answered, not asked
     from core.cover_view import AI_PROMPT_VERSION
-    assert stored["prompt_version"] == AI_PROMPT_VERSION  # stamped with the version checked now (#537: 7)
+    assert stored["prompt_version"] == AI_PROMPT_VERSION  # stamped with the version checked now (#537: 7, #122: 8)
     sent = fake.requests_to("/codex/responses")[-1].content.decode()
     for personal in ("Thandi", "8001015009087", "082 123 4567", "thandi@example.com", "AW000001"):
         assert personal not in sent, personal
