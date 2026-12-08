@@ -247,9 +247,14 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # vehicle-only-6 (#108 round 5): the fingerprint includes the delivered and OEM reports the prompts read.
 # vehicle-only-7 (#537): the tyre estimate's and recall check's prompts read the car only through _prompt_inputs
 # (make, model, derivative, year, and tyre condition or mileage), and their results are fingerprinted on those fields.
-AI_PROMPT_VERSION = "vehicle-only-7"
+# vehicle-only-8 (#122): the market analysis says it is an estimate and never claims to have seen adverts; it gets
+# the TransUnion values and the verified adverts for the car's trim (±3 years) on AutoTrader and WeBuyCars (figures
+# only: counts, prices, mileages, site and time). Its adverts summary, advertised range, disclaimer and (without any
+# price evidence) confidence are the server's, from the evidence stored with it; sentences about adverts or sources
+# are removed from its narrative.
+AI_PROMPT_VERSION = "vehicle-only-8"
 VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",
-                              "vehicle-only-6", AI_PROMPT_VERSION})
+                              "vehicle-only-6", "vehicle-only-7", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
@@ -258,7 +263,13 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # 7d91c5ec9ff7abfa: #379 rewords only the error messages inside these functions (no AI wording for dealers); the
 # prompts and the vehicle data they carry are unchanged, so vehicle-only-6 still describes them.
 # 82b364f9c21e38ee: vehicle-only-7 (#537); the hash now also covers _prompt_inputs and the _PROMPT_INPUTS lists.
-AI_PROMPT_SOURCE = "82b364f9c21e38ee"
+# 4e1d8c79abd5b449: vehicle-only-8 (#122, #371) on main's vehicle-only-7 (#537): the market estimate's honest prompt,
+# its field list in _PROMPT_INPUTS, and its advert lines (live_listings_lines, now in the hash too).
+AI_PROMPT_SOURCE = "4e1d8c79abd5b449"
+# Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
+# searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
+# (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).
+MARKET_ESTIMATE_PROMPTS = frozenset({"vehicle-only-8"})
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
@@ -279,11 +290,20 @@ def _ai(key: str, numeric: tuple[str, ...], **result: Field) -> Field:
 
 # The AI's trade price estimate and margin are hidden until the client confirms under SD-7: TradeAPP's price is
 # confidential, and an AI "trade price" (retail less 15 %) could be read as TradeAPP's offer.
-_MARKET_ANALYSIS = _ai("analysis", ("estimated_market_range_zar", "retail_price_estimate_zar", "recon_impact_zar"),
+_MARKET_ESTIMATE = _ai("analysis", ("estimated_market_range_zar", "retail_price_estimate_zar", "recon_impact_zar"),
                        estimated_market_range_zar=_RANGE, retail_price_estimate_zar=_ZAR, recon_impact_zar=_ZAR,
                        year_positioning=_narrative(600), mileage_positioning=_narrative(600),
-                       listings_summary=_narrative(800), kredo_alignment=_narrative(600),
-                       key_factors=_list(_narrative(300), 10))
+                       listings_summary=_narrative(800), key_factors=_list(_narrative(300), 10))
+
+
+def _MARKET_ANALYSIS(v: Any) -> Optional[dict]:
+    """A market estimate reaches a cover agent only when made by a current estimate prompt (MARKET_ESTIMATE_PROMPTS);
+    an older one, or one with no or an unknown stamp, may describe adverts nobody read (#122), so neither its figures
+    nor its text are shown, only that it is out of date. Checked here, whatever the caller did first (#371 review)."""
+    if not isinstance(v, dict):
+        return None
+    stamp = v.get("prompt_version")
+    return _MARKET_ESTIMATE(v) if isinstance(stamp, str) and stamp in MARKET_ESTIMATE_PROMPTS else {"outdated": True}
 _TYRE_ESTIMATE = _ai("estimate", ("per_tyre_range_zar", "set_of_four_zar", "fitment_and_balance_zar",
                                   "total_replacement_estimate_zar"),
                      tyre_spec=_label(40), per_tyre_range_zar=_RANGE, set_of_four_zar=_RANGE,
@@ -343,6 +363,7 @@ _SUBMISSION = _obj(
                        unresolvable=_bool),
     tu_values_fetched_at=_date, tu_values_list_price=_ZAR, tu_values_mm_code=_code(20), tu_values_retail=_ZAR,
     tu_values_trade=_ZAR, tu_values_result_code=_code(20), tu_values_result_description=_label(120),
+    tu_values_last_attempt_at=_date,  # when TransUnion last answered, priced or not (#553)
     reports=_reports,
     market_analysis=_MARKET_ANALYSIS, market_analysis_at=_date, tyre_estimate=_TYRE_ESTIMATE, tyre_estimate_at=_date,
     vehicle_insights=_VEHICLE_INSIGHTS, vehicle_insights_at=_date, landrover_osh=_OSH, outvin_spec=_OPTIONS,

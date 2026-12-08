@@ -76,7 +76,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const open = !x.committed && x.canEdit;
   const best = bestCoverId(x.covers, x.sub?.deal);
   const photos = photoList(x.sub);
-  const trade = x.sub?.tu_values_trade, retail = x.sub?.tu_values_retail;
+  const trade = x.tu.trade, retail = x.tu.retail;  // never an older price as current (#571)
   const plate = x.sub?.license_number;
   const n = x.covers.length;
   const canClose = open && x.stage !== "await";
@@ -113,7 +113,8 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           {n ? (
             <View>
               <Sec title={`${n} cover${n > 1 ? "s" : ""}, highest first`} style={{ marginTop: 8, marginBottom: 6 }} />
-              {typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text> : null}
+              {typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>
+                : x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
               {x.covers.map((c, i) => (
                 <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1}
                   can={open && isOpen(c)} disabled={o.saving} onSell={() => sell(c)} onDecline={() => void o.decline(c)} />

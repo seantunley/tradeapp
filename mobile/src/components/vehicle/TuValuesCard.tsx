@@ -43,6 +43,7 @@ import {
   Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { previousLine, type TuPrevious } from "@/src/features/vehicle/tuAnswer";
 
 const TU_WORDMARK = require("../../../assets/vendor-logos/transunion-wordmark.png");
 
@@ -85,6 +86,10 @@ export type TuValuesCardProps = {
   // so existing test IDs (`mv-new-list`, `mv-mm-code`, …) are preserved
   // across the refactor.
   testIdPrefix?: string;
+  // TransUnion's latest answer had no price (src/features/vehicle/tuAnswer.ts, #571): its note replaces the state's,
+  // and the older price shows as a labelled line ("Previous details: R 250 000 trade"), never in the value rows.
+  note?: string | null;
+  previous?: TuPrevious | null;
 };
 
 const _fmtZar = (n: number | null): string | null => {
@@ -165,6 +170,8 @@ export function TuValuesCard({
   error,
   onRefresh,
   testIdPrefix,
+  note: latestNote,
+  previous,
 }: TuValuesCardProps) {
   const prefix = testIdPrefix || "market-values";
 
@@ -174,7 +181,9 @@ export function TuValuesCard({
   // dealer can complete the record.
   const locked = state === "ok" && Boolean(vin) && Boolean(licenseNumber);
 
-  const note = locked ? null : _noteFor(state, error);
+  const base = locked ? null : _noteFor(state, error);
+  const note = base && latestNote && (state === "not_in_catalogue" || state === "catalogued_no_values")
+    ? { ...base, text: latestNote } : base;
   const refreshDisabled = state === "loading";
 
   const renderRow = (
@@ -273,6 +282,10 @@ export function TuValuesCard({
           )}
           <Text style={styles.statusNoteText}>{note.text}</Text>
         </View>
+      ) : null}
+
+      {previous && !locked ? (
+        <Text style={[styles.statusNoteText, { marginTop: 6 }]} testID={`${prefix}-previous`}>{previousLine(previous, (n) => _fmtZar(n) ?? "—")}</Text>
       ) : null}
 
       {/* "Last updated" footer — shown whenever we have a fetchedAt */}
