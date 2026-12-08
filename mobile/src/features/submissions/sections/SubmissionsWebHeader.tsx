@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { DONE_DEAL_GREEN, type DealBucket } from "@/src/features/submissions/model";
 import type { DashboardScreenVM } from "@/src/features/submissions/useDashboardScreen";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** Header, tabs and deal filters (web). */
 export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
@@ -187,7 +188,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
                     >
                       <Text style={styles.draftLabel}>{d.label}</Text>
                       <Text style={styles.draftMeta}>
-                        Updated {new Date(d.updated_at).toLocaleString()}
+                        Updated {sastLocaleString(new Date(d.updated_at))}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity

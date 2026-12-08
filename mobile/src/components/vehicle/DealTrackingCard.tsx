@@ -14,6 +14,7 @@ import { View, Text, ActivityIndicator, TextInput } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import type { DealInfo, DealProfit } from "@/src/types/vehicle";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 export type OutcomeChoice = "pending" | "yes" | "no";
 
@@ -211,7 +212,7 @@ export function DealTrackingCard({
             </View>
             {deal?.purchased_at ? (
               <Text style={styles.dealMeta}>
-                Recorded {new Date(deal.purchased_at).toLocaleDateString()}
+                Recorded {sastLocaleDateString(new Date(deal.purchased_at))}
               </Text>
             ) : null}
           </View>
@@ -324,7 +325,7 @@ export function DealTrackingCard({
                 </View>
                 {deal?.sold_at ? (
                   <Text style={styles.dealMeta}>
-                    Sold on {new Date(deal.sold_at).toLocaleDateString()}
+                    Sold on {sastLocaleDateString(new Date(deal.sold_at))}
                   </Text>
                 ) : null}
               </View>

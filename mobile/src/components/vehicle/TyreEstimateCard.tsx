@@ -10,6 +10,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import type { TyreEstimatePayload } from "@/src/types/vehicle";
+import { sastLocaleString } from "@/src/utils/sast";
 
 export type TyreEstimateCardProps = {
   tyreEstimate: TyreEstimatePayload | null | undefined;
@@ -57,7 +58,7 @@ export function TyreEstimateCard({
   );
 
   const summary = tyreEstimate?.generated_at
-    ? `Updated ${new Date(tyreEstimate.generated_at).toLocaleString()}`
+    ? `Updated ${sastLocaleString(new Date(tyreEstimate.generated_at))}`
     : "Not yet estimated";
 
   return (

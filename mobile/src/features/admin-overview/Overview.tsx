@@ -21,6 +21,7 @@ import {
   useNow,
 } from "@/src/features/admin-shell/ui";
 import { buildTasks, waited, type TaskKind } from "./tasks";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 const TASK_ICON: Record<TaskKind, typeof Inbox> = {
   price: Inbox,
@@ -49,7 +50,7 @@ function useAttentionData() {
 
 function today(): string {
   try {
-    return new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" });
+    return sastLocaleDateString(new Date(), "en-ZA", { weekday: "long", day: "numeric", month: "long" });
   } catch {
     return "";
   }
@@ -156,7 +157,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           title="This month"
           description={
             mtd?.period?.month
-              ? "Since 1 " + new Date(mtd.period.start).toLocaleDateString("en-ZA", { month: "long" })
+              ? "Since 1 " + sastLocaleDateString(new Date(mtd.period.start), "en-ZA", { month: "long" })
               : undefined
           }
           flush

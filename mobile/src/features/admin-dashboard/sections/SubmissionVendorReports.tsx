@@ -8,6 +8,7 @@ import { fmtZar, formatReportName } from "@/src/features/admin-dashboard/helpers
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
 import { Button } from "@/src/features/admin-shell/ui";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** BMW spec, ordered reports, Kredo history and the licence disc. */
 export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardVM }) {
@@ -120,7 +121,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                       <View style={{ flex: 1 }}>
                         <Text style={styles.reportName}>{r.name || formatReportName(r.type)}</Text>
                         <Text style={styles.reportMeta}>
-                          {r.ordered_at ? `Ordered ${new Date(r.ordered_at).toLocaleString("en-ZA")}` : ""}
+                          {r.ordered_at ? `Ordered ${sastLocaleString(new Date(r.ordered_at), "en-ZA")}` : ""}
                           {r.cost_zar != null ? `  ·  ${fmtZar(r.cost_zar)}` : ""}
                         </Text>
                       </View>
@@ -161,7 +162,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   </Text>
                   {selected.kredo_vin_history?.fetched_at ? (
                     <Text style={styles.disclaimer}>
-                      Fetched {new Date(selected.kredo_vin_history.fetched_at).toLocaleString("en-ZA")}
+                      Fetched {sastLocaleString(new Date(selected.kredo_vin_history.fetched_at), "en-ZA")}
                     </Text>
                   ) : null}
                 </View>

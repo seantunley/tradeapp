@@ -23,6 +23,7 @@ import {
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 export type OwnerRow = {
   name?: string;
@@ -43,7 +44,7 @@ function fmtDate(iso?: string | null): string {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return "Date unknown";
-    return d.toLocaleDateString("en-ZA", {
+    return sastLocaleDateString(d, "en-ZA", {
       day: "2-digit",
       month: "short",
       year: "numeric",

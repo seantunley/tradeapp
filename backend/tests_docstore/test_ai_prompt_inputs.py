@@ -47,8 +47,8 @@ def test_results_stay_until_their_own_inputs_change(monkeypatch, fake, change, t
     assert {"tyre_estimate", "vehicle_insights", "market_analysis"} <= set(before)
     assert ("tyre_estimate" in after) is tyre_kept
     assert ("vehicle_insights" in after) is recalls_kept
-    # Its own fields only (#371): shown in full while current, never as out of date (it is a vehicle-only-8 estimate).
-    assert (after.get("market_analysis", {}).get("prompt_version") == "vehicle-only-8") is market_kept
+    # Its own fields only (#371): shown in full while current, never as out of date (a vehicle-only-9 estimate).
+    assert (after.get("market_analysis", {}).get("prompt_version") == "vehicle-only-9") is market_kept
 
 
 def test_a_result_saved_before_this_change_still_counts_while_nothing_changed(monkeypatch, fake):

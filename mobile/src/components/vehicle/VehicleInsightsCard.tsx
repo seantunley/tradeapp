@@ -17,6 +17,7 @@ import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
+import { sastLocaleString } from "@/src/utils/sast";
 
 type Severity = "low" | "medium" | "high";
 
@@ -111,7 +112,7 @@ export default function VehicleInsightsCard({
   );
 
   const summary = insights?.generated_at
-    ? `Updated ${new Date(insights.generated_at).toLocaleString()}`
+    ? `Updated ${sastLocaleString(new Date(insights.generated_at))}`
     : "Recall and known-issue guidance for this make/model/year";
 
   return (

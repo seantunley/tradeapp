@@ -14,6 +14,7 @@ import ScreenBackButton from "@/src/components/ScreenBackButton";
 import BrandLogo from "@/src/components/BrandLogo";
 import { HistoryRedesign } from "@/src/redesign/history/HistoryRedesign";
 import { CoversGiven } from "@/src/redesign/history/CoversGiven";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 /** Dealers get the Car Feed History (#2a; #622: the only dealer UI); admins on a phone or narrow web keep theirs. */
 export default function HistoryEntry() {
@@ -268,7 +269,7 @@ function HistoryScreen() {
 
         <View style={styles.footer}>
           <Text style={styles.dateText}>
-            {new Date(displayDate).toLocaleDateString(undefined, {
+            {sastLocaleDateString(new Date(displayDate), undefined, {
               year: "numeric",
               month: "short",
               day: "numeric",

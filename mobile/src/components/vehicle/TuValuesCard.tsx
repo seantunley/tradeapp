@@ -44,6 +44,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { previousLine, type TuPrevious } from "@/src/features/vehicle/tuAnswer";
+import { sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
 
 const TU_WORDMARK = require("../../../assets/vendor-logos/transunion-wordmark.png");
 
@@ -102,12 +103,12 @@ const _fmtFetchedAt = (iso: string | null): string => {
   if (!iso) return "";
   try {
     const d = new Date(iso);
-    const date = d.toLocaleDateString("en-ZA", {
+    const date = sastLocaleDateString(d, "en-ZA", {
       year: "numeric",
       month: "short",
       day: "2-digit",
     });
-    const time = d.toLocaleTimeString("en-ZA", {
+    const time = sastLocaleTimeString(d, "en-ZA", {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,

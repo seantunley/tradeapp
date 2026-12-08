@@ -3,8 +3,10 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 
+import { sastMonth, sastMonthStart } from "@/src/utils/sast";
+
 const NOW = new Date();
-const thisMonth = new Date(NOW.getFullYear(), NOW.getMonth(), 1);
+const thisMonth = sastMonthStart(sastMonth(NOW)); // the request's bound: 00:00 SAST on the 1st (#672)
 const recent = { id: "new", status: "priced", make_name: "VW", model_name: "Polo", created_at: NOW.toISOString() };
 const old = { id: "old", status: "priced", make_name: "VW", model_name: "Golf", created_at: "2024-03-05T10:00:00+00:00" };
 

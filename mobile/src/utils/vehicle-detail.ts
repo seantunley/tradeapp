@@ -8,6 +8,7 @@
  */
 
 import { dialog } from "@/src/components/feedback/dialog";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 /**
  * Pick a photo out of a `{key: base64/url}` map, falling back to a
@@ -46,7 +47,7 @@ export function formatFetched(iso: string | Date | null | undefined): string {
     if (diffSec < 60) return "just now";
     if (diffSec < 3600) return `${Math.floor(diffSec / 60)} min ago`;
     if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} hr ago`;
-    return d.toLocaleDateString("en-ZA");
+    return sastLocaleDateString(d, "en-ZA");
   } catch {
     return "";
   }

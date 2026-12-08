@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import type { MarketAnalysisPayload } from "@/src/types/vehicle";
+import { sastLocaleString } from "@/src/utils/sast";
 
 export type MarketAnalysisCardProps = {
   analysis: MarketAnalysisPayload | null | undefined;
@@ -74,7 +75,7 @@ export function MarketAnalysisCard({
     >
       {analysis?.generated_at ? (
         <Text style={[styles.analysisTs, { marginBottom: spacing.sm }]}>
-          Updated {new Date(analysis.generated_at).toLocaleString()}
+          Updated {sastLocaleString(new Date(analysis.generated_at))}
         </Text>
       ) : null}
       {analysis?.aged && analysis.analysis ? (

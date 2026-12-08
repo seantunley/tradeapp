@@ -23,7 +23,10 @@ def in_sast(value) -> Optional[datetime]:
         d = parse_iso(str(value).strip().replace("Z", "+00:00"))
         if d is None:
             return None
-    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(SAST)
+    try:
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(SAST)
+    except (OverflowError, ValueError):  # past datetime's range once moved to SAST (#672 review): not a time
+        return None
 
 
 def sast_date(value, fallback: str = "") -> str:

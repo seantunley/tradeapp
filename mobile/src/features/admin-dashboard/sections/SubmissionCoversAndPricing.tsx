@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius } from "@/src/theme";
 import { fmtZar } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
+import { sastLocaleDateString, sastLocaleString } from "@/src/utils/sast";
 
 /** Cover offers received and the current price decision. */
 export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboardVM }) {
@@ -49,7 +50,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                         </View>
                         <View style={{ alignItems: "flex-end", gap: 6 }}>
                           <Text style={styles.offerMeta}>
-                            {new Date(c.created_at).toLocaleString("en-ZA")}
+                            {sastLocaleString(new Date(c.created_at), "en-ZA")}
                           </Text>
                           {waUrl ? (
                             <TouchableOpacity
@@ -164,7 +165,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                           </View>
                           {d.purchased_at ? (
                             <Text style={styles.dealAdminMeta}>
-                              Bought on {new Date(d.purchased_at).toLocaleDateString("en-ZA")}
+                              Bought on {sastLocaleDateString(new Date(d.purchased_at), "en-ZA")}
                             </Text>
                           ) : null}
                           <View style={styles.dealAdminRow}>
@@ -185,7 +186,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                               </View>
                               {d.sold_at ? (
                                 <Text style={styles.dealAdminMeta}>
-                                  Sold on {new Date(d.sold_at).toLocaleDateString("en-ZA")}
+                                  Sold on {sastLocaleDateString(new Date(d.sold_at), "en-ZA")}
                                 </Text>
                               ) : null}
                             </>

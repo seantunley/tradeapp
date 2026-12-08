@@ -8,6 +8,7 @@ import { formatZAR } from "@/src/utils/format";
 import { type Submission } from "@/src/features/admin-dashboard/types";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 import type { useAdminSubmissionActions } from "@/src/features/admin-dashboard/hooks/useAdminSubmissionActions";
+import { sastLocaleDateString, sastLocaleString } from "@/src/utils/sast";
 
 /** Month-to-date figures and dealer deal outcomes. */
 export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboardData> & ReturnType<typeof useAdminSubmissionActions>) {
@@ -135,7 +136,7 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
     try {
       const [y, m] = mtd.period.month.split("-").map((x) => parseInt(x, 10));
       const d = new Date(Date.UTC(y, m - 1, 1));
-      return d.toLocaleString(undefined, { month: "long", year: "numeric" });
+      return sastLocaleString(d, undefined, { month: "long", year: "numeric" });
     } catch {
       return "This month";
     }
@@ -157,7 +158,7 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
   }, [_authedUser]);
   const todayLabel = useMemo(() => {
     try {
-      return new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+      return sastLocaleDateString(new Date(), "en-GB", { day: "numeric", month: "long", year: "numeric" });
     } catch {
       return "";
     }

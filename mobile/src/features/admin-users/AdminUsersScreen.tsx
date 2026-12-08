@@ -13,12 +13,13 @@ import {
 } from "@/src/features/admin-shell/ui";
 import { AddAdminDialog, OperatorDialog } from "./StaffDialogs";
 import { useAdminStaff, type StaffRow } from "./useAdminStaff";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 const STATUS: Record<StaffRow["status"], [string, Tone]> = {
   active: ["Active", "ok"], locked: ["Locked", "danger"], held: ["On hold", "warn"], inactive: ["Inactive", "neutral"],
 };
 
-const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
+const day = (iso?: string | null) => (iso ? sastLocaleDateString(new Date(iso), undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function twoFactor(r: StaffRow): [string, Tone] {
   const parts = [r.two_factor.totp && "Authenticator", r.two_factor.passkeys > 0 && `${r.two_factor.passkeys} passkey${r.two_factor.passkeys > 1 ? "s" : ""}`];

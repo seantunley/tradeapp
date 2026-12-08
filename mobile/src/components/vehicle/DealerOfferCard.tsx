@@ -10,6 +10,7 @@ import { View, Text } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import type { DealInfo } from "@/src/types/vehicle";
+import { sastLocaleDateString, sastLocaleString } from "@/src/utils/sast";
 
 export type DealerOfferHistoryEntry = {
   price_zar: number;
@@ -62,7 +63,7 @@ export function DealerOfferCard({
       ) : null}
       {savedOffer != null && deal?.dealer_offer_at ? (
         <Text style={styles.dealerOfferMeta}>
-          Recorded {new Date(deal.dealer_offer_at).toLocaleDateString()}
+          Recorded {sastLocaleDateString(new Date(deal.dealer_offer_at))}
         </Text>
       ) : null}
       <Text style={styles.dealerOfferHelp}>
@@ -109,7 +110,7 @@ export function DealerOfferCard({
                     ) : null}
                   </Text>
                   <Text style={styles.dealerOfferHistoryMeta}>
-                    {new Date(h.at).toLocaleString()} · {h.by_name || "—"}
+                    {sastLocaleString(new Date(h.at))} · {h.by_name || "—"}
                   </Text>
                 </View>
               </View>

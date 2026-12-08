@@ -3,6 +3,7 @@ import FileText from "lucide-react-native/icons/file-text";
 import { Badge, Button, Card, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** What an ownership report's state means on the admin card (#468). */
 export function ownershipState(report: { status?: string } | null | undefined): { label: string; tone: Tone; ready: boolean } {
@@ -14,7 +15,7 @@ export function ownershipState(report: { status?: string } | null | undefined): 
   }
 }
 
-const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-ZA") : null);
+const when = (iso?: string | null) => (iso ? sastLocaleString(new Date(iso), "en-ZA") : null);
 
 type Doc = "report" | "original" | "certificate";
 const QUERY: Record<Doc, string> = { report: "", original: "&original=1", certificate: "&certificate=1" };

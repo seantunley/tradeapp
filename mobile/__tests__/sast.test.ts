@@ -1,6 +1,6 @@
 /** #671: every date the app shows is SAST, whatever the device's own zone. 22:30 UTC on the 8th is 00:30 on the 9th. */
 import { describe, expect, it } from "@jest/globals";
-import { installSastDefault, sastDate, sastParts, sastStartOfDay } from "@/src/utils/sast";
+import { parseTime, resetSastZoneCheck, sastDate, sastLocaleDateString, sastLocaleString, sastLocaleTimeString, sastParts, sastStartOfDay } from "@/src/utils/sast";
 import { dayMonth, dayMonthTime, dayMonthYear } from "@/src/redesign/format";
 import { formatDateTime } from "@/src/features/operations/model";
 import { lastOpened } from "@/src/redesign/give/shared";
@@ -14,13 +14,40 @@ describe("SAST", () => {
     expect(sastStartOfDay(new Date(LATE)).toISOString()).toBe("2026-12-08T22:00:00.000Z"); // 00:00 SAST on the 9th
   });
 
-  it("formats every Date#toLocale* in SAST unless a zone is given", () => {
-    expect(installSastDefault()).toBe("zone");
+  it("formats in SAST explicitly, always, and Date itself is left alone (#672 review)", () => {
     const d = new Date(LATE);
-    expect(d.toLocaleDateString("en-GB")).toBe("09/12/2026");
-    expect(d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");
-    expect(d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })).toContain("00:30");
-    expect(d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })).toBe("22:30"); // own zone kept
+    expect(sastLocaleDateString(d, "en-GB")).toBe("09/12/2026");
+    expect(sastLocaleTimeString(d, "en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");
+    expect(sastLocaleString(d, "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })).toContain("00:30");
+    expect(sastLocaleTimeString(d, "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })).toBe("00:30"); // the rule wins
+    expect(d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })).toBe("22:30"); // not patched
+    expect(sastLocaleDateString(new Date(NaN), "en-GB")).toBe("Invalid Date");
+  });
+
+  it("a runtime that can't format the zone still shows SAST, deterministically (the wall clock as UTC)", () => {
+    const real = Date.prototype.toLocaleString, realTime = Date.prototype.toLocaleTimeString;
+    const noZone = (orig: any) => function (this: Date, l?: any, o?: any) {
+      if (o?.timeZone && o.timeZone !== "UTC") throw new RangeError("no zone support");
+      return orig.call(this, l, o);
+    };
+    Date.prototype.toLocaleString = noZone(real) as any;
+    Date.prototype.toLocaleTimeString = noZone(realTime) as any;
+    resetSastZoneCheck();
+    try {
+      expect(sastLocaleTimeString(new Date(LATE), "en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");
+    } finally {
+      Date.prototype.toLocaleString = real;
+      Date.prototype.toLocaleTimeString = realTime;
+      resetSastZoneCheck();
+    }
+  });
+
+  it("never throws or invents a time for a value that isn't one", () => {
+    expect(parseTime(1e20)).toBeNull(); // finite, but past Date's range
+    expect(parseTime(Number.NaN)).toBeNull();
+    expect(parseTime(new Date(NaN))).toBeNull();
+    expect(sastDate(new Date(NaN))).toBe("");
+    expect(sastDate(new Date(8.64e15))).toBe(""); // the last valid instant, shifted past the range
   });
 
   it("shows SAST in the screens' own formats", () => {

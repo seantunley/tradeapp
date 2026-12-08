@@ -11,6 +11,7 @@ import { apiFetch } from "@/src/api";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { sastLocaleTimeString } from "@/src/utils/sast";
 
 export type Listing = {
   year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
@@ -124,7 +125,7 @@ const openSafe = (url: unknown, site: ListingsSite) => {
   const safe = safeListingUrl(url, site);  // never open a link that isn't the site's own HTTPS page
   if (safe) (Platform.OS === "web" ? Linking.openURL(safe) : WebBrowser.openBrowserAsync(safe));
 };
-const asAt = (t?: number) => (t ? new Date(t * 1000).toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
+const asAt = (t?: number) => (t ? sastLocaleTimeString(new Date(t * 1000), "en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
   site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, colors, wide, skin,

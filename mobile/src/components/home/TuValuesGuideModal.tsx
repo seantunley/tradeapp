@@ -39,6 +39,7 @@ import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
+import { sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
 
 const TU_WORDMARK = require("../../../assets/vendor-logos/transunion-wordmark.png");
 
@@ -89,9 +90,9 @@ const _fmtWhen = (iso: string | null): string => {
     const d = new Date(iso);
     return (
       "Last updated " +
-      d.toLocaleDateString("en-ZA", { year: "numeric", month: "short", day: "2-digit" }) +
+      sastLocaleDateString(d, "en-ZA", { year: "numeric", month: "short", day: "2-digit" }) +
       " · " +
-      d.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false })
+      sastLocaleTimeString(d, "en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false })
     );
   } catch {
     return "Last updated now";

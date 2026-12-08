@@ -15,6 +15,7 @@ def test_stored_utc_times_read_in_sast():
     assert sast_datetime(epoch) == "9 Dec 2026 at 00:30 SAST"                              # epoch seconds
     assert in_sast(1796768000).utcoffset().total_seconds() == 7200
     assert sast_date("not a time", "—") == "—" and sast_datetime(None) == ""
+    assert in_sast(datetime.max) is None and sast_date(datetime.max.replace(tzinfo=timezone.utc), "?") == "?"  # overflow
     for bad in (float("nan"), float("inf"), 1e20):  # #672 review: not a time is None, never an error
         assert in_sast(bad) is None and sast_datetime(bad, "?") == "?"
     assert sast_datetime("2026-12-08T22:30:00-05:00") == "9 Dec 2026 at 05:30 SAST"       # another offset

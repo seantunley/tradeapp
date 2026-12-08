@@ -1,29 +1,60 @@
 /** Every time a person reads is SAST (owner, 8 December 2026, #671), whatever the phone's or browser's own time zone.
  *  Times are stored and sent in UTC; only what is shown, and the calendar days and months people filter by, are SAST.
- *  South Africa has no daylight saving: UTC+2 always, so the arithmetic here is exact.
+ *  South Africa has no daylight saving: UTC+2 always, so the arithmetic here is exact. Nothing global is changed
+ *  (#672 review): display code calls these explicitly.
  *
  *  - parseTime: a stored time as a Date. ISO text with no zone is UTC, as the server means it (JS alone would read it
- *    as the device's local time).
- *  - sastParts / sastDate / sastDay / sastMonth / sastMonthStart / sastStartOfDay / sastDayStart: display code and
- *    calendar filters use these explicitly.
- *  - Imported first by app/_layout.tsx: every Date#toLocaleString / toLocaleDateString / toLocaleTimeString without a
- *    timeZone of its own formats in SAST, as a safety net for formatting the helpers don't cover. A runtime that
- *    can't format a time zone gets the same SAST wall clock by shifting the time (deterministic, never the device's). */
+ *    as the device's local time). Anything that isn't a valid time is null.
+ *  - sastLocaleString / sastLocaleDateString / sastLocaleTimeString: Date#toLocale*String always in SAST (a caller's
+ *    own timeZone is overridden: the rule has no exceptions). A runtime that can't format the zone formats the SAST
+ *    wall clock as UTC instead: deterministic, never the device's zone.
+ *  - sastParts / sastDate / sastDay / sastMonth / sastMonthStart / sastStartOfDay / sastDayStart: for display code
+ *    that builds its own text, and calendar filters. */
 
 export const SAST_ZONE = "Africa/Johannesburg";
 const OFFSET_MS = 2 * 3_600_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const HAS_ZONE = /(Z|[+-]\d{2}:?\d{2})$/i;
 
+const valid = (d: Date) => !Number.isNaN(d.getTime());
+
 /** A stored time as a Date, or null when it isn't one. ISO text without a zone is UTC. */
 export function parseTime(v: unknown): Date | null {
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
-  if (typeof v === "number") return Number.isFinite(v) ? new Date(v) : null;
-  if (typeof v !== "string" || !v.trim()) return null;
-  const s = v.trim();
-  const d = new Date(DATE_ONLY.test(s) || HAS_ZONE.test(s) ? s : `${s}Z`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  let d: Date | null = null;
+  if (v instanceof Date) d = v;
+  else if (typeof v === "number" && Number.isFinite(v)) d = new Date(v); // out of Date's range: invalid, below
+  else if (typeof v === "string" && v.trim()) {
+    const s = v.trim();
+    d = new Date(DATE_ONLY.test(s) || HAS_ZONE.test(s) ? s : `${s}Z`);
+  }
+  return d && valid(d) ? d : null;
 }
+
+type LocaleFn = "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString";
+let zoneSupported: boolean | null = null;
+
+function inSast(fn: LocaleFn, d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions): string {
+  if (!valid(d)) return d[fn](locales); // "Invalid Date", as before
+  if (zoneSupported === null) {
+    try { new Date(0).toLocaleString("en-ZA", { timeZone: SAST_ZONE }); zoneSupported = true; } catch { zoneSupported = false; }
+  }
+  return zoneSupported
+    ? d[fn](locales, { ...(options ?? {}), timeZone: SAST_ZONE })
+    : new Date(d.getTime() + OFFSET_MS)[fn](locales, { ...(options ?? {}), timeZone: "UTC" }); // UTC always exists
+}
+
+/** Date#toLocaleString in SAST. */
+export const sastLocaleString = (d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+  inSast("toLocaleString", d, locales, options);
+/** Date#toLocaleDateString in SAST. */
+export const sastLocaleDateString = (d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+  inSast("toLocaleDateString", d, locales, options);
+/** Date#toLocaleTimeString in SAST. */
+export const sastLocaleTimeString = (d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+  inSast("toLocaleTimeString", d, locales, options);
+
+/** For tests: forget whether the runtime formats time zones. */
+export const resetSastZoneCheck = () => { zoneSupported = null; };
 
 /** A time's SAST calendar and clock (month 0-11, weekday 0 = Sunday), as Date's own getters would give in SAST. */
 export function sastParts(d: Date) {
@@ -34,9 +65,10 @@ export function sastParts(d: Date) {
   };
 }
 
-/** "2026-12-09": the SAST date of a time. */
+/** "2026-12-09": the SAST date of a time; "" for an invalid one (or one past Date's range once shifted). */
 export function sastDate(d: Date): string {
-  return new Date(d.getTime() + OFFSET_MS).toISOString().slice(0, 10);
+  const s = new Date(d.getTime() + OFFSET_MS);
+  return valid(s) ? s.toISOString().slice(0, 10) : "";
 }
 
 /** "2026-12-09" for a stored value: a time's SAST date; a plain date ("2026-12-09") as it is; "" when neither. */
@@ -67,31 +99,3 @@ export function sastStartOfDay(d: Date): Date {
   const { year, month, day } = sastParts(d);
   return sastDayStart(year, month + 1, day);
 }
-
-type LocaleFn = (this: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) => string;
-
-export function installSastDefault(): "zone" | "shift" {
-  let zone = true;
-  try {
-    new Date(0).toLocaleString("en-ZA", { timeZone: SAST_ZONE }); // can this runtime format a zone at all?
-  } catch {
-    zone = false;
-  }
-  for (const name of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"] as const) {
-    const original = Date.prototype[name] as LocaleFn & { sast?: true };
-    if (original.sast) continue;
-    const inSast: LocaleFn & { sast?: true } = zone
-      ? function (this: Date, locales, options) { return original.call(this, locales, { timeZone: SAST_ZONE, ...(options ?? {}) }); }
-      : function (this: Date, locales, options) {
-        if (options?.timeZone) return original.call(this, locales, options);
-        // No zone support: the device-local reading of a time shifted so that its local clock is SAST's.
-        const shifted = new Date(this.getTime() + OFFSET_MS + this.getTimezoneOffset() * 60_000);
-        return original.call(shifted, locales, options);
-      };
-    inSast.sast = true;
-    (Date.prototype as unknown as Record<string, LocaleFn>)[name] = inSast;
-  }
-  return zone ? "zone" : "shift";
-}
-
-installSastDefault();

@@ -24,6 +24,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
+import { sastLocaleString } from "@/src/utils/sast";
 
 export type AdBlurbPayload = {
   headline?: string;
@@ -108,7 +109,7 @@ export default function AdBlurbCard({
   const summary = locked
     ? "Available after Deal Done is confirmed."
     : blurb?.generated_at
-      ? `Updated ${new Date(blurb.generated_at).toLocaleString()}`
+      ? `Updated ${sastLocaleString(new Date(blurb.generated_at))}`
       : "Ready-to-post advert copy for Facebook, AutoTrader & WhatsApp";
 
   const handleCopy = async () => {

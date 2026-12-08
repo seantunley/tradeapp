@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { type Dealer } from "@/src/features/dealers/model";
 import type { useDealersData } from "@/src/features/dealers/hooks/useDealersData";
 import type { useDealerActions } from "@/src/features/dealers/hooks/useDealerActions";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 /** Renders one dealer row with its permissions and actions. */
 export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnType<typeof useDealerActions>) {
@@ -113,7 +114,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
             <View style={styles.metaItem}>
               <Ionicons name="archive-outline" size={13} color={colors.textSecondary} />
               <Text style={styles.metaText}>
-                Archived {new Date(item.archived_at).toLocaleDateString()}
+                Archived {sastLocaleDateString(new Date(item.archived_at))}
               </Text>
             </View>
           ) : null}

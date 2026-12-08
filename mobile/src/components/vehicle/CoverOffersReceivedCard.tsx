@@ -19,6 +19,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import type { Submission } from "@/src/types/vehicle";
 import { photoUri } from "@/src/utils/vehicle-detail";
+import { sastLocaleString } from "@/src/utils/sast";
 
 // Format ZAR amount with space thousand-separators per the Feb 2027
 // Vehicle Detail styleguide (e.g. "180 000" not "180,000").
@@ -159,7 +160,7 @@ export function CoverOffersReceivedCard({
                       : ""}
                   </Text>
                   <Text style={styles.coverOfferDate}>
-                    {new Date(c.created_at).toLocaleString()}
+                    {sastLocaleString(new Date(c.created_at))}
                   </Text>
                   {c.note ? (
                     <Text style={styles.coverOfferNote}>{c.note}</Text>

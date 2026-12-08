@@ -3,6 +3,7 @@ import { Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { TuValuesCard } from "@/src/components/vehicle/TuValuesCard";
 import { fmtZar, valuationSource } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** Right rail on wide screens: the valuation first, then market values and the offer history. */
 export function SubmissionRightRail({ screen, layout = "column" }: { screen: WebAdminDashboardVM; layout?: "column" | "row" }) {
@@ -78,7 +79,7 @@ export function SubmissionRightRail({ screen, layout = "column" }: { screen: Web
                           </View>
                           <View>
                             <Text style={styles.offerMeta}>
-                              {p.at ? new Date(p.at).toLocaleString("en-ZA") : "—"}
+                              {p.at ? sastLocaleString(new Date(p.at), "en-ZA") : "—"}
                             </Text>
                             {p.admin_name ? (
                               <Text style={styles.offerMeta}>{p.admin_name}</Text>
@@ -117,7 +118,7 @@ export function SubmissionRightRail({ screen, layout = "column" }: { screen: Web
                             </View>
                             <Text style={styles.offerMeta}>
                               {h.at
-                                ? new Date(h.at).toLocaleString("en-ZA")
+                                ? sastLocaleString(new Date(h.at), "en-ZA")
                                 : "—"}
                             </Text>
                           </View>

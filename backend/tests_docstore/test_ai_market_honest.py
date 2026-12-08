@@ -24,7 +24,7 @@ SUB = {"id": "sub-h", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VO
        "tu_values_trade": 180000, "tu_values_retail": 215000}
 NO_TU = {k: v for k, v in SUB.items() if not k.startswith("tu_")}
 CRITERIA = ll.Criteria(2014, 2021, "Petrol", "Manual")
-READ_AT = 1764936000.0  # 2025-12-05 12:00 UTC
+READ_AT = 1764936000.0  # 2025-12-05 14:00 SAST
 # An advert of exactly this car: its trim, generation, drive and body stated (fuel and gearbox in its own fields).
 POLO = "1.0 TSI Comfortline Gen 6 4x2 Hatch"
 
@@ -123,7 +123,7 @@ def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
     assert ll.site_names(ranger, "webuycars", CRITERIA) == ("Ford", "Ranger")
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
     assert reads["autotrader"] == 0 and live[0]["fetched_at"] == READ_AT
-    assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in _context(live)
+    assert "Live listings read from AutoTrader at 2025-12-05 14:00 SAST" in _context(live)
 
 
 def test_same_trim_adverts_with_unconfirmed_details_are_used_but_said_to_be_unconfirmed(sites):
@@ -222,8 +222,8 @@ def test_the_adverts_figures_come_from_the_server_as_asking_prices_with_their_ag
     assert out["estimated_market_range_zar"] == {"low": 90000, "high": 400000, "typical": 200000}
     assert out["observed_asking_zar"] == {"low": 150000, "high": 210000}
     assert out["listings_summary"] == (
-        "AutoTrader, read 2025-12-05 12:00 UTC: 3 adverts for this trim within 3 years, asking R150 000 to R210 000 "
-        "(median R190 000, 3 with a price); WeBuyCars, read 2025-12-05 12:00 UTC: 2 adverts for this trim within 3 "
+        "AutoTrader, read 2025-12-05 14:00 SAST: 3 adverts for this trim within 3 years, asking R150 000 to R210 000 "
+        "(median R190 000, 3 with a price); WeBuyCars, read 2025-12-05 14:00 SAST: 2 adverts for this trim within 3 "
         "years, asking R160 000 to R180 000 (median R170 000, 2 with a price). Asking prices are not sale prices, "
         "and a car can be advertised on more than one site.")
     assert out["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, weighed against "
@@ -312,7 +312,7 @@ def test_the_cover_view_itself_never_shows_an_older_market_estimate():
     figures, no text."""
     _env()
     from core.cover_view import AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS, VERIFIED_PROMPTS, for_cover_agent
-    assert AI_PROMPT_VERSION == "vehicle-only-8" and MARKET_ESTIMATE_PROMPTS == {"vehicle-only-8"}
+    assert AI_PROMPT_VERSION == "vehicle-only-9" and MARKET_ESTIMATE_PROMPTS == {"vehicle-only-8", "vehicle-only-9"}
     assert {f"vehicle-only-{n}" for n in range(1, 9)} <= VERIFIED_PROMPTS  # every earlier stamp stays verified
     for stamp in ("vehicle-only-6", "vehicle-only-7"):
         old = {"generated_at": "2026-12-01T00:00:00+00:00", "model": "gpt-5.2", "prompt_version": stamp,
@@ -477,7 +477,7 @@ def test_the_endpoint_never_claims_to_browse_and_stores_its_evidence(monkeypatch
         assert claim not in system, claim
     assert "cannot browse" in system
     body, user = res.json(), json.dumps(sent[0])
-    assert stored["market_analysis"]["evidence"] == body["evidence"] and body["prompt_version"] == "vehicle-only-8"
+    assert stored["market_analysis"]["evidence"] == body["evidence"] and body["prompt_version"] == "vehicle-only-9"
     assert body["evidence"]["transunion"]["retail"] == 215000
     assert body["evidence"]["drive"] is None  # no catalogue row for this car: the drive the adverts used, stored
     if not fail:
@@ -522,7 +522,7 @@ def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a
     for view in (shown, printed):
         assert view["market_analysis"] == {"outdated": True} and "market_analysis_at" not in view
     assert made.status_code == 200 and len(used) == 1 and not made.json().get("cached")
-    assert made.json()["prompt_version"] == "vehicle-only-8"
+    assert made.json()["prompt_version"] == "vehicle-only-9"
     assert made.json()["analysis"]["confidence"] == "low"  # no TransUnion values, no adverts (switched off here)
 
 

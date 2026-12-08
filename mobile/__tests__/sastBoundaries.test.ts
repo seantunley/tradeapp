@@ -1,9 +1,8 @@
-/** #672 review: calendar filters, request bounds, CSV dates and shown dates are SAST on a device elsewhere (New York
- *  here), across the year boundary: 22:30 UTC on 31 Dec 2026 is 00:30 on 1 Jan 2027 in SAST. */
-const DEVICE_TZ = process.env.TZ;
-process.env.TZ = "America/New_York"; // before any Date is made: this file's device is not in South Africa
+/** #672 review: calendar filters, request bounds, CSV dates and shown dates are SAST on a device elsewhere, across the
+ *  year boundary: 22:30 UTC on 31 Dec 2026 is 00:30 on 1 Jan 2027 in SAST. CI runs this file again with
+ *  TZ=America/New_York (ci.yml, "SAST on a device in another zone"); every assertion holds in any zone. */
 
-import { afterAll, describe, expect, it } from "@jest/globals";
+import { describe, expect, it } from "@jest/globals";
 
 import { rangeBounds } from "@/src/features/governance/data";
 import { inSpan, monthOf, range, toCsv } from "@/src/redesign/history/model";
@@ -11,14 +10,11 @@ import { dayMonth, dayMonthTime } from "@/src/redesign/format";
 import { month } from "@/src/redesign/home/model";
 import { parseTime, sastDay, sastMonthStart } from "@/src/utils/sast";
 
-afterAll(() => { process.env.TZ = DEVICE_TZ; });
-
 const EVE = "2026-12-31T22:30:00Z"; // 1 Jan 2027, 00:30 SAST; 31 Dec, 17:30 in New York
 const JAN = 2027 * 12; // January 2027, as monthOf numbers it
 
 describe("SAST on a device in another zone", () => {
-  // Linux (CI) honours the zone set above; Windows' Node keeps the machine's own zone, so there it's only checked when
-  // the machine itself isn't on SAST.
+  // Only where the device really isn't on SAST (CI's New York run; UTC on the plain run).
   const elsewhere = new Date(EVE).getTimezoneOffset() !== -120;
   (elsewhere ? it : it.skip)("the device really is elsewhere", () => {
     expect(new Date(EVE).getDate()).toBe(31); // the device's own reading: still the 31st

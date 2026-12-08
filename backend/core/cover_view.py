@@ -255,9 +255,9 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # only: counts, prices, mileages, site and time). Its adverts summary, advertised range, disclaimer and (without any
 # price evidence) confidence are the server's, from the evidence stored with it; sentences about adverts or sources
 # are removed from its narrative.
-AI_PROMPT_VERSION = "vehicle-only-8"
+AI_PROMPT_VERSION = "vehicle-only-9"
 VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",
-                              "vehicle-only-6", "vehicle-only-7", AI_PROMPT_VERSION})
+                              "vehicle-only-6", "vehicle-only-7", "vehicle-only-8", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
@@ -272,11 +272,14 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # (_one_at_a_time); their prompts are now built in _tyre_estimate / _vehicle_insights, which the hash now covers too.
 # Checked: those add only the ownership report job's guard (who may act, read again) and its save fence; the prompts
 # and the vehicle data they carry are unchanged, so vehicle-only-8 still describes them.
-AI_PROMPT_SOURCE = "10f744c9cb1325ca"
+# f4afbc9056c3308d: vehicle-only-9 (#671/#672): the market context's two read times are written in SAST
+# (_market_analysis_context's TransUnion "looked up" date via core.sast.sast_date; live_listings_lines' read time via
+# _read_at). Checked against main: those two lines and an import only; no field added or removed, vehicle data only.
+AI_PROMPT_SOURCE = "f4afbc9056c3308d"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).
-MARKET_ESTIMATE_PROMPTS = frozenset({"vehicle-only-8"})
+MARKET_ESTIMATE_PROMPTS = frozenset({"vehicle-only-8", "vehicle-only-9"})  # -9: the same estimate prompt, SAST times
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 

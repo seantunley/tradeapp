@@ -15,6 +15,7 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import PlusCircle from "lucide-react-native/icons/plus-circle";
 import { AdminPage, Button, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
+import { sastLocaleString } from "@/src/utils/sast";
 
 type Redemption = {
   id: string;
@@ -324,7 +325,7 @@ export default function AdminRewardsScreen() {
                   </Text>
                   <Text style={styles.userEmail}>Login: {r.user_email}</Text>
                   <Text style={styles.userEmail}>Send to: <Text style={styles.mono}>{r.requested_email}</Text></Text>
-                  <Text style={styles.userEmail}>Requested: {r.requested_at ? new Date(r.requested_at).toLocaleString("en-ZA") : "date not recorded"}</Text>
+                  <Text style={styles.userEmail}>Requested: {r.requested_at ? sastLocaleString(new Date(r.requested_at), "en-ZA") : "date not recorded"}</Text>
                 </View>
                 <View style={styles.rightCol}>
                   <Text style={styles.amount}>R{r.voucher_value_zar}</Text>
