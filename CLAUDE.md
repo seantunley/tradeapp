@@ -1,5 +1,7 @@
 # TradeAPP: guidelines for anyone changing this code
 
+These are the owner's standing rules. They apply to people and to AI agents alike. Where a rule has a date or an issue, that is where it was decided. When a rule here and an older note disagree, this file wins; when something is not covered, ask the owner rather than guess.
+
 ## Design principle: fast, efficient and cost-effective, in balance
 
 Set by the owner on 8 December 2026. It applies to every design, feature, fix and review.
@@ -28,5 +30,203 @@ Speed is the first goal, but it must never eat the profit. Every byte read from 
 **Prove it**
 - Every pull request states its speed and cost trade-off.
 - Anything on a hot path measures bytes and time before and after.
+- Put this principle in every agent brief and every review.
 
 The 8 December audit (issues #548 to #559, and #360) lists where the code did not yet follow this.
+
+## Project and hosting
+
+- This is a clone of the live TradeAPP app, moved off Emergent onto Postgres (`backend/docstore.py` maps the Mongo-style API onto Postgres). The code must hold no Emergent references or callbacks.
+- Never touch the live Emergent-hosted site.
+- Hosting: Vercel (web), Railway (FastAPI backend, always on), Neon Postgres, and a private Cloudflare R2 bucket (decided 29 Nov 2026). Data does not have to stay in South Africa; the privacy policy discloses EU hosting.
+- The clone ships as a new app store identity, `za.co.tradeapp.app` (iOS and Android), with EAS remote build numbers.
+
+## Git, pull requests and merging
+
+- Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
+- Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected: PR required, an approval from someone other than the last pusher, code-owner review, stale approvals dismissed, required checks (backend, mobile, secrets), no bypass actors, no force-push.
+- Never add bypass rules, and never bypass the protection.
+- Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
+- A pasted reviewer verdict ("Passed", "Passed, awaiting CI") is **not** clearance (7 Dec 2026). Report it and wait.
+- Never set up a background auto-merge without the owner's "clear".
+- Merging needs green CI on the exact reviewed head.
+- Honour the reviewer's conditions (for example, no production auto-deploy).
+- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code. Never delete branches.
+- When merging several PRs, wait for `main`'s CI to finish between merges: a newer push cancels the running CI, and Railway treats a cancelled run as failed and skips the deploy.
+- GitHub sometimes drops `pull_request` events. Then dispatch `ci.yml` and `container.yml` on the branch (`gh workflow run ... --ref`) and view those runs by ID.
+- Post code reviews on the PR (as review comments) and audit or security findings as labelled GitHub issues, not in chat (29 Nov 2026). Chat gets a short pointer with the link. Leave approval to the external reviewer.
+
+## Issues and labels
+
+- Anything that needs fixing gets a labelled issue **before** its branch or PR (owner, 6 Dec 2026): bugs found while working, review findings that need separate work, activation or deployment gaps, owner decisions that need code, and agent work.
+- Every PR body says "Closes #N". Only GitHub closing keywords link the PR and close the issue; "Part of #N" does neither.
+- Use "Part of #N" only inside a genuine multi-PR stack; the last PR says "Closes". If a PR finishes only part of an issue, split the leftover into its own labelled issue.
+- Review findings fixed inside the PR under review are covered by that PR's issue. Anything separate gets a new issue straight away.
+- Every new issue gets labels at creation (5 Dec 2026), from the existing set only (`gh label list`):
+  - a type: bug, enhancement, feature, documentation or testing;
+  - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;
+  - `severity: low|medium|high|critical` for bugs and risks.
+- Agent briefs give the existing issue number and tell the agent not to create another; if the issue can't be created first, creating it is the agent's first step.
+
+## Commits
+
+- Commit as `TradeAPP Engineering <engineering@tradeapp.local>`: `git -c user.name="TradeAPP Engineering" -c user.email="engineering@tradeapp.local" commit ...`.
+- Deliverables never say "prepared with Claude".
+- Stage only the files you mean to commit, and check `git show --stat HEAD` afterwards.
+
+## Shell and editing
+
+- Never use heredocs (`<<`, `<<<`), `python -` or `python -c`, not even as a no-op (asked 1 Dec and 5 Dec 2026). On this Windows setup they mangle escapes or hang. Write the script, message or comment body to a file and run or pass that file (`-F file`).
+- Prefer the editor tools to scripted edits.
+- Files keep LF line endings. A script that edits files must write LF (`open(..., newline="")` or bytes). After any scripted edit, check `git diff --stat` and fix any CRLF before committing; twice a whole file showed as rewritten.
+- Never read or print `backend/.env` or any secret.
+
+## CI and testing
+
+- CI is the check. Don't run the full test suites, the full type check (`tsc`) or lint locally before pushing; push and read CI's result, then fix the specific failure (1 Dec 2026).
+- Exceptions: a quick syntax check of a changed file (pyflakes) when it costs seconds; and a test file that is new or changed in this push may be run on its own locally before pushing (7 Dec 2026).
+- Never wait for CI before handing back (7 Dec 2026). After a review fix: push, post the per-point reply on the PR, and tell the owner at once that it is ready for re-review, with the commit. At most, start a background watch. Fix CI failures when they show up.
+- Merging still needs green CI on the reviewed head.
+
+## Review rounds
+
+- When fixing review findings, skip browser checks and preview merges unless the fix changes what is on screen (3 Dec 2026). Rely on tests and CI. Don't restart the shared dev server for them.
+- Don't chase CI failures inherited from a lower branch in a stack: note them and move on.
+- Merge the stack up before starting a round, and batch a PR's re-review findings instead of reacting to each review.
+- Re-review comes first; CI is dealt with after.
+- Visual work (new screens) still gets the side-by-side comparison (see Design and UI).
+
+## Secrets and the public repo
+
+- The repo is public on purpose, so GitHub Actions stays free. Don't suggest making it private. Everything committed is world-readable.
+- Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
+- Supplier keys (including trial keys) never go in the repo or in notes.
+- Vendor documentation (the local `api docs/` folder) stays out of the repo. Committed Postman collections or examples use placeholders, such as `{{api_key}}`.
+- No PDF ever goes to GitHub (4 Dec 2026): `*.pdf` is in `.gitignore`, `.githooks/pre-commit` refuses staged PDFs (enable it with `git config core.hooksPath .githooks`), and CI fails on any tracked PDF.
+- Client reports, technical-pack PDFs and work logs belong in the private reports store, never in this repo.
+- Before every commit, check nothing sensitive is staged.
+
+## Product rules for dealers and customers
+
+### No AI wording (5 Dec 2026)
+- Nothing a dealer or customer sees mentions AI: screens, PDFs, emails, SMS, WhatsApp, push, labels, disclaimers and error messages.
+- Never say AI, ChatGPT, OpenAI, Gemini, model, prompt or "generated". Use plain words, such as "Market estimate".
+- The admin cockpit (TradeAPP staff only) may use AI wording. Internal code names are fine.
+
+### No data-source names (5 Dec 2026)
+- Dealers and customers never learn where vehicle data comes from: not on screens, PDFs, report notes, labels, generated text, the privacy policy screen, or error messages. Never pass a vendor exception's text (`str(e)`) to a dealer.
+- Never name OutVIN, Kredo, CarTrust, Bimmervin, mbtools, JLR OSH or any other supplier. Say what the data is ("factory options", "accident and claim history", "ownership history").
+- Exceptions: TransUnion may be named (the "TransUnion trade" label is wanted), always in full, never "TU". NaTIS may be named in tester notes. Listing marketplaces (AutoTrader, WeBuyCars, Cars.co.za) may be named and shown with their logos to label links to their live listings (7 Dec 2026).
+- Manufacturer names describing the car are fine. The admin cockpit, operations, partner-API admin and logs may name suppliers.
+- Grep user-visible strings for supplier names when touching report code.
+
+### Dealer report privacy (7 Dec 2026, #466, #467, same rule as #404)
+- The dealer's ownership report (TradeAPP's PDF and the app view) **shows** owners' names and initials, ownership dates and owner status.
+- It **hides** ID numbers, passport numbers, phone numbers, email and street addresses.
+- It never gives a report link, in a view, a PDF or an API response.
+- Admins only: the supplier's original report PDF (#390) and the CarTrust certificate (#471).
+- Personal data in stored reports is encrypted at rest (as SEC-03 seals ID and bank numbers, PR #472). The `id_number` callback field is never stored.
+- Supplier data reaches dealers only through an allowlisted view that keeps names, hides identifiers and contacts, and drops links. Tests walk dealer responses for these fields.
+
+### Covers
+- **Covers are not blind to the car's owner** (5 Dec 2026). The dealer who loaded the car sees each cover's agent name, phone and dealership, with Call and WhatsApp. Only other covering agents can't see each other's covers. Copy that calls covers blind must match this.
+- **Any cover can be accepted** (6 Dec 2026). Every open cover gets its own "Sell to" action. "Highest" may be marked or sorted first but is never the only choice. The outcome lets the dealer pick any covering dealer, "sold elsewhere", or stock.
+- **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills, no gauge needle on the highest cover. Show the covers' range and let the dealer choose a row.
+- On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses: active, accepted, closed.
+
+### Cover window (7 Dec 2026, #454)
+- Days 1 to 14, from loading or from re-submission after an edit: the car is in the live feed (Give cover). Dealers may give and re-price covers, including after a decline (#442). A re-submitted car starts a fresh 14 days.
+- After day 14: the car leaves the live feed and stays only in the loading dealership's list. No new covers, no re-pricing.
+- Covers have no timer. Covers given during the 14 days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
+- Covers end only when the outcome is recorded: the chosen cover is accepted and the others close.
+- No "cover expires" countdowns or sweeps. The 14 days belong to the car's place in the feed: "In the live feed until...".
+- The 30-day archive (`ARCHIVE_AFTER_DAYS`) is unchanged. Covers expired by the old sweep before #455 stay expired.
+- This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
+
+### Buy-in lock (7 Dec 2026, #463, PR #465)
+- On a done deal, a buy-in that was never entered can still be added once.
+- A recorded buy-in is locked: the server refuses changes (409) and screens show it read-only ("Locked: the deal is done"). "Change outcome" unlocks it.
+
+### Outcome storage (3 Dec 2026, #211)
+- Deal done = `done: true`, `sold: true`, `sale_price_zar` (agreed), `deal.buyer` {kind cover | outside | stock, `cover_id`}.
+- No deal = `done: false` + `deal.no_deal_reason`.
+- My buy-in = `purchase_price_zar`, kept whatever the outcome. Admin stats unchanged.
+
+### TradeAPP Trust Report (7 Dec 2026, #489, #491, PR #492)
+- The valuation PDF is the "TradeAPP Trust Report" everywhere: the document, its filename and the app's buttons.
+- It never prints "My offer", cover offers or summaries of them. Photos stay.
+- Every report is digitally sealed when built (`core/pdf_seal.py`). Production needs a CA-issued document-signing certificate; development uses a self-signed one from `backend/scripts/make_pdf_seal.py`.
+- It fails closed: a configured but unusable certificate stops the report; the commercial service never builds an unsealed one; a hosted non-commercial server needs a certificate or `PDF_SEAL_ALLOW_UNSIGNED=true`.
+- Supplier data is printed only through the cleaner in `services/cartrust_ownership` (`_json_sections`, `cell`, `person_text`), never straight into a Paragraph. Add sentinel tests (`test_trust_report_privacy.py`) for any new path. Known side effect: engine numbers are hidden in ownership tables (#498).
+- Every report has a terms and conditions page (`pdf_valuation/terms.py`). The wording is the owner's legal text; don't tidy it without asking.
+- Proper sections and spacing; headers and information line up. Build every section from the shared blocks in `pdf_valuation/theme.py`, and render and look at every page before showing it.
+- Show the owner the rendered PDF opened on screen; file cards in chat were not visible to them.
+- TradeAPP gives no valuation of its own: the TransUnion trade value is accepted at submission.
+
+### Billing (3 Dec 2026, PR #210, #209)
+- The billing module was removed; it will be rebuilt on a third-party platform (subscription model). Open billing items live in #47.
+- Add no charges, prices, fees or fee wording anywhere until #47 decides. VIN reports show no prices; there is no submission fee or agreement popup.
+- Kept from billing: rewards, partner API usage counting, the dealer's own invoice details (and its PDF button), and the dealer-write security recheck (`tenancy.write_guard`).
+- Trash keeps deleted records indefinitely (`TRASH_RETENTION_DAYS` stays 0).
+
+### Stored PDFs (6 Dec 2026, PR #384)
+- Stored PDF versions are on in hosted development (`STORED_DOCUMENTS_ENABLED=true`). The code default stays off.
+- Features the owner must test are switched on in development once merged; the reviewer's activation gaps are fixed in follow-ups before production. Merge clearance and activation permission are separate.
+- Storing the PDFs as base64 in Neon is accepted until private storage (#148); that work must move `stored_documents` too. Keeping the latest 5 versions per car, PDF type and audience is accepted (#364).
+
+### Other dealer-portal decisions (3 to 4 Dec 2026, #211)
+- Submit wizard: the Overall condition word is stored as its own field and shown to other dealers; the condition pills are numbers for the valuation (Poor 3, Fair 6, Good 9); picking Overall pre-sets the pills. Phone gets the same four steps stacked (step strip on top, no summary). Keep the paint and accident follow-ups, recon line photos, the "Vehicle unseen" toggle and "Enter manually".
+- Province is the dealership's province (admin sets it). Body type is picked on Submit.
+- Request access is stored on the server and emailed to support; admins still create accounts. Access requests are kept 180 days.
+- Support shows today's support contact details and hours, kept in one place. Send feedback is emailed to support, not stored.
+- FAQ answers come from today's rules, with no "What does a submission cost?".
+- Password is changed in the app, current password first; then every session ends and the dealer signs in again (#250, 4 Dec; replaces the reset-link email).
+- Profile (#228): the weekly summary gives ordinary dealers their own figures and managers their dealerships' totals; contact details stay admin-only (no Edit on Contact); the business address stays one stored field.
+- Saved searches have Push, Email and WhatsApp alerts. WhatsApp goes through the Meta WhatsApp Cloud API; the scan link by SMS through BulkSMS. The owner supplies both accounts (Railway secrets).
+- Rewards use the design's layout with the current backend rules (one voucher); Rewards is switched off on the server for now (#440, `REWARDS_ENABLED`). A submission whose reward point is spent can't be deleted (409). A fulfilled voucher code is emailed to the delivery address.
+- Weekly trading summary: email and push. Dead-notice alerts go to `SUPPORT_EMAIL`.
+- Recalls "Check now" is for owners only.
+- The privacy policy stays as is; its update is tracked in #247.
+- Hosted development has a temporary two-factor-off switch for named test accounts (#249, `MFA_TEST_OFF` + `MFA_TEST_OFF_EMAILS`).
+
+## Design and UI
+
+- **No centred columns.** No screen (dealer or admin) wraps its page in a centred max-width column with big equal margins on both sides, even when a mockup draws one (1 to 2 Dec 2026). Content may stop short of the right edge, left-aligned at the normal page padding (clarified 6 Dec 2026). On wide screens fill the space with layout: cards side by side, multi-column forms. Compact widths are fine for dialogs, sheets, tooltips and short helper text.
+- Before shipping a screen, search its page containers for `maxWidth`, `alignSelf: "center"` and `marginHorizontal: "auto"`, and check a screenshot at 1440 px and wider.
+- Exception: build a centred column only when the owner explicitly asks for one. The owner asked for the dealer portal's desktop centred column (1600 px, widened so Give cover fits four cards across), with the design background filling the window outside it (3 and 7 Dec 2026). Never introduce one unasked.
+- **Match mockups visually.** Build from the mockup or prototype files, never from a written summary of them, and don't reuse old components where the design shows something different. Render the design and the app side by side at the same sizes, list every difference, and fix them before calling anything done (3 Dec 2026: a whole redesign was dropped for skipping this).
+- **Car Feed adopted** (7 Dec 2026, #474). The dealer portal takes the Car Feed prototype's whole look (its design system replaces the earlier Barlow and sage redesign) and its screens (#476 design system, #477 to #485 screens).
+  - Reference: `docs/design/prototype-car-feed` (DESIGN.md for the system, README for mock-versus-real and the screen-PR checklist, `tools/` for the server and checks). No on-screen "Prototype" label. Never deploy the folder.
+  - Each screen PR shows prototype and app side by side at 1440x900, 390x844 and 1280x720 with every difference fixed.
+  - The redesign stays behind `EXPO_PUBLIC_DEALER_REDESIGN` until the owner switches it on; code lives in `mobile/src/redesign/`.
+  - Night is the default; Profile, Appearance offers Night and Day (8 Dec 2026, #521, #523). Car photos and the camera stay Night; the charcoal logo is used on light.
+  - Market and Industry news need a data source before they ship.
+- **The prototype is UX/UI only** (7 Dec 2026). Engineering stays separate. Base every term, field and flow on the code on `origin/main` (`mobile/src/redesign/*`, fetch first) and copy its wording; no guesses. Modules the server switches off stay off in the prototype (Rewards, #440).
+- After every prototype round, run the Impeccable detector (`.claude/skills/impeccable/scripts/impeccable detect --json`) on every route at 1440x900 and 390x844, plus a source scan of the folder.
+- Admin screens are unchanged by the dealer redesign. Light-theme or mobile layouts the prototype lacks are derived from its tokens and shown to the owner first.
+
+## Documentation and reporting
+
+- **Docs are verified, not assumed** (2 Dec 2026). A document is current only after a full read-through where every status claim is checked against GitHub (`gh pr view N`) and the code on `main` (`git show origin/main:<file>`): summary, counts, callouts, tables, figures and prose. Derive counts from data. Mark target designs as "target" with a "Today" view; never let a target read as built. Name open PRs "in review".
+- **The technical pack** is the client's technical backup: one detailed architecture PDF per module, with diagrams. Update the pack docs that cover a module in the same piece of work that changes it, rebuild them, and add a HISTORY row. A doc that has drifted from the code is a defect. A new system gets its own doc. The repo's `docs/deployment/*.md` and design docs count as documentation too.
+- **Billed work log.** Fixing TradeAPP is billed work. Keep a daily log: for each item the problem, then the fix, then how it was verified, grouped as decisions, other work (W-n), fixes (F-n) and features (N-n). Comment on each fixed issue with what was wrong, what changed, and the commit or PR.
+- **What's changed PDF** (7 Dec 2026). Each work day also gets a colourful, icon-led, plain-English "What's changed" PDF for testers (later the production release notes). Each change has a number, an icon or category, what changed, why it matters, steps to try it, and what to report. Only what is merged and deployed to development; unmerged work goes under "Coming next" without steps. No code, PR jargon or file names. Same wording rules as screens (no AI, no supplier names). Icons drawn as vector shapes; no narrow centred column.
+- Both daily PDFs live in the private reports store (never this repo), authored "TradeAPP Engineering". Start both when the day starts, put each day's work in that day's files, and update them as each item lands (PR opened, review round pushed, testable change deployed), not at the end of the day. Include agents' work and work in progress.
+- **Finish before showing** (3 Dec 2026). Complete every step of a request and verify it yourself (screenshots, local flows) before handing anything over to look at. No "steps 1 to 3 are ready, try it". Interim messages only for blocking decisions.
+
+## Agents
+
+- Never launch subagents, forks, workflows or multi-agent skills unless the owner explicitly approves (30 Nov and 1 Dec 2026). An approval covers only the round it was given for. "Reviews are in" is not a request for agents.
+- If a task would clearly benefit from agents, say so in one line and ask.
+- Every approved agent brief carries the rules that apply: the issue number (don't create another), labels, no AI or supplier names, no centred columns, push and reply without waiting for CI, review-fix speed, and the design principle.
+
+## Local development and preview
+
+- Every change also lands on the local preview at once: merge the PR branch into the local `preview/main` branch (never push it), apply any migration it needs, install changed packages, and restart the dev server (2 Dec 2026). Review fixes that don't change the screen are the exception.
+- Start the local server with two-factor off: `MFA_TEST_OFF=1 npm run dev` from the main checkout. Local testing flags go on the start command, never into `backend/.env`.
+- Local Postgres restart: stop it with `pg_ctl stop -D .data/pg`; if that fails, check whether Postgres still listens on port 5433 and stop that process. Delete `.data/pg/postmaster.pid` only when no Postgres is running.
+- Local test accounts get short, memorable login names and an easy password the owner can type from memory, never random ones (3 Dec 2026). This is for the local embedded database only; hosted servers and real accounts keep strong values.
+
+## Tooling note
+
+- On the owner's machine, shell commands may be rewritten through RTK, a local token-saving CLI proxy (`rtk proxy <cmd>` runs a command unfiltered). It changes nothing in the repo.
