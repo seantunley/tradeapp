@@ -326,6 +326,21 @@ describe("market tab figures (useMarket, #377)", () => {
     expect(mockApiFetch.mock.calls[0][0]).toContain("model_name=JIMNY");
   });
 
+  test("the tile asks as the pop-up does, for this car, and counts its matches that leave a detail unstated", async () => {
+    // #519 re-review: the car is sent, so the server reads its drive from the catalogue for the tile too.
+    const unstated = { ...listing(310000, "exact"), unconfirmed: ["drive"] };
+    mockApiFetch.mockResolvedValue({ status: "ok", car: { trim_key: "1.5 glx", drive: "4x4" },
+      listings: [listing(300000, "exact"), unstated, listing(150000, "wider")] });
+    const { result } = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(result.current.every((s: any) => !s.loading)).toBe(true));
+    expect(mockApiFetch.mock.calls[0][0]).toContain("submission_id=s1");
+    expect(result.current.find((s: any) => s.site === "autotrader")).toMatchObject({ count: 2, unstated: 1, price: 305000 });
+
+    const { SiteButtons } = require("@/src/redesign/vehicle/Tabs");
+    await render(<SiteButtons sites={result.current} onOpen={() => undefined} />);
+    expect(screen.getByTestId("market-autotrader-unstated").props.children).toBe("1 of 2 without every detail stated");
+  });
+
   test("another vehicle never shows the last one's figures while its own load", async () => {
     mockApiFetch.mockResolvedValueOnce({ status: "ok", car: { trim_key: "1.5 glx" }, listings: [listing(300000, "exact")] });
     mockApiFetch.mockImplementation(() => new Promise(() => undefined));          // the next vehicle's never answer
