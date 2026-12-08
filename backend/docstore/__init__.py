@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import contextlib
+import hashlib
 import inspect
 import json
 import logging
@@ -347,9 +348,17 @@ _RAW_ONLY_FN = "docstore_internal.raw_only_v1"
 # of its pg_proc row (same OID), each with a new xmin. backfill_raw_only() marks the column with both xmins it
 # recomputed the flags under ('backfilled <trigger xmin> <function xmin>'), and every projected read checks, in its own
 # statement and snapshot (_trusted_sql), that the trigger counts and the mark still matches; otherwise it works the
-# check out from `raw`, and the next backfill recomputes every flag and marks the table again.
-_TRIGGER_OK = ("t.tgname = 'docstore_raw_only' AND t.tgenabled = 'A' "
-               f"AND t.tgfoid = to_regprocedure('{_RAW_ONLY_FN}()')::oid")
+# check out from `raw`, and the next backfill recomputes every flag and marks the table again. The trigger and the
+# function must also be exactly docstore's (shape, language, settings, and the body's md5): one replaced in place by
+# something else never counts, so a backfill never marks flags a wrong rule set.
+_RAW_ONLY_SRC = f" BEGIN NEW.raw_only := {_raw_only_sql('NEW.raw')}; RETURN NEW; END "
+_TRIGGER_OK = (
+    "t.tgname = 'docstore_raw_only' AND t.tgenabled = 'A' "
+    "AND t.tgtype = 23 AND t.tgqual IS NULL AND t.tgnargs = 0 AND cardinality(t.tgattr::int2[]) = 0 "  # BEFORE INSERT
+    f"AND t.tgfoid = to_regprocedure('{_RAW_ONLY_FN}()')::oid AND p.oid = t.tgfoid "  # OR UPDATE, FOR EACH ROW, plain
+    "AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql') AND p.proconfig IS NULL "
+    f"AND md5(p.prosrc) = '{hashlib.md5(_RAW_ONLY_SRC.encode(), usedforsecurity=False).hexdigest()}'")
+RAW_ONLY_WAIT_S = 30  # how long a backfill waits for writes already in flight before leaving the tables to next start
 
 
 def _trusted_sql(rel: str) -> str:
@@ -369,8 +378,8 @@ async def _add_raw_only(conn, tbl: str) -> None:
     if not await conn.fetchval("SELECT to_regprocedure($1::text)", _RAW_ONLY_FN + "()"):
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))")
         await conn.execute("CREATE SCHEMA IF NOT EXISTS docstore_internal")
-        await conn.execute(f"CREATE OR REPLACE FUNCTION {_RAW_ONLY_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$ "
-                           f"BEGIN NEW.raw_only := {_raw_only_sql('NEW.raw')}; RETURN NEW; END $f$")
+        await conn.execute(f"CREATE OR REPLACE FUNCTION {_RAW_ONLY_FN}() RETURNS trigger LANGUAGE plpgsql "
+                           f"AS $f${_RAW_ONLY_SRC}$f$")
     if not await conn.fetchval("SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
                                "AND NOT attisdropped", tbl):
         await conn.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS raw_only boolean")
@@ -400,8 +409,11 @@ async def _raw_only_mark(conn, tbl: str) -> tuple[Optional[str], bool]:
 async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
     """Recompute `raw_only` on every table whose flags reads can't use now (#549, #596, _trusted_sql): rows from before
     the trigger existed, or written while it or its function was disabled or replaced. `batch` rows per statement so
-    no lock or statement runs long; returns the rows changed. The mark lets reads use the flags and later start-ups
-    skip the table. Speed only: until then reads work the check out from `raw`."""
+    no lock or statement runs long; returns the rows changed. Every flag is checked against _RAW_ONLY worked out here
+    in SQL, not by the trigger, and the table is marked (reads use the flags, later start-ups skip it) only when all
+    of them agree. Speed only: until then reads work the check out from `raw`. Anything that stops a table being
+    marked is logged and tried again at the next start."""
+    log = logging.getLogger(__name__)
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
     done = 0
@@ -411,6 +423,7 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
             "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'raw' AND NOT a.attisdropped "
             f"WHERE n.nspname = $1 AND c.relkind = 'r' AND NOT {_trusted_sql('c.oid')} ORDER BY 1",
             db._schema)]
+        marks = {}
         for name in tables:
             tbl = f"{_ident(db._schema)}.{_ident(name)}"
             async with conn.transaction():
@@ -422,28 +435,48 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
                 if coll._tbl == tbl:
                     coll._has_raw_only = True  # the column is there now, so reads may name it
             if mark is None:
-                logging.getLogger(__name__).warning(
-                    "docstore: the raw_only trigger on %s is not enabled ALWAYS or not docstore's; reads work the check "
-                    "out from each row's text until it is", tbl)
-                continue
-            # Writes already in flight finish first: one made under a function since replaced (no table lock stops
-            # it, unlike a trigger change) could otherwise commit after the pass had gone by. Only transactions that
-            # write count; reads never delay this, and it holds no lock while it waits.
-            horizon = await conn.fetchval("SELECT pg_snapshot_xmax(pg_current_snapshot())::text")
-            while await conn.fetchval("SELECT pg_snapshot_xmin(pg_current_snapshot()) < $1::text::xid8", horizon):
-                await asyncio.sleep(0.2)
-            last = 0
-            while True:  # every row is checked, a window of `batch` at a time; only stale flags are written
+                log.warning("docstore: the raw_only trigger on %s or its function is not docstore's as it should be "
+                            "(enabled ALWAYS, unchanged); reads work the check out from each row's text until it is", tbl)
+            else:
+                marks[tbl] = mark
+        if not marks:
+            return 0
+        # Writes already in flight finish first: one made under a function since replaced (no table lock stops it,
+        # unlike a trigger change) could otherwise commit after the pass had gone by. Only transactions that write
+        # count; reads never delay this. It holds no lock, only this connection, and for RAW_ONLY_WAIT_S at most.
+        # The horizon is a transaction ID this connection takes and commits at once: every write that began before
+        # has a lower one, and with this one committed, a snapshot lists each still open (a snapshot's own xmax would
+        # miss one newer than the last commit).
+        horizon = await conn.fetchval("SELECT pg_current_xact_id()::text")
+        deadline = time.monotonic() + RAW_ONLY_WAIT_S
+        while await conn.fetchval("SELECT pg_snapshot_xmin(pg_current_snapshot()) < $1::text::xid8", horizon):
+            if time.monotonic() > deadline:
+                log.warning("docstore: writes begun before the raw_only backfill were still open after %s s; %d "
+                            "table(s) not marked this start (reads work the check out from each row's text), tried "
+                            "again next start", RAW_ONLY_WAIT_S, len(marks))
+                return 0
+            await asyncio.sleep(0.2)
+        for tbl, mark in marks.items():
+            last, wrong = 0, 0
+            while True:  # every row checked, a window of `batch` at a time; only stale flags are written
                 row = await conn.fetchrow(
                     f"WITH w AS (SELECT seq FROM {tbl} WHERE seq > $1 ORDER BY seq LIMIT $2), "
-                    f"u AS (UPDATE {tbl} SET raw_only = NULL WHERE seq IN (SELECT seq FROM w) "  # the trigger sets it
-                    f"AND raw_only IS DISTINCT FROM ({_RAW_ONLY}) RETURNING 1) "
-                    "SELECT (SELECT count(*) FROM w) AS n, (SELECT max(seq) FROM w) AS last, (SELECT count(*) FROM u) AS set",
+                    f"u AS (UPDATE {tbl} SET raw_only = ({_RAW_ONLY}) WHERE seq IN (SELECT seq FROM w) "
+                    f"AND raw_only IS DISTINCT FROM ({_RAW_ONLY}) "
+                    f"RETURNING raw_only IS DISTINCT FROM ({_RAW_ONLY}) AS wrong) "  # as stored, after the trigger
+                    "SELECT (SELECT count(*) FROM w) AS n, (SELECT max(seq) FROM w) AS last, "
+                    "(SELECT count(*) FROM u) AS set, (SELECT count(*) FROM u WHERE wrong) AS wrong",
                     last, batch)
                 done += row["set"]
+                wrong += row["wrong"]
                 if row["n"] < batch:
                     break
                 last = row["last"]
+            if wrong:
+                log.warning("docstore: %d raw_only flag(s) on %s came out different from the check after the "
+                            "backfill set them; the table is not marked and reads work the check out from each row's "
+                            "text", wrong, tbl)
+                continue
             await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS '{mark}'")
     return done
 
