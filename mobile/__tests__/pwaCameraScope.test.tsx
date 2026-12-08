@@ -16,7 +16,7 @@ const mockChoose = jest.fn();
 jest.mock("expo-image-picker", () => ({
   launchCameraAsync: (...a: unknown[]) => mockCamera(...a),
   launchImageLibraryAsync: (...a: unknown[]) => mockLibrary(...a),
-  MediaTypeOptions: { Images: "Images" },
+  MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" },
 }));
 jest.mock("@/src/utils/photo", () => ({ toUploadDataUrl: async () => "data:image/jpeg;base64,LATE" }));
 jest.mock("@/src/utils/photoUploads", () => ({ uploadInBackground: (b64: string) => mockUpload(b64) }));

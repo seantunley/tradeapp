@@ -5,15 +5,17 @@ import asyncio
 import os
 import base64 as _base64
 import threading
+import time
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         ownership_fields)
+                                         needs_ownership, ownership_fields, source_fingerprint)
 
 from core import field_crypto
+from services import cartrust_files
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
@@ -30,7 +32,9 @@ async def kredo_cartrust_status(
     current: dict = Depends(get_current_user),
 ):
     """Poll the current CarTrust order status for a submission."""
-    sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0})
+    # Polled every few seconds while ownership is pending, so it reads only what it answers with (#550): a dealer's
+    # view never reads the stored PDF, callback or certificate.
+    sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
     if not sub:
         raise HTTPException(404, "Submission not found")
     if current.get("role") != "admin":
@@ -39,13 +43,16 @@ async def kredo_cartrust_status(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
         return {"status": "not_ordered", "report": None}
-    if report.get("status") == "completed":
-        # Verified in the bounded derivation slot (#467, #473 reviews): the stored content is opened and fingerprinted
-        # in full; derived (and written, compare-and-set) only when it isn't what the stamp says. Busy: answered as
-        # stored, the next poll checks it. Then the caller and the record are read again, admins too.
-        await rederive_ownership(db.submissions, sub, "reports.kredo_cartrust.", SUB_VERSION)
+    if needs_ownership(report):
+        # Never derived by this version (#467, #473 reviews): derived in the bounded derivation slot from the stored
+        # content, read for this alone, and written compare-and-set. Busy: answered as stored, the next poll tries
+        # again. Then the caller and the record are read again, admins too. A report stamped by this version is
+        # answered as stored: its content was derived when it was written (#550).
+        full = await db.submissions.find_one({"id": submission_id}, {"_id": 0, "id": 1, "reports.kredo_cartrust": 1})
+        if full:
+            await rederive_ownership(db.submissions, full, "reports.kredo_cartrust.", SUB_VERSION)
         current = await reload_user(current)  # signed out, suspended or demoted meanwhile: refused here
-        sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0})
+        sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
         if not sub:
             raise HTTPException(404, "Submission not found")
         if current.get("role") != "admin" and not await owns(current, sub):
@@ -56,6 +63,18 @@ async def kredo_cartrust_status(
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
             "report": report if current.get("role") == "admin" else ownership_report_view(report)}
+
+
+# What the poll reads: what owns() checks, the stamp, and the report as the caller sees it. An admin is answered with
+# the whole stored report (as before #550); a dealer only with ownership_report_view's allowlist, so only those fields.
+_POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
+_POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
+    "status", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
+    "ownership_summary", "ownership_derivation")}}
+
+
+def _poll_fields(user: dict) -> dict:
+    return {**_POLL_BASE, "reports.kredo_cartrust": 1} if user.get("role") == "admin" else _POLL_DEALER
 
 
 REDERIVE_PAGE = 50
@@ -90,7 +109,12 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     report = _at(doc, prefix.rstrip(".")) or {}
     stamp = report.get("ownership_derivation") or {}
     known = stamp.get("source") if stamp.get("v") == OWNERSHIP_DERIVATION_VERSION else None
-    out = await derive_bounded(f"{prefix}{doc.get('id')}", lambda: _sources(report), known)
+    try:  # the PDF on the record, or its file in the store (#588); opened in the worker either way
+        pdf = await cartrust_files.value(report, "pdf_b64")
+    except cartrust_files.Unavailable as e:  # not "unreadable": never derived from a store that didn't answer
+        logger.warning("cartrust: the stored PDF of %s couldn't be read just now (%s); derived later", doc.get("id"), e)
+        return None
+    out = await derive_bounded(f"{prefix}{doc.get('id')}", lambda: _sources({**report, "pdf_b64": pdf}), known)
     if out is None:
         return None
     status, summary, source = out
@@ -98,7 +122,7 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
         return {}
     fields = ownership_fields(status, summary, report.get("ownership_status"), source)
     paths = (*version_fields, *(prefix + k for k in (
-        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64")))
+        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "pdf_key")))
     match = {p: _at(doc, p) for p in paths}
     # The stored callback exactly (sealed, or plain from before #472), compared key by key: a projected read returns
     # its keys in jsonb order and the docstore compares objects in key order, so the whole object never matches.
@@ -123,15 +147,19 @@ ORDER_VERSION = ("status", "completed_at", "callback_signed_at", "kredo_client_g
 
 
 async def rederive_stored_ownership() -> tuple[int, int]:
-    """Every completed ownership report whose stamp isn't this version's, on cars and on VIN report orders, derived
-    again (#467, #473 review), and every stamped one verified: its content opened and fingerprinted in full, so
-    corruption or a decryption failure is seen (a periodic integrity pass, one report at a time, once per start and
-    per round). Pages of REDERIVE_PAGE ids in id order (none starved behind the first page), each report then
-    read on its own (one stored PDF in memory at a time); the stamp each write carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
+    """Every completed ownership report never derived by this version (needs_ownership: unstamped, or an older
+    version), on cars and on VIN report orders, derived again (#467, #473 review). Only those are read: the filter
+    runs in Postgres, so a start with every report stamped reads nothing (#554). A stamped report's content was
+    derived when it was written; it is not opened again. Pages of at most REDERIVE_PAGE ids in id order (none starved
+    behind the first page), each report then read on its own (one stored PDF in memory at a time); the stamp each
+    write carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
     (written, left)."""
-    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed"},
+    due = {"$ne": OWNERSHIP_DERIVATION_VERSION}
+    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed",
+                              "reports.kredo_cartrust.ownership_derivation.v": due},
              {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}, "reports.kredo_cartrust.", SUB_VERSION),
-            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed"},
+            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed",
+                                    "result_data.ownership_derivation.v": due},
              {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "kredo_client_guid": 1,
               "result_data": 1},
              "result_data.", ORDER_VERSION))
@@ -141,7 +169,7 @@ async def rederive_stored_ownership() -> tuple[int, int]:
         while True:
             # Ids only per page; each report is then read on its own, so at most one stored PDF is in memory.
             ids = await coll.find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1}).sort("id", 1) \
-                .to_list(REDERIVE_PAGE)
+                .limit(REDERIVE_PAGE).to_list(None)
             if not ids:
                 break
             for row in ids:
@@ -192,6 +220,117 @@ def start_ownership_rederive(background: set) -> None:
     _rederive_task.add_done_callback(background.discard)
 
 
+# The weekly check of stored reports (owner, 8 Dec 2026, PR #572): neither the poll nor the start-up worker opens a
+# stamped report, so this does, slowly. A sweep starts a week after the last one started and walks every stamped
+# report in id order, one run every VERIFY_EVERY_S (economy mode: at the shared wake-up only, so the database still
+# sleeps). A run stops at whichever comes first: VERIFY_BATCH reports opened, VERIFY_SCAN completed reports looked at
+# (unstamped ones are passed over, but each counts, so many of them can't make a run long), or VERIFY_BUDGET_S. Its
+# checkpoint, the last id looked at, is a row in db.migrations, so the next run and a restart carry on from there.
+# ponytail: economy mode runs 4 batches a day, so a sweep covers about 1,400 reports a week; raise VERIFY_BATCH past
+# that. Two servers at once may check the same batch twice (read-only, harmless).
+VERIFY_JOB = "cartrust_report_check"
+VERIFY_BATCH = 50
+VERIFY_SCAN = 500
+VERIFY_BUDGET_S = 30.0
+VERIFY_EVERY_S = 3600
+VERIFY_SWEEP_S = 7 * 24 * 3600
+_VERIFY_JOBS = (
+    ("submissions", {"reports.kredo_cartrust.status": "completed"}, "reports.kredo_cartrust"),
+    ("vin_report_orders", {"report_type": "kredo_cartrust", "status": "completed"}, "result_data"))
+# The PDF and certificate on the record, or by key in the store (#588: cartrust_files.resolved reads either).
+_VERIFY_FIELDS = ("pdf_b64", "pdf_key", "callback_payload", "certificate_b64", "certificate_key", "ownership_derivation")
+
+
+def _damage(report: dict) -> Optional[str]:
+    """Why a stamped report is damaged, or None: its PDF, callback or certificate can't be opened, or what it holds
+    opened is no longer what its ownership was derived from (the stamp's fingerprint). Runs in a worker thread, on the
+    report as cartrust_files.resolved gives it (a document kept by key: its sealed file, b"" when missing or damaged)."""
+    content, pdf = _sources(report)
+    if pdf == b"":
+        return "its PDF can't be opened"
+    cb = report.get("callback_payload")
+    if isinstance(cb, dict) and "sealed" in cb and not content:
+        return "its callback can't be opened"
+    if source_fingerprint(content, pdf) != (report.get("ownership_derivation") or {}).get("source"):
+        return "its content no longer matches the fingerprint its ownership was derived from"
+    if cartrust_files.stored(report, "certificate_b64") and \
+            _decode(report.get("certificate_b64"), field_crypto.CARTRUST_CERT) in (b"", None):
+        return "its certificate can't be opened"
+    return None
+
+
+async def verify_stored_reports(now: Optional[float] = None) -> dict:
+    """One run of the weekly check, from the checkpoint, within its bounds (VERIFY_BATCH opened, VERIFY_SCAN looked at,
+    VERIFY_BUDGET_S): each stamped report read on its own with only what checking it needs, opened and fingerprinted.
+    A damaged one is logged as an error (the System Log, for admins) and returned; nothing is changed and no dealer
+    sees anything different. Returns {"checked", "examined", "damaged": [(collection, id, why)], "done"}."""
+    now = time.time() if now is None else now
+    deadline = time.monotonic() + VERIFY_BUDGET_S
+    state = await db.migrations.find_one({"id": VERIFY_JOB}, {"_id": 0}) or {}
+    checkpoint = state.get("checkpoint")
+    if checkpoint is None:  # no sweep under way: the next starts a week after the last one started
+        if now - float(state.get("started") or 0) < VERIFY_SWEEP_S:
+            return {"checked": 0, "examined": 0, "damaged": [], "done": True}
+        checkpoint, state["started"] = {}, now
+    checked = examined = 0
+    damaged: list = []
+
+    def room() -> bool:
+        return checked < VERIFY_BATCH and examined < VERIFY_SCAN and time.monotonic() < deadline
+    for name, query, path in _VERIFY_JOBS:
+        last = checkpoint.get(name) or ""
+        stamp = f"{path}.ownership_derivation.v"
+        while last != "done" and room():
+            page = await db[name].find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1, stamp: 1}).sort("id", 1) \
+                .limit(min(VERIFY_BATCH - checked, VERIFY_SCAN - examined)).to_list(None)
+            if not page:
+                last = "done"
+                break
+            for row in page:
+                if not room():
+                    break  # out of time: the checkpoint is the last report looked at
+                last = row["id"]
+                examined += 1
+                if _at(row, stamp) != OWNERSHIP_DERIVATION_VERSION:
+                    continue  # never derived by this version: the start-up worker and the poll derive it
+                checked += 1
+                # Still stamped when read: a callback that replaced the content since clears the stamp, and that
+                # report is the deriver's again, not damaged.
+                doc = await db[name].find_one({**query, "id": last, stamp: OWNERSHIP_DERIVATION_VERSION},
+                                              {"_id": 0, **{f"{path}.{k}": 1 for k in _VERIFY_FIELDS}})
+                report = _at(doc or {}, path) or {}
+                try:  # each document from the record, or its file from the store (#588)
+                    report = await cartrust_files.resolved(report) if report else report
+                except cartrust_files.Unavailable as e:  # the store didn't answer: not checked this sweep, not damaged
+                    logger.warning("cartrust: the stored report on %s %s couldn't be read just now (%s); checked next "
+                                   "sweep", name, last, e)
+                    continue
+                why = await asyncio.to_thread(_damage, report) if report else None
+                if why:
+                    damaged.append((name, last, why))
+                    logger.error("cartrust: the stored ownership report on %s %s is damaged: %s. Order the report "
+                                 "again or restore it; dealers still see its ownership as stored.", name, last, why)
+        checkpoint[name] = last
+        if not room():
+            break
+    done = all(checkpoint.get(n) == "done" for n, _q, _p in _VERIFY_JOBS)
+    await db.migrations.update_one({"id": VERIFY_JOB}, {"$set": {
+        "started": state["started"], "checkpoint": None if done else checkpoint,
+        **({"finished": now} if done else {})}}, upsert=True)
+    if done:
+        logger.info("cartrust: weekly check of stored ownership reports finished")
+    return {"checked": checked, "examined": examined, "damaged": damaged, "done": done}
+
+
+def start_report_check(background: set) -> Optional[asyncio.Task]:
+    """The weekly check's runs, through the shared tracked job loop (core/job_loop: recorded, registered with the
+    operations console, a failed run logged; economy mode: at the shared wake-up)."""
+    if os.environ.get("APP_ENV") == "test":  # tests run verify_stored_reports themselves
+        return None
+    from core import job_loop
+    return job_loop.start(VERIFY_JOB, VERIFY_EVERY_S, verify_stored_reports, background, logger)
+
+
 # Renders run in worker threads, at most RENDER_SLOTS at once; a request past that is told to try again (503), never
 # queued. A slot is held until its worker thread really ends, even when the request times out or is cancelled (a
 # thread can't be stopped), so a slow PDF can't pile up threads. RENDER_TIMEOUT_S bounds the whole build for the
@@ -210,7 +349,9 @@ REPORT_EMPTY = "This ownership report holds no readable information, so it can't
 def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]:
     """A stored vendor PDF (sealed at rest, #466, or plain from before): None when none is stored; b"" when it is over
     MAX_PDF_B64, corrupt or can't be opened (never decoded unbounded; a report then says its document could not be
-    read)."""
+    read). Bytes are a sealed file from the store (#588, cartrust_files.value): opened under the same kind."""
+    if isinstance(b64, bytes):
+        return cartrust_files.open_file(b64, field)
     if not isinstance(b64, str) or not b64:
         return None
     if b64.startswith(field_crypto.PREFIX + ":"):
@@ -264,10 +405,20 @@ async def _opened_in_slot(b64: Any, field: str) -> Optional[bytes]:
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
 
 
+async def _stored(report: dict, name: str):
+    """A supplier document as stored: the record's own value, or its sealed file from the store (#588). 503 when the
+    store can't be read just now."""
+    try:
+        return await cartrust_files.value(report, name)
+    except cartrust_files.Unavailable as e:
+        logger.warning("cartrust: a stored %s couldn't be read just now (%s)", name, e)
+        raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
+
+
 async def certificate_pdf(report: dict) -> bytes:
     """The supplier's certificate (#471), stored sealed beside the report: admins only (checked by the caller). 404
     when none is stored, or it can't be opened (corrupt, or sealed under a key no longer listed)."""
-    cert = await _opened_in_slot(report.get("certificate_b64"), field_crypto.CARTRUST_CERT)
+    cert = await _opened_in_slot(await _stored(report, "certificate_b64"), field_crypto.CARTRUST_CERT)
     if not cert:
         raise HTTPException(404, "No certificate is stored for this report, or it can't be opened.", headers=NO_STORE)
     return cert
@@ -279,7 +430,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
     returns the vendor's own PDF instead, within the same size limit. 404 when neither is stored; 422 when neither
     holds a fact (fail closed); 503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are
     generic: the cause is logged."""
-    b64 = report.get("pdf_b64")
+    b64 = await _stored(report, "pdf_b64")  # on the record, or a sealed file from the store (#588)
     if original:
         vendor_pdf = await _opened_in_slot(b64, field_crypto.CARTRUST_PDF)
         if not vendor_pdf:
@@ -287,7 +438,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
                                 headers=NO_STORE)
         return vendor_pdf
     ct_raw = payload_content(report.get("callback_payload")).get("cartrust_json")  # stored sealed (#466)
-    if not (isinstance(b64, str) and b64) and not ct_raw:
+    if not (isinstance(b64, (str, bytes)) and b64) and not ct_raw:
         raise HTTPException(404, "This ownership report has no stored data. Please contact TradeAPP.", headers=NO_STORE)
     if not _render_slots.acquire(blocking=False):
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)

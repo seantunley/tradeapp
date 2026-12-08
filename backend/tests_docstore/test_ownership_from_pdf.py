@@ -241,6 +241,206 @@ def test_the_status_poll_parses_once_loses_to_a_change_and_reads_the_caller_agai
     assert r["moved"] in (401, 403) and r["demoted"] in (401, 403)
 
 
+def loads(monkeypatch) -> list:
+    """Every row text docstore reads from Postgres, as read."""
+    import docstore
+    seen: list = []
+    real = docstore._load
+    monkeypatch.setattr(docstore, "_load", lambda raw: (seen.append(raw), real(raw))[1])
+    return seen
+
+
+@NEEDS_DB
+def test_a_stamped_report_is_polled_without_reading_or_opening_its_pdf(monkeypatch):
+    """#550: once derived, a dealer's poll reads only the fields it answers with (never the stored PDF, callback or
+    certificate, nor the car's photos), opens nothing and parses nothing, and answers exactly as before. An admin's
+    answer is still the whole stored report."""
+    from core.cover_view import ownership_report_view
+    from routes import cartrust_reports as cr
+    from services import cartrust_ownership as co
+    seen = loads(monkeypatch)
+    derived = []
+    real = cr.derive_bounded
+
+    async def counting(*a, **k):
+        derived.append(1)  # every open of the stored content goes through here
+        return await real(*a, **k)
+    monkeypatch.setattr(cr, "derive_bounded", counting)
+    stored = sealed_report(REAL_SHAPE, pdf(NINE), ownership_status="pending", certificate_b64="fe1:CERTIFICATE")
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": stored},
+                                                                   "photos": {"front": "PHOTO" * 1000}}})
+        poll = lambda who: api.get("/api/kredo/cartrust/status/sub-b", headers=auth(tokens[who]))  # noqa: E731
+        first = (await poll("b")).json()  # never derived: derived now, and stamped
+        derived_first = len(derived)
+        seen.clear()
+        dealer = (await poll("b")).json()
+        dealer_reads = list(seen)
+        admin = (await poll("admin")).json()
+        whole = (await db.submissions.find_one({"id": "sub-b"}, {"_id": 0}))["reports"]["kredo_cartrust"]
+        return first, derived_first, len(derived), dealer, dealer_reads, admin, whole
+
+    first, derived_first, derived_all, dealer, dealer_reads, admin, whole = run(monkeypatch, scenario)
+    assert derived_first == 1 and derived_all == 1                     # stamped: never opened again
+    assert whole["ownership_derivation"]["v"] == co.OWNERSHIP_DERIVATION_VERSION
+    assert dealer == first == {"status": "completed", "report": ownership_report_view(whole)}
+    assert dealer["report"]["ownership_summary"]["count"] == 9
+    for big in (whole["pdf_b64"], whole["callback_payload"]["sealed"], "fe1:CERTIFICATE", "PHOTO" * 1000):
+        assert not any(big in raw for raw in dealer_reads)             # left in Postgres
+    assert admin == {"status": "completed", "report": whole}           # as before #550
+
+
+@NEEDS_DB
+def test_the_worker_reads_only_reports_that_need_deriving(monkeypatch):
+    """#554: the worker's filter runs in Postgres. With every report stamped by this version a pass reads no row at
+    all; a report stamped by an older version, or unstamped, is the only one read and derived."""
+    from routes import cartrust_reports as cr
+    from services import cartrust_ownership as co
+    monkeypatch.setattr(cr, "REDERIVE_PAGE", 2)
+    seen = loads(monkeypatch)
+    reports = {f"car-{n}": sealed_report(REAL_SHAPE, pdf(NINE if n % 2 else ROWS)) for n in range(5)}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": k, "dealership_id": "DB", "reports": {"kredo_cartrust": r}}
+                                          for k, r in reports.items()])
+        await db.vin_report_orders.insert_one({"id": "o-1", "report_type": "kredo_cartrust", "status": "completed",
+                                               "result_data": sealed_report(REAL_SHAPE, pdf(ROWS))})
+        first = await cr.rederive_stored_ownership()
+        seen.clear()
+        stamped = await cr.rederive_stored_ownership()
+        stamped_reads = list(seen)
+        await db.submissions.update_one({"id": "car-3"}, {"$set": {
+            "reports.kredo_cartrust.ownership_derivation.v": co.OWNERSHIP_DERIVATION_VERSION - 1}})
+        await db.submissions.update_one({"id": "car-1"}, {"$set": {"reports.kredo_cartrust.ownership_derivation": None}})
+        seen.clear()
+        older = await cr.rederive_stored_ownership()
+        older_reads = list(seen)
+        return first, stamped, stamped_reads, older, older_reads
+
+    first, stamped, stamped_reads, older, older_reads = run(monkeypatch, scenario)
+    assert first == (6, 0) and stamped == (0, 0) and stamped_reads == []   # a normal start reads nothing
+    assert older == (2, 0)
+    read = [k for k, r in reports.items() if any(r["pdf_b64"] in raw for raw in older_reads)]
+    assert read == ["car-1", "car-3"]                                     # only the two that needed it
+
+
+@NEEDS_DB
+def test_the_weekly_check_flags_damaged_reports_in_capped_batches_reading_only_its_batch(monkeypatch):
+    """PR #572 (owner, 8 Dec): stamped reports are re-verified weekly. A report whose PDF can't be opened, or whose
+    content no longer matches its fingerprint, is flagged (an error in the System Log); a run opens at most
+    VERIFY_BATCH reports and reads only those; a sweep resumes from its checkpoint and the next one starts a week
+    after the last one started. Nothing is written to the reports."""
+    from core import field_crypto
+    from routes import cartrust_reports as cr
+    from services.cartrust_store import seal_pdf
+    monkeypatch.setattr(cr, "VERIFY_BATCH", 2)
+    errors = []
+    monkeypatch.setattr(cr.logger, "error", lambda msg, *a, **k: errors.append(a[:2]))
+    seen = loads(monkeypatch)
+    reports = {f"car-{n}": sealed_report(REAL_SHAPE, pdf(ROWS)) for n in range(5)}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": k, "dealership_id": "DB", "reports": {"kredo_cartrust": r}}
+                                          for k, r in reports.items()])
+        await db.submissions.insert_one({"id": "car-new", "reports": {"kredo_cartrust": sealed_report(REAL_SHAPE, pdf(ROWS))}})
+        await cr.rederive_stored_ownership()  # all stamped
+        await db.submissions.update_one({"id": "car-new"}, {"$set": {"reports.kredo_cartrust.ownership_derivation": None}})
+        # car-1: its PDF no longer opens; car-3: another PDF in its place, so its fingerprint doesn't match
+        await db.submissions.update_one({"id": "car-1"}, {"$set": {"reports.kredo_cartrust.pdf_b64": "fe1:" + "x" * 80}})
+        await db.submissions.update_one({"id": "car-3"}, {"$set": {"reports.kredo_cartrust.pdf_b64": seal_pdf(
+            base64.b64encode(pdf(NINE)).decode(), field_crypto.CARTRUST_PDF)}})
+        before = await db.submissions.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        runs, reads, t = [], [], 1_000_000.0
+        for _ in range(4):
+            seen.clear()
+            runs.append(await cr.verify_stored_reports(now=t))
+            reads.append([k for k, r in reports.items() if any(r["pdf_b64"] in raw for raw in seen)])
+        later = await cr.verify_stored_reports(now=t + cr.VERIFY_SWEEP_S + 1)  # a week on: a new sweep
+        after = await db.submissions.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        return runs, reads, later, before == after
+
+    runs, reads, later, untouched = run(monkeypatch, scenario)
+    assert [r["checked"] for r in runs] == [2, 2, 1, 0]                   # capped; the last checks nothing
+    assert [r["done"] for r in runs] == [False, False, True, True]        # resumed, then idle until the week is up
+    assert reads == [["car-0"], ["car-2"], ["car-4"], []]                 # only its batch (car-1 and 3 replaced)
+    flagged = [d for r in runs for d in r["damaged"]]
+    assert [(c, i) for c, i, _ in flagged] == [("submissions", "car-1"), ("submissions", "car-3")]
+    assert "PDF can't be opened" in flagged[0][2] and "fingerprint" in flagged[1][2]
+    # each logged once per sweep; the next sweep (a week later) finds car-1 again in its first batch
+    assert [a for a in errors if a and a[0] == "submissions"] == [("submissions", "car-1"), ("submissions", "car-3"),
+                                                                  ("submissions", "car-1")]
+    assert later["checked"] == 2 and not later["done"]                    # a week later the next sweep starts
+    assert [d[1] for d in later["damaged"]] == ["car-1"]
+    assert untouched                                                      # nothing written to any report
+
+
+@NEEDS_DB
+def test_the_weekly_check_is_bounded_by_reports_looked_at_and_time_however_many_are_unstamped(monkeypatch):
+    """#572 review: many completed reports not yet derived (passed over by the check) still count towards a run's
+    bound, VERIFY_SCAN, and a run stops at VERIFY_BUDGET_S; each run carries on from the last report it looked at,
+    reads only ids and stamps for the ones it passes over, and the sweep still reaches the stamped report at the end."""
+    from routes import cartrust_reports as cr
+    monkeypatch.setattr(cr, "VERIFY_BATCH", 2)
+    monkeypatch.setattr(cr, "VERIFY_SCAN", 3)
+    seen = loads(monkeypatch)
+    unstamped = {f"car-{n}": sealed_report(REAL_SHAPE, pdf(ROWS)) for n in range(8)}  # car-0 .. car-7: never derived
+    stamped = sealed_report(REAL_SHAPE, pdf(ROWS))
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "car-9", "reports": {"kredo_cartrust": stamped}})
+        await cr.rederive_stored_ownership()  # car-9 stamped
+        await db.submissions.insert_many([{"id": k, "reports": {"kredo_cartrust": r}} for k, r in unstamped.items()])
+        monkeypatch.setattr(cr, "VERIFY_BUDGET_S", 0)
+        out_of_time = await cr.verify_stored_reports(now=1_000_000.0)    # no time: looks at nothing, keeps its place
+        monkeypatch.setattr(cr, "VERIFY_BUDGET_S", 30.0)
+        runs, opened = [], []
+        for _ in range(5):
+            seen.clear()
+            runs.append(await cr.verify_stored_reports(now=1_000_000.0))
+            opened.append([k for k, r in {**unstamped, "car-9": stamped}.items()
+                           if any(r["pdf_b64"] in raw for raw in seen)])
+        return out_of_time, runs, opened
+
+    out_of_time, runs, opened = run(monkeypatch, scenario)
+    assert (out_of_time["examined"], out_of_time["done"]) == (0, False)
+    assert [r["examined"] for r in runs] == [3, 3, 3, 0, 0]               # never more than VERIFY_SCAN a run
+    assert [r["checked"] for r in runs] == [0, 0, 1, 0, 0]
+    assert [r["done"] for r in runs] == [False, False, False, True, True]  # the 4th finds nothing after car-9
+    assert opened == [[], [], ["car-9"], [], []]                          # passed-over reports' PDFs never read
+
+
+@NEEDS_DB
+def test_a_report_replaced_while_the_weekly_check_runs_is_not_called_damaged(monkeypatch):
+    """Review of #572: a callback that replaces a report's content between the check's page and its read of that
+    report clears the stamp; the check then leaves it to the deriver instead of calling it damaged."""
+    from core import field_crypto
+    from routes import cartrust_reports as cr
+    from services.cartrust_store import seal_pdf
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": f"car-{n}", "reports": {"kredo_cartrust": sealed_report(
+            REAL_SHAPE, pdf(ROWS))}} for n in range(2)])
+        await cr.rederive_stored_ownership()
+        coll, real = db.submissions, db.submissions.find_one
+        replaced = []
+
+        async def find_one(flt=None, projection=None, *a, **k):
+            if flt and flt.get("id") == "car-0" and "reports.kredo_cartrust.pdf_b64" in (projection or {}) \
+                    and not replaced:
+                replaced.append(1)  # a later delivery lands just now: new content, stamp cleared (_content_refresh)
+                await coll.update_one({"id": "car-0"}, {"$set": {
+                    "reports.kredo_cartrust.pdf_b64": seal_pdf(base64.b64encode(pdf(NINE)).decode(),
+                                                               field_crypto.CARTRUST_PDF),
+                    "reports.kredo_cartrust.ownership_derivation": None}})
+            return await real(flt, projection, *a, **k)
+        monkeypatch.setattr(coll, "find_one", find_one)
+        return replaced, await cr.verify_stored_reports(now=1_000_000.0)
+
+    replaced, out = run(monkeypatch, scenario)
+    assert replaced == [1] and out["done"] and out["damaged"] == []
+
+
 def test_status_and_count_use_one_evidence_rule():
     """#473 re-review: an ID number alone, nested or unrecognised metadata never makes an owner, so "populated"
     always comes with a count of at least one, by the same rule."""

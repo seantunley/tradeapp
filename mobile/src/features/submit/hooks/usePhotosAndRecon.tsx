@@ -38,6 +38,7 @@ export async function pickImage(source?: PhotoSource): Promise<string | null> {
     quality: 0.5,
     allowsEditing: !web, // web crop UI is jank; skip it
     mediaTypes: ImagePicker.MediaTypeOptions.Images,
+    cameraType: ImagePicker.CameraType.back, // the rear camera: on the web capture="environment", not the front one
   });
   if (res.canceled || !res.assets?.[0]) return null;
   return toUploadDataUrl(res.assets[0]);
