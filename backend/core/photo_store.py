@@ -22,6 +22,7 @@ import base64
 import binascii
 import hashlib
 import io
+import json
 import logging
 import os
 import re
@@ -58,11 +59,40 @@ def off_record() -> bool:
     start-up move takes them off existing records (the savings). Writes go off-record only when the cutover is also
     recorded (`_CONFIRMED`, read at start-up, #552 review): the flag alone, set too early, changes nothing.
     Tests run with both on unless they say otherwise."""
+    return flag_set() and _recorded() >= 1
+
+
+def _recorded() -> int:
+    """The recorded cutover's sweep version as this process read it (0: none). Not read yet (load_cutover): only tests
+    count it as recorded, by this build."""
     confirmed = _CONFIRMED[0]
-    if confirmed is None:  # not read yet (load_cutover): only tests count it as recorded
+    if confirmed is None:
         from core.config import APP_ENV
-        confirmed = APP_ENV == "test"
-    return flag_set() and confirmed
+        confirmed = SWEEP_VERSION if APP_ENV == "test" else 0
+    return int(confirmed)
+
+
+# Stage 2 (#590, #591, #592): drafts, advertising slots and recon lines name photo bytes too. A sweep from a build
+# before them (#552 alone) doesn't know those references and would delete their bytes, so their writers name the store
+# only once the cutover was recorded by a build whose sweep knows them (SWEEP_VERSION, recorded with the cutover, whose
+# confirmation states every older server is drained). Until then they write exactly as before: the photos on the row,
+# no reference, no bytes in the store. A server reads it at start-up, as the cutover; the stage-2 moves check the
+# recorded value itself every time (stage2_recorded).
+SWEEP_VERSION = 2
+
+
+def refs_on() -> bool:
+    """Drafts, ads and recon lines may name photo store bytes (stage 2 recorded, as this process read it)."""
+    return _recorded() >= SWEEP_VERSION
+
+
+async def stage2_recorded() -> bool:
+    """The recorded value itself, for the destructive stage-2 moves (tests that never loaded it count it, as above)."""
+    if _CONFIRMED[0] is None:
+        from core.config import APP_ENV
+        if APP_ENV == "test":
+            return True
+    return await cutover_version() >= SWEEP_VERSION
 
 
 def flag_set() -> bool:
@@ -76,30 +106,39 @@ def flag_set() -> bool:
 # at start-up (load_cutover): one started before the confirmation keeps writing photos on records until it restarts,
 # the safe direction. The destructive steps (the move, the sweep) check the recorded value itself every time.
 CUTOVER = "photo-cutover"
-_CONFIRMED: list = [None]  # None until load_cutover reads it
+_CONFIRMED: list = [None]  # None until load_cutover reads it; then the recorded sweep version (0: not recorded)
+
+
+async def cutover_version() -> int:
+    """0: not recorded. Otherwise the sweep version of the build that recorded it (1: #552's, which didn't say)."""
+    doc = await db.migrations.find_one({"id": CUTOVER, "confirmed": True}, {"_id": 0, "sweep": 1})
+    return int(doc.get("sweep") or 1) if doc is not None else 0
 
 
 async def cutover_confirmed() -> bool:
-    return bool(await db.migrations.find_one({"id": CUTOVER, "confirmed": True}, {"_id": 0, "id": 1}))
+    return bool(await cutover_version())
 
 
 async def load_cutover() -> bool:
     """Read the recorded cutover into this process (start-up). In tests it counts as recorded, as the flag does."""
     from core.config import APP_ENV
-    _CONFIRMED[0] = APP_ENV == "test" or await cutover_confirmed()
-    return _CONFIRMED[0]
+    _CONFIRMED[0] = SWEEP_VERSION if APP_ENV == "test" else await cutover_version()
+    return bool(_CONFIRMED[0])
 
 
 async def confirm_cutover(by: str, steps: dict) -> None:
+    """Recorded with this build's sweep version: confirming with a stage-2 build (old servers drained) turns stage 2
+    on. A cutover recorded by #552's build is confirmed again with this one (scripts/photos_cutover.py)."""
     from core.util import now_utc
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": True, "by": by, "steps": steps,
-                                                              "confirmed_at": now_utc()}}, upsert=True)
-    _CONFIRMED[0] = True
+                                                              "sweep": SWEEP_VERSION, "confirmed_at": now_utc()}},
+                                   upsert=True)
+    _CONFIRMED[0] = SWEEP_VERSION
 
 
 async def withdraw_cutover() -> None:
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": False}}, upsert=True)
-    _CONFIRMED[0] = False
+    _CONFIRMED[0] = 0
 
 
 def _key(kind: str, data: bytes) -> str:
@@ -306,7 +345,7 @@ async def with_originals(sub: dict) -> dict:
     """`sub` with its original photos under their old names: what a PDF is built and fingerprinted from, exactly as
     when the photos were on the record. A value on the record itself wins: a record not moved yet, or one an older
     server wrote during a deploy's overlap or after a rollback (the next start-up move takes it into the store)."""
-    return {**await originals(sub["id"]), **sub}
+    return await with_recon({**await originals(sub["id"]), **sub}, original=True)
 
 
 async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
@@ -330,6 +369,198 @@ async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
             v = doc[f]
             out[f] = {s: u for s, e in v["slots"].items() if (u := url(e))} if _photos_field(v) else url(v)
     return out
+
+
+# ----------------------------------------------------------------------------- recon line photos (#591)
+# Each reconditioning line's `photos` (a list) and legacy `photo` live in the car's manifest too, under
+# `reconditioning_items`: {"lines": [{"photos": [entry, ...], "photo": entry} or {}, ...]}, line for line with the
+# record's list, holding exactly the photo keys each line had. The record keeps its lines without those keys (after the
+# cutover); a line that still has them holds its own photos (not moved yet, or written by an older server).
+# Each manifest line also carries `line`, a fingerprint of the record line it was written from (_line_id: what the line
+# is, not its supplier); photos are only ever put back on a record line with that same fingerprint at that same place.
+# Submitted lines don't change (only a supplier is assigned, routes/suppliers.py) and nothing reorders or removes them,
+# but if anything ever did, even an older server, a line's photos could never show on another line: they would show on
+# none, and the way back would report the car as not safe (uncovered) instead of guessing.
+RECON = "reconditioning_items"
+_LINE_PHOTOS = ("photos", "photo")
+_LINE_ID = ("category", "label", "area", "amount_zar")
+
+
+def _line_id(item) -> str:
+    what = {k: item.get(k) for k in _LINE_ID} if isinstance(item, dict) else item
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def recon_photos(items) -> list:
+    """Each recon line's photo fields, as the record holds them ({} for a line without any)."""
+    return ([{k: it[k] for k in _LINE_PHOTOS if k in it} if isinstance(it, dict) else {} for it in items]
+            if isinstance(items, list) else [])
+
+
+def recon_without_photos(items: list) -> list:
+    return [{k: v for k, v in it.items() if k not in _LINE_PHOTOS} if isinstance(it, dict) else it for it in items]
+
+
+def _flat(lines: list, only=None) -> dict:
+    """{"<line>/photos/<n>" or "<line>/photo": value} for the lines (all, or the indexes in `only`)."""
+    out = {}
+    for i, line in enumerate(lines):
+        if only is not None and i not in only:
+            continue
+        for k, v in (line or {}).items():
+            if k not in _LINE_PHOTOS:
+                continue
+            if k == "photos" and isinstance(v, list):
+                out |= {f"{i}/photos/{j}": p for j, p in enumerate(v)}
+            else:
+                out[f"{i}/{k}"] = v
+    return out
+
+
+def _unflat(line: dict, i: int, values: dict, drop_empty: bool = False) -> dict:
+    """One line's photo fields rebuilt from `values` (as _flat named them)."""
+    out = {}
+    for k, v in line.items():
+        if k not in _LINE_PHOTOS:
+            continue
+        if k == "photos" and isinstance(v, list):
+            out[k] = [p for j in range(len(v)) if (p := values[f"{i}/photos/{j}"]) is not None or not drop_empty]
+        else:
+            out[k] = values[f"{i}/{k}"]
+    return out
+
+
+async def prepare_recon(items) -> dict:
+    """The manifest field for a record's recon lines ({"set": {RECON: ...}, "blobs"}), display copies made off the
+    event loop, before the write's transaction; `put` stores it."""
+    lines = recon_photos(items)
+    prepared = await prepare_values(_flat(lines))
+    return {"set": {RECON: {"lines": [{**_unflat(line, i, prepared["set"]), "line": _line_id(items[i])}
+                                      for i, line in enumerate(lines)]}},
+            "blobs": prepared["blobs"]}
+
+
+def _bare_lines(items, lines: list) -> set:
+    """The indexes of record lines without photo keys that the manifest holds photos for, written from that very
+    line (same place, same fingerprint)."""
+    return {i for i, it in enumerate(items) if isinstance(it, dict) and i < len(lines)
+            and any(k in lines[i] for k in _LINE_PHOTOS) and lines[i].get("line") == _line_id(it)
+            and not any(k in it for k in _LINE_PHOTOS)}
+
+
+def _unbound_lines(items, lines: list) -> bool:
+    """A manifest line holding photos whose record line is gone, moved or changed, and holds no photos of its own:
+    photos the record can't show, nor get back."""
+    bound = _bare_lines(items, lines)
+    return any(any(k in line for k in _LINE_PHOTOS) and i not in bound
+               and not (i < len(items) and isinstance(items[i], dict) and any(k in items[i] for k in _LINE_PHOTOS))
+               for i, line in enumerate(lines))
+
+
+async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False) -> list:
+    lines = (field or {}).get("lines") or []
+    todo = _bare_lines(items, lines)
+    if not todo:
+        return items
+    flat = _flat(lines, todo)
+    got = await (rebuild_values(flat, strict=strict) if original else display_values(flat))
+    return [{**it, **_unflat(lines[i], i, got, drop_empty=not original)} if i in todo else it
+            for i, it in enumerate(items)]
+
+
+async def with_recon(sub: dict, original: bool = False, strict: bool = False) -> dict:
+    """`sub` with its recon lines' photos: display copies (the app), or the originals exactly as stored (PDFs, Edit &
+    Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it."""
+    items = sub.get(RECON)
+    if not isinstance(items, list) or not any(isinstance(it, dict) and not any(k in it for k in _LINE_PHOTOS)
+                                              for it in items):
+        return sub
+    doc = await _manifest(sub["id"], (RECON,))
+    if not doc or not isinstance(doc.get(RECON), dict):
+        return sub
+    return {**sub, RECON: await _fold_recon(items, doc[RECON], original, strict)}
+
+
+async def _move_recon_one(sub_id: str) -> bool:
+    """Move one record's recon line photos to its manifest: copy, verify, then take them off the lines, in one
+    transaction on the locked row. AI results current before the move are re-stamped, so none looks stale because
+    the photos left (the lines are an AI input)."""
+    import docstore
+    rec = await db.submissions.find_one({"id": sub_id}, {"_id": 0, RECON: 1})
+    items = (rec or {}).get(RECON)
+    if not any(recon_photos(items)):
+        return False
+    prepared = await prepare_recon(items)
+    await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
+    async with docstore.transaction(db):
+        locked = (await db.submissions.find_locked({"id": sub_id}) or [None])[0]
+        if not locked or locked.get(RECON) != items:
+            return False  # changed meanwhile: the next run moves what is there then
+        await put(sub_id, prepared)
+        bare = recon_without_photos(items)
+        if (await with_recon({"id": sub_id, RECON: bare}, original=True, strict=True))[RECON] != items:
+            raise RuntimeError(f"recon photo move: the copy of {sub_id} did not verify")  # rolled back
+        sets = {RECON: bare, **await _restamped(locked, {**locked, RECON: bare})}
+        await db.submissions.update_one({"id": sub_id}, {"$set": sets})
+    return True
+
+
+async def _restamped(before: dict, after: dict) -> dict:
+    """AI results whose input fingerprint is `before`'s, re-stamped with `after`'s (the same record, its photos moved
+    off or put back): {"<result>.input_fp": fp}."""
+    from routes import submission_ai as ai
+    keys = [k for k in ai.AI_RESULTS if isinstance(before.get(k), dict) and before[k].get("input_fp")]
+    if not keys:
+        return {}
+    try:
+        reports = await ai._reports(before)
+    except Exception as e:  # noqa: BLE001  (unreadable reports: results stay as they are; making them again fixes it)
+        logger.warning("recon photos: the reports of %s couldn't be read (%s); its AI results keep their stamps",
+                       before.get("id"), type(e).__name__)
+        return {}
+    old, new = ai._input_fp(before, reports), ai._input_fp(after, reports)
+    return {f"{k}.input_fp": new for k in keys if before[k]["input_fp"] == old}
+
+
+async def _move_recon_existing(batch: int = 20) -> int:
+    moved, last = 0, ""
+    while rows := await db.submissions.find({RECON: {"$exists": True}, "id": {"$gt": last}}, {"_id": 0, "id": 1, RECON: 1}
+                                            ).sort("id", 1).limit(batch).to_list(batch):
+        for r in rows:
+            if any(recon_photos(r.get(RECON))):
+                try:
+                    moved += await _move_recon_one(r["id"])
+                except Exception:
+                    logger.exception("recon photo move: %s left on its record; the next start tries again", r["id"])
+        last = rows[-1]["id"]
+    if moved:
+        logger.info("Recon line photos moved off %d submission records (#591)", moved)
+    return moved
+
+
+async def _restore_recon_one(sub_id: str) -> bool:
+    """Put one car's recon line photos back on its lines, exactly, all or nothing, re-stamping AI results back."""
+    import docstore
+    await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
+    async with docstore.transaction(db):
+        rec = (await db.submissions.find_locked({"id": sub_id}) or [None])[0]
+        if not rec or not isinstance(rec.get(RECON), list):
+            return False
+        back = (await with_recon(rec, original=True, strict=True))[RECON]
+        if back == rec[RECON]:
+            return False
+        await db.submissions.update_one({"id": sub_id}, {"$set": {RECON: back, **await _restamped(rec, {**rec, RECON: back})}})
+        after = await db.submissions.find_one({"id": sub_id}, {"_id": 0, RECON: 1})
+        if after.get(RECON) != back:
+            raise RuntimeError(f"recon photo restore: {sub_id} did not verify")  # rolled back
+    return True
+
+
+def _recon_uncovered(rec: dict, manifest: dict) -> bool:
+    """A recon line without the photos stored for it, or stored photos no line can take back."""
+    items = rec.get(RECON) if isinstance(rec.get(RECON), list) else []
+    lines = ((manifest or {}).get(RECON) or {}).get("lines") or []
+    return bool(_bare_lines(items, lines)) or _unbound_lines(items, lines)
 
 
 # ----------------------------------------------------------------------------- moving photos off existing records
@@ -404,6 +635,19 @@ async def sweep() -> int:
 
 
 async def _wanted(trash: str) -> set:
+    wanted = await _live_wanted()
+    for entry in await db[trash].find(TRASHED, {"_id": 0, "bundle": 1}).to_list(None):
+        wanted |= _bundle_keys(entry)
+    return wanted
+
+
+# The trash entries that can name photo bytes: a car's or a person's (their manifest is bundled), a draft's or an ad
+# slot's (the row names them itself). The same three helpers serve R2's certification of every reference (#593).
+TRASHED = {"collection": {"$in": ["submissions", "users", *ROW_REFS]}}
+
+
+async def _live_wanted() -> set:
+    """The blobs named by live manifests, pending uploads, drafts and ad slots."""
     wanted = set()
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
@@ -411,15 +655,19 @@ async def _wanted(trash: str) -> set:
     for coll, field in ROW_REFS.items():  # only the field the server writes: a draft's own data is the dealer's text
         for doc in await db[coll].find({}, {"_id": 0, field: 1}).to_list(None):
             wanted |= _keys(doc.get(field))
-    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users", *ROW_REFS]}},
-                                      {"_id": 0, "bundle": 1}).to_list(None):
-        for part in entry.get("bundle") or []:
-            if part.get("collection") in (MEDIA, USER_MEDIA):
-                for doc in part.get("documents") or []:
-                    wanted |= _keys(doc)
-            elif part.get("collection") in ROW_REFS:
-                for doc in part.get("documents") or []:
-                    wanted |= _keys(doc.get(ROW_REFS[part["collection"]]))
+    return wanted
+
+
+def _bundle_keys(entry: dict) -> set:
+    """The blobs named by the manifests and rows in one trash entry."""
+    wanted = set()
+    for part in entry.get("bundle") or []:
+        if part.get("collection") in (MEDIA, USER_MEDIA):
+            for doc in part.get("documents") or []:
+                wanted |= _keys(doc)
+        elif part.get("collection") in ROW_REFS:
+            for doc in part.get("documents") or []:
+                wanted |= _keys(doc.get(ROW_REFS[part["collection"]]))
     return wanted
 
 
@@ -453,8 +701,11 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
-    from core import ad_images
-    await ad_images.move_existing()  # #592: advertising images too, before the sweep
+    if await stage2_recorded():  # stage 2: only once every running sweep knows recon lines, drafts and ads
+        from core import ad_images, draft_photos
+        await _move_recon_existing(batch)  # #591
+        await draft_photos.move_existing(batch)  # #590
+        await ad_images.move_existing()  # #592
     swept = await sweep()
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
@@ -514,8 +765,12 @@ async def _restore_trashed() -> tuple[int, list]:
                 if part.get("collection") != "submissions":
                     continue
                 for doc in part.get("documents") or []:
-                    back = {f: v for f, v in (await _rebuild(manifests.get(doc.get("id")), strict=True)).items()
-                            if f not in doc}
+                    m = manifests.get(doc.get("id"))
+                    back = {f: v for f, v in (await _rebuild(m, strict=True)).items() if f not in doc}
+                    if isinstance(doc.get(RECON), list) and isinstance((m or {}).get(RECON), dict):  # #591
+                        lines = await _fold_recon(doc[RECON], m[RECON], original=True, strict=True)
+                        if lines != doc[RECON]:
+                            back[RECON] = lines
                     doc.update(back)
                     changed |= bool(back)
             if changed:
@@ -535,14 +790,16 @@ async def uncovered() -> list:
     import governance
     out = []
     for m in await db[MEDIA].find({}, {"_id": 0}).to_list(None):
-        rec = await db.submissions.find_one({"id": m["id"]}, {"_id": 0, "id": 1, **{f: 1 for f in FIELDS}})
-        if rec is not None and any(f in m and f not in rec for f in FIELDS):  # none: deleted, or in the trash (below)
+        rec = await db.submissions.find_one({"id": m["id"]}, {"_id": 0, "id": 1, RECON: 1, **{f: 1 for f in FIELDS}})
+        if rec is not None and (any(f in m and f not in rec for f in FIELDS)  # none: deleted, or in the trash (below)
+                                or _recon_uncovered(rec, m)):  # #591: a recon line without the photos stored for it
             out.append(m["id"])
     for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
                                                             {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
         parts = {p.get("collection"): p.get("documents") or [] for p in entry.get("bundle") or []}
         recs = {d.get("id"): d for d in parts.get("submissions", [])}
-        if any(f in m and f not in (recs.get(m.get("id")) or {}) for m in parts.get(MEDIA, []) for f in FIELDS):
+        if any(f in m and f not in (recs.get(m.get("id")) or {}) for m in parts.get(MEDIA, []) for f in FIELDS) or any(
+                _recon_uncovered(recs.get(m.get("id")) or {}, m) for m in parts.get(MEDIA, [])):
             out.append(f"trash:{entry['id']}")
     return out
 
@@ -553,18 +810,21 @@ async def restore_inline(batch: int = MOVE_BATCH) -> dict:
     store. {"restored", "trash", "failed", "uncovered"}: deploy the older server only when the last two are empty.
     Run with writers paused (PHOTOS_OFF_RECORD unset, so this build keeps photos on records) and old servers drained;
     see scripts/photos_back_on_records.py."""
-    restored, failed, last = 0, [], ""
+    restored, recon, failed, last = 0, 0, [], ""
     while ids := [r["id"] for r in await db[MEDIA].find({"id": {"$gt": last}}, {"_id": 0, "id": 1})
                   .sort("id", 1).limit(batch).to_list(batch)]:
         for sub_id in ids:
             try:
                 restored += await _restore_one(sub_id)
+                recon += await _restore_recon_one(sub_id)  # #591: and its recon line photos
             except Exception:
                 logger.exception("photo restore: %s not restored", sub_id)
                 failed.append(sub_id)
         last = ids[-1]
     trash, trash_failed = await _restore_trashed()
-    from core import ad_images
+    from core import ad_images, draft_photos
+    drafts = await draft_photos.restore_inline(batch)  # #590: drafts' photos back in their data too
     ads = await ad_images.restore_inline()  # #592: advertising images back on their slots too
-    return {"restored": restored, "trash": trash, "ads": ads["restored"] + ads["trash"],
-            "failed": failed + trash_failed + ads["failed"], "uncovered": await uncovered() + ads["uncovered"]}
+    return {"restored": restored, "recon": recon, "trash": trash, "drafts": drafts["restored"] + drafts["trash"],
+            "ads": ads["restored"] + ads["trash"], "failed": failed + trash_failed + drafts["failed"] + ads["failed"],
+            "uncovered": await uncovered() + drafts["uncovered"] + ads["uncovered"]}

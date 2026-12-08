@@ -86,6 +86,7 @@ from pydantic import BaseModel, Field
 
 from core import business_events
 from core.auth import is_manager, is_cover_agent, get_current_user
+from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import owns, visible_dealerships
@@ -306,7 +307,9 @@ async def transfer_to_stock(
       4. Stock number must be unique within the caller's dealership
          (case-insensitive, stored upper-case).
     """
-    sub = await db.submissions.find_one({"id": sid}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sid}, car_fields(  # what the transfer checks and copies (#555)
+        "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "dealership_name", "year", "make_name", "model_name",
+        "derivative_name", "market_values.mm_code", "mileage", "vin", "colour", "condition_score"))
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -426,7 +429,7 @@ async def untransfer_from_stock(
     """Reverse a transfer — deletes the stock item and unlocks the
     submission's My Offer price.  Sold items cannot be un-transferred.
     """
-    sub = await db.submissions.find_one({"id": sid}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
 
