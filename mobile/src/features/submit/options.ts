@@ -36,6 +36,36 @@ export const ACCIDENT_DAMAGE_OPTIONS = [
 
 export type AccidentDamageType = typeof ACCIDENT_DAMAGE_OPTIONS[number];
 
+/** Submit's Extras fitted (#631, the server's models/submission.py EXTRAS, in its order). */
+export const EXTRAS = ["Canopy", "Tonneau cover", "Tow bar", "Nudge bar", "Roll bar", "Aftermarket wheels", "Lift kit",
+  "Aftermarket sound", "Non-factory leather", "Sunroof"] as const;
+export const EXTRAS_OTHER_MAX = 60;
+/** Submit's Body panels (#631): the server's PANELS ids with the design's names, front to back. */
+export const PANELS: [string, string][] = [
+  ["front_bumper", "Front bumper"], ["bonnet", "Bonnet"], ["windscreen", "Windscreen"], ["roof", "Roof"],
+  ["rear_window", "Rear window"], ["boot", "Boot or tailgate"], ["rear_bumper", "Rear bumper"],
+  ["left_front_fender", "Left front fender"], ["left_front_door", "Left front door"], ["left_rear_door", "Left rear door"],
+  ["left_rear_quarter", "Left rear quarter"], ["right_front_fender", "Right front fender"],
+  ["right_front_door", "Right front door"], ["right_rear_door", "Right rear door"], ["right_rear_quarter", "Right rear quarter"],
+];
+export const PANEL_STATES = ["Scratches", "Dents", "Resprayed", "Needs replacing"] as const;
+export type MarkedPanel = { panel: string; state: string | null; microns: number | null };
+
+const panelName = (id: string) => PANELS.find(([k]) => k === id)?.[1] ?? id;
+/** "Canopy, Tow bar, Spotlights"; "None" when the car was submitted with none; "" for a car from before #631. */
+export function extrasText(sub: { extras_fitted?: string[] | null; extras_other?: string | null } | null | undefined): string {
+  if (!sub || !Array.isArray(sub.extras_fitted)) return "";
+  return [...sub.extras_fitted, sub.extras_other].filter(Boolean).join(", ") || "None";
+}
+/** A marked panel as the design's review writes it: "Bonnet (scratches)", "Left front door (180 microns)". */
+export const panelText = (p: Partial<MarkedPanel>) =>
+  `${panelName(p.panel ?? "")} (${[p.state?.toLowerCase(), p.microns ? `${p.microns} microns` : ""].filter(Boolean).join(", ")})`;
+/** Every marked panel, "None marked" when none was, "" for a car from before #631. */
+export function panelsText(sub: { marked_panels?: Partial<MarkedPanel>[] | null } | null | undefined): string {
+  if (!sub || !Array.isArray(sub.marked_panels)) return "";
+  return sub.marked_panels.map(panelText).join(", ") || "None marked";
+}
+
 // Reconditioning categories — each recon line item is tagged with one of
 // these so admins/valuers can see at a glance what area of the vehicle
 // needs money spent. "Windscreen" lives here (rather than as its own

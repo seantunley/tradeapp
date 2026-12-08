@@ -72,12 +72,17 @@ export function MarketTab({ trade, retail, note, previous, sites, onOpen }: {
   );
 }
 
-export function ReconTab({ items, condition, service }: { items: any[]; condition: string | null; service: string | null }) {
+export function ReconTab({ items, condition, service, extras, panels }: {
+  items: any[]; condition: string | null; service: string | null; extras: string; panels: string;
+}) {
   const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
+  const long = (v: string) => <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" }]}>{v || "—"}</Text>;
   return (
     <Rows>
       <Row label="Overall" value={condition || "—"} />
       <Row label="Service history" value={service || "—"} />
+      <Row label="Extras fitted" value={long(extras)} testID="recon-extras" />
+      <Row label="Body panels" value={long(panels)} testID="recon-panels" />
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
         return (

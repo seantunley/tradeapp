@@ -17,7 +17,8 @@ of range, which is how an account or ID number under a known key is refused. Rep
 
 Free text is refused unless classified here:
   * Dealer-typed fields are shown only as the app's fixed choices (service history, paint quality, windscreen,
-    accident types, reconditioning categories); anything else typed into them is dropped.
+    accident types, reconditioning categories, extras fitted, marked panels); anything else typed into them is
+    dropped. Two short one-line labels are typed: a reconditioning line's area and other extras (#211, #631).
   * Narrative is allowed only from TradeAPP's own AI write-ups (market analysis, tyre estimate, vehicle insights),
     stamped with a verified prompt version (VERIFIED_PROMPTS; any other, or none, shows only its typed numbers),
     whose prompts
@@ -43,6 +44,8 @@ import io
 import re
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
+
+from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, PANEL_STATES, PANELS
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
 PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
@@ -351,6 +354,11 @@ _SUBMISSION = _obj(
     # Give cover (#211): body type and the dealership's province are fixed choices; when the car stops taking covers
     body_type=_enum(*BODY_TYPES), dealership_province=_enum(*PROVINCES), open_until=_date,
     overall_condition=_enum("Excellent", "Very good", "Good", "Fair"),
+    # Submit's Extras fitted and Body panels (#631): the app's fixed choices, and other extras as one short line
+    # (typed, like a recon line's area)
+    extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
+    marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX)),
+                        len(PANELS)),
     # who submitted it (SD-7)
     company_name=_label(80), dealer_first_name=_label(60), dealer_name=_label(80), submitted_by_name=_label(80),
     submitted_by_job_title=_label(60), submitter_profile_pic=_image, submitter_cover_photo=_image,
