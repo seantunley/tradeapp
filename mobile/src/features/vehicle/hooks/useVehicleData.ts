@@ -78,9 +78,11 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // user or dealership aborts the request in flight, and an aborted answer is never applied. 401/403 clears the
   // media; any other failure leaves the page working without them, and a reload tries again (#513 review).
   const mediaId = sub?.id;
+  const mediaFlight = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!mediaId) return;
     const c = new AbortController();
+    mediaFlight.current = c;
     const put = (m: any) => setSub((p: any) => (p?.id === mediaId ? { ...p, ...mediaSnapshot(m) } : p));
     apiFetch(`/api/submissions/${mediaId}/media`, { signal: c.signal }).then(
       (r: any) => { if (!c.signal.aborted) put(r?.media); },
@@ -126,13 +128,15 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     }
   }
   // One light read in flight per screen: each load (on open, on a change of scope, or a reload) aborts the one before,
-  // so only the newest answer is applied and a late older one can't replace it or start a media load.
+  // and the media read in flight, so only the newest answer is applied and a late older one can't replace it, its
+  // photos (the licence disc's included, #540 review) or start a media load; the newest answer fetches the media again.
   // readSub sets state only once its answer arrives, so the open/scope effect never sets state synchronously (the
   // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
   // (State is set only in the .then callbacks, as in the media effect above: the lint counts an async body as synchronous.)
   const readSub = useCallback((): Promise<void> => {
     flight.current?.abort();
+    mediaFlight.current?.abort();
     if (!id) return Promise.resolve();
     const c = new AbortController();
     flight.current = c;

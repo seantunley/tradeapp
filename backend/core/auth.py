@@ -68,7 +68,9 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
     if not hashed:  # an account with no password set can't sign in with one (and isn't a crash)
         return False
     try:
-        return bcrypt.checkpw(pw.encode(), hashed.encode())
+        # The first 72 bytes, as bcrypt 4 used: bcrypt 5 refuses longer input, which would lock out an account whose
+        # password was set before MAX_PASSWORD_BYTES existed (#576). New passwords are capped at 72 bytes anyway.
+        return bcrypt.checkpw(pw.encode()[:MAX_PASSWORD_BYTES], hashed.encode())
     except Exception:
         logger.warning("verify_password: handled failure, continuing with: return False", exc_info=True)
         return False
@@ -264,13 +266,8 @@ async def reload_user(user: dict) -> dict:
     return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
 
 
-# The user's own pictures (base64, often hundreds of KB) stay in the database on every request's check (#546): only
-# GET /auth/me and the screens that show them read them.
-USER_PICTURES = ("profile_pic", "cover_photo")
-
-
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
-    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0, **{k: 0 for k in USER_PICTURES}})
+    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, SESSION_ENDED)

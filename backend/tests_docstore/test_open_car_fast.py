@@ -43,13 +43,14 @@ def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypat
         missing = [(await api.get(p, headers=a)).status_code for p in ("/api/submissions/nope", "/api/submissions/nope/media")]
         owner, admin, original = await read("b"), await read("admin"), await read("b", "?original=1")
         again = (await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"]
-        # the sign-in check no longer reads the user's pictures; the Profile screen's /auth/me still has them
-        me = (await api.get("/api/auth/me", headers=auth(tokens["b"]))).json()["user"]
-        assert me["profile_pic"] == PIC and me["cover_photo"] == "https://evil.example/x.jpg"
         front, disc = owner[2]["photos"]["front"], owner[2]["license_disk_photo"]
         bare = lambda u: u.split("?")[0]  # noqa: E731
         files = {  # an <img> sends no header: the link's grant is the only sign-in
-            "front": await api.get(front), "disc": await api.get(disc),
+            "front": await api.get(front), "disc": await api.get(disc)}
+        etag = files["front"].headers["etag"]
+        files |= {  # the browser asks again on every view; the server checks access, then sends no bytes
+            "revalidated": await api.get(front, headers={"If-None-Match": etag}),
+            "revalidated, other dealer": await api.get(bare(front), headers={**a, "If-None-Match": etag}),
             "grant on another path": await api.get(bare(disc) + "?" + front.split("?")[1]),
             "no grant": await api.get(bare(front)),
             "unknown": await api.get("/api/submissions/sub-b/photos/" + "0" * 40, headers=auth(tokens["b"])),
@@ -69,16 +70,22 @@ def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypat
         assert full == light and not set(MEDIA) & set(full) and full["reference"] == "TA-9"
     media = owner[2]
     assert set(media) == {*MEDIA, "photo_details"} and set(admin[2]) == set(media)
-    assert again == media  # the same links all period: a reopened car's photos come from the browser's cache
-    # display copies are their own files at hashed links: WebP, 1000 px on the long edge, cacheable by the viewer only
+    assert again == media  # the same links all period: a reopened car's photos revalidate instead of downloading
+    # display copies are their own files at hashed links: WebP, 1000 px on the long edge
     assert media["photos"]["front"].startswith("/api/submissions/sub-b/photos/")
     assert {(d["slot"], d["w"], d["h"]) for d in media["photo_details"]} == {("front", 1000, 750), (None, 1000, 750)}
     assert media["photos"]["rear"] == PHOTOS["rear"]  # a value that isn't an image is kept as it is
     for name in ("front", "disc", "agent front"):
         r = files[name]
         assert r.status_code == 200 and r.headers["content-type"] == "image/webp", name
-        assert r.headers["cache-control"] == "private, max-age=86400, immutable", name
         assert Image.open(io.BytesIO(r.content)).size == (1000, 750)
+    # #561 review: a car photo is kept by the viewer's browser but checked with the server on every view (a sign-out
+    # or lost access is seen at once); the licence disc is never kept at all
+    assert files["front"].headers["cache-control"] == files["agent front"].headers["cache-control"] == "private, no-cache"
+    assert files["disc"].headers["cache-control"] == "private, no-store, max-age=0" and "etag" not in files["disc"].headers
+    assert files["revalidated"].status_code == 304 and files["revalidated"].content == b""
+    assert files["revalidated"].headers["cache-control"] == "private, no-cache"
+    assert files["revalidated, other dealer"].status_code == 403
     assert [files[k].status_code for k in ("grant on another path", "no grant", "unknown", "other dealer", "agent disc")] \
         == [401, 401, 404, 403, 404]
     assert files["unknown"].headers["cache-control"] == "private, no-store, max-age=0"
@@ -129,3 +136,47 @@ def test_a_new_car_and_a_new_disc_photo_go_to_the_store(monkeypatch):
     status, body, record, stored = run(monkeypatch, scenario)
     assert status == 200 and "license_disk_photo" not in body["submission"] and "license_disk_photo" not in record
     assert stored == {"license_disk_photo": DISC}
+
+
+# What the seed script stores (#145): a real small JPEG, and the older JPEG-shaped placeholder no decoder can read.
+SEEDED = _img("JPEG", "grey", (320, 200))
+PLACEHOLDER = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/" + "A" * 620 + "//Z"
+
+
+def test_old_and_new_servers_side_by_side_and_the_way_back(monkeypatch):
+    """#552 review: during a deploy's overlap or after a rollback an older server writes photos onto the record; this
+    build then reads the record's own value first (media, PDFs) and the next move takes it into the store. Moving and
+    restoring are exact (a valuation PDF's fingerprint is the same before, after and back), and seeded or
+    undecodable legacy photos move without loss or a crash."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from routes import submission_pdfs
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "photos": {"front": SEEDED, "rear": PLACEHOLDER, "left": ""}, "license_disk_photo": DISC, "thumbnail": FRONT}})
+        owner = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        fp = lambda: submission_pdfs._valuation("sub-b", owner)  # noqa: E731
+        before = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        fps = [(await fp())[1]]
+        await photo_store.move_existing()
+        fps.append((await fp())[1])
+        moved = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        # an older server attaches a new disc photo the old way, on the record
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_disk_photo": FRONT}})
+        overlap = ((await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"],
+                   await photo_store.with_originals(await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})))
+        await photo_store.move_existing()
+        stored_disc = (await photo_store.originals("sub-b"))["license_disk_photo"]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_disk_photo": DISC}})  # as it was
+        await photo_store.move_existing()
+        restored = [await photo_store.restore_inline(), await photo_store.restore_inline()]
+        back = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        fps.append((await fp())[1])
+        return before, moved, overlap, stored_disc, restored, back, fps
+
+    before, moved, overlap, stored_disc, restored, back, fps = run(monkeypatch, scenario)
+    assert "photos" not in moved and "license_disk_photo" not in moved
+    media, rebuilt = overlap
+    assert media["license_disk_photo"] == FRONT and rebuilt["license_disk_photo"] == FRONT  # the record's own value
+    assert rebuilt["photos"] == before["photos"] and stored_disc == FRONT  # and the next move stores it
+    assert restored == [1, 0] and back == before  # the way back: the record exactly as it was
+    assert fps[0] == fps[1] == fps[2]  # the valuation PDF is built from the same inputs throughout

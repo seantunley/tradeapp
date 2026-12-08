@@ -677,16 +677,31 @@ def _photo_signer(current: dict):
 
 
 @router.get("/submissions/{sub_id}/photos/{digest}")
-async def get_submission_photo(sub_id: str, digest: str, current: dict = Depends(get_user_flexible)):
+async def get_submission_photo(sub_id: str, digest: str, request: Request,
+                               current: dict = Depends(get_user_flexible)):
     """One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the
-    record; a cover agent from another dealership gets only an allowlisted photo, never the disc. Cached by the
-    viewer's browser only (server.py keeps `private`): the hash in the path changes when the photo does."""
+    record, on every request; a cover agent from another dealership gets only an allowlisted photo, never the disc.
+    A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
+    that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
+    access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
     sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1})
-    got = re.fullmatch(r"[0-9a-f]{16,64}", digest) and await photo_store.display_file(
+    ref = re.fullmatch(r"[0-9a-f]{16,64}", digest) and await photo_store.display_ref(
         sub_id, digest, agent=await _agent_view(current, sub))
+    if not ref:
+        raise HTTPException(404, "Photo not found")
+    if ref["field"] == "license_disk_photo":
+        got = await photo_store.display_bytes(ref["key"])
+        return Response(content=got[0], media_type=got[1]) if got else Response(status_code=404)
+    etag = f'"{digest}"'  # the content hash: a changed photo has another
+    kept = {"Cache-Control": PHOTO_CACHE_CONTROL, "ETag": etag}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=kept)
+    got = await photo_store.display_bytes(ref["key"])
     if not got:
         raise HTTPException(404, "Photo not found")
-    return Response(content=got[0], media_type=got[1], headers={"Cache-Control": PHOTO_CACHE_CONTROL})
+    return Response(content=got[0], media_type=got[1], headers=kept)
 
 
-PHOTO_CACHE_CONTROL = "private, max-age=86400, immutable"
+# Kept by the viewer's browser only, and revalidated on every view (#561 review). A longer, unchecked cache
+# (max-age) would save the revalidation round trip but serve the photo after a sign-out: an owner decision.
+PHOTO_CACHE_CONTROL = "private, no-cache"

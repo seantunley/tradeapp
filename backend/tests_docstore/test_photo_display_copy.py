@@ -32,7 +32,8 @@ def test_manifest_entries_keep_every_value_exactly():
     jpeg = "data:image/jpeg;base64," + base64.b64encode(_jpeg((40, 30))).decode()
     raw_b64 = base64.b64encode(_jpeg((40, 30))).decode()  # older clients sent base64 without the data: prefix
     for value in (jpeg, raw_b64, "", "javascript:x", "data:text/html;base64,PHNjcmlwdD4=",
-                  "https://res.cloudinary.com/x/image/upload/a.jpg", jpeg + "\n"):
+                  "https://res.cloudinary.com/x/image/upload/a.jpg", jpeg + "\n",
+                  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/" + "A" * 620 + "//Z"):  # the old seed placeholder
         blobs: dict = {}
         entry = _entry(value, blobs)
         assert _rebuilt(entry, blobs) == value, value
@@ -66,3 +67,25 @@ def test_process_upload_keeps_a_clean_phone_jpeg_and_bounds_the_rest():
         except UploadRefused:
             continue
         raise AssertionError(junk)
+
+
+def test_two_concurrent_misses_of_one_photo_are_counted_once(monkeypatch):
+    """#561 review: two requests that miss the cache for the same photo at once both read it, but it is cached and
+    counted once, so the cache's byte count stays true and its bound holds."""
+    import asyncio
+    from core import photo_store
+
+    class SlowBlobs:
+        async def get(self, key):
+            await asyncio.sleep(0.01)  # both requests are waiting here at once
+            return (b"x" * 1000, "image/webp")
+
+    monkeypatch.setattr(photo_store, "BLOBS", SlowBlobs())
+    monkeypatch.setattr(photo_store, "_CACHE", photo_store.OrderedDict())
+    monkeypatch.setattr(photo_store, "_CACHED", [0])
+
+    async def both():
+        return await asyncio.gather(photo_store.display_bytes("display/a"), photo_store.display_bytes("display/a"))
+
+    a, b = asyncio.run(both())
+    assert a == b and photo_store._CACHED == [1000] and list(photo_store._CACHE) == ["display/a"]
