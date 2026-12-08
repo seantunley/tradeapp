@@ -1,4 +1,5 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
+import { uploadInBackground } from "@/src/utils/photoUploads";
 import { vinProblem, vinUnknown } from "@/src/utils/vin";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
@@ -78,7 +79,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   } = prev;
   const pickPhoto = async (key: PhotoKey) => {
     const b64 = await promptPickImage();
-    if (b64) setPhotos((p) => ({ ...p, [key]: b64 }));
+    if (!b64) return;
+    setPhotos((p) => ({ ...p, [key]: b64 }));
+    uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
   };
   /** Prompts the user to Take/Choose a photo and returns a data-URL or null.
    *

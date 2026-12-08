@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import trash
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
@@ -80,7 +80,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     doc.update(await _valued(doc, payload.tu_quote_id, current))
-    media = await photo_store.prepare(_pop_media(doc))  # the photos live beside the record, not in it (#546)
+    media = await _media(doc, current)  # the photos live beside the record, not in it (#546)
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -101,9 +101,30 @@ async def create_submission(
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
-def _pop_media(doc: dict) -> dict:
-    """The photo fields taken off a new record, for core.photo_store."""
-    return {f: doc.pop(f) for f in photo_store.FIELDS if f in doc}
+async def _media(doc: dict, current: dict) -> dict:
+    """The photo fields taken off a new record and prepared for core.photo_store (#546). A photo sent as an
+    `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be this user's, for this
+    dealership, and not used yet; the list thumbnail is the one made on its upload."""
+    media = {f: doc.pop(f) for f in photo_store.FIELDS if f in doc}
+    try:
+        uploads = await photo_store.uploaded(media, current["id"], doc.get("dealership_id"))
+    except photo_store.UploadRefused as e:
+        raise HTTPException(400, str(e)) from None
+    if uploads and not doc.get("thumbnail"):
+        doc["thumbnail"] = await photo_store.upload_thumbnail(media.get("photos"), uploads)
+    return await photo_store.prepare(media, uploads)
+
+
+@router.post("/photo-uploads")
+async def upload_photo(request: Request, current: dict = Depends(get_current_user)):
+    """One vehicle photo, uploaded as soon as the dealer takes or picks it (#565): the image bytes as the request
+    body (not base64 in JSON). Processed once, off the event loop (core/photo_store.accept_upload); the answer's
+    `ref` is what the submission names the photo by. Kept UPLOAD_HOURS for this dealer and dealership only."""
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Only dealers can add vehicle photos")
+    if current.get("active") is False:
+        raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
+    return await photo_store.accept_upload(await request.body(), current["id"], await _get_user_dealership_id(current))
 
 
 async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
@@ -234,7 +255,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    media = await photo_store.prepare(_pop_media(doc))
+    media = await _media(doc, current)
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
         await photo_store.put(new_id, media)

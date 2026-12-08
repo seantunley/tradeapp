@@ -5,6 +5,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
+import { withUploadRefs } from "@/src/utils/photoUploads";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
@@ -98,10 +99,10 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       const endpoint = resubmitFromId
         ? `/api/submissions/${resubmitFromId}/resubmit`
         : "/api/submissions";
-      const resp: any = await apiFetch(endpoint, {
-        method: "POST",
-        headers: { ...forDealership, "Idempotency-Key": submitKey.current },
-        body: JSON.stringify({
+      // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
+      // one still uploading gets a few seconds, then is sent as before.
+      const sentPhotos = await withUploadRefs(photos, 4000);
+      const body = JSON.stringify({
           make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
           model, derivative, year_registered: yearRegistered,
           // Free-text / classic-vehicle path. Sending this flag tells
@@ -158,7 +159,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           service_history: unseen ? null : serviceHistory,
           last_service_date: unseen ? null : (lastServiceDate || null),
           last_service_mileage: unseen ? null : (lastServiceMileage ? parseInt(lastServiceMileage.replace(/,/g, "")) : null),
-          photos, mileage: parseInt(mileage.replace(/,/g, "")),
+          photos: sentPhotos, mileage: parseInt(mileage.replace(/,/g, "")),
           paint_evidence: unseen ? null : paintEvidence,
           paint_quality: unseen ? null : (paintEvidence ? paintQuality : null),
           accident_damage: unseen ? null : accidentDamage,
@@ -194,7 +195,13 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           seeking_cover: seekingCover || params.intent === "cover",
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
-        }),
+        });
+      const post = (b: string) =>
+        apiFetch(endpoint, { method: "POST", headers: { ...forDealership, "Idempotency-Key": submitKey.current! }, body: b });
+      // An upload the server no longer has (kept a day) or made under another dealership: sent again as the photos.
+      const resp: any = await post(body).catch((e: any) => {
+        if (e?.status === 400 && /finish uploading/.test(e?.message || "")) return post(JSON.stringify({ ...JSON.parse(body), photos }));
+        throw e;
       });
       // If this submission originated from a saved draft, delete the draft now
       // that the vehicle is officially submitted to avoid clutter.

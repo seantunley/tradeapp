@@ -44,6 +44,18 @@ _PREFIX = re.compile(r"data:image/[a-z+.-]+;base64,", re.I)
 _SHOWN_TYPES = {"image/jpeg", "image/png", "image/webp"}
 SWEEP_LOCK = "photo-blobs"  # taken by every put and by the sweep, so the sweep never deletes a blob being named
 
+# Photos uploaded while the dealer works (#565): processed once on arrival, then named by `upload:<id>` on submit.
+UPLOADS = "photo_uploads"
+UPLOAD_PREFIX = "upload:"
+UPLOAD_HOURS = int(os.environ.get("PHOTO_UPLOAD_HOURS", "24"))         # an upload no car used is deleted after this
+UPLOAD_MAX_BYTES = int(os.environ.get("PHOTO_UPLOAD_MAX_MB", "8")) * 1024 * 1024
+ORIGINAL_EDGE = 2400  # px: the app sends 1600; anything larger is brought down to this once, on arrival
+UPLOAD_SLOTS = int(os.environ.get("PHOTO_UPLOAD_SLOTS", "2"))  # photos processed at once (each ~ a few tens of MB)
+UPLOAD_WAIT_S = 10.0  # a photo waits this long for a slot before "busy, try again" (the app retries)
+UPLOAD_QUEUE = 16     # photos waiting for a slot at most; more are told "busy" at once
+_upload_slots = asyncio.Semaphore(UPLOAD_SLOTS)
+_upload_waiting = [0]
+
 
 def _key(kind: str, data: bytes) -> str:
     return f"{kind}/{hashlib.sha256(data).hexdigest()[:40]}"
@@ -68,8 +80,11 @@ def display_copy(raw: bytes, declared: str = "image/jpeg") -> tuple[bytes, str, 
         return raw, declared if declared in _SHOWN_TYPES else "image/jpeg", None, None
 
 
-def _entry(value, blobs: dict):
-    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)})."""
+def _entry(value, blobs: dict, uploads=None):
+    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)}). A photo
+    uploaded already (`uploads`: {"upload:<id>": its record}) was processed then: its entry is used as it is."""
+    if isinstance(value, str) and value in (uploads or {}):
+        return uploads[value]["entry"]
     if isinstance(value, str) and value.startswith("https://"):
         return {"url": value}
     m = _PREFIX.match(value) if isinstance(value, str) else None
@@ -88,15 +103,15 @@ def _entry(value, blobs: dict):
     return {"original": {"key": original, "prefix": prefix}, "display": {"key": display, "type": typ, "w": w, "h": h}}
 
 
-def _prepare(media: dict) -> dict:
+def _prepare(media: dict, uploads=None) -> dict:
     sets, blobs = {}, {}
     for field, value in media.items():
         if field == "photos":  # {"slots": {slot: entry}}, or {"text": value} for a value that isn't a dict
-            sets[field] = ({"slots": {slot: _entry(v, blobs) for slot, v in value.items()}} if isinstance(value, dict)
-                           else {"text": value})
+            sets[field] = ({"slots": {slot: _entry(v, blobs, uploads) for slot, v in value.items()}}
+                           if isinstance(value, dict) else {"text": value})
         else:
-            sets[field] = None if value is None else _entry(value, blobs)
-    return {"set": sets, "blobs": blobs}
+            sets[field] = None if value is None else _entry(value, blobs, uploads)
+    return {"set": sets, "blobs": blobs, "uploads": sorted(u["id"] for u in (uploads or {}).values())}
 
 
 def _entries(doc: dict) -> list:
@@ -116,17 +131,24 @@ def _photos_field(v) -> bool:
 
 # ----------------------------------------------------------------------------- writes
 
-async def prepare(media: dict) -> dict:
+async def prepare(media: dict, uploads=None) -> dict:
     """Display copies for `media` ({"photos": {...}} and/or {"license_disk_photo": ...}, as the record held them),
-    made off the event loop. Done before a write's transaction; `put` then stores the result inside it."""
+    made off the event loop. Done before a write's transaction; `put` then stores the result inside it. Photos sent
+    as `upload:<id>` references use their upload (`uploaded`), processed when it arrived."""
     await tables()
-    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in FIELDS})
+    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in FIELDS}, uploads)
+
+
+_TTL_SET = [False]
 
 
 async def tables() -> None:
     """Create the tables before a transaction uses them (docstore.prepare)."""
     import docstore
-    await docstore.prepare(db, [MEDIA, BLOBS.COLL])
+    await docstore.prepare(db, [MEDIA, BLOBS.COLL, UPLOADS])
+    if not _TTL_SET[0]:  # an upload no car used is deleted after UPLOAD_HOURS (its bytes by the next sweep)
+        await db[UPLOADS].create_index("created_at", expireAfterSeconds=UPLOAD_HOURS * 3600)
+        _TTL_SET[0] = True
 
 
 async def put(sub_id: str, prepared: dict) -> None:
@@ -141,11 +163,145 @@ async def put(sub_id: str, prepared: dict) -> None:
         for key, (data, typ) in prepared["blobs"].items():
             await BLOBS.put(key, data, typ)
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
+        if prepared.get("uploads"):  # used: the manifest names their bytes now
+            await db[UPLOADS].delete_many({"id": {"$in": prepared["uploads"]}})
 
 
 async def save(sub_id: str, **media) -> None:
     """prepare + put, for one write outside any transaction of the caller's."""
     await put(sub_id, await prepare(media))
+
+
+# ----------------------------------------------------------------------------- uploads (#565)
+
+class UploadRefused(ValueError):
+    """Not a photo this server keeps (the message says why, for the dealer)."""
+
+
+_METADATA_MARKERS = {0xE1, 0xED, 0xFE}  # APP1 (EXIF, XMP: camera, GPS, time), APP13 (IPTC), COM (comments)
+
+
+def strip_jpeg_metadata(raw: bytes) -> bytes:
+    """A JPEG without its metadata segments, the image data untouched (no second compression). Raises UploadRefused
+    if the segment structure is broken."""
+    if raw[:2] != b"\xff\xd8":
+        raise UploadRefused("That file isn't a photo the app can read.")
+    out, i = bytearray(raw[:2]), 2
+    while i + 4 <= len(raw):
+        if raw[i] != 0xFF:
+            raise UploadRefused("That file isn't a photo the app can read.")
+        marker = raw[i + 1]
+        if marker == 0xDA:  # start of scan: the image data follows, to the end
+            return bytes(out + raw[i:])
+        length = int.from_bytes(raw[i + 2:i + 4], "big")
+        if length < 2 or i + 2 + length > len(raw):
+            raise UploadRefused("That file isn't a photo the app can read.")
+        if marker not in _METADATA_MARKERS:
+            out += raw[i:i + 2 + length]
+        i += 2 + length
+    raise UploadRefused("That file isn't a photo the app can read.")
+
+
+def process_upload(raw: bytes) -> dict:
+    """One uploaded photo, processed once (on a worker thread): the type sniffed from the bytes (JPEG, PNG or WebP;
+    never the file name), the dimensions checked before decoding, upright, at most ORIGINAL_EDGE, without metadata;
+    plus its display copy and list thumbnail. {"original"|"display"|"thumb": (bytes, type), "w", "h"}."""
+    from core.storage import THUMBNAIL_EDGE
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format not in ("JPEG", "PNG", "WEBP"):
+                raise UploadRefused("Only JPEG, PNG or WebP photos can be added.")
+            if im.width * im.height > MAX_PIXELS:
+                raise UploadRefused("That photo is too large. Please use a smaller one.")
+            upright = im.format == "JPEG" and im.getexif().get(0x0112, 1) == 1  # no rotation to apply
+            img = ImageOps.exif_transpose(im).convert("RGB")
+    except (OSError, SyntaxError, Image.DecompressionBombError):
+        raise UploadRefused("That file isn't a photo the app can read.") from None
+    if max(img.size) > ORIGINAL_EDGE:
+        img.thumbnail((ORIGINAL_EDGE, ORIGINAL_EDGE), Image.LANCZOS)
+        upright = False
+    if upright:  # the app's own JPEG (resized on the phone): its metadata cut out, the image data kept as it is
+        original = strip_jpeg_metadata(raw)
+    else:
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=85, optimize=True)  # re-encoded from pixels: no EXIF, no profile, no comment
+        original = out.getvalue()
+    shown, w, h = img.copy(), *img.size
+    shown.thumbnail((DISPLAY_EDGE, DISPLAY_EDGE), Image.LANCZOS)
+    out = io.BytesIO()
+    shown.save(out, "WEBP", quality=DISPLAY_QUALITY, method=4)
+    display, display_size = out.getvalue(), shown.size
+    shown.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))
+    out = io.BytesIO()
+    shown.save(out, "JPEG", quality=72, optimize=True)  # as core.storage.thumbnail makes it (#160)
+    return {"original": (original, "image/jpeg"), "display": (display, "image/webp"),
+            "thumb": (out.getvalue(), "image/jpeg"), "w": w, "h": h, "display_size": display_size}
+
+
+async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) -> dict:
+    """Process and keep one uploaded photo for this user and dealership: {"ref": "upload:<id>", "w", "h"}. At most
+    UPLOAD_SLOTS are processed at once, on worker threads; a full queue is told to retry (503), so other requests
+    never wait behind photos. The same bytes are stored once (content-hash keys)."""
+    import uuid
+    from datetime import datetime, timezone
+    import docstore
+    from fastapi import HTTPException
+    if not raw:
+        raise HTTPException(400, "No photo was sent.")
+    if len(raw) > UPLOAD_MAX_BYTES:
+        raise HTTPException(413, "That photo is too large. Please use a smaller one.")
+    if _upload_waiting[0] >= UPLOAD_QUEUE:
+        raise HTTPException(503, "Photos are busy uploading. Trying again shortly.")
+    _upload_waiting[0] += 1
+    try:
+        await asyncio.wait_for(_upload_slots.acquire(), UPLOAD_WAIT_S)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "Photos are busy uploading. Trying again shortly.") from None
+    finally:
+        _upload_waiting[0] -= 1
+    work = asyncio.ensure_future(asyncio.to_thread(process_upload, raw))
+    work.add_done_callback(lambda _: _upload_slots.release())  # freed when the thread ends, even if the caller left
+    try:
+        p = await asyncio.shield(work)
+    except UploadRefused as e:
+        raise HTTPException(422, str(e)) from None
+    keys = {kind: _key(kind, p[kind][0]) for kind in ("original", "display", "thumb")}
+    shown = p["display_size"]
+    upload = {"id": uuid.uuid4().hex, "user_id": user_id, "dealership_id": dealership_id,
+              "created_at": datetime.now(timezone.utc), "thumb_key": keys["thumb"],
+              "entry": {"original": {"key": keys["original"], "prefix": "data:image/jpeg;base64,"},
+                        "display": {"key": keys["display"], "type": "image/webp", "w": shown[0], "h": shown[1]}}}
+    await tables()
+    async with docstore.transaction(db):
+        await docstore.lock(SWEEP_LOCK)  # the sweep sees these blobs only with the upload naming them
+        for kind, key in keys.items():
+            await BLOBS.put(key, *p[kind])
+        await db[UPLOADS].insert_one(upload)
+    return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"]}
+
+
+async def uploaded(media: dict, user_id: str, dealership_id: Optional[str]) -> dict:
+    """{"upload:<id>": upload} for every photo `media` names by reference, each uploaded by this user for this
+    dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used, someone else's)."""
+    refs = {v for v in (media.get("photos") or {}).values() if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
+    if not refs:
+        return {}
+    await tables()
+    rows = await db[UPLOADS].find({"id": {"$in": sorted(r[len(UPLOAD_PREFIX):] for r in refs)}}, {"_id": 0}).to_list(None)
+    mine = {UPLOAD_PREFIX + r["id"]: r for r in rows if r.get("user_id") == user_id and r.get("dealership_id") == dealership_id}
+    if refs - set(mine):
+        raise UploadRefused("A photo didn't finish uploading. Please add it again.")
+    return mine
+
+
+async def upload_thumbnail(photos, uploads: dict) -> Optional[str]:
+    """The list thumbnail (#160) of the first uploaded photo in THUMBNAIL_SLOTS order, made when it was uploaded."""
+    from core.storage import THUMBNAIL_SLOTS
+    for slot in THUMBNAIL_SLOTS:
+        up = uploads.get((photos or {}).get(slot))
+        if up and (got := await BLOBS.get(up["thumb_key"])):
+            return "data:image/jpeg;base64," + base64.b64encode(got[0]).decode("ascii")
+    return None
 
 
 # ----------------------------------------------------------------------------- reads
@@ -336,6 +492,8 @@ async def sweep() -> int:
         wanted = set()
         for doc in await db[MEDIA].find({}, {"_id": 0, **{f: 1 for f in FIELDS}}).to_list(None):
             wanted |= _keys(doc)
+        for up in await db[UPLOADS].find({}, {"_id": 0, "entry": 1, "thumb_key": 1}).to_list(None):  # not used yet
+            wanted |= {up["thumb_key"]} | {up["entry"][k]["key"] for k in ("original", "display")}
         for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
                                                                 {"_id": 0, "bundle": 1}).to_list(None):
             for part in entry.get("bundle") or []:
