@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
@@ -8,9 +9,10 @@ import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type R
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
+import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
-export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>) {
+export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
   const {
     colors,
     styles,
@@ -47,6 +49,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     accidentDamage,
     accidentTypes,
     reconItems,
+    bodyType,
+    overallCondition,
     factoryWarrantyStatus,
     maintenancePlanStatus,
     servicePlanStatus,
@@ -55,7 +59,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     variantYearRange,
     setSubmitting,
     setError,
-    setBillingConfirmOpen,
     setSubmittedModalOpen,
     setSubmittedReference,
     params,
@@ -69,22 +72,23 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     setModelPick,
     updateReconItem,
     resetForm,
+    validate,
   } = prev;
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
-  const performSubmit = async () => {
+  const performSubmit = async (tuQuoteId: string | null = null) => {
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
-    const forDealership = dealershipForNewRecord(); // dealer groups: which dealership this car is billed to
+    // Dealer groups: which dealership this car is for. A disc taken from a scan link names the dealership the link was
+    // sent for (#239), so switching dealership afterwards can't move the car; otherwise the switcher decides.
+    const forDealership = dealershipId ? { "X-Dealership-Id": dealershipId } : dealershipForNewRecord();
     if (!forDealership) {
-      setBillingConfirmOpen(false);
       setError("Choose which dealership this car is for (at the top of the form).");
       return;
     }
     submitInFlight.current = true;
     if (!submitKey.current) submitKey.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-    setBillingConfirmOpen(false);
     setSubmitting(true);
     setError(null);
     try {
@@ -117,7 +121,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
             variantYearRange && yearRegistered && yearRegistered > variantYearRange.max
           ),
           colour: colour || (licenseDiskInfo?.colour ?? "TBC"),
-          vin: vin || "TBC", engine_number: engineNo || "TBC",
+          vin: vinUnknown(vin) ? "TBC" : typedVin(vin), engine_number: engineNo || "TBC",
           license_disk_data: licenseDisk,
           license_disk_photo: licenseDiskPhoto,
           // Phase A primary-lookup inputs for the TU values / CarTrust
@@ -168,6 +172,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
                   // set for backwards compat with existing PDF/admin views.
                   category: r.category,
                   label: r.category as string,
+                  area: r.area?.trim() || null,
                   amount_zar: parseFloat((r.amount || "").replace(/,/g, "")),
                   photos: (r.photos || []).slice(0, MAX_RECON_PHOTOS),
                 })),
@@ -176,13 +181,19 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           factory_warranty_status: unseen ? null : factoryWarrantyStatus,
           maintenance_plan_status: unseen ? null : maintenancePlanStatus,
           service_plan_status: unseen ? null : servicePlanStatus,
-          billing_accepted: true,
+          // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
+          body_type: bodyType,
+          overall_condition: unseen ? null : overallCondition,
           // Live Submissions Ticker — persisted iff the dealer entered
           // via a "Get Cover" entry point (home hero / quick-action
           // tile). Reads /(app)/submit?intent=cover from the route.
           // Any other entry point (tab bar, "Submit similar", resubmit,
           // draft resume) defaults to false → labelled "for Trade".
-          seeking_cover: params.intent === "cover",
+          // The redesigned Submit (#211) passes seekingCover: every car there comes in through Get cover. Only that
+          // screen sets it, so the legacy and admin forms are unchanged whatever the build's flag (#239).
+          seeking_cover: seekingCover || params.intent === "cover",
+          // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
+          ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
         }),
       });
       // If this submission originated from a saved draft, delete the draft now
@@ -222,6 +233,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       setSubmitting(false);
       setSubmittedModalOpen(true);
     } catch (e: any) {
+      // The TransUnion value the dealer accepted can't be used (409, #331): forget the kept quotes, so going back to
+      // the last step looks the car up again instead of offering the refused one.
+      if (e?.status === 409 && tuQuoteId) forgetQuotes();
       // FastAPI 422 returns `detail: [{loc, msg, type, ctx}, ...]` — an
       // array of objects. `apiFetch` passes that to `new Error(detail)`
       // which stringifies via Array.prototype.toString() -> every item
@@ -357,10 +371,20 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     return code ? String(code) : null;
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
+  /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
+  const handleSubmit = (tuQuoteId?: unknown) => {
+    const err = validate();
+    if (err) { setError(err); return; }
+    setError(null);
+    // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
+    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null);
+  };
+
   return {
     submitInFlight,
     submitKey,
     performSubmit,
+    handleSubmit,
     Field,
     RatingDots,
     wheelOptionsFor,

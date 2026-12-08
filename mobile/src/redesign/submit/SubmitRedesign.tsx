@@ -1,0 +1,175 @@
+/**
+ * Submit (app.js vSubmit, desktop.css `.wz`): five steps on the desktop (the last is Review & submit) between the step
+ * rail and the live summary, with the step's title and buttons fixed on top of its ink block; four steps on the phone,
+ * under the step bars, with the buttons at the foot. Form state, drafts and sending are the existing useSubmitVehicle;
+ * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
+ */
+import React, { useState } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useRouter } from "expo-router";
+
+import { dialog } from "@/src/components/feedback/dialog";
+import { useAuth } from "@/src/context/AuthContext";
+import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
+import { TYPE } from "../fonts";
+import { rand } from "../format";
+import { Page } from "../Page";
+import { C, LAYOUT, radius, useDesk } from "../tokens";
+import { Btn } from "../ui";
+import { Bars, Done, Next, Rail, Review, type Sent, sentFrom, Summary } from "./Frame";
+import { provinceFor, type Step, stepsFor } from "./model";
+import { StepCondition } from "./StepCondition";
+import { StepRecon } from "./StepRecon";
+import { StepService } from "./StepService";
+import { StepVehicle } from "./StepVehicle";
+import { useCatalogue } from "./useCatalogue";
+import { useScanLink } from "./useScanLink";
+
+/** What the last step says about the valuation (#331): TradeAPP doesn't value cars, TransUnion's trade value does. */
+const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null) => string> = {
+  ok: (trade) => `TransUnion trade value: ${rand(trade)}. Submitting accepts it as this car's valuation, and the car goes straight to cover.`,
+  loading: () => "Getting the TransUnion trade value…",
+  none: () => "TransUnion has no trade value for this car. It goes straight to cover without a valuation.",
+  error: () => "Couldn't reach TransUnion. Submitting sends the car straight to cover without a valuation.",
+  missing: () => "TransUnion needs the VIN, registration and mileage. Without them the car goes straight to cover without a valuation.",
+};
+
+function confirmReset(yes: () => void) {
+  void dialog.confirm({ title: "Reset", message: "Clear every field and start again?", confirmLabel: "Reset", destructive: true })
+    .then((ok) => { if (ok) yes(); });
+}
+
+export function SubmitRedesign() {
+  // The dealership a scan link was sent for: this car goes there whatever the switcher says (#239); the next car
+  // doesn't (useScanLink ends the binding).
+  const [linked, setLinked] = useState<string | null>(null);
+  const vm = useSubmitVehicle({ seekingCover: true, dealershipId: linked });
+  const cat = useCatalogue(vm);
+  useScanLink(vm, setLinked);
+  const { user } = useAuth();
+  const acting = useActingDealership();
+  const linkedName = linked
+    ? user?.dealer_group?.dealerships.find((d) => d.id === linked)?.name ?? (user?.dealership?.id === linked ? user.dealership.name : null)
+    : null;
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const desk = useDesk();
+  const steps = stepsFor(desk);
+  const last = steps.length as Step;
+  const cols = desk ? 3 : width >= 600 ? 2 : 1;
+  const [asked, setStep] = useState<Step>(1);
+  const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
+  const [sent, setSent] = useState<Sent | null>(null);
+  const [forId, setForId] = useState(submitDealershipId);
+  const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
+    mileage: vm.mileage, year: vm.yearOfProduction }, step === last, linked ?? forId ?? null); // a quote is per dealership
+
+  const go = (n: Step) => { vm.setError(null); setStep(n); };
+  // validateStep(1) holds the one VIN rule (src/utils/vin, #456): a VIN typed wrong doesn't move on.
+  const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
+    ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
+    ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
+  const next = () => { const e = stepError(step); if (e) vm.setError(e); else go((step + 1) as Step); };
+  const [checking, setChecking] = useState(false);
+  const submit = async () => {
+    if (checking) return;
+    for (const n of [1, 2, 3, 4] as Step[]) {
+      const e = stepError(n);
+      if (e) { go(n); vm.setError(e); return; }
+    }
+    setChecking(true);
+    try {
+      const bad = await cat.check(); // the catalogue selection still holds (#239)
+      if (bad) { go(1); vm.setError(bad); return; }
+    } finally {
+      setChecking(false);
+    }
+    setSent(sentFrom(vm));
+    vm.handleSubmit(quote.id); // submitting accepts the TransUnion trade value shown (#331)
+  };
+  const home = desk ? "/get-cover" : "/";
+  // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
+  // again shows the picker, so its dealership is chosen afresh (#239 re-review).
+  const save = async () => { if (await vm.saveAsDraft()) setLinked(null); setStep(1); };
+  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
+
+  const busy = vm.submitting || checking;
+  const back = step > 1
+    ? <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />
+    : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft} testID="save-draft-foot" />;
+  const forward = step < last
+    ? <Btn kind="primary" label="Continue" onPress={next} testID="continue" />
+    : <Btn kind="primary" label={busy ? "Submitting…" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
+  const nextText = QUOTE_TEXT[quote.state](quote.trade);
+
+  const body = (
+    <>
+      {linked ? (
+        <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-linked-dealership">
+          {`This car is for ${linkedName ?? "the dealership the scan link was sent for"} (from the scan link).`}
+        </Text>
+      ) : <SubmitDealershipPicker onChoose={setForId} />}
+      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} /> : null}
+      {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
+      {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
+      {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
+      {step === 4 && !desk ? <Next text={nextText} style={{ marginTop: 22 }} /> : null}
+      {step === 5 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
+      {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
+    </>
+  );
+
+  if (vm.submittedModalOpen && sent) {
+    const done = <Done sent={sent} onBack={() => { vm.setSubmittedModalOpen(false); router.push("/get-cover" as never); }}
+      onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
+    return desk ? <View style={{ flex: 1, backgroundColor: C.void }}>{done}</View> : <Page style={{ paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
+  }
+  const title = (
+    <View style={{ flexShrink: 1 }}>
+      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{steps[step - 1]}</Text>
+      <Text style={[TYPE.textMd, { color: C.sand, marginTop: 2 }]}>{`Step ${step} of ${last}`}</Text>
+    </View>
+  );
+  if (desk) {
+    return (
+      <View style={s.wz}>
+        <Rail step={step} go={go} back={() => router.push("/get-cover" as never)} onSave={save} onReset={reset} saving={vm.savingDraft} />
+        <View style={s.form}>
+          <View style={s.top}>
+            {title}
+            <View style={{ flexDirection: "row", gap: 10 }}>{back}{forward}</View>
+          </View>
+          <ScrollView key={step} style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">{body}</ScrollView>
+        </View>
+        <Summary vm={vm} />
+      </View>
+    );
+  }
+  return (
+    <Page key={step} testID="submit-phone">
+      <View>
+        <Bars step={step} />
+        {title}
+        <View style={{ marginTop: 18 }}>{body}</View>
+        <View style={s.foot}>{back}{forward}</View>
+        <View style={s.extra}>
+          {step > 1 ? <Btn kind="link" label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft} testID="save-draft" /> : null}
+          <Btn kind="link" label="Reset" onPress={reset} testID="reset" />
+        </View>
+      </View>
+    </Page>
+  );
+}
+
+const s = StyleSheet.create({
+  wz: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk,
+    paddingBottom: LAYOUT.pageBottom, backgroundColor: C.void },
+  form: { flex: 1, minWidth: 0, alignSelf: "stretch", backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
+  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 16, paddingVertical: 14, paddingHorizontal: 28,
+    borderBottomWidth: 1, borderBottomColor: C.mist },
+  formBody: { paddingTop: 14, paddingHorizontal: 28, paddingBottom: 24 },
+  foot: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingTop: 18, marginTop: 22, borderTopWidth: 1, borderTopColor: C.mist },
+  extra: { flexDirection: "row", justifyContent: "center", gap: 24, marginTop: 8 },
+});

@@ -19,7 +19,6 @@ export const RUNBOOKS: Runbook[] = [
     "Restart or scale only if the instance itself is saturated." ] },
   { id: "provider", title: "Provider outage (Kredo, TransUnion, CarTrust, e-mail, push)", seen: "Data flow errors or timeouts rise", view: "topology", steps: [
     "Topology view, data flows: confirm which provider.",
-    "Failed paid lookups are not charged (billing in-flight rules).",
     "If it lasts, tell dealers through the status banner.",
     "Contact the provider and record their reference." ] },
   { id: "threat", title: "Threat: tripwire or probing", seen: "Security view: a critical or high finding", view: "security", steps: [

@@ -16,6 +16,15 @@ import * as Notifications from "expo-notifications";
 import { spacing, radius, fonts } from "@/src/theme";
 import { apiFetch } from "@/src/api";
 import type { Palette } from "@/src/theme/ThemeContext";
+import { enableWebPush, webPushState, type WebPushState } from "@/src/pwa/webPush";
+import { isIos } from "@/src/pwa/pwa";
+
+/** What each web push state tells the user on this browser (#178). "default" is a button, "on" says nothing. */
+const WEB_NOTE: Partial<Record<WebPushState, string>> = {
+  unsupported: "This browser can't receive notifications from TradeAPP.",
+  "off-on-server": "Notifications to browsers aren't switched on for TradeAPP yet.",
+  denied: "Notifications are blocked for this site. Allow them in the browser's site settings, then come back.",
+};
 
 type CatalogEntry = { label: string; description: string; roles?: string[] };
 type Catalog = Record<string, CatalogEntry>;
@@ -31,6 +40,11 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
   const [catalog, setCatalog] = useState<Catalog>({});
   const [prefs, setPrefs] = useState<Preferences>({});
   const [permStatus, setPermStatus] = useState<"granted" | "denied" | "undetermined" | "web">("undetermined");
+  const [webState, setWebState] = useState<WebPushState | null>(null);
+  useEffect(() => {
+    if (Platform.OS === "web") webPushState().then(setWebState);
+  }, []);
+  const turnOnWeb = async () => setWebState(await enableWebPush());
 
   const permRequest = useCallback(async () => {
     if (Platform.OS === "web") return "web" as const;
@@ -90,7 +104,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>Notifications</Text>
       <Text style={styles.sectionSub}>
-        Pick which push notifications land on this device. Delivery only works after your app is published and installed as a native build.
+        Pick which notifications you get. They come to the phone app, and to a browser once you turn them on there.
       </Text>
 
       {/* Permission banner — surfaces when the OS-level permission is
@@ -113,10 +127,23 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
           </View>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
-      ) : permStatus === "web" ? (
-        <View style={[styles.permBanner, { borderColor: colors.border }]}>
+      ) : permStatus === "web" && webState === "default" ? (
+        <TouchableOpacity style={styles.permBanner} onPress={turnOnWeb} testID="web-push-on" accessibilityRole="button">
+          <Ionicons name="notifications-outline" size={16} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.permBannerTitle}>Turn on notifications in this browser</Text>
+            <Text style={styles.permBannerSub}>Only for you, while you&apos;re signed in here. Your browser will ask first.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+        </TouchableOpacity>
+      ) : permStatus === "web" && webState && WEB_NOTE[webState] ? (
+        <View style={[styles.permBanner, { borderColor: colors.border }]} testID="web-push-note">
           <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} />
-          <Text style={styles.permBannerSub}>Push notifications only work in the installed native app — not in the web preview.</Text>
+          <Text style={[styles.permBannerSub, { flex: 1 }]}>
+            {webState === "unsupported" && isIos()
+              ? "On iPhone and iPad, add TradeAPP to your Home Screen first (Share, then Add to Home Screen), then turn notifications on from there."
+              : WEB_NOTE[webState]}
+          </Text>
         </View>
       ) : null}
 
@@ -148,7 +175,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
                   testID={`notif-pref-switch-${key}`}
                   value={enabled}
                   onValueChange={(v) => setPref(key, v)}
-                  disabled={Platform.OS === "web"}
+                  disabled={Platform.OS === "web" && webState !== "on"}
                   trackColor={{ false: colors.border, true: colors.primary }}
                   thumbColor="#fff"
                 />

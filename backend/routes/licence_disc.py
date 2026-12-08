@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import os
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -20,16 +22,286 @@ from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
 from core.storage import store_image
-from core.vin import clean_vin
+from core.vin import clean_vin, wmi_matches_make
+from routes import scan_events
 
 router = APIRouter()
 
 
 GEMINI_ENABLED = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+DECODE_BUDGET_S = 6.0  # no new view of the photo is started after this (one already started finishes)
+# Larger photos are refused before they are decoded. Not 24 MP: an iPhone 15's default photo is 24.5 MP and 48/50 MP
+# phone modes exist. A JPEG this size is decoded at half size (draft), ~37 MB; a PNG in full, ~150 MB.
+MAX_PHOTO_PIXELS = 50_000_000
+WORK_EDGE = 2400  # a photo is read at most this size (long edge)
+DECODE_SLOTS = 2  # photos decoded at once; each holds one working copy (≤ 2400x2400 RGB, ~17 MB) and its views
+DECODE_WAIT_S = 3.0  # a photo waits this long for a slot before "busy, try again"
+DECODE_QUEUE = 6  # photos waiting for a slot at most; more are told "busy" at once
+_slots = asyncio.Semaphore(DECODE_SLOTS)
+_waiting = 0
+OCR_TIMEOUT_S = 20.0  # the whole text read of a photo (shrink, wait for a turn, AI call); then "unavailable"
+TOPUP_TIMEOUT_S = 8.0  # a barcode read waits at most this long for the register-number top-up, then returns without it
+AI_READS = 4  # text-reader calls in flight at once; one more waits DECODE_WAIT_S for a turn, then "busy"
+_ai_slots = asyncio.Semaphore(AI_READS)
+TEXT_READER_OFF = ("No barcode was found on that photo, and reading the printed text isn't available right now. "
+                   "Scan the barcode on the disc directly, or enter the details by hand.")
+NOT_A_PHOTO = "That file isn't a photo that can be read. Take or choose a photo of the disc."
+UNREADABLE_PHOTO = "That photo couldn't be read. Take or choose another photo of the disc."
+# The text reader failed unexpectedly (the provider erred, or our own handling did): not a photo it couldn't read.
+TEXT_READER_FAILED = "Could not read the barcode or text on that photo. Try a clearer close-up."
+TEXT_READER_SLOW = ("No barcode was found on that photo, and reading the printed text is unavailable right now (it "
+                    "took too long). Try again, scan the barcode on the disc directly, or enter the details by hand.")
+# The eNaTIS vehicle register number (barcode field 7, printed under "Vehicle register no."): 3 letters, 3 digits,
+# 1 letter, e.g. FGX388X. Not the plate (licence number), which an AI reader can confuse it with.
+REGISTER_NO = re.compile(r"^[A-Z]{3}[0-9]{3}[A-Z]$")
+_reported_models: set = set()
+
+
+class TextReaderUnavailable(Exception):
+    """The AI provider refused the model itself (not found, no access): a setting to fix, not a bad photo."""
+
+
+def _register_no(value, plate=None) -> Optional[str]:
+    """`value` as a register number (spaces and dashes dropped, upper case), or None when it doesn't have the
+    register number's shape or is the plate."""
+    rn = re.sub(r"[\s-]", "", value).upper() if isinstance(value, str) else ""
+    if not REGISTER_NO.match(rn) or rn == re.sub(r"[\s-]", "", plate or "").upper():
+        return None
+    return rn
+
+
+async def _read_text(system: str, prompt: str, img_bytes: bytes, max_tokens: Optional[int] = None) -> str:
+    """Ask the AI text reader (Gemini, the model from services/ai_settings.vision_model) about a photo, shrunk to
+    at most 1600 px in a decoder slot. At most AI_READS calls run at once (503 "busy" after DECODE_WAIT_S); callers
+    bound the time. A 403/404 from the provider raises TextReaderUnavailable, logged as an error once per model per
+    server: the error log (system_logs) is where operations see it."""
+    from llm_compat import ImageContent
+    from services import ai_settings
+    jpeg = await _in_decoder(_ocr_jpeg, img_bytes)
+    model = await ai_settings.vision_model()
+    chat = LlmChat(session_id=f"license-disk-{uuid.uuid4()}", system_message=system).with_model("gemini", model)
+    if max_tokens:
+        chat.with_max_tokens(max_tokens)
+    try:
+        await asyncio.wait_for(_ai_slots.acquire(), DECODE_WAIT_S)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
+    try:
+        return await chat.send_message(UserMessage(
+            text=prompt, file_contents=[ImageContent(image_base64=base64.b64encode(jpeg).decode("ascii"))]))
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code not in (403, 404):
+            raise
+        if model not in _reported_models:
+            _reported_models.add(model)
+            logger.error("Licence-disc text reader unavailable: Gemini refused model %s (%s). Set another in "
+                         "ai_settings models.gemini or GEMINI_MODEL.", model, code)
+        raise TextReaderUnavailable(model) from None
+    finally:
+        _ai_slots.release()
+
+
+async def _in_decoder(fn, *args):
+    """Run fn(*args) on a worker thread in one of DECODE_SLOTS. A full queue, or no slot within DECODE_WAIT_S: 503.
+    The slot is freed when the thread finishes, even if the request is gone by then."""
+    global _waiting
+    if _waiting >= DECODE_QUEUE:
+        raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
+    _waiting += 1
+    try:
+        await asyncio.wait_for(_slots.acquire(), DECODE_WAIT_S)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
+    finally:
+        _waiting -= 1
+    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    work.add_done_callback(lambda _: _slots.release())
+    return await asyncio.shield(work)
+
+
+def _load_photo(img_bytes: bytes, edge: int = WORK_EDGE, info: Optional[dict] = None):
+    """The photo upright (EXIF rotation applied), RGB, at most `edge` on its long side. Its size is read from the
+    header first: over MAX_PHOTO_PIXELS is refused (413) before decoding, as is anything that isn't an image (422).
+    `info` gets the photo's size as sent, in megapixels."""
+    from io import BytesIO
+    from PIL import Image as PILImage, ImageOps
+    try:
+        img = PILImage.open(BytesIO(img_bytes))
+        w, h = img.size
+        if info is not None:
+            info["megapixels"] = round(w * h / 1e6, 1)
+    except PILImage.DecompressionBombError:
+        w, h = MAX_PHOTO_PIXELS, 2
+    except Exception:
+        raise HTTPException(422, NOT_A_PHOTO)
+    if w * h > MAX_PHOTO_PIXELS:
+        raise HTTPException(413, "That photo is too large. Retake it with the normal camera, or choose a smaller one.")
+    try:
+        img.draft("RGB", (edge, edge))  # JPEG: decode straight at a reduced size where it can
+        img = ImageOps.exif_transpose(img).convert("RGB")  # .convert() alone ignores EXIF: a portrait photo lay sideways
+    except Exception:
+        raise HTTPException(422, UNREADABLE_PHOTO)
+    img.thumbnail((edge, edge), PILImage.LANCZOS)
+    return img
+
+
+def _read_disc(img) -> Optional[str]:
+    """A PDF-417 in `img` that reads as a licence disc (a VIN or a registration), or None: any other barcode is no
+    reason to stop looking."""
+    import zxingcpp
+    for hit in zxingcpp.read_barcodes(img, formats=zxingcpp.BarcodeFormat.PDF417):
+        parsed = _parse_license_disk_string(hit.text) if "%" in hit.text else {}
+        if any(parsed.get(k) for k in ("vin", "licenseNumber", "registerNumber")):
+            return hit.text
+    return None
+
+
+TILTS = tuple(s * d for d in range(8, 45, 4) for s in (1, -1))  # 8, -8, 12, -12 … 44, -44 (see _decode_barcode)
+BAR_ANGLES = 4  # the photo's strongest edge directions tried, each as measured and ±2° (#535)
+_FINE = ((1, 0), (2, 2), (3, -2))
+# The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
+PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + tuple(
+    f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + (
+    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5") + tuple(
+    f"tilted-{a}" for a in TILTS)
+
+
+def _bar_angles(img, n: int = BAR_ANGLES) -> list[int]:
+    """The photo's `n` strongest straight-edge directions, folded to -44..45° (#535). A PDF-417's bars and rows are the
+    strongest straight edges in a disc photo, so turning the photo by minus one of these levels the barcode, whatever
+    angle it was taken at or printed at. Measured on a copy at most 480 px (well under 0.1 s); always `n` angles."""
+    import math
+    from PIL import ImageFilter
+    small = img.convert("L")
+    small.thumbnail((480, 480))
+    kx = ImageFilter.Kernel((3, 3), (-1, 0, 1, -2, 0, 2, -1, 0, 1), scale=16, offset=128)
+    ky = ImageFilter.Kernel((3, 3), (-1, -2, -1, 0, 0, 0, 1, 2, 1), scale=16, offset=128)
+    hist = [0.0] * 90
+    for x, y in zip(small.filter(kx).tobytes(), small.filter(ky).tobytes()):
+        dx, dy = x - 128, y - 128
+        if dx * dx + dy * dy > 16 and 0 < x < 255 and 0 < y < 255:  # a clear edge, not clipped (that reads as 45°)
+            hist[int(math.degrees(math.atan2(dy, dx))) % 90] += dx * dx + dy * dy
+    smooth = [hist[i - 1] + 2 * hist[i] + hist[(i + 1) % 90] for i in range(90)]
+    by_strength = sorted(range(90), key=lambda i: -smooth[i])
+    peaks = [i for i in by_strength if smooth[i] >= smooth[i - 1] and smooth[i] >= smooth[(i + 1) % 90]][:n]
+    peaks += [i for i in by_strength if i not in peaks][:n - len(peaks)]
+    return [p if p <= 45 else p - 90 for p in peaks]
+
+
+def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
+    """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
+    Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; levelled by its
+    strongest edge directions (_bar_angles, #535); then those that
+    rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
+    sharpened copies (glare, dull light, slight blur), a half-size copy (noise), the middle turned ±5° and the whole
+    photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525). Each view
+    is made only once the one before has been read, and none is started after `budget_s`. `info` gets the name of
+    the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
+    import time
+    from PIL import Image as PILImage, ImageFilter, ImageOps
+    img = _load_photo(img_bytes, info=info)
+    deadline = time.monotonic() + budget_s
+
+    def _enlarged(i):
+        return i.resize((i.width * 2, i.height * 2), PILImage.LANCZOS) if max(i.size) < 1600 else i
+
+    def _views():
+        for angle in (0, 90, 180, 270):
+            turned = img.rotate(angle, expand=True) if angle else img
+            yield f"turned-{angle}", turned
+            if max(turned.size) < 1600:
+                yield f"turned-{angle}-enlarged", _enlarged(turned)
+        # The barcode levelled: the photo turned by minus each of its strongest edge directions (#535), so a photo
+        # taken at any angle, or a barcode printed askew, reads without trying every angle.
+        for rank, angle in enumerate(_bar_angles(img), start=1):
+            for k, fine in _FINE:
+                yield f"aligned-{rank}-{k}", img.rotate(-angle + fine, expand=True, fillcolor=(255, 255, 255))
+        w, h = img.size
+        middle = _enlarged(img.crop((w // 5, h // 5, w - w // 5, h - h // 5)))
+        yield "middle", middle
+        for name, i in (("sharpened", img), ("middle-sharpened", middle)):
+            grey = ImageOps.autocontrast(i.convert("L"), cutoff=1)
+            yield name, grey.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
+        yield "half-size", img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
+        for angle in (5, -5):  # a disc photographed a little crooked
+            yield f"middle-turned-{angle}", middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
+        # A photo taken at any angle, or a barcode printed askew on the disc (one real disc has it 10° off its text,
+        # #525): zxing reads PDF-417 only within about 4° of level, and itself tries quarter turns. So the photo is
+        # turned every 4° out to 44° either way, nearest first (about 0.13 s a view at full size), and every angle
+        # of the circle is covered while the budget lasts.
+        for angle in TILTS:
+            yield f"tilted-{angle}", img.rotate(angle, expand=True, fillcolor=(255, 255, 255))
+
+    try:
+        views = _views()
+        while time.monotonic() < deadline:  # checked before each view is made
+            name, view = next(views, (None, None))
+            if view is None:
+                break
+            text = _read_disc(view)
+            if text:
+                if info is not None:
+                    info["pass"] = name
+                return text
+    except Exception:
+        logger.exception("zxing barcode decode threw; falling back to OCR")
+    return None
+
+
+def _ocr_jpeg(img_bytes: bytes) -> bytes:
+    """The photo for the AI text reader: upright, at most 1600 px (a smaller, cheaper request), JPEG."""
+    from io import BytesIO
+    buf = BytesIO()
+    _load_photo(img_bytes, 1600).save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def _outcome(exc: Exception) -> str:
+    """How a photo decode that raised ended (routes/scan_events SERVER_RESULTS): only a photo the readers really
+    tried and couldn't read is "no_read"; refusals, overload, the text reader's time-out, absence or unexpected failure
+    say so."""
+    if not isinstance(exc, HTTPException) or exc.detail == TEXT_READER_FAILED:
+        return "error"
+    if exc.status_code == 413:
+        return "too_large"
+    if exc.status_code == 400 or exc.detail in (NOT_A_PHOTO, UNREADABLE_PHOTO):
+        return "invalid_image"
+    if exc.detail == TEXT_READER_OFF:
+        return "ai_unavailable"
+    if exc.detail == TEXT_READER_SLOW:
+        return "timeout"
+    if exc.status_code == 503:
+        return "busy"
+    return "no_read"
 
 
 @router.post("/vehicles/license-disk/decode")
-async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict = Depends(get_current_user)):
+async def decode_license_disk_route(payload: LicenseDiskDecodeRequest, current: dict = Depends(get_current_user)):
+    """The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the
+    outcome, the barcode pass that read it, the time to the answer and the photo's megapixels. No VIN, plate, photo
+    or user. Handed to scan_events' bounded writer: it never waits, slows or fails the decode (a request cancelled
+    by its client isn't measured)."""
+    if (payload.raw or "").strip() or not payload.image_base64:
+        return await decode_license_disk(payload, current)
+    metrics: dict = {"pass": None, "megapixels": None}
+    started = time.monotonic()
+
+    def measure(result: str) -> None:
+        scan_events.record_decode({
+            "id": uuid.uuid4().hex, "origin": "server", "at": datetime.now(timezone.utc).isoformat(), "result": result,
+            "pass": metrics["pass"] if result == "barcode" else None,
+            "decode_ms": round((time.monotonic() - started) * 1000), "megapixels": metrics["megapixels"]})
+    try:
+        out = await decode_license_disk(payload, current, metrics)
+    except Exception as exc:
+        measure(_outcome(exc))
+        raise
+    measure("ocr" if out.get("source") == "ocr" else "barcode")
+    return out
+
+
+async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, metrics: Optional[dict] = None):
     """Decode a SA license-disc PDF-417 barcode from either a raw scanned
     string OR an uploaded photograph.
 
@@ -60,86 +332,20 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         except Exception:
             raise HTTPException(400, "image_base64 is not valid base64")
 
-        # ---- Stage 1: PDF-417 barcode decode (image work on a worker thread: CPU-bound) ----
-        def _decode_barcode(img_bytes):
-            try:
-                import zxingcpp
-                from PIL import Image as PILImage, ImageOps
-                from io import BytesIO
-                pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
-                # Normalise iOS/Android EXIF rotation into pixel space before any
-                # decoder sees the image — Pillow's `.convert()` does NOT apply
-                # EXIF Orientation on its own, which left disc photos shot in
-                # portrait-on-landscape-sensor appearing sideways to zxing.
-                pil_img = ImageOps.exif_transpose(pil_img)
-
-                def _try_barcode(img):
-                    hits = zxingcpp.read_barcodes(img)
-                    if hits:
-                        return hits
-                    w, h = img.size
-                    if max(w, h) < 1600:
-                        up = img.resize((w * 2, h * 2), PILImage.LANCZOS)
-                        hits = zxingcpp.read_barcodes(up)
-                        if hits:
-                            return hits
-                    return []
-
-                # Try the image as-is, then rotate 90°/180°/270° until a PDF-417
-                # start pattern lines up with zxing's row scanner. Four passes
-                # of zxing on a resized disc photo takes ~40–60 ms total — far
-                # cheaper than falling through to the LLM OCR path.
-                results = _try_barcode(pil_img)
-                if not results:
-                    for angle in (90, 180, 270):
-                        rotated = pil_img.rotate(angle, expand=True)
-                        results = _try_barcode(rotated)
-                        if results:
-                            break
-                if results:
-                    pdf417 = [r for r in results if str(getattr(r, "format", "")).lower().replace("-", "") in ("pdf417", "pdf_417")]
-                    chosen = (pdf417 or results)[0]
-                    return chosen.text if hasattr(chosen, "text") else str(chosen)
-            except Exception:
-                logger.exception("zxing barcode decode threw; falling back to OCR")
-
-            return None
-
-        raw = await asyncio.to_thread(_decode_barcode, img_bytes)
+        # ---- Stage 1: PDF-417 barcode decode (on a worker thread, a bounded number at once: CPU and memory) ----
+        # A photo too large or not an image is refused here (413/422), before the text reader.
+        # Measured (the scanner's route): which pass read it and the photo's size go into `metrics`.
+        decode = _decode_barcode if metrics is None else functools.partial(_decode_barcode, info=metrics)
+        raw = await _in_decoder(decode, img_bytes)
 
         # ---- Stage 2: LLM vision OCR fallback ----
         if not raw and not GEMINI_ENABLED:
             # Without the AI text reader a clearer photo won't help: say what actually went wrong (CORE-21).
-            raise HTTPException(422, "No barcode was found on that photo, and reading the printed text isn't available "
-                                     "right now. Scan the barcode on the disc directly, or enter the details by hand.")
+            raise HTTPException(422, TEXT_READER_OFF)
         if not raw:
             logger.info("No PDF-417 barcode detected — falling back to LLM OCR")
             ocr_used = True
             try:
-                # Down-scale huge phone photos to keep the LLM payload
-                # small (Gemini vision handles up to ~1600px on the long
-                # edge just fine and cuts round-trip cost noticeably).
-                try:
-                    from PIL import Image as PILImage, ImageOps
-                    from io import BytesIO
-                    pil_img = PILImage.open(BytesIO(img_bytes)).convert("RGB")
-                    # Same EXIF normalisation as Stage 1 so Gemini sees the
-                    # disc upright. Gemini is rotation-tolerant on its own
-                    # but costs us less if we hand it already-rotated input.
-                    pil_img = ImageOps.exif_transpose(pil_img)
-                    w, h = pil_img.size
-                    if max(w, h) > 1600:
-                        scale = 1600.0 / max(w, h)
-                        pil_img = pil_img.resize((int(w * scale), int(h * scale)), PILImage.LANCZOS)
-                    buf = BytesIO()
-                    pil_img.save(buf, format="JPEG", quality=85)
-                    img_bytes_small = buf.getvalue()
-                except Exception:
-                    logger.warning("decode_license_disk: handled failure, continuing with: img_bytes_small = img_bytes", exc_info=True)
-                    img_bytes_small = img_bytes  # Best effort
-
-                b64_small = base64.b64encode(img_bytes_small).decode("ascii")
-                from llm_compat import ImageContent
                 system_prompt = (
                     "You are an expert at reading South African vehicle "
                     "license disks. The user will send a photograph of a "
@@ -162,7 +368,7 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                     "  • `registerNumber` is the eNaTIS internal vehicle "
                     "register identifier printed near the BOTTOM, under "
                     "the 'Vrt. register nr. / Vehicle register no.' label. "
-                    "Format varies, often 3 letters + 3 digits + 1 letter "
+                    "Format is 3 letters + 3 digits + 1 letter "
                     "(e.g. `FGX388X`). This is NOT a plate.\n"
                     "If you can only see one of them, leave the other "
                     "null — never guess, never copy one into the other.\n"
@@ -181,14 +387,12 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                     "}\n"
                     "Return JSON ONLY. Nothing else."
                 )
-                chat = LlmChat(
-                    api_key=None,
-                    session_id=f"license-disk-ocr-{uuid.uuid4()}",
-                    system_message=system_prompt,
-                ).with_model("gemini", "gemini-2.5-flash")
-                reply = await chat.send_message(
-                    UserMessage(text=user_prompt, file_contents=[ImageContent(image_base64=b64_small)])
-                )
+                # The photo already passed _load_photo's checks; the whole read is bounded by OCR_TIMEOUT_S.
+                try:
+                    reply = await asyncio.wait_for(_read_text(system_prompt, user_prompt, img_bytes), OCR_TIMEOUT_S)
+                except asyncio.TimeoutError:
+                    logger.warning("licence-disc text read took over %ss; told the dealer it is unavailable", OCR_TIMEOUT_S)
+                    raise HTTPException(503, TEXT_READER_SLOW)
                 # The LLM may return with or without code fences — strip
                 # both defensively so `json.loads` sees pure JSON.
                 text = (reply or "").strip()
@@ -198,8 +402,11 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                 import json as _json
                 try:
                     parsed_ocr = _json.loads(text)
+                    if not isinstance(parsed_ocr, dict):
+                        raise ValueError("not an object")
                 except Exception:
-                    logger.warning("LLM OCR did not return valid JSON: %s", text[:200])
+                    # Only its length: the text is read off a disc (VIN, plate) and comes from outside.
+                    logger.warning("LLM OCR did not return a JSON object (%d characters)", len(text))
                     raise HTTPException(422, "Could not read the license disc. Try a clearer, close-up photo with the whole disc in-frame and no glare.")
 
                 # Whitelist + normalise the LLM's output so a misbehaved
@@ -217,37 +424,35 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
                         out.pop("vin", None)
                     else:
                         out["vin"] = out["vin"].upper()
-                # Backward-compat mirror: the barcode-decode path always
-                # emits BOTH `registerNumber` (new canonical) and
-                # `registration` (legacy alias). The LLM might populate
-                # only one depending on which label it latched onto, so
-                # we fill the gap in either direction. Never mirror
-                # `licenseNumber` here — that's the plate and has
-                # different semantics on Dave's SA discs.
-                if out.get("registerNumber") and not out.get("registration"):
-                    out["registration"] = out["registerNumber"]
-                elif out.get("registration") and not out.get("registerNumber"):
-                    out["registerNumber"] = out["registration"]
+                # The register number under both names, as the barcode path gives it (`registration` is the legacy
+                # alias), whichever the AI filled. Kept only with a register number's shape and when it isn't the
+                # plate (`licenseNumber`), which the AI can confuse it with.
+                rn = _register_no(out.pop("registerNumber", None) or out.pop("registration", None), out.get("licenseNumber"))
+                out.pop("registration", None)
+                if rn:
+                    out["registerNumber"] = out["registration"] = rn
                 if not out.get("vin") and not out.get("engineNo"):
                     raise HTTPException(422, "Could not read the VIN or engine number on the disc. Try a clearer, close-up photo.")
-                return {
-                    "raw": None,
-                    "parsed": out,
-                    "source": "ocr",
-                }
+                # A text-read VIN can be misread (8 for B, 5 for S) and still look valid: the app asks the dealer
+                # to confirm it, and its maker code is checked against the make read (#266). Nothing is blocked.
+                result = {"raw": None, "parsed": out, "source": "ocr", "vin_needs_confirmation": bool(out.get("vin"))}
+                if out.get("vin"):
+                    result["vin_checks"] = {"wmi": out["vin"][:3],
+                                            "wmi_matches_make": wmi_matches_make(out["vin"], out.get("make"))}
+                return result
             except HTTPException:
                 raise
-            except Exception as exc:
-                logger.exception("LLM OCR fallback failed")
-                raise HTTPException(422, "Could not read the barcode or text on that photo. Try a clearer close-up.")
+            except TextReaderUnavailable:
+                raise HTTPException(422, TEXT_READER_OFF)
+            except Exception as e:  # the type only: a provider's error text can echo the disc it was sent
+                logger.warning("LLM OCR fallback failed: %s", type(e).__name__)
+                raise HTTPException(422, TEXT_READER_FAILED)
 
     parsed = _parse_license_disk_string(raw or "")
 
-    # If the barcode succeeded but the parser couldn't surface the
-    # Vehicle Register Number (printed plate), do a targeted Gemini
-    # vision call to extract ONLY that one field from the uploaded
-    # photo. Cheap, bounded prompt, best-effort — any failure is
-    # swallowed so the primary response shape is preserved.
+    # The barcode read but the parser found no Vehicle Register Number: ask the text reader for that one field.
+    # Best effort, and short: the shrunken working photo (made in a decoder slot, like the main text path), and at
+    # most TOPUP_TIMEOUT_S, after which the barcode result is returned without it (#267).
     if (
         not ocr_used
         and locals().get("img_bytes")
@@ -256,51 +461,42 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict =
         and GEMINI_ENABLED
     ):
         try:
-            import json as _json
-            from llm_compat import (
-                LlmChat as _LlmChat,
-                UserMessage as _UserMessage,
-                ImageContent as _ImageContent,
-            )
-            import base64 as _b64
-            img_b64 = _b64.b64encode(img_bytes).decode("ascii")
-            chat = (
-                _LlmChat(
-                    api_key=None,
-                    session_id="disc-register-" + str(uuid.uuid4())[:8],
-                    system_message=(
-                        "You read South African vehicle licence discs. "
-                        "Return STRICT JSON only, no prose. The only key "
-                        "allowed is `registerNumber`."
-                    ),
-                )
-                .with_model("gemini", "gemini-2.5-flash")
-                .with_max_tokens(50)
-            )
-            prompt = (
-                "This is a South African vehicle licence disc. Return "
-                "ONLY the Vehicle Register Number (printed plate — may "
-                "be labelled 'Vrt. register' / 'Veh. register') as a "
-                'short alphanumeric string in JSON: {"registerNumber": '
-                '"<value>"}. If not visible, return '
-                '{"registerNumber": null}. No markdown, no backticks.'
-            )
-            msg = _UserMessage(text=prompt, file_contents=[_ImageContent(image_base64=img_b64)])
-            reply = await chat.send_message(msg)
-            txt = (reply or "").strip()
-            if txt.startswith("```"):
-                txt = txt.strip("`")
-                if txt.lower().startswith("json"):
-                    txt = txt[4:].strip()
-            data = _json.loads(txt)
-            rn = data.get("registerNumber")
-            if isinstance(rn, str) and rn.strip() and rn.strip().lower() not in ("null", "none", "n/a", "unknown", "-"):
-                parsed["registerNumber"] = rn.strip().upper()
-                parsed.setdefault("registration", parsed["registerNumber"])
-        except Exception:
-            logger.exception("register-number LLM top-up failed; continuing")
+            rn = await asyncio.wait_for(_register_number(img_bytes, parsed.get("licenseNumber")), TOPUP_TIMEOUT_S)
+            if rn:
+                parsed["registerNumber"] = rn
+                parsed.setdefault("registration", rn)
+        except asyncio.TimeoutError:
+            logger.warning("register-number top-up took over %ss; returned the barcode read without it", TOPUP_TIMEOUT_S)
+        except Exception as e:  # the type only, as above
+            logger.warning("register-number LLM top-up failed (%s); continuing", type(e).__name__)
 
     return {"raw": raw, "parsed": parsed, "source": "ocr" if ocr_used else "barcode"}
+
+
+async def _register_number(img_bytes: bytes, plate: Optional[str]) -> Optional[str]:
+    """The eNaTIS vehicle register number read off the photo by the text reader, or None: also when the answer
+    hasn't a register number's shape or is the plate (`plate`, the barcode's licence number)."""
+    import json as _json
+    reply = await _read_text(
+        "You read South African vehicle licence discs. Return STRICT JSON only, no prose. The only key allowed is "
+        "`registerNumber`.",
+        "This is a South African vehicle licence disc. Return ONLY the eNaTIS vehicle register number: the "
+        "identifier printed near the BOTTOM of the disc under the 'Vrt. register nr. / Vehicle register no.' label, "
+        "3 letters + 3 digits + 1 letter (e.g. FGX388X). It is NOT the registration plate (the 'Lisensienommer / "
+        "Licence no.' near the top): never return the plate. Answer in JSON: "
+        '{"registerNumber": "<value>"}. If not visible, return {"registerNumber": null}. No markdown, no backticks.',
+        img_bytes, max_tokens=50)
+    txt = (reply or "").strip()
+    if txt.startswith("```"):
+        txt = txt.strip("`")
+        if txt.lower().startswith("json"):
+            txt = txt[4:].strip()
+    try:
+        data = _json.loads(txt)
+    except ValueError:
+        logger.warning("register-number top-up: the AI's answer was not JSON (%d characters)", len(txt))
+        return None
+    return _register_no(data.get("registerNumber") if isinstance(data, dict) else None, plate)
 
 
 class AttachLicenseDiskPayload(BaseModel):
@@ -310,7 +506,7 @@ class AttachLicenseDiskPayload(BaseModel):
     originally submitted with VIN=TBC. We extract VIN + engine number
     from the raw PDF-417 blob, upload the raw blob and (optional)
     physical photograph (core.storage), and stamp them on the sub —
-    no new invoice, no re-pricing, no touching the offer.
+    no re-pricing, no touching the offer.
     """
     license_disk_data: str
     license_disk_photo: Optional[str] = None

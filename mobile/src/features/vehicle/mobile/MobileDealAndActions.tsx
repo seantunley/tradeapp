@@ -116,11 +116,11 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
                   <Text style={styles.pdfBadgeText}>PDF</Text>
                 </View>
                 <View style={{ marginLeft: spacing.sm, flex: 1 }}>
-                  <Text style={styles.docBtnTitle}>Download Valuation PDF</Text>
+                  <Text style={styles.docBtnTitle}>Download Trust Report</Text>
                   <Text style={styles.docBtnSubtitle}>
                     {sub.status === "priced"
-                      ? "Includes offer, condition, tyre estimate & any purchased reports"
-                      : "Snapshot of your submission — offer will be added once TradeAPP prices the vehicle"}
+                      ? "Includes condition, tyre estimate & any purchased reports"
+                      : "Snapshot of your submission (no valuation yet)"}
                   </Text>
                 </View>
               </View>

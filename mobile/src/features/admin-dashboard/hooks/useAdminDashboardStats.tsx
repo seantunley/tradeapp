@@ -7,10 +7,10 @@ import { useAuth } from "@/src/context/AuthContext";
 import { formatZAR } from "@/src/utils/format";
 import { type Submission } from "@/src/features/admin-dashboard/types";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
-import type { useAdminPricingActions } from "@/src/features/admin-dashboard/hooks/useAdminPricingActions";
+import type { useAdminSubmissionActions } from "@/src/features/admin-dashboard/hooks/useAdminSubmissionActions";
 
 /** Month-to-date figures and dealer deal outcomes. */
-export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboardData> & ReturnType<typeof useAdminPricingActions>) {
+export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboardData> & ReturnType<typeof useAdminSubmissionActions>) {
   const {
     view,
     subs,
@@ -102,10 +102,9 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
     }
   }, []);
   const mtdLoading = mtdRefreshing || (mtdOpening && view === "home");
-  // Deal Outcomes state preserved — JSX relocates to Billing in Batch D.1
-  // (follow-up). Everything from `dealerOutcomes` down to the
-  // `useEffect` auto-loader stays in-file so the Billing view can mount
-  // this block without re-wiring state or fetch handlers.
+  // Deal Outcomes state: everything from `dealerOutcomes` down to the
+  // `useEffect` auto-loader stays in-file so a view can mount this
+  // block without re-wiring state or fetch handlers.
   const [dealerOutcomes, setDealerOutcomes] = useState<DealerOutcome[] | null>(null);
   const [dealerOutcomesOpen, setDealerOutcomesOpen] = useState(false);
   const [dealerOutcomesRefreshing, setDealerOutcomesLoading] = useState(false);

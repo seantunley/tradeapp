@@ -3,12 +3,11 @@ import { toast } from "@/src/components/feedback/toast";
 import CoverPlacementBar from "@/src/components/vehicle/CoverPlacementBar";
 import AssignSuppliersModal from "@/src/components/vehicle/modals/AssignSuppliersModal";
 import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
-import { PriceModal, DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
+import { DeclineModal } from "@/src/components/vehicle/modals/PriceDeclineModals";
 import { apiFetch } from "@/src/api";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
 import LiveListingsModal from "@/src/components/vehicle/modals/LiveListingsModal";
-import { formatZAR } from "@/src/utils/format";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
@@ -29,10 +28,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     orderingReportType,
     setViewingReport,
     setConfirmReport,
-    setPriceInput,
-    setNotesInput,
-    setChangeCommentInput,
-    setPriceModal,
     setDeclineModal,
     declining,
     setAssignSuppliersOpen,
@@ -50,12 +45,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
     kbHeight,
     carouselIdx,
     conditionInfoOpen,
-    priceModal,
-    priceInput,
-    notesInput,
-    changeCommentInput,
-    submittingPrice,
-    handleOfferPrice,
     declineModal,
     declineNote,
     setDeclineNote,
@@ -86,6 +75,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
         year={sub.year_of_production ?? sub.year}
         yearFrom={sub.variant_manufacture_range?.min ?? null}
         yearTo={sub.variant_manufacture_range?.max ?? null}
+        submissionId={sub.id}
       />
 
       {/* Floating footer removed — pricing is now inline at the bottom
@@ -106,8 +96,8 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
           decliningCover={decliningCover}
           onDecline={async () => {
             const proceed = await confirmAsync(
-              "Decline this cover?",
-              "You won't see this submission on your Available list again. You can restore it later from the Declined silo.",
+              "Decline this car?",
+              "You won't see this car in Available again. You can restore it later from the Declined tab.",
               "Decline",
             );
             if (!proceed) return;
@@ -118,7 +108,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               });
               router.replace("/(app)/cover?tab=available" as never);
             } catch (e: any) {
-              toast.error("Couldn't decline the cover", e);
+              toast.error("Couldn't decline the car", e);
             } finally {
               setDecliningCover(false);
             }
@@ -129,13 +119,12 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               toast.warning("Enter a valid amount", "Please enter your cover price in Rand.");
               return;
             }
-            const cost = coverMeta.cover_cost_zar;
             const isUpdate = !!coverMeta.my_cover;
             const proceed = await confirmAsync(
               isUpdate ? "Confirm cover update" : "Confirm binding cover",
               isUpdate
-                ? `Update your binding cover to R${n.toLocaleString()}. This update is free — the R${cost} cover fee was charged on the initial placement. Cover remains binding subject to physical inspection.`
-                : `Cover of R${n.toLocaleString()}. You'll be billed R${cost} to your next invoice. Cover is binding subject to physical inspection and confirmation that all submission details are accurate.`,
+                ? `Update your binding cover to R${n.toLocaleString()}. Cover remains binding subject to physical inspection.`
+                : `Cover of R${n.toLocaleString()}. Cover is binding subject to physical inspection and confirmation that all submission details are accurate.`,
               "Confirm",
             );
             if (!proceed) return;
@@ -148,7 +137,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               setCoverPriceInput("");
               if (isUpdate) {
                 await loadCoverMeta();
-                toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`);
+                toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}.`);
               } else {
                 router.replace({
                   pathname: "/(app)/cover",
@@ -179,25 +168,6 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
       <ConditionRatingInfoModal
         visible={conditionInfoOpen}
         onClose={() => setConditionInfoOpen(false)}
-      />
-
-      {/* Admin price / update-price modal */}
-      <PriceModal
-        visible={priceModal}
-        sub={sub}
-        priceInput={priceInput}
-        notesInput={notesInput}
-        changeCommentInput={changeCommentInput}
-        submitting={submittingPrice}
-        onPriceInputChange={setPriceInput}
-        onNotesInputChange={setNotesInput}
-        onChangeCommentInputChange={setChangeCommentInput}
-        onClose={() => setPriceModal(false)}
-        onSubmit={handleOfferPrice}
-        formatZAR={formatZAR}
-        formatMoneyString={formatMoneyString}
-        colors={colors}
-        styles={styles}
       />
 
       {/* Admin decline modal */}

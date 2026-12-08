@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { storage } from "@/src/utils/storage";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY } from "@/app/(app)/scan";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScan } from "@/src/features/scan/discScan";
 import * as ImagePicker from "expo-image-picker";
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk, LicenseDiskInfo } from "@/src/utils/licenseDisk";
@@ -10,6 +10,7 @@ import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFo
 
 /** The make/model picker wheels and licence-disc scanning and decoding. */
 export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
+  const owner = useAuth().user?.id;
   const {
     make,
     setMake,
@@ -35,6 +36,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setOptions,
     setVariantYearRange,
     params,
+    bumpForm,
   } = prev;
   // Fetch options with current filters applied. Called before opening each wheel.
   const fetchOptions = useCallback(async (partial: Partial<Record<string, any>>) => {
@@ -126,6 +128,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   // before the dealer opens Make / Fuel / Year themselves.
   const [pendingScannedMake, setPendingScannedMake] = useState<string | null>(null);
   const applyLicenseDiskParsed = useCallback((parsed: LicenseDiskInfo | null) => {
+    bumpForm();
     setLicenseDiskInfo(parsed);
     if (!parsed) return;
     // Resolve the vehicle's NUMBER PLATE off the parsed disc.
@@ -135,9 +138,9 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     //   • "Licence no. / Lisensienr." (e.g. JS38YRGP)
     //     — this IS the alphanumeric NUMBER PLATE and the value
     //     TransUnion queries on. The parser (`_parse_license_disk_string`
-    //     in the backend) exposes it as `licenseNumber`, with
-    //     `licenceNo` as a legacy alias. This populates the Submit
-    //     form's "Registration (Licence Disc)" input.
+    //     in the backend, and the app's offline decoder) exposes it as
+    //     `licenseNumber`. This populates the Submit form's
+    //     "Registration (Licence Disc)" input.
     //   • "Veh. register no. / Vrt.registernr." (e.g. CFV481X)
     //     — eNaTIS administrative Register / Control Number. The
     //     parser exposes it as `registerNumber` / `registration`. We
@@ -147,10 +150,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     //
     // Only auto-populate the manual input if the dealer hasn't
     // already typed something.
-    const scannedPlate =
-      parsed.licenseNumber ||
-      (parsed as any).licenceNo ||
-      null;
+    const scannedPlate = parsed.licenseNumber || null;
     if (scannedPlate) {
       setManualLicenseNumber((prev) => prev || String(scannedPlate).toUpperCase());
     }
@@ -174,7 +174,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
         fetchOptions({}).catch(() => {});
       }
     }
-  }, [options.makes, fetchOptions]);
+  }, [options.makes, fetchOptions, bumpForm]);
   // Reconcile a stashed scanned make against the catalogue once it
   // loads. Runs on every `options.makes` update. If a case-insensitive
   // match is found and the user hasn't already overridden Make with
@@ -275,32 +275,17 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        const buf = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
-        const parsedStr = await storage.getItem<string>(SCAN_PARSED_KEY, "");
-        // Either a raw PDF-417 string, OR an OCR-only parsed payload
-        // (backend Gemini fallback) should trigger auto-fill.
-        if (buf || parsedStr) {
+        // The scan left by /scan for this user, taken (and removed) once (#240). Either a raw PDF-417 string, OR an
+        // OCR-only parsed payload (backend fallback) triggers auto-fill. The disc is no longer logged.
+        const scan = await takeScan(owner, "submit");
+        const buf = scan?.raw ?? "";
+        if (scan && (buf || scan.parsed)) {
           if (buf) setLicenseDisk(buf);
-          let parsed: LicenseDiskInfo | null = null;
-          try {
-            parsed = parsedStr
-              ? JSON.parse(parsedStr)
-              : (buf ? decodeLicenseDisk(buf) : null);
-          } catch {
-            parsed = buf ? decodeLicenseDisk(buf) : null;
+          let parsed: LicenseDiskInfo | null = scan.parsed;
+          if (!parsed && buf) {
+            try { parsed = decodeLicenseDisk(buf); } catch { parsed = null; }
           }
           setLicenseDiskInfo(parsed);
-          // --- DIAG (temporary): what shape does licenseDiskInfo have at the
-          //     moment the UI will try to render it? Remove once the native
-          //     "License Number" bug is pinned.
-          try {
-            console.log("[DIAG licenseDiskInfo keys]", Object.keys(parsed ?? {}));
-            console.log("[DIAG licenseDiskInfo.licenseNumber]", parsed?.licenseNumber);
-            console.log("[DIAG licenseDiskInfo.licenceNo]", (parsed as any)?.licenceNo);
-            console.log("[DIAG licenseDiskInfo full]", JSON.stringify(parsed));
-          } catch (diagErr) {
-            console.log("[DIAG licenseDiskInfo] stringify-failed", diagErr);
-          }
           // Field mapping lives in `applyLicenseDiskParsed` so the web
           // desktop in-page scan path produces the same Submit state as
           // this native route. `applyLicenseDiskParsed` calls
@@ -309,14 +294,10 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
           applyLicenseDiskParsed(parsed);
           // Also pull the licence-disc photograph if the scan flow
           // captured one (camera still-frame or gallery upload).
-          const photo = await storage.getItem<string>(SCAN_PHOTO_KEY, "");
-          if (photo) setLicenseDiskPhoto(photo);
-          await storage.removeItem(SCAN_BUFFER_KEY);
-          await storage.removeItem(SCAN_PARSED_KEY);
-          await storage.removeItem(SCAN_PHOTO_KEY);
+          if (scan.photo) setLicenseDiskPhoto(scan.photo);
         }
       })();
-    }, [])
+    }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps -- on focus, as before; the setters are stable
   );
 
   return {

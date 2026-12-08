@@ -251,7 +251,7 @@ export function serviceGroups(data: Snapshot | null): { monitored: ServiceRow[];
         ? "Health check answered in " + formatMs(s.latency_ms)
         : "Health check did not answer"
       : s.id === "api"
-        ? "Measured from live requests"
+        ? "Measured from live requests" + (s.note ? " (" + s.note + ")" : "")
         : s.id === "database"
           ? (s.source ?? "Last database probe")
           : (s.source ?? "");

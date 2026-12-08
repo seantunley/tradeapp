@@ -4,8 +4,10 @@ directly.
 
     with_model("openai", ...)  the app's text AI (market analysis, tyre estimate, insights, ad copy). Routed to
                                the provider and model an admin chose in the cockpit (services/ai_settings.py):
-                                 openai_api  OPENAI_API_KEY, pay per token (the default, and production's)
-                                 chatgpt     a ChatGPT subscription, for testing (services/chatgpt_client.py)
+                                 openai_api     OPENAI_API_KEY, pay per token (the default)
+                                 anthropic_api  Claude, with the key loaded in the cockpit, pay per token
+                                                (services/anthropic_client.py)
+                                 chatgpt        a ChatGPT subscription, for testing (services/chatgpt_client.py)
                                Every call names its purpose (ai_settings.PURPOSES) and who it is for
                                (`for_purpose`), passes services/ai_guard (quotas, in-flight cap, breaker), and
                                records what really answered: `provider_used`, `model_used`.
@@ -13,7 +15,8 @@ directly.
 
 Inputs are capped (MAX_INPUT_CHARS, MAX_HISTORY turns); the subscription provider takes text only. The `api_key`
 argument callers pass is ignored; keys come from the environment. When the text AI can't run, the error says why,
-starting "AI unavailable: ", in our own words: `public_error` is what a caller may show or store.
+starting "AI unavailable: ", in our own words, for the log and the cockpit; `public_error` is the plain line a caller
+may show a dealer (no AI wording, #378).
 """
 from __future__ import annotations
 
@@ -68,11 +71,19 @@ class UserMessage:
     file_contents: list = field(default_factory=list)
 
 
+PUBLIC_ERROR = "it can't be made right now. Try again later."
+
+
 def public_error(e: Exception) -> str:
-    """What a caller may show a user or store: our own "AI unavailable: ..." wording, never a provider's text."""
+    """What a caller may show a user: one plain line, never the provider's text nor ours (which names the AI and its
+    provider). Dealers never see AI wording (owner's rule, 5 December 2026, #378); the reason stays in the log and
+    the admin cockpit's AI status."""
+    from core.config import logger
     from services.ai_settings import AiUnavailable
 
-    return str(e) if isinstance(e, AiUnavailable) else "AI unavailable: the AI provider failed. Try again later."
+    if isinstance(e, AiUnavailable):  # our own wording, never a provider's text: safe to log
+        logger.warning("AI request not answered: %s", e)
+    return PUBLIC_ERROR
 
 
 class LlmChat:
@@ -126,14 +137,15 @@ class LlmChat:
         if size > MAX_INPUT_CHARS or image_bytes > MAX_IMAGE_B64:
             raise AiUnavailable("the request is too large for the AI.")
         chosen = await ai_settings.load()
-        provider = "openai_api"
+        provider = "anthropic_api" if chosen["provider"] == "anthropic_api" else "openai_api"
         conn = chosen.get("chatgpt") or {}
         owner = conn.get("connected_by")
         expect = None
-        if chosen["provider"] == "chatgpt" and self.user_id and owner and self.user_id == owner:
-            # A subscription serves only the person who holds it (OpenAI's Sign in with ChatGPT terms): the admin
-            # who connected it, for their own requests. Everyone else stays on the API key, by design and as the
-            # cockpit says. Switched off on this server: refused plainly, never sent to another provider.
+        if chosen["provider"] == "chatgpt" and owner and (self.user_id == owner or ai_settings.subscription_enabled()):
+            # Where the subscription is allowed (development and local servers, never the commercial service,
+            # subscription_enabled), it serves every user's requests, so the owner can test every screen (owner's
+            # decision, 5 December 2026). Where it isn't, the admin who connected it is refused plainly, never sent
+            # to another provider, and everyone else stays on the API key.
             if not ai_settings.subscription_enabled():
                 raise AiUnavailable("ChatGPT subscription mode is switched off on this server. Choose the OpenAI API "
                                     "key (cockpit > AI).")
@@ -149,6 +161,8 @@ class LlmChat:
         async with ai_guard.admitted(provider, self.user_id, self.dealership_id):
             if provider == "chatgpt":
                 reply, answered = await self._chatgpt(message, model, expect)
+            elif provider == "anthropic_api":
+                reply, answered = await self._claude(message, model, chosen)
             else:
                 reply, answered = await self._openai(message, model)
         self.provider_used, self.model_used = provider, answered
@@ -167,6 +181,17 @@ class LlmChat:
         # The backend's own output cap is unverified, so the answer is capped as it streams: ~4 characters a token.
         return await chatgpt_client.respond(minimise(self.system_message), items, model, expect=expect,
                                             max_chars=4 * (self.max_tokens or DEFAULT_MAX_TOKENS))
+
+    async def _claude(self, message: UserMessage, model: str, chosen: dict) -> tuple[str, str]:
+        from services import anthropic_client
+        from services.ai_settings import AiUnavailable
+
+        key = anthropic_client.stored_key(chosen)
+        if not key:
+            raise AiUnavailable("no Anthropic API key is loaded. Load one in the admin cockpit (AI).")
+        turns = [(m.text, m.file_contents, r) for m, r in self._history] + [(message.text, message.file_contents, "")]
+        return await anthropic_client.respond(key, model, minimise(self.system_message), turns,
+                                              self.max_tokens or DEFAULT_MAX_TOKENS)
 
     async def _openai(self, message: UserMessage, model: str) -> tuple[str, str]:
         from services import ai_guard

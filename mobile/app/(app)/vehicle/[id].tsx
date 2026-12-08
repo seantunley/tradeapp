@@ -13,6 +13,8 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { useVehicleDetail, deriveVehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { VehicleDetailDesktop } from "@/src/features/vehicle/VehicleDetailDesktop";
 import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
@@ -88,7 +90,7 @@ export default function VehicleDetail() {
                       const a = globalThis.document?.createElement?.("a");
                       if (a) {
                         a.href = dl;
-                        a.download = `valuation_${id}_expired.pdf`;
+                        a.download = `TradeAPP_Trust_Report_${id}_expired.pdf`;
                         a.click();
                         setTimeout(() => URL.revokeObjectURL(dl), 60_000);
                       }
@@ -104,7 +106,7 @@ export default function VehicleDetail() {
                         reader.onerror = () => reject(reader.error);
                         reader.readAsDataURL(blob);
                       });
-                      const path = `${FileSystem.cacheDirectory}valuation_${id}_expired.pdf`;
+                      const path = `${FileSystem.cacheDirectory}TradeAPP_Trust_Report_${id}_expired.pdf`;
                       await FileSystem.writeAsStringAsync(path, b64, { encoding: FileSystem.EncodingType.Base64 });
                       // iOS `WebBrowser.openBrowserAsync` refuses
                       // file:// URLs ("The provided URL is not valid").
@@ -114,7 +116,7 @@ export default function VehicleDetail() {
                       if (canShare) {
                         await Sharing.shareAsync(path, {
                           mimeType: "application/pdf",
-                          dialogTitle: "Archived Valuation PDF",
+                          dialogTitle: "Archived Trust Report",
                           UTI: "com.adobe.pdf",
                         });
                       } else {
@@ -209,6 +211,8 @@ export default function VehicleDetail() {
   }
 
   const view = deriveVehicleDetailView({ ...vm, sub });
+  // Dealer portal redesign (#211): the owning dealership's view. Admins and cover agents keep today's screen.
+  if (REDESIGN && vm.isOwningDealer && !vm.isAdmin && !vm.isCoverMode) return <VehicleRedesign view={view} />;
   if (Platform.OS === "web" && _winWidth >= 1024) return <VehicleDetailDesktop view={view} />;
   return <VehicleDetailMobile view={view} />;
 }

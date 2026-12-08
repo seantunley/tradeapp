@@ -7,16 +7,15 @@ import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 type Listener = (state: string) => void;
 
 function mockAppState(initial: string) {
-  const listeners: Listener[] = [];
-  const remove = jest.fn();
+  const listeners = new Set<Listener>();
   Object.defineProperty(AppState, "currentState", { configurable: true, get: () => state });
   let state = initial;
   jest.spyOn(AppState, "addEventListener").mockImplementation(((_event: string, fn: Listener) => {
-    listeners.push(fn);
-    return { remove };
+    listeners.add(fn);
+    return { remove: () => listeners.delete(fn) }; // really unsubscribes, like AppState does
   }) as any);
   return {
-    remove,
+    listeners,
     set(next: string) {
       state = next;
       listeners.forEach((fn) => fn(next));
@@ -55,5 +54,8 @@ test("onAppVisible fires once each time the app returns to the front, and stops 
   expect(onVisible).toHaveBeenCalledTimes(2);
 
   stop();
-  expect(app.remove).toHaveBeenCalledTimes(1);
+  expect(app.listeners.size).toBe(0);
+  app.set("background");
+  app.set("active"); // after unsubscribing, coming back to the front no longer calls it
+  expect(onVisible).toHaveBeenCalledTimes(2);
 });

@@ -7,7 +7,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import docstore
+from core import notify_outbox
+from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
+from core.cover_view import without_vendor_report
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
@@ -58,6 +62,26 @@ async def update_submission_deal(
     if not await owns(current, sub):
         raise HTTPException(403, "Only dealers on the vehicle's dealership can update deal tracking.")
 
+    # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
+    # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
+    await docstore.prepare(db, ["submissions", "cover_offers", notify_outbox.COLL])
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(sub_id))
+        result = await _save_deal(sub_id, payload, current)
+    notify_outbox.kick()
+    return result
+
+
+def cover_state_lock(sub_id: str) -> str:
+    """The lock every change to a car's outcome or covers takes (docstore.lock, inside a transaction)."""
+    return f"cover-state:{sub_id}"
+
+
+async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
+    """The deal update itself: read under the lock, check, write."""
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
     prev = sub.get("deal") or {}
     now_iso = datetime.now(timezone.utc).isoformat()
     deal = dict(prev)
@@ -111,16 +135,19 @@ async def update_submission_deal(
             deal["expired_at"] = None
         if done_val is True and not prev.get("purchased_at"):
             deal["purchased_at"] = now_iso
-        if done_val is False:
-            deal["purchase_price_zar"] = None
+        if done_val is not True:  # no deal, or the outcome reopened: the sale and its buyer go; the buy-in stays
             deal["sold"] = None
             deal["recon_cost_zar"] = None
             deal["sale_price_zar"] = None
 
     if "purchase_price_zar" in payload:
-        deal["purchase_price_zar"] = _sanitise_deal_int(
-            payload.get("purchase_price_zar"), "purchase_price_zar"
-        )
+        buy_in = _sanitise_deal_int(payload.get("purchase_price_zar"), "purchase_price_zar")
+        # A done deal locks the buy-in it was recorded with, so the profit on the sale can't be changed after the
+        # fact (#463). One not yet entered can still be added; changing the outcome ("Change outcome") unlocks it.
+        if (prev.get("done") is True and deal.get("done") is True and prev.get("purchase_price_zar") is not None
+                and buy_in != prev.get("purchase_price_zar")):
+            raise HTTPException(409, "The deal is done, so the buy-in is locked. Change the outcome to edit it.")
+        deal["purchase_price_zar"] = buy_in
 
     if "sold" in payload:
         sold_val = payload.get("sold")
@@ -144,16 +171,15 @@ async def update_submission_deal(
             payload.get("sale_price_zar"), "sale_price_zar"
         )
 
-    # The stages must hold together whatever order fields arrive in (DEAL-3): purchase details only with a
-    # done deal, sale details only with a sale, and a sale only after a purchase.
+    # The stages must hold together whatever order fields arrive in (DEAL-3): sale details only with a done
+    # deal and a sale. The purchase price is the dealer's buy-in (what they paid), kept whatever the outcome.
     if deal.get("done") is not True:
-        if any(deal.get(k) is not None for k in ("sold", "recon_cost_zar", "sale_price_zar")) or (
-            deal.get("purchase_price_zar") is not None and "purchase_price_zar" in payload
-        ):
-            raise HTTPException(400, "Mark the purchase as done before recording purchase or sale details.")
-        deal["purchase_price_zar"] = None
+        if any(deal.get(k) is not None for k in ("sold", "recon_cost_zar", "sale_price_zar")):
+            raise HTTPException(400, "Mark the purchase as done before recording sale details.")
     if deal.get("sold") is not True and any(k in payload and payload.get(k) is not None for k in ("recon_cost_zar", "sale_price_zar")):
         raise HTTPException(400, "Mark the vehicle as sold before recording recon cost or sale price.")
+
+    await _apply_outcome_fields(sub, deal, payload, prev)
 
     deal["updated_at"] = now_iso
     deal["updated_by_user_id"] = current.get("id")
@@ -170,8 +196,107 @@ async def update_submission_deal(
     )
     if res.matched_count == 0:
         raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")
+    await _settle_covers(sub, prev, deal)
     profit = _compute_deal_profit(deal)
     return {"ok": True, "deal": deal, "profit": profit}
+
+
+# ─── Recording an outcome (dealer portal redesign, #211; README §5) ──
+# Deal done: who bought it (one of the car's covers, a dealer outside TradeAPP, or kept for stock) and the agreed
+# price (the sale price). No deal: one of the reasons. Owner's decision, 3 December 2026: these map onto the deal
+# fields above, so the admin deal-outcome stats keep working.
+NO_DEAL_REASONS = ("Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other")
+BUYER_KINDS = ("cover", "outside", "stock")
+
+
+async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict) -> None:
+    sub_id = sub["id"]
+    if "buyer" in payload:
+        buyer = payload.get("buyer")
+        if buyer is None:
+            deal["buyer"] = None
+        else:
+            kind = buyer.get("kind") if isinstance(buyer, dict) else None
+            if kind not in BUYER_KINDS:
+                raise HTTPException(400, "buyer.kind must be cover, outside or stock")
+            cover_id = buyer.get("cover_id") if kind == "cover" else None
+            cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0}) \
+                if kind == "cover" and isinstance(cover_id, str) else None
+            if kind == "cover" and not cover:
+                raise HTTPException(400, "That cover isn't on this vehicle.")
+            kept = prev.get("done") is True and (prev.get("buyer") or {}).get("cover_id") == cover_id
+            if cover and not kept:
+                # Not on a car withdrawn for an edit, or being re-submitted: its covers are no longer on offer (#231).
+                if sub.get("retracted") or sub.get("resubmit_in_progress"):
+                    raise HTTPException(409, "This car was withdrawn for an edit, so its covers can't be accepted.")
+                # A cover is chosen as the dealer saw it: still open, at the same price (#231). Covers have no timer:
+                # one given while the car was in the live feed can be chosen after it left (#454).
+                if (cover.get("status") or "active") != "active":
+                    raise HTTPException(409, "That cover has closed. Refresh and choose again.")
+                expected = buyer.get("expected_price_zar")
+                version = cover.get("updated_at") or cover.get("created_at")
+                if (not isinstance(expected, int) or isinstance(expected, bool) or expected != cover.get("price_zar")
+                        or buyer.get("expected_version") != version):  # the version catches a same-price change of terms
+                    raise HTTPException(409, "That cover changed since you opened it. Refresh and try again.")
+            deal["buyer"] = {"kind": kind, "cover_id": cover_id}
+    if "no_deal_reason" in payload:
+        reason = payload.get("no_deal_reason")
+        if reason is not None and reason not in NO_DEAL_REASONS:
+            raise HTTPException(400, "Choose one of the no-deal reasons.")
+        deal["no_deal_reason"] = reason
+    # A buyer belongs to a done deal, a reason to no deal.
+    if deal.get("done") is not True:
+        deal["buyer"] = None
+    if deal.get("done") is not False:
+        deal["no_deal_reason"] = None
+
+
+# A cover the owner can still act on: active, or a legacy one stored without a status (read as active everywhere).
+OPEN_COVER = ["active", None]
+
+
+async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
+    """Covers follow the outcome. Covers have no timer (#454), so `active` must mean the owner can still act on it:
+    - sold to a cover dealer: that cover is accepted and every other open one closed; the winner gets a push
+      (owner's decision: the others see their cover closed, with no push);
+    - any other outcome recorded (no deal, sold elsewhere, kept for stock): every open or accepted cover closes;
+    - the outcome cleared ("Change outcome"): the covers an outcome closed (or accepted) are open again, but only
+      when the deal is then open (deal_open: not archived, retracted or re-submitting); otherwise they stay closed,
+      so `active` never means a cover nobody can act on.
+    An outcome's closure is marked closed_reason "outcome". Covers closed before that mark existed (#455) were only
+    ever closed by an outcome, so they count as such. Declined covers stay declined, and covers the old 14-day sweep
+    expired stay expired (owner, 7 December 2026: past expiries are not restored). Runs inside
+    update_submission_deal's transaction and lock (#231)."""
+    from core.deals import deal_open
+    sub_id = sub["id"]
+    if deal.get("done") is None:
+        if prev.get("done") is not None and deal_open({**sub, "deal": deal}):
+            await db.cover_offers.update_many(
+                {"submission_id": sub_id, "$or": [{"status": "accepted"},
+                                                  {"status": "closed", "closed_reason": {"$in": ["outcome", None]}}]},
+                {"$set": {"status": "active"}, "$unset": {"closed_reason": ""}})
+        return
+    was = (prev.get("buyer") or {}).get("cover_id") if prev.get("done") is True else None
+    now = (deal.get("buyer") or {}).get("cover_id") if deal.get("done") is True else None
+    await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": [*OPEN_COVER, "accepted"]},
+                                       **({"id": {"$ne": now}} if now else {})},
+                                      {"$set": {"status": "closed", "closed_reason": "outcome"}})
+    if not now or was == now:
+        return
+    won = await db.cover_offers.update_one({"id": now, "submission_id": sub_id, "status": {"$in": OPEN_COVER}},
+                                           {"$set": {"status": "accepted"}})
+    if not won.modified_count:  # checked above under the same lock; anything else rolls the whole change back
+        raise HTTPException(409, "That cover has closed. Refresh and choose again.")
+    winner = await db.cover_offers.find_one({"id": now}, {"_id": 0, "agent_user_id": 1, "price_zar": 1})
+    if not winner or not winner.get("agent_user_id"):
+        return
+    title = " ".join(str(sub[k]) for k in ("year", "make_name", "model_name") if sub.get(k))
+    await notify_outbox.enqueue(f"cover-accepted:{now}:{deal.get('updated_at')}", "push", [winner["agent_user_id"]], {
+        "title": "Your cover was accepted",
+        "message": f"{title or sub.get('reference') or 'A vehicle you covered'} is yours at "
+                   f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
+        "action_url": f"/cover/{sub_id}",  # the car itself: it opens for the agent who covered it
+    })
 
 
 # ─── PATCH /submissions/{sub_id}/identity — manual VIN/engine/plate ──
@@ -199,7 +324,6 @@ class PatchIdentityPayload(BaseModel):
 
 
 # ISO 3779 / NIVB — alphanumeric minus I, O, Q, exactly 17 characters.
-_VIN_PATTERN = __import__("re").compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 
 
 @router.patch("/submissions/{sub_id}/identity")
@@ -233,21 +357,18 @@ async def patch_submission_identity(
         s = str(v).strip().upper()
         return s or None
 
-    existing_vin = _norm(sub.get("vin"))
     existing_eng = _norm(sub.get("engine_number"))
     existing_plate = _norm(sub.get("license_number"))
 
-    new_vin = _norm(payload.vin)
-    if new_vin is not None:
-        if existing_vin and existing_vin != "TBC":
+    # The VIN is checked as typed, never upper-cased first ("ß" would become "SS" and pass) (#456).
+    if payload.vin is not None and str(payload.vin).strip():
+        if not vin_unknown(sub.get("vin")):
             raise HTTPException(
                 400, "VIN is already set on this submission.",
             )
-        if not _VIN_PATTERN.match(new_vin):
-            raise HTTPException(
-                400,
-                "VIN must be exactly 17 characters, letters (excluding I, O, Q) and digits.",
-            )
+        new_vin = typed_vin(payload.vin)
+        if not VIN_RE.match(new_vin):  # the one VIN rule (#456)
+            raise HTTPException(400, VIN_RULE)
         update["vin"] = new_vin
         history_fields.append("vin")
 
@@ -308,8 +429,12 @@ async def patch_submission_identity(
     for f in ("vin", "engine_number", "license_number"):
         if f in update:
             guard[f] = {"$in": [None, "", "TBC", "tbc"]}
+    if "vin" in update:  # or still the unknown VIN read above, e.g. a spaced "t b c" (#456)
+        guard["vin"]["$in"].append(sub.get("vin"))
     res = await db.submissions.update_one(guard, {"$set": update, "$push": {"license_disk_history": history_entry}})
     if res.matched_count == 0:
         raise HTTPException(409, "These details were just set by someone else. Refresh to see them.")
     refreshed = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    if refreshed and current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
+        refreshed = without_vendor_report(refreshed)
     return {"submission": refreshed}

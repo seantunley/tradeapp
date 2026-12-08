@@ -1,6 +1,7 @@
 """Data governance: every change is audited in the same transaction, failures reach the system log, and
 deleted records go to the trash and come back intact."""
 import asyncio
+import docstore
 import logging
 import os
 import uuid
@@ -17,7 +18,6 @@ def run(monkeypatch, scenario):
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
     import server
-    import docstore
     import governance
     from routes import governance as gov_routes
     from docstore import AsyncIOMotorClient
@@ -39,6 +39,7 @@ def run(monkeypatch, scenario):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     return asyncio.run(go())
 
@@ -70,7 +71,6 @@ def test_changes_are_audited_with_actor_and_redaction(monkeypatch):
 
 def test_a_change_is_not_committed_without_its_audit_entry(monkeypatch):
     async def scenario(db, governance):
-        import docstore
         from bson import ObjectId
         same = ObjectId()
         monkeypatch.setattr(docstore, "AUDIT_HOOK", lambda *a: [{"_id": same}, {"_id": same}])  # second insert fails
@@ -101,7 +101,7 @@ def test_failures_reach_the_system_log_redacted(monkeypatch):
 def test_trash_moves_related_records_and_restores_them_exactly(monkeypatch):
     async def scenario(db, governance):
         import trash
-        await db.submissions.insert_one({"id": "s1", "reference": "TA-1", "dealership_id": "D1", "billing_charge_cents": 5000})
+        await db.submissions.insert_one({"id": "s1", "reference": "TA-1", "dealership_id": "D1"})
         await db.report_orders.insert_many([{"id": "r1", "submission_id": "s1"}, {"id": "r2", "submission_id": "other"}])
         before = await db.submissions.find_one({"id": "s1"})
         entry = await trash.move_to_trash(db, "submissions", {"id": "s1"}, label="Submission TA-1", reason="test",

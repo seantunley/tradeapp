@@ -28,6 +28,7 @@ import asyncio
 import contextvars
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -84,10 +85,25 @@ class PoolTimeout(Exception):
     """No database connection came free within ACQUIRE_TIMEOUT: the API answers 503, never hangs (#105)."""
 
 
+_ALL_POOLS: "weakref.WeakSet[_Pool]" = weakref.WeakSet()
+
+
+async def close_loop_pools() -> None:
+    """Close every client's pool for the running loop. A server has one loop for its life; tests and scripts that run
+    several loops call this before each loop ends, or the pools the app's shared clients opened in it keep their
+    connections until the database refuses new ones ("too many clients")."""
+    loop = asyncio.get_running_loop()
+    for owner in list(_ALL_POOLS):
+        pool = owner._pools.pop(loop, None)
+        if pool is not None and not pool.is_closing():
+            await pool.close()
+
+
 class _Pool:
     """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
 
     def __init__(self, url: str):
+        _ALL_POOLS.add(self)
         self.url = url
         # Keyed by the loop object itself (weakly): id(loop) can be reused by a later loop after the
         # first is garbage-collected, which would hand out a pool bound to a dead loop.
@@ -142,6 +158,20 @@ def _to_raise(e: Exception) -> Exception:
 
 # The connection of the transaction this task is inside, if any (see transaction()).
 _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+_AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
+
+
+def after_commit(fn) -> None:
+    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback. `fn` is
+    synchronous and quick (a wake-up, not more database work); an exception from it is logged, never raised."""
+    pending = _AFTER_COMMIT.get()
+    if pending is not None:
+        pending.append(fn)
+        return
+    try:
+        fn()
+    except Exception:
+        logging.getLogger(__name__).exception("after_commit callback failed")
 
 
 @contextlib.asynccontextmanager
@@ -201,18 +231,34 @@ async def transaction(db: "Database"):
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
-        async with outer.transaction():
-            yield
+        # A savepoint keeps its own after_commit callbacks and hands them to its parent only once it is released:
+        # rolled back (even if the caller catches the error and commits the rest), they never run.
+        parent, mine = _AFTER_COMMIT.get(), []
+        hooks = _AFTER_COMMIT.set(mine)
+        try:
+            async with outer.transaction():
+                yield
+        finally:
+            _AFTER_COMMIT.reset(hooks)
+        if parent is not None:
+            parent.extend(mine)
+        else:  # a connection set by hand (scripts/import_mongo_export.py), not by transaction(): nothing to wait for
+            for fn in mine:
+                after_commit(fn)
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
+    committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
         async with conn.transaction():
-            token = _TX_CONN.set(conn)
+            token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
             try:
                 yield
             finally:
                 _TX_CONN.reset(token)
+                _AFTER_COMMIT.reset(hooks)
+    for fn in committed:
+        after_commit(fn)
 
 
 async def prepare(db: "Database", names) -> None:
@@ -245,6 +291,51 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
     return out
 
 
+# ----------------------------------------------------------------------------- projection push-down
+
+# Rows read whole even under a projection: a NUL (jsonb dropped it) or a number in exponent form (jsonb would print
+# 1e+20 as an integer). Both are rare; for every other row `doc` holds exactly the values `raw` does. A JSON number
+# always follows ':', ',' or '[' (json_util writes a space after the first two), and base64 never holds any of them,
+# so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
+# another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
+_RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
+
+
+def _filter_roots(flt) -> set:
+    """The top-level fields a filter reads (rows are re-checked with _match in Python, so these must be kept)."""
+    out: set = set()
+    if isinstance(flt, dict):
+        for k, v in flt.items():
+            if k.startswith("$"):
+                for sub in v if isinstance(v, list) else [v]:
+                    out |= _filter_roots(sub)
+            else:
+                out.add(k.split(".")[0])
+    return out
+
+
+def _read_col(proj, flt, sort, args: list) -> str:
+    """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
+    so excluded top-level fields (photos, stored PDFs) never leave the database. Fields the filter or sort read are
+    always kept, and _project still runs on the result, so callers get the same values (key order follows jsonb)."""
+    if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
+        return "raw"
+    fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
+    keep = _filter_roots(flt) | {p.split(".")[0] for p, _ in sort or ()} | {"_id"}
+    if any(fields.values()):
+        names = sorted({k.split(".")[0] for k, v in fields.items() if v} | keep)
+        args.append(names)
+        trimmed = (f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
+                   f"WHERE e.key = ANY(${len(args)}::text[]))")
+    else:
+        drop = sorted(k for k in fields if "." not in k and k not in keep)  # dotted exclusions stay with _project
+        if not drop:
+            return "raw"
+        args.append(drop)
+        trimmed = f"(doc - ${len(args)}::text[])"
+    return f"CASE WHEN {_RAW_ONLY} THEN raw ELSE {trimmed}::text END AS raw"
+
+
 # ----------------------------------------------------------------------------- cursors
 
 class Cursor:
@@ -272,13 +363,13 @@ class Cursor:
     async def _docs(self) -> list:
         if self._limit and not self._sort:
             # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.
-            docs = (await self._c._first_matches(self._flt, self._skip + self._limit))[self._skip:]
+            docs = (await self._c._first_matches(self._flt, self._skip + self._limit, self._proj))[self._skip:]
             return [_project(d, self._proj) for d in docs]
         if self._limit:
-            docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit)
+            docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit, self._proj)
             if docs is not None:
                 return [_project(d, self._proj) for d in docs[self._skip:]]
-        docs = [d for _, d in await self._c._select(self._flt)]
+        docs = [d for _, d in await self._c._select(self._flt, proj=self._proj, sort=self._sort)]
         if self._sort:
             docs = _sorted(docs, self._sort)
         docs = docs[self._skip:]
@@ -390,10 +481,11 @@ class Collection:
                     )
         return pool
 
-    async def _select(self, flt, conn=None, for_update=False, ordered=True) -> list[tuple[str, dict]]:
+    async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
         w = _Where()
         where = w.filter(flt)
-        sql = f"SELECT _id, raw FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        col = _read_col(proj, flt, sort, w.args)
+        sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -409,13 +501,14 @@ class Collection:
                 out.append((r["_id"], d))
         return out
 
-    async def _first_matches(self, flt, need: int) -> list[dict]:
+    async def _first_matches(self, flt, need: int, proj=None) -> list[dict]:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
         w = _Where()
         where = w.filter(flt)
+        col = _read_col(proj, flt, None, w.args)
         n = len(w.args)
         batch = max(need * 2, 200)
-        sql = (f"SELECT seq, raw FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+        sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
                + f" ORDER BY seq LIMIT {batch}")
         out: list[dict] = []
         last = 0
@@ -432,7 +525,7 @@ class Collection:
                 last = rows[-1]["seq"]
         return out[:need]
 
-    async def _sorted_matches(self, flt, spec, need: int) -> list[dict] | None:
+    async def _sorted_matches(self, flt, spec, need: int, proj=None) -> list[dict] | None:
         """The first `need` matches in `spec` order, sorted by Postgres. Mongo's order is reproduced for sort
         values that are missing, null, numbers or strings (byte order, ties in insertion order, as _sorted);
         if any candidate row has anything else (array, object, bool, date, a path through an array, or a NUL
@@ -465,16 +558,18 @@ class Collection:
         async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
                                                   else c.transaction(isolation="repeatable_read", readonly=True)):
             if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
-                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need)
+                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need, proj, spec)
             if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
                 return None
-            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need)
+            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec)
 
     @staticmethod
-    async def _read_sorted(c, flt, base: str, args: list, order: str, need: int) -> list[dict]:
+    async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None) -> list[dict]:
         """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
         batch = max(need * 2, 200)
-        sql = f"SELECT raw {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
+        args = list(args)
+        col = _read_col(proj, flt, spec, args)
+        sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
         out: list[dict] = []
         offset = 0
         while len(out) < need:

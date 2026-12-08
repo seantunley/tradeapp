@@ -58,7 +58,10 @@ def fake_api(monkeypatch, used, on_call=None):
 
 # ----------------------------------------------------------------------------- P1-1: whose requests it serves
 
-def test_the_subscription_serves_only_the_admin_who_connected_it(monkeypatch, fake):
+def test_the_subscription_serves_every_user_where_it_is_allowed(monkeypatch, fake):
+    """Owner's decision (5 December 2026): on development and local servers the subscription answers every user's
+    requests, so the owner can test every screen. Switched off, the connecting admin is refused plainly and everyone
+    else uses the API key (the commercial service always refuses it: test_ai_provider)."""
     from llm_compat import LlmChat, UserMessage
     used = []
     fake_api(monkeypatch, used)
@@ -79,10 +82,10 @@ def test_the_subscription_serves_only_the_admin_who_connected_it(monkeypatch, fa
         return mine.provider_used, theirs.provider_used, status, off.value, still.provider_used
 
     mine, theirs, status, off, still = run(monkeypatch, scenario)
-    assert mine == "chatgpt" and theirs == "openai_api" and still == "openai_api"
+    assert mine == "chatgpt" and theirs == "chatgpt" and still == "openai_api"
     assert status["serves"] == "admin@example.com"
     assert "switched off" in str(off)  # the owner's own request is refused, never sent to another provider
-    assert len(fake.requests_to("/codex/responses")) == 1  # only the owner's request reached the subscription
+    assert len(fake.requests_to("/codex/responses")) == 2  # the admin's and the dealer's, nothing once switched off
 
 
 # ----------------------------------------------------------------------------- P1-2: who may act
@@ -417,7 +420,8 @@ def test_personal_details_are_masked_and_the_answering_model_is_recorded(monkeyp
     res, stored = run(monkeypatch, scenario)
     assert res.status_code == 200, res.text
     assert stored["provider"] == "chatgpt" and stored["model"] == "gpt-6-sol-2026-11-20"  # what answered, not asked
-    assert stored["prompt_version"] == "vehicle-only-6"
+    from core.cover_view import AI_PROMPT_VERSION
+    assert stored["prompt_version"] == AI_PROMPT_VERSION  # stamped with the version checked now (#537: 7)
     sent = fake.requests_to("/codex/responses")[-1].content.decode()
     for personal in ("Thandi", "8001015009087", "082 123 4567", "thandi@example.com", "AW000001"):
         assert personal not in sent, personal

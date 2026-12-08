@@ -3,8 +3,10 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { endScanSession } from "@/src/features/scan/discScan";
 import { getPasskey } from "@/src/utils/webauthn";
+import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
 export type User = {
   id: string;
@@ -15,7 +17,6 @@ export type User = {
   is_pricing_agent?: boolean; // legacy: manager or cover agent
   is_manager?: boolean;
   is_cover_agent?: boolean;
-  agreement_accepted_at?: string | null;
   dealer_info?: { first_name: string; last_name: string; phone: string; job_title?: string | null };
   company_info?: { company_name: string; company_address: string };
   profile_pic?: string | null;
@@ -23,10 +24,11 @@ export type User = {
   dealership_id?: string | null;
   referral_code?: string | null;
   referred_by?: string | null;
-  dealership?: { id: string; name: string; address?: string; active?: boolean } | null;
+  /** `province` is set by admin; the dealership's cars show it (#211). */
+  dealership?: { id: string; name: string; address?: string; active?: boolean; province?: string | null } | null;
   // Dealer groups: a group manager's dealerships (home first), and the group for the switcher.
   dealership_ids?: string[];
-  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string }[] } | null;
+  dealer_group?: { id: string; name: string | null; dealerships: { id: string; name: string; province?: string | null }[] } | null;
 };
 
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
@@ -44,14 +46,11 @@ type AuthContextType = {
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
-  markAgreementAccepted: (at: string) => void;
   refreshUser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-const PUSH_DEVICE_KEY = "app.push.device_token";
-const PUSH_SECRET_KEY = "app.push.device_secret";
 const PENDING_RELEASE_KEY = "app.push.pending_release";
 
 /** Stop this device getting any account's notifications. Uses the device secret issued at registration, not the
@@ -72,7 +71,6 @@ async function releaseDevice(deviceToken: string, deviceSecret: string): Promise
 
 /** Finish a release that failed at logout (e.g. offline). */
 async function releasePendingPush(): Promise<void> {
-  if (Platform.OS === "web") return;
   const raw = await storage.secureGet<string>(PENDING_RELEASE_KEY, "");
   if (!raw) return;
   try {
@@ -90,7 +88,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const registerForPush = useCallback(async () => {
-    if (Platform.OS === "web") return;
+    // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
+    // allowed notifications moves to the user now signed in (#178).
+    if (Platform.OS === "web") return syncWebPush();
     try {
       const { status } = await Notifications.requestPermissionsAsync();
       if (status !== "granted") return;
@@ -113,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
     await releasePendingPush();
     const token = await storage.secureGet<string>(TOKEN_KEY, "");
-    if (!token) return {};
+    if (!token && !COOKIE_SESSION) return {};  // cookie mode: the page can't see the cookie, so ask the server
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
@@ -122,8 +122,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { user: data.user };
       } catch (e: any) {
         if (e?.status === 401) {
-          await storage.secureRemove(TOKEN_KEY);
-          return { notice: e?.message || null };
+          await endSession();
+          // Cookie mode: a first visit has no session either, so that is not news to report.
+          return { notice: token ? e?.message || null : null };
         }
       }
     }
@@ -138,15 +139,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
     setUnauthorizedHandler((reason) => {
-      storage.secureRemove(TOKEN_KEY);
+      void endSession();
       setNotice(reason || null);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const finishSignIn = useCallback(async (data: { token: string; user: User }) => {
-    await storage.secureSet(TOKEN_KEY, data.token);
+  const finishSignIn = useCallback(async (data: { token: string | null; user: User }) => {
+    await keepSession(data.token);
     setNotice(null);
     setUser(data.user);
     registerForPush();
@@ -176,7 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    await storage.secureSet(TOKEN_KEY, data.token);
+    await keepSession(data.token);
     setUser(data.user);
     registerForPush();
   }, [registerForPush]);
@@ -184,26 +185,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     // Release this device first, so a shared phone stops receiving the previous user's notifications. Uses the
     // token and secret remembered at registration, whatever the permission or the session is now. If it can't
-    // be done now (offline), it is kept and retried at the next launch. Never blocks logout.
-    if (Platform.OS !== "web") {
-      const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
-      const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
-      if (deviceToken && deviceSecret && !(await releaseDevice(deviceToken, deviceSecret))) {
-        await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
-      } else if (deviceToken && !deviceSecret) {
-        // Registered by an older app version (no secret yet): release with the session while it is still valid.
-        await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
-          .catch(() => undefined);
-      }
-      await storage.secureRemove(PUSH_DEVICE_KEY);
-      await storage.secureRemove(PUSH_SECRET_KEY);
+    // be done now (offline), it is kept and retried at the next launch. Never blocks logout. A browser (#178) is
+    // also unsubscribed, so nothing more arrives in it.
+    const deviceToken = await storage.secureGet<string>(PUSH_DEVICE_KEY, "");
+    const deviceSecret = await storage.secureGet<string>(PUSH_SECRET_KEY, "");
+    if (deviceToken && deviceSecret && !(await releaseDevice(deviceToken, deviceSecret))) {
+      await storage.secureSet(PENDING_RELEASE_KEY, JSON.stringify({ deviceToken, deviceSecret }));
+    } else if (deviceToken && !deviceSecret) {
+      // Registered by an older app version (no secret yet): release with the session while it is still valid.
+      await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
+        .catch(() => undefined);
     }
-    await storage.secureRemove(TOKEN_KEY);
+    await storage.secureRemove(PUSH_DEVICE_KEY);
+    await storage.secureRemove(PUSH_SECRET_KEY);
+    if (Platform.OS === "web") await unsubscribeWebPush();
+    await endSession();
+    await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
     setUser(null);
-  }, []);
-
-  const markAgreementAccepted = useCallback((at: string) => {
-    setUser((prev) => (prev ? { ...prev, agreement_accepted_at: at } : prev));
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -218,8 +216,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // One stable object, so screens that read the session re-render only when it changes, not every time this
   // provider's parent renders.
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, markAgreementAccepted, refreshUser],
+    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }),
+    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser],
   );
 
   return (

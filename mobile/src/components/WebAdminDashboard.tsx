@@ -4,7 +4,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
-import AdminBillingCockpit from "@/src/components/AdminBillingCockpit";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
 import DealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";
@@ -25,7 +24,6 @@ import { type Bucket, type CockpitView } from "@/src/features/admin-dashboard/ty
 import { _resolveSubMmCode, PHOTO_ORDER, fmtZar, formatReportName } from "@/src/features/admin-dashboard/helpers";
 import { HeroPill, DetailRow } from "@/src/features/admin-dashboard/DetailCells";
 import { useWebAdminDashboard } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { PriceUpdateModal } from "@/src/features/admin-dashboard/sections/PriceUpdateModal";
 import { SubmissionRightRail } from "@/src/features/admin-dashboard/sections/SubmissionRightRail";
 import { SubmissionActions } from "@/src/features/admin-dashboard/sections/SubmissionActions";
 import { SubmissionCoversAndPricing } from "@/src/features/admin-dashboard/sections/SubmissionCoversAndPricing";
@@ -40,6 +38,7 @@ import { SubmissionsListPane } from "@/src/features/admin-dashboard/sections/Sub
 import { Overview } from "@/src/features/admin-overview/Overview";
 import type { CockpitNav } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 import { useEffect } from "react";
+import { useFeatures } from "@/src/utils/features";
 
 /**
  * The admin cockpit's content area. Navigation lives in the admin shell's sidebar, which owns `view`; the
@@ -47,6 +46,7 @@ import { useEffect } from "react";
  */
 export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: CockpitNav; onIncomingCount?: (count: number) => void }) {
   const screen = useWebAdminDashboard(nav);
+  const { rewards: rewardsOn } = useFeatures();
   const { incomingTotal } = screen;
   useEffect(() => {
     onIncomingCount?.(incomingTotal);
@@ -68,16 +68,9 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
   } = screen;
   return (
     <View style={styles.root}>
-      {view === "home" ? (
+      {view === "home" || (view === "rewards" && !rewardsOn) ? ( // no Rewards view while the module is off (#440)
         <Overview screen={screen} />
 
-      ) : view === "billing" ? (
-        <View style={{ flex: 1 }}>
-          {/* Admin billing = the new deposits / invoices / payments
-              cockpit (Aug 2026). The historical BillingScreen still
-              renders inside the dealer app for read-only usage stats. */}
-          <AdminBillingCockpit />
-        </View>
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
           <DealersScreen />
@@ -136,10 +129,6 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         current={selected as any}
         matches={vinMatches}
       />
-
-      {/* Update-Price modal — REQUIRES a rationale comment so every
-          price change is properly audit-logged in price_history. */}
-      <PriceUpdateModal screen={screen} />
 
       <ConditionRatingInfoModal
         visible={conditionInfoOpen}

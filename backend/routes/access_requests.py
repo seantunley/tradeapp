@@ -1,0 +1,126 @@
+"""Request dealer access (sign-in screens, #211; owner's decision): a request is stored and emailed to TradeAPP's support
+address, and an admin still creates the account as today.
+
+The endpoint is public, so every field is one short line of plain text, the email is escaped, and requests are limited
+per caller address, per email address and in total each day. The limits are checked and the request stored in one
+transaction, under a lock on all requests, then the address, then the email (always in that order), so requests sent at
+the same moment can't pass any of them (#241).
+
+The support email is queued in notify_outbox in that same transaction ("access-request:<id>", also kept on the request
+as `email_outbox_id`): it is sent and retried by the outbox worker; one that never goes is kept there as a dead letter
+and support is emailed that it failed (core.notify_outbox). RETENTION_DAYS after a request was made (purge_at) the daily
+purge_loop deletes it, its email, and the audit trail's copies of both, so no copy of the contact details or address
+outlives it.
+"""
+from __future__ import annotations
+
+import asyncio
+
+from core import economy  # the shared wake-up in economy mode
+import html
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Literal, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+import docstore
+from core.config import SUPPORT_EMAIL
+from core.db import db
+from models.registration import PROVINCES
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+ROLES = ("Dealer principal", "Used car manager", "Sales executive")
+PER_ADDRESS_PER_DAY, PER_EMAIL_PER_DAY, ALL_PER_DAY = 5, 2, 200
+RETENTION_DAYS = 180  # the owner confirmed 180 days (#226)
+OUTBOX_PREFIX = "access-request:"
+
+
+class AccessRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    first_name: str = Field(min_length=1, max_length=60)
+    surname: str = Field(min_length=1, max_length=60)
+    dealership: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    mobile: str = Field(min_length=7, max_length=20, pattern=r"^[0-9 +()-]+$")
+    province: Literal[PROVINCES]  # type: ignore[valid-type]
+    role: Literal[ROLES]  # type: ignore[valid-type]
+    referral_code: Optional[str] = Field(default=None, max_length=20, pattern=r"^[A-Za-z0-9-]*$")
+
+    @field_validator("first_name", "surname", "dealership")
+    @classmethod
+    def _one_line(cls, v: str) -> str:
+        if any(c in v for c in "\r\n<>"):
+            raise ValueError("one line of plain text")
+        return v
+
+
+@router.post("/access-requests", status_code=201)
+async def request_access(body: AccessRequestIn, request: Request):
+    import governance
+    from core import notify_outbox
+    ip = governance.request_ip(request) or "unknown"
+    email = body.email.lower()
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=1)).isoformat()
+    doc = {**body.model_dump(), "email": email, "referral_code": (body.referral_code or "").upper() or None,
+           "id": str(uuid.uuid4()), "ip": ip, "created_at": now.isoformat(), "status": "new",
+           "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat()}
+    doc["email_outbox_id"] = OUTBOX_PREFIX + doc["id"]
+    rows = [("Name", f"{body.first_name} {body.surname}"), ("Dealership", body.dealership), ("Email", email),
+            ("Mobile", body.mobile), ("Province", body.province), ("Role", body.role), ("Referral code", doc["referral_code"] or "—")]
+    table = "".join(f"<tr><td><b>{html.escape(k)}</b></td><td>{html.escape(str(v))}</td></tr>" for k, v in rows)
+    async with docstore.transaction(db):
+        # All requests, then address, then email, always in this order, so two requests can't wait on each other. The
+        # first lock serialises every request (a short transaction on a low-volume form), which makes the total exact.
+        await docstore.lock("access-requests:all")
+        await docstore.lock("access-request-ip:" + ip)
+        await docstore.lock("access-request-email:" + email)
+        if await db.access_requests.count_documents({"ip": ip, "created_at": {"$gte": since}}) >= PER_ADDRESS_PER_DAY \
+                or await db.access_requests.count_documents({"email": email, "created_at": {"$gte": since}}) >= PER_EMAIL_PER_DAY:
+            raise HTTPException(429, "We already have your request. We'll be in touch within one working day.")
+        if await db.access_requests.count_documents({"created_at": {"$gte": since}}) >= ALL_PER_DAY:
+            logger.warning("access requests: the daily limit of %d is reached", ALL_PER_DAY)
+            raise HTTPException(429, "We can't take more requests today. Please try again tomorrow.")
+        await db.access_requests.insert_one(doc)
+        await notify_outbox.enqueue(doc["email_outbox_id"], "email", SUPPORT_EMAIL, {
+            "subject": f"Dealer access request: {body.dealership}",
+            "html": f"<p>A dealership asked for access to TradeAPP.</p><table>{table}</table>"
+                    "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
+    notify_outbox.kick()
+    return {"ok": True}
+
+
+async def purge_expired() -> int:
+    """Delete requests past their purge date and every copy of their details: the support email (notify_outbox), the
+    audit trail's entries for both (insert, status changes, and the deletes just made, which hold whole documents),
+    and the audit trail's request entries for this endpoint (which hold the caller's address). Returns how many."""
+    import governance
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=RETENTION_DAYS)).isoformat()
+    gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
+    ids = [r["id"] for r in gone]
+    keys = [OUTBOX_PREFIX + i for i in ids]
+    with governance.system_actor("access-request-retention"):
+        if ids:
+            await db.access_requests.delete_many({"id": {"$in": ids}})
+            await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        await db[governance.AUDIT_COLLECTION].delete_many({"$or": [
+            {"entity_id": {"$in": ids + keys}},
+            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]})
+        if ids:
+            await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")
+    return len(ids)
+
+
+async def purge_loop() -> None:
+    """Daily, started at server start (server.py)."""
+    while True:
+        try:
+            await purge_expired()
+        except Exception:  # noqa: BLE001 - keep the job alive; tomorrow's run retries
+            logger.exception("access request retention sweep failed")
+        await asyncio.sleep(economy.interval(24 * 3600))

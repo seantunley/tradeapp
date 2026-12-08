@@ -1,5 +1,6 @@
 """Query indexes: built once, skipped when present, rebuilt when an interrupted build left one invalid."""
 import asyncio
+import docstore
 import os
 import uuid
 
@@ -34,6 +35,7 @@ def test_build_skip_and_rebuild_invalid(monkeypatch):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     first, second, third, valid = asyncio.run(go())
     assert sorted(first) == ["things__nul", "things__o_at", "things__s_at", "things__st_at", "things__st_nul"]

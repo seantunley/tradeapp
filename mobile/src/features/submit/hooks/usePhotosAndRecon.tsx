@@ -1,4 +1,5 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
+import { vinProblem, vinUnknown } from "@/src/utils/vin";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -60,18 +61,20 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setAccidentTypes,
     reconItems,
     setReconItems,
+    setBodyType,
+    setOverallCondition,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
     variantYearRange,
     setVariantYearRange,
     setError,
-    setBillingConfirmOpen,
     setLoadedDraftId,
     setResubmitFromId,
     setResubmitFromRef,
     manualEntry,
     setManualEntry,
+    bumpForm,
   } = prev;
   const pickPhoto = async (key: PhotoKey) => {
     const b64 = await promptPickImage();
@@ -107,6 +110,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     }
     return new Promise((resolve) => {
       const done = (uri: string | null) => resolve(uri);
+      // iOS presents nothing (no permission prompt, no camera) while the alert is still closing: the picker never
+      // opened (#334). Each choice waits for the alert to go first.
+      const afterAlert = () => new Promise((r) => setTimeout(r, Platform.OS === "ios" ? 400 : 0));
       Alert.alert(
         "Add photo",
         "Would you like to take a photo or choose one from your library?",
@@ -114,6 +120,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           {
             text: "Take Photo",
             onPress: async () => {
+              await afterAlert();
               const perm = await ImagePicker.requestCameraPermissionsAsync();
               if (!perm.granted) {
                 toast.warning(
@@ -135,14 +142,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           {
             text: "Choose from Library",
             onPress: async () => {
-              const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-              if (!perm.granted) {
-                toast.warning(
-                  "Photo library access needed",
-                  "Enable photo library access in Settings to pick an image.",
-                );
-                return done(null);
-              }
+              await afterAlert();
+              // No photos permission: the system picker shows only what the dealer chooses (#334 review).
               const res = await ImagePicker.launchImageLibraryAsync({
                 base64: true,
                 quality: 0.5,
@@ -163,7 +164,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setReconItems((r) => [...r, { category: null, amount: "", photos: [] }]);
   const updateReconItem = (
     i: number,
-    patch: Partial<{ category: ReconCategory | null; amount: string; photos: string[] }>,
+    patch: Partial<{ category: ReconCategory | null; amount: string; photos: string[]; area: string }>,
   ) => setReconItems((r) => r.map((x, ix) => (ix === i ? { ...x, ...patch } : x)));
   const removeReconItem = (i: number) => setReconItems((r) => r.filter((_, ix) => ix !== i));
   const addReconPhoto = async (i: number) => {
@@ -187,54 +188,60 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   // display) — strip them before parseFloat so totals & validation are
   // correct.
   const reconTotal = useMemo(() => reconItems.reduce((s, r) => s + (parseFloat((r.amount || "").replace(/,/g, "")) || 0), 0), [reconItems]);
-  const validate = (): string | null => {
-    if (!make || !fuelType || !yearOfProduction || !transmission || !model || !derivative) return "Please complete all vehicle spec fields.";
-    if (!yearRegistered) return "Please choose year registered.";
-    // Kredo variant-range guard doesn't apply to free-text entries —
-    // they explicitly bypass the M&M catalogue so there's no manufacture
-    // range to compare against.
-    if (!manualEntry && variantYearRange && yearRegistered < variantYearRange.min) {
-      return `Registration year cannot be earlier than ${variantYearRange.min} — the first year this variant was built.`;
+  /** The first problem in one part of the form: 1 vehicle, 2 service history, 3 condition and photos, 4 recon (the
+   * redesigned Submit's four steps, #211). */
+  const validateStep = (step: 1 | 2 | 3 | 4): string | null => {
+    if (step === 1) {
+      if (!make || !fuelType || !yearOfProduction || !transmission || !model || !derivative) return "Please complete all vehicle spec fields.";
+      if (!yearRegistered) return "Please choose year registered.";
+      // Kredo variant-range guard doesn't apply to free-text entries —
+      // they explicitly bypass the M&M catalogue so there's no manufacture
+      // range to compare against.
+      if (!manualEntry && variantYearRange && yearRegistered < variantYearRange.min) {
+        return `Registration year cannot be earlier than ${variantYearRange.min} — the first year this variant was built.`;
+      }
+      if (!mileage || isNaN(parseInt(mileage.replace(/,/g, "")))) return "Enter mileage.";
+      // A VIN typed wrong stops the dealer here; one not yet known (empty or TBC) doesn't (#456).
+      const badVin = vinProblem(vin);
+      if (badVin) return `Check the VIN. ${badVin}`;
+      // If no VIN from scan and no manual colour picked → force colour.
+      if (vinUnknown(vin) && !colour) return "Please pick a colour (or scan the license disc).";
+      return null;
     }
-    if (!mileage || isNaN(parseInt(mileage.replace(/,/g, "")))) return "Enter mileage.";
-    // If no VIN from scan and no manual colour picked → force colour.
-    if ((!vin || vin === "TBC") && !colour) return "Please pick a colour (or scan the license disc).";
-    for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
+    if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
     // Inspection-derived fields — skipped entirely when the dealer
     // toggled "Vehicle Unseen" (a desktop-only valuation request).
-    if (!unseen) {
+    if (unseen) return null;
+    if (step === 2) return serviceHistory ? null : "Please choose the service history.";
+    if (step === 3) {
       // Condition ratings must be explicitly chosen — all four pillars.
       if (!mechanicalRating) return "Please rate the mechanical health.";
       if (!cosmeticRating) return "Please rate the cosmetic appearance.";
       if (!interiorRating) return "Please rate the interior condition.";
       if (!historyRating) return "Please rate the general condition.";
-      if (!serviceHistory) return "Please choose the service history.";
       if (paintEvidence && !paintQuality) return "Choose the paintwork quality (Excellent, Fair or Poor).";
       if (accidentDamage && accidentTypes.length === 0) return "Select at least one type of previous accident damage.";
-      // If a recon line has an amount but no category (or vice versa),
-      // stop the dealer submitting so we don't lose or mis-label spend.
-      for (let i = 0; i < reconItems.length; i++) {
-        const r = reconItems[i];
-        const amt = parseFloat((r.amount || "").replace(/,/g, ""));
-        const hasAmt = !isNaN(amt) && amt > 0;
-        if (r.category && !hasAmt) return `Recon line ${i + 1}: please enter an amount.`;
-        if (hasAmt && !r.category) return `Recon line ${i + 1}: please choose a category.`;
-      }
+      return null;
+    }
+    // If a recon line has an amount but no category (or vice versa),
+    // stop the dealer submitting so we don't lose or mis-label spend.
+    for (let i = 0; i < reconItems.length; i++) {
+      const r = reconItems[i];
+      const amt = parseFloat((r.amount || "").replace(/,/g, ""));
+      const hasAmt = !isNaN(amt) && amt > 0;
+      if (r.category && !hasAmt) return `Recon line ${i + 1}: please enter an amount.`;
+      if (hasAmt && !r.category) return `Recon line ${i + 1}: please choose a category.`;
     }
     return null;
   };
-  const handleSubmit = () => {
-    const err = validate();
-    if (err) { setError(err); return; }
-    setError(null);
-    setBillingConfirmOpen(true);
-  };
+  const validate = (): string | null => validateStep(1) ?? validateStep(3) ?? validateStep(2) ?? validateStep(4);
   // Reset every user-editable field back to first-mount defaults.
   // Called after a successful submission so the tab-router's cached
   // submit screen shows an empty form the next time the dealer opens
   // it (previously it would still be filled with the just-submitted
   // vehicle's data — visually looked like a duplicate submission).
   const resetForm = () => {
+    bumpForm();
     setMake(null); setFuelType(null); setYearOfProduction(null); setTransmission(null);
     setModel(null); setDerivative(null); setYearRegistered(null);
     setLicenseDisk(null); setLicenseDiskInfo(null); setLicenseDiskPhoto(null);
@@ -247,6 +254,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setPaintEvidence(false); setPaintQuality(null);
     setAccidentDamage(false); setAccidentTypes([]);
     setReconItems([]);
+    setBodyType(null); setOverallCondition(null);
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);
@@ -264,8 +272,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     addReconPhoto,
     removeReconPhoto,
     reconTotal,
+    validateStep,
     validate,
-    handleSubmit,
     resetForm,
   };
 }

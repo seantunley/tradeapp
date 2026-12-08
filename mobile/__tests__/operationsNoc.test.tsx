@@ -111,7 +111,7 @@ describe("operations NOC views", () => {
   test("client TLS is visible on overview and wall and overdue jobs are visible", async () => {
     const state = ops();
     Object.assign(state.data.database, { tls: { status: "ok", detail: "TLSv1.3 verified" } });
-    Object.assign(state.data, { jobs: [{ id: "billing_scheduler", status: "running", health: "failed", health_error: "RunOverdue", in_progress: true }] });
+    Object.assign(state.data, { jobs: [{ id: "trash_retention", status: "running", health: "failed", health_error: "RunOverdue", in_progress: true }] });
     await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
     expect(screen.getByText("Verified client TLS")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("ops-nav-performance"));

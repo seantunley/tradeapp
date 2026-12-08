@@ -24,7 +24,7 @@ function initialsOf(
 
 /**
  * Wide-screen web admin: a left sidebar and the selected section beside it. Data Governance is a route (rendered
- * through the Slot); every other section is a view of the cockpit dashboard, named in the address (?view=billing) so
+ * through the Slot); every other section is a view of the cockpit dashboard, named in the address (?view=rewards) so
  * deep links, back/forward and refresh work.
  */
 export function AdminShell() {

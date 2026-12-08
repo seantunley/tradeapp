@@ -8,8 +8,8 @@ export type MoneyAttempt<Body> = { key: string; body: Body };
 
 export const newAttemptKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
-/** No definite answer from the server: the money may or may not have been recorded. */
-export const isUnconfirmed = (e: any) => !e?.status || e.status >= 500;
+/** No definite answer from the server: the money may or may not have been recorded (a 408 timed out, #243). */
+export const isUnconfirmed = (e: any) => !e?.status || e.status === 408 || e.status >= 500;
 
 export async function loadUnconfirmed<Body>(store: string): Promise<MoneyAttempt<Body> | null> {
   const raw = await storage.getItem<string>(store, "");

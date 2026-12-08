@@ -1,3 +1,6 @@
+import { modelLabel } from "@/src/utils/carName";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { GiveRedesign } from "@/src/redesign/give/GiveRedesign";
 import { manualMonitoring } from "@/src/features/operations/economy";
 /**
  * Give Cover — pricing-agent workspace.
@@ -6,8 +9,8 @@ import { manualMonitoring } from "@/src/features/operations/economy";
  *   • Cars available to cover   — blind submissions the agent hasn't
  *     yet covered. Each card shows a real photo thumbnail.
  *   • Cover given               — the agent's own binding covers so
- *     far. Tap into any of them to update the cover (each update
- *     bills another R10). Ordered by most-recent update.
+ *     far. Tap into any of them to update the cover. Ordered by
+ *     most-recent update.
  *
  * List rows navigate directly to /vehicle/{id}?cover=1 so the vehicle
  * detail loads inline (no double-hop through /cover/[id] which was
@@ -29,11 +32,17 @@ import { apiFetch } from "@/src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
-import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
+import { type CoverSub, redo, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
+import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 
+/** Dealer portal redesign (#211): the new browse when the flag is on; otherwise today's screen. */
 export default function GiveCoverScreen() {
+  return REDESIGN ? <GiveRedesign /> : <LegacyGiveCover />;
+}
+
+function LegacyGiveCover() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
@@ -149,10 +158,12 @@ export default function GiveCoverScreen() {
       };
     }, [load])
   );
+  // Economy mode skips the poll above; the change check reads no database, so new cars still show (#332).
+  useChangeWatch(() => { void load({ silent: true }); }, process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true");
 
-  const available = useMemo(() => subs.filter((s) => !s.my_cover), [subs]);
+  const available = useMemo(() => subs.filter((s) => !s.my_cover || redo(s)), [subs]);
   const given = useMemo(
-    () => subs.filter((s) => s.my_cover)
+    () => subs.filter((s) => s.my_cover && !redo(s))
       .sort((a, b) => (
         (b.my_cover?.updated_at || b.my_cover?.created_at || "") <
         (a.my_cover?.updated_at || a.my_cover?.created_at || "") ? -1 : 1
@@ -190,7 +201,7 @@ export default function GiveCoverScreen() {
     setDeclinedSubs((prev) =>
       prev.some((s) => s.id === sub.id) ? prev : [decliedRow, ...prev]
     );
-    const label = [sub.reference, sub.make_name, sub.derivative_name || sub.model_name]
+    const label = [sub.reference, sub.make_name, sub.derivative_name || modelLabel(sub.model_name)]
       .filter(Boolean)
       .join(" · ");
     setUndoState({ subId: sub.id, label });
@@ -377,12 +388,6 @@ export default function GiveCoverScreen() {
           <Text style={[styles.explainerTitle, { color: colors.text }]}>How Give Cover works</Text>
         </View>
         <View style={styles.explainerBulletRow}>
-          <Ionicons name="pricetag-outline" size={13} color={colors.textSecondary} />
-          <Text style={[styles.explainerBullet, { color: colors.textSecondary }]}>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>R10</Text> billed once per submission when you place a cover. Updates are free.
-          </Text>
-        </View>
-        <View style={styles.explainerBulletRow}>
           <Ionicons name="lock-closed-outline" size={13} color={colors.textSecondary} />
           <Text style={[styles.explainerBullet, { color: colors.textSecondary }]}>
             Your cover is <Text style={{ color: colors.text, fontWeight: "700" }}>binding</Text> subject to physical inspection of the vehicle.
@@ -391,7 +396,7 @@ export default function GiveCoverScreen() {
         <View style={styles.explainerBulletRow}>
           <Ionicons name="repeat-outline" size={13} color={colors.textSecondary} />
           <Text style={[styles.explainerBullet, { color: colors.textSecondary }]}>
-            Change your mind? Open any car in <Text style={{ color: colors.text, fontWeight: "700" }}>Cover given</Text> and update your price — no extra charge.
+            Your price can be changed while the car is in the live feed (14 days from when it was loaded).
           </Text>
         </View>
       </View>
@@ -690,7 +695,9 @@ export default function GiveCoverScreen() {
                           </Text>
                         </View>
                         <Text style={[styles.gridFootnote, { color: colors.textDisabled }]}>
-                          {historyCount > 0
+                          {s.my_cover?.status === "declined" // the owner declined it (#442)
+                            ? (s.can_place_cover === false ? "Declined by the dealer" : "Declined by the dealer · tap to give another price")
+                            : historyCount > 0
                             ? `Updated ${new Date(s.my_cover!.updated_at || s.my_cover!.created_at).toLocaleDateString()} · ${historyCount + 1} versions · tap to change`
                             : `Placed ${new Date(s.my_cover!.created_at).toLocaleDateString()} · tap to change`}
                         </Text>
