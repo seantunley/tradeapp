@@ -71,22 +71,34 @@ def _read_plate(plate, register=None) -> Optional[str]:
 
 
 def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
-    """The car's SA number plate, for the ownership order (#656).
+    """The car's SA number plate, for the paid ownership order (#656), or None (the caller then reads the disc photo
+    or asks for a re-scan: no supplier call without a plate).
 
-    First the plate the dealer saw and kept on Submit (`license_number`, shown as Registration), then a plate saved
-    on the record before (`license_plate` / `licence_no` / `plate`), then the plate in the disc's barcode string as the
-    disc parser reads it (`licenseNumber`: "Licence no.", never `registerNumber` / `registration`, the vehicle register
-    number printed beside it).
-    """
-    top = sub.get("license_number") or sub.get("license_plate") or sub.get("licence_no") or sub.get("plate")
-    if _norm(top):
-        return _norm(top)
+    The disc's barcode is read first for evidence: its plate (`licenseNumber`, "Licence no.") and its vehicle register
+    number (`registerNumber`, printed beside it, never the plate). Then, in order of trust:
+    1. Registration as the dealer kept it on Submit (`license_number`): plate-shaped and not the disc's register
+       number. A register-like shape alone doesn't reject it: the dealer confirmed it.
+    2. The barcode's plate: read by position, plate-shaped, not the register number.
+    3. A plate saved on the record before (`license_plate` / `licence_no` / `plate`, the last of which an older
+       server's photo re-read may have filled with the register number): only plate-shaped, not the register number
+       and not shaped like one.
+    Each candidate is normalised on its own, so a blank field never hides the next."""
     raw = sub.get("license_disk_data")
-    if not isinstance(raw, str):
-        return None
-    from core.licence_disc_parser import _parse_license_disk_string
-    parsed = _parse_license_disk_string(raw)
-    return _read_plate(parsed.get("licenseNumber"), parsed.get("registerNumber"))
+    parsed: dict = {}
+    if isinstance(raw, str) and raw.strip():
+        from core.licence_disc_parser import _parse_license_disk_string
+        parsed = _parse_license_disk_string(raw) or {}
+    register = _norm(parsed.get("registerNumber"))
+    canonical = _norm(sub.get("license_number"))
+    if canonical and _PLATE_SHAPE.match(canonical) and canonical != register:
+        return canonical
+    from_disc = _norm(parsed.get("licenseNumber"))
+    if from_disc and _PLATE_SHAPE.match(from_disc) and from_disc != register:
+        return from_disc
+    for field in ("license_plate", "licence_no", "plate"):
+        if plate := _read_plate(sub.get(field), register):
+            return plate
+    return None
 
 
 async def _ocr_plate_from_disk_photo(photo_url: str) -> Optional[str]:
