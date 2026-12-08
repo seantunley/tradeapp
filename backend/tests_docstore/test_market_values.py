@@ -99,6 +99,24 @@ def test_a_failed_market_value_lookup_is_not_re_called_on_open_within_its_back_o
     assert [w["market_values"].get("failures") for w in written] == [1, 2]
 
 
+def test_the_second_guide_never_writes_the_transunion_fields(monkeypatch):
+    """#652: a successful fetch writes market_values only; the car's TransUnion trade and retail stay TransUnion's."""
+    kredo, written = _app(monkeypatch, {"s": {"id": "s", "mileage": 1000, "make_name": "VW"}})
+
+    async def identifiers(sub):
+        return "VW", "Polo", "2020", "1.0 TSI"
+
+    class Up:
+        async def value(self, **kw):
+            return {"data": {"truetrade_adjustedTradePrice": "292093", "truetrade_retailPrice": "339427"}}
+
+    monkeypatch.setattr(kredo, "_resolve_kredo_identifiers", identifiers)
+    monkeypatch.setattr(kredo, "get_kredo_client", Up)
+    mv = asyncio.run(kredo._run_market_values_fetch("s", 0, "claim-time"))
+    assert mv["status"] == "ok" and mv["trade_price_zar"] == 292093
+    assert set(written[-1]) == {"market_values", "_filter"}  # no tu_values_* at all
+
+
 def test_each_failure_in_a_row_is_counted(monkeypatch):
     # The car as #555 reads it for the fetch (no market_values): the count comes from the claim, not the record.
     kredo, written = _app(monkeypatch, {"s": {"id": "s", "mileage": 1000, "make_name": "VW"}})

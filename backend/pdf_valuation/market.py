@@ -11,27 +11,63 @@ from .theme import MUTED, body, bullet, esc, fmt_date, fmt_datetime, kv_table, s
 from .context import PdfContext
 
 
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _no_price_note(sub: dict):
+    """The app's rule (#571, mobile tuAnswer.latestNoPrice): when TransUnion's latest answer for the car's details is
+    newer than its last good valuation and had no price, there is no current value: (its note, the older price's
+    label), else None. A cover agent's view carries no latest answer, so it shows the stored values, as their app does."""
+    a = sub.get("tu_values_attempt")
+    if not isinstance(a, dict) or not a.get("at") or any(_num(a.get(k)) is not None
+                                                          for k in ("trade", "retail", "list_price")):
+        return None
+    valued_at = sub.get("tu_values_fetched_at")
+    if valued_at and str(a["at"]) <= str(valued_at):
+        return None
+    same = bool(a.get("key")) and a.get("key") == sub.get("tu_values_valued_key")
+    these = "These details" if same else "The corrected details"
+    mm = a.get("mm_code") not in (None, "", "[]", "0")
+    note = (f"TransUnion recognises {these.lower()} but hasn't published trade or retail values yet."
+            if a.get("result_code") != "MSG039" and mm else f"{these} aren't in TransUnion's catalogue.")
+    return note, "Earlier TransUnion value" if same else "Previous details"
+
+
 def add_market_values(ctx: PdfContext) -> None:
+    """The car's TransUnion values, the same as the app shows and the car is valued at (#331; owner, 8 Dec 2026, #652).
+    The supplier's second price guide (`market_values`) is not printed: it differs from TransUnion and only feeds the
+    market estimate."""
     sub, story = ctx.sub, ctx.story
 
-    # ============ MARKET VALUES ============
-    # Feb 2027 — vendor name (Kredo) removed from the PDF at the
-    # client's request. Data is still Kredo-sourced under the hood.
-    mv = sub.get("market_values") or {}
-    if isinstance(mv, dict) and mv.get("status") == "ok":
-        story.append(section("MARKET VALUES"))
-        def money(v) -> Paragraph:
-            return Paragraph(f"<b>{_fmt_zar(v)}</b>", val_style)
-        story.append(kv_table([
-            ["Trade value", money(mv.get("trade_price_zar"))],
-            ["Retail value", money(mv.get("retail_price_zar"))],
-            ["New list price", money(mv.get("new_list_price_zar"))],
-            ["M&M code", mv.get("mm_code")],
-        ]))
-        # When the values were captured, so the reader knows this is a locked snapshot and not a live reading.
-        # The source of VIN-linked data stays off the PDF (client, Feb 2027).
+    def money(v) -> Paragraph:
+        return Paragraph(f"<b>{_fmt_zar(v)}</b>", val_style)
+    trade, retail = _num(sub.get("tu_values_trade")), _num(sub.get("tu_values_retail"))
+    listed = _num(sub.get("tu_values_list_price"))
+    mm = sub.get("tu_values_mm_code") if sub.get("tu_values_mm_code") not in (None, "", "[]", "0") else None
+    no_price = _no_price_note(sub)
+    if no_price is None and trade is None and retail is None and listed is None:
+        return
+    story.append(section("MARKET VALUES"))
+    if no_price:
+        note, label = no_price
+        rows = [["TransUnion trade", "No current value"], ["TransUnion retail", "No current value"]]
+        if trade is not None or retail is not None:
+            earlier = " · ".join(f"{_fmt_zar(v)} {what}" for v, what in ((trade, "trade"), (retail, "retail"))
+                                 if v is not None)
+            rows.append([label, earlier])
+        story.append(kv_table(rows))
         story.append(Spacer(1, 3))
-        story.append(Paragraph(f"Captured {fmt_datetime(mv.get('fetched_at')) or '—'} · locked at valuation", small))
+        story.append(Paragraph(esc(note), small))
+        return
+    story.append(kv_table([r for r in (
+        ["TransUnion trade", money(trade) if trade is not None else "—"],
+        ["TransUnion retail", money(retail) if retail is not None else "—"],
+        ["New list price", money(listed)] if listed is not None else None,
+        ["M&M code", mm] if mm else None,
+    ) if r]))
+    story.append(Spacer(1, 3))
+    story.append(Paragraph(f"TransUnion values, {fmt_datetime(sub.get('tu_values_fetched_at')) or '—'}", small))
 
 
 def _made(wrap, verb: str) -> str:
