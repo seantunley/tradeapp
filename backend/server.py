@@ -340,7 +340,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5,
 # the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
 # PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
 # cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
-_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
+# A car's photo, or a person's shown with the car (#585).
+_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/(people/[^/]+/)?photos/[0-9a-f]{16,64}")
 
 
 @app.middleware("http")

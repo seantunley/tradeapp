@@ -252,7 +252,7 @@ _TTL_SET = [False]
 async def tables() -> None:
     """Create the tables before a transaction uses them (docstore.prepare)."""
     import docstore
-    await docstore.prepare(db, [MEDIA, BLOBS.COLL, UPLOADS])
+    await docstore.prepare(db, [MEDIA, USER_MEDIA, BLOBS.COLL, UPLOADS])
     if not _TTL_SET[0]:  # an upload no car used is deleted after UPLOAD_HOURS (its bytes by the next sweep)
         await db[UPLOADS].create_index("created_at", expireAfterSeconds=UPLOAD_HOURS * 3600)
         _TTL_SET[0] = True
