@@ -173,7 +173,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
             return "—"
         try:
             return f"R {int(v):,}".replace(",", " ")
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             return "—"
 
     def _dt(iso):
@@ -182,7 +182,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
         try:
             dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
             return dt.strftime("%d %b %Y")
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             return "—"
 
     story.append(Paragraph("Deal Summary", h2))

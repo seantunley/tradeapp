@@ -21,7 +21,7 @@ async def changes(response: Response, authorization: Optional[str] = Header(None
     token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
     try:
         claims = jwt_keys.decode(token) if token else None  # signature and expiry
-    except Exception:
+    except Exception:  # silent-ok: a token that doesn't decode is answered 401 (the session ended) just below
         claims = None
     if not claims or claims.get("typ") or claims.get("type") or type(claims.get("sv")) is not int:
         raise HTTPException(401, SESSION_ENDED)

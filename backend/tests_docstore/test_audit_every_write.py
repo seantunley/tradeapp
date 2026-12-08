@@ -19,7 +19,7 @@ CASES = {
     "find_one_and_delete": (lambda c: c.find_one_and_delete({"id": "seed"}), "delete"),
     "drop": (lambda c: c.drop(), "drop"),
 }
-READ_ONLY = {"find", "find_one", "count_documents", "estimated_document_count", "distinct", "aggregate", "find_locked",
+READ_ONLY = {"committed_after", "find", "find_one", "count_documents", "estimated_document_count", "distinct", "aggregate", "find_locked",
              "create_index", "create_indexes", "drop_index", "full_name"}
 
 

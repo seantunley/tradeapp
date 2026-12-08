@@ -263,7 +263,7 @@ def _token_sub(scope) -> str | None:
         return None
     try:
         claims = jwt_keys.decode(auth[7:])
-    except Exception:
+    except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
         return None
     return None if claims.get("typ") == "download" else claims.get("sub")
 
@@ -314,7 +314,7 @@ async def _identify(scope) -> None:
     if auth.startswith("Bearer "):
         try:
             await _user_from_token(auth[7:])  # sets the governance actor
-        except Exception:
+        except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
             pass  # an invalid or refused token: treat the caller as anonymous
 
 

@@ -48,7 +48,7 @@ async def _close(client) -> None:
     if close:
         try:
             await close()
-        except Exception:
+        except Exception:  # silent-ok: closing a connection that is already gone
             pass
 
 
