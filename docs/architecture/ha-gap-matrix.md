@@ -1,8 +1,10 @@
 # HA gap matrix
 
 Each row is one requirement of the brief (section number), set against the code at `cad8db6` (the snapshot the
-inventory describes). **The [Delta at `edf391a`](#delta-at-edf391a) section below gives each row's status in the
-current code and adds the rows the later commits created.** Evidence and detail are in [ha-inventory.md](ha-inventory.md);
+inventory describes). **The current status is the [Delta at `abf2c0d`](#delta-at-abf2c0d-5-december-2026) read with
+the [Delta at `a8eabe7`](#delta-at-a8eabe7-8-december-2026), which lists only the rows that changed since (8 December
+2026) and adds two.** Where the two disagree, the 8 December delta wins. The older [Delta at `edf391a`](#delta-at-edf391a)
+is kept for history. Evidence and detail are in [ha-inventory.md](ha-inventory.md);
 the PRs are described in [ha-plan.md](ha-plan.md).
 
 **Priority**
@@ -43,6 +45,70 @@ or the same behaviour. "Files" means the PR must touch a file that #37 is editin
 | 26 | 4.4 | Kredo market-values tasks are fire-and-forget and not drained on shutdown (`backend/routes/kredo.py:331-339`, `backend/server.py:362-368`) | Lost on a deploy; redone after 90 s | HA-05 (job contract) | none | P2 |
 | 27 | 4.6, 9 | Data residency and RPO for financial data undecided | Region choice and replication mode cannot be chosen | **Client** decision before infrastructure phases | — | P1 |
 | 28 | 8 | Importer can replace live data (`backend/scripts/import_mongo_export.py`) | Restore and cut-over tooling is not safe yet | HA-07 runbooks after #37 RR-6 | **RR-6** (files: `backend/scripts/import_mongo_export.py`) | P1 |
+
+## Delta at a8eabe7 (8 December 2026)
+
+Only the rows that changed since `abf2c0d`, checked against `main` at `a8eabe7`. Open pull requests are "in review",
+never built. The 8 December speed and cost audit and its PRs are listed in [ha-plan.md](ha-plan.md) section 5.
+
+| Row | Status at `a8eabe7` | Remaining gap | Priority now |
+|---|---|---|---|
+| 6 | **Burst fixed** (#347 closed): concurrent `/ready` calls share one database check per process, reused for 2 s (`core/ops_readiness.py`). | The writer epoch and schema manifest (#112). | P1 |
+| 10 | **Resolved for production** (#184 closed): Kredo's signature is checked over canonical JSON (#459); the body-only legacy schemes are accepted only in development with `KREDO_CARTRUST_LEGACY_SIGNATURES=true`, never in production. | None in production. | — |
+| 11 | **Partly** (#459): each delivery is claimed in `cartrust_callback_deliveries` under a lease, keyed by the signed timestamp and body. A duplicate has one effect, a concurrent one gets a 503 to retry, a dead claim is taken over and fenced. The report link is limited to Kredo's storage (`_pdf_host_allowed`, #186 closed). | Still applied in-line, and no reconciliation poll for a callback that never arrives. | P1 |
+| 22 | **Resolved** (SEC-05): tokens carry a key id; `JWT_PREVIOUS_SECRETS` keeps old keys valid while their tokens expire (`core/jwt_keys.py`). | None for rotation. | — |
+| 33 | Cover expiry is no longer a job: covers never expire (#454), and `core/cover_expiry.py` is gone. New: the market listings re-check (`services/market_listings.py`, #345; on only with `MARKET_LISTINGS_STORE`) runs on every server, so N servers re-run the saved site searches N times. The CarTrust seal migration (#472) runs under a fenced lease in `db.migrations` (`services/cartrust_store.py`), the first fenced lease in the code, for that migration only. | A lease per job (HA-05a); the seal migration's lease is the pattern to reuse. | P1 (P0 for any job that is not idempotent) |
+| 38 | Unchanged in code; the dated 4 December edge record (Cloudflare Worker, origin gate in `enforce`) is in #278 (in review). | #361 (outage policy, shared-IP fairness, quotas); #360 (hashed static assets `no-store`). | P1 |
+| 39 | The audit PRs #301, #302, #303, #306, #309 and #310 are still open (in review); nothing of them is built. | As before. | P2 |
+| **40** (new) | The change signal behind `GET /api/changes` (#332, `core/live_changes.py`) is in memory: each server's version covers only its own writes (a random epoch per process; the app keeps a baseline per epoch). | With two servers, a write on one is not signalled to lists polling the other until their next full reload. #574 (in review) bounds a skipped reload to 5 minutes. Shared counts or a database signal before a second replica (#110). | P1 |
+| **41** (new) | Car photos load apart from the car (`/submissions/{id}/media`, #514), still base64 in JSON from PostgreSQL. Files stay in PostgreSQL (`core/storage.py`). | Their own store (#552, in review), then private R2 (SEC-04, not built). Large rows cost every server's pool and transfer. | P2 |
+
+## Delta at abf2c0d (5 December 2026)
+
+Historical where the 8 December delta above lists a row; current for every other row.
+
+Every row checked against `main` at `abf2c0d`. Since `edf391a`: #32 (#37's findings) merged on 30 November; **billing
+was removed on 3 December** (owner's decision; it returns on a third-party platform), which closes every billing row;
+Cloudinary was removed (2 December); the operations foundation (#38) added `/api/operations/live` and `/ready`, an
+instance identity and a container build; e-mail moved to a leased outbox; economy mode (#314) lets the development
+database sleep. Functions and files are named instead of line numbers.
+
+| Row | Status at `abf2c0d` | Remaining gap | Priority now |
+|---|---|---|---|
+| 1 | Unchanged: the Kredo token is cached per process (`services/kredo_client.py`, `KredoClient._token`). | Two servers invalidate each other's token. Shared token with a database lease (HA-05a), or Kredo calls on one server only. | **P0** |
+| 2, 3 | **Closed by removal.** Billing, its scheduler and the invoice e-mail retries are gone (`core/billing_removal.py` deletes the records once). | None while billing is off the platform. | — |
+| 4 | The billing wallet lock went with billing. The only session advisory lock left is start-up's (`server.py`: `pg_advisory_lock('tradeapp-startup')` on a dedicated connection). | Unsafe behind a transaction-mode pooler: run start-up on a direct (unpooled) connection, or use a lease row. Depends on which Neon endpoint `DATABASE_URL` is. | **P0** if `DATABASE_URL` is a transaction-mode pooler, else P1 |
+| 5 | **Resolved.** Pool acquire timeout (`DB_ACQUIRE_TIMEOUT_S`, 10 s) and a statement timeout (`DB_STATEMENT_TIMEOUT_MS`, 30 s) in `docstore`. | Pool size is per process (`DB_POOL_SIZE`, 10): N servers × 10 must fit the provider's limit (row 37). | — |
+| 6 | **Mostly resolved.** `/api/operations/live` and `/ready` (`core/ops_readiness.py`): started, not draining, database writable (a guarded write), schema present, within 2 s. Shutdown sets draining first. | Proof that this server is the current writer after a failover (a fencing epoch, #112) and the schema manifest. #347: a burst of public `/ready` calls becomes a burst of database checks. | P1 |
+| 7 | Unchanged: required unique indexes are built at start, before the start-up lock (`server.py`, `ensure_unique_indexes`). | Move under the lock, or into a migration step. | P1 |
+| 8 | Unchanged: `docstore` creates tables and indexes on first touch; the Deal Outcomes sweep writes on read (`core/deals.py`, `update_many`). | Reads can't go to a replica until these move to the writer path. | P1 |
+| 9 | One `DATABASE_URL` for the app. Operations have their own store (`OPS_DATABASE_URL`). | No reader contract. | P1 |
+| 10 | Partly: a callback's timestamp is now checked for age when it can be read (#162). | The legacy schemes that don't sign the timestamp are still accepted (#184). | P1 |
+| 11 | Unchanged: the CarTrust callback is processed in-line; no receipt stored first, no event dedup, no reconciliation poll. #186: the report download link is not restricted to Kredo's storage. | As before, plus #186. | P1 |
+| 12, 13 | **Closed by removal** (billing). | — | — |
+| 14 | E-mail is durable: `core/notify_outbox.py` claims a due row with a lease (compare-and-set), sends at least once, retries, and reports a row it gives up on. Push is still sent in-line after the commit (`core/notifications.send_push`). | A push outbox (the e-mail one is the pattern). | P1 |
+| 15 | Unchanged: `_VEHICLE_OPTIONS_CACHE` in `routes/vehicles.py` is cleared only on the server that reloaded the catalogue. | Key the cache on `catalogue_versions`, or a TTL. | P1 |
+| 16 | Unchanged: a catalogue reload writes the bundled file on local disk (`KREDO_SPECS_PATH`). | Stop writing it; the database is authoritative. | P2 |
+| 17 | Resolved (at `edf391a`). | — | — |
+| 18 | Partly: each server has an identity in the operations store (instance id, host, pid, start time, Railway region, commit; `core/operations_store.IDENTITY`). | Logs and the audit trail don't carry it; no deployment mode or HA flags. | P1 |
+| 19 | Unchanged: the FCM and APNs keys are file paths (`push_direct.py`). | Accept the key contents from the environment. | P2 |
+| 20 | Unchanged: plain-text logs. | Structured logs with the instance identity. | P1 |
+| 21 | The AI providers have guards and timeouts (`services/ai_guard.py`); Cloudinary is gone. | Other vendors unchanged; no cluster-wide limits. | P2 |
+| 22 | Partly: sessions can be ended (`sessions_valid_from`, a password fingerprint and a session generation in each token). | One HS256 secret, no `kid`: rotating it signs everyone out. | P2 |
+| 23 | A `migrations` collection holds one-off markers (billing removal). | Not a ledger; expand/contract not enforced. | P1 |
+| 24 | Partly: `backend/Dockerfile` and a container workflow (build, non-root Chromium, verified TLS to a throwaway PostgreSQL). | The web bundle still bakes the API URL at export (`scripts/dev.mjs`), so a standby needs the same hostname. | P1 |
+| 25 | Partly: the container job above. | No two-server test. | P2 |
+| 26 | Unchanged: Kredo market-values fetches are fire-and-forget (`routes/kredo.py`, `create_task`). | Lost on a deploy. | P2 |
+| 27 | Unchanged: data residency and the recovery point are client decisions. Billing's removal takes payments and the wallet out of the RPO question. | Decide residency and the RPO for covers, submissions and the audit trail. | P1 |
+| 28 | The importer is unchanged. Backups and a restore drill are #277. | As before. | P1 |
+| 29–32 | **Closed by removal** (billing: purchase snapshot, ledger backfill, in-flight purchases, reconciliation). | — | — |
+| **33** (new) | Every background job runs on every server. Most are safe to repeat: cover expiry is a compare-and-set per cover; the purges delete by expiry; the weekly summary queues one keyed outbox row per person; the outbox is leased. Access-request retention deletes on every server at once (harmless: the second finds nothing; with #303 each run is also an audit maintenance transaction). | No job lease: N servers do N times the work, and any future job that is not idempotent would act twice. A lease row per job (HA-05a). | P1 (P0 for any job that is not idempotent) |
+| **34** (new) | Job health is per process (`core/ops_jobs.py`: "process-local scheduler outcomes"). The cockpit shows the readings of whichever server answers. | A job failing on another server is not seen. Store readings per instance in the operations store. | P1 |
+| **35** (new) | The operations collector runs on every server every 5 s and confirms incidents from its own readings (`routes/operations.py`, `core/ops_alerts.Evidence`). | By design per server; check that N servers don't raise N copies of one incident. | P2 |
+| **36** (new) | Economy mode (#314, development only): wake-ups are per process. A write wakes only its own server's jobs; the outbox kick is local. | Acceptable (the server that wrote does the work); with two servers in development both wake the database at the shared wake-up. | P2 |
+| **37** (new) | Limits are per process: the request admission semaphore (`server.py`, `MAX_CONCURRENT_REQUESTS`) and the pool (`DB_POOL_SIZE`). | N servers × pool must stay under the provider's connection limit; document the budget per plan (HA-04). | P1 |
+| **38** (new) | Edge rate limiting moved to a Cloudflare Worker (#361 open: outage policy, shared-IP fairness, quotas). | As #361. | P1 |
+| **39** (new, open PRs #301–#310 and their two follow-ups) | The audit work keeps some state per process by design: recording-failure counters and events waiting to be retried live in memory (a crash loses those waiting: #326 for named events). Coordination across servers is in the database: log scans take a try-lock per pass, sealing takes `docstore.lock`, the view de-duplication reads the trail. | No new P0. The retry queue should become durable with #326. | P2 |
 
 ## Delta at edf391a
 
