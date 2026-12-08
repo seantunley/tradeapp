@@ -60,6 +60,11 @@ async def kredo_cartrust_status(
         report = (sub.get("reports") or {}).get("kredo_cartrust")
         if not report:
             return {"status": "not_ordered", "report": None}
+        if report.get("status") == "completed":  # the answer carries the report (#283); the app's polling is one view
+            from core import business_events
+            await business_events.viewed("viewed.paid_report", "Opened a paid report: ownership", "submissions",
+                                         submission_id, view={"as": "status"}, reports=[_report_id(report)],
+                                         dealership_id=sub.get("dealership_id"))
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
             "report": report if current.get("role") == "admin" else ownership_report_view(report)}
@@ -468,6 +473,12 @@ REPORT_KEY = ("status", "ordered_at", "completed_at", "last_callback_at",
               "certificate_signed_at", "certificate_size_bytes")  # a certificate-only update is a new revision (#472)
 
 
+def _report_id(report: dict) -> str:
+    """The ownership report a view saw, for its entry (#372 review): the type and when it was ordered (a report ordered
+    again is another view)."""
+    return f"kredo_cartrust:{report.get('ordered_at') or ''}"
+
+
 def report_key(report: Any) -> tuple:
     """What a render was built from: a report ordered again, delivered again or failed meanwhile has another key."""
     r = report if isinstance(report, dict) else {}
@@ -566,7 +577,13 @@ async def kredo_cartrust_pdf(
     async def may(fresh: dict) -> bool:
         return bool(again) and await owns(fresh, again)
     await recheck_after_render(current, admin, may, report, ((again or {}).get("reports") or {}).get("kredo_cartrust"))
-    filename = f"{'certificate' if certificate else 'ownership-report'}_{sub.get('reference') or submission_id}.pdf"
+    # Recorded once the document is built and the caller checked again: a failed build is not a view (#372 review).
+    from core import business_events
+    shown = "certificate" if certificate else "original" if original and admin else "pdf"
+    await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: ownership ({shown})", "submissions",
+                                 submission_id, view={"as": shown}, reports=[_report_id(report)],
+                                 dealership_id=sub.get("dealership_id"))
+    filename =f"{'certificate' if certificate else 'ownership-report'}_{sub.get('reference') or submission_id}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

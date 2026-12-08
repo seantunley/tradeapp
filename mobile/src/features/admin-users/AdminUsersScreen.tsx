@@ -6,7 +6,8 @@
  */
 import React, { useState } from "react";
 import { Text, View } from "react-native";
-import { UserPlus, Users } from "lucide-react-native";
+import UserPlus from "lucide-react-native/icons/user-plus";
+import Users from "lucide-react-native/icons/users";
 import {
   AdminPage, Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, useAdminUi, type Column, type Sort, type Tone,
 } from "@/src/features/admin-shell/ui";
