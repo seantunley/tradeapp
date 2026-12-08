@@ -52,6 +52,14 @@ def test_a_newer_answer_without_a_price_shows_no_current_value_and_labels_the_ol
     assert "TransUnion recognises these details but hasn't published trade or retail values yet." in out
 
 
+def test_no_earlier_price_is_worded_as_these_details_as_the_app_does():
+    car = {k: v for k, v in CAR.items() if k not in ("tu_values_trade", "tu_values_retail")}
+    car["tu_values_attempt"] = {"key": "k2", "at": "2026-12-08T20:00:00+00:00", "trade": None, "retail": None,
+                                "list_price": None, "mm_code": "[]", "result_code": "MSG039"}
+    out = text(car)
+    assert "These details aren't in TransUnion's catalogue." in out and "Previous details" not in out
+
+
 def test_corrected_details_not_in_the_catalogue():
     car = {**CAR, "tu_values_attempt": {"key": "k2", "at": "2026-12-08T20:00:00+00:00", "trade": None,
                                         "retail": None, "list_price": None, "mm_code": "[]", "result_code": "MSG039"}}

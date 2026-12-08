@@ -27,7 +27,8 @@ def _no_price_note(sub: dict):
     if valued_at and str(a["at"]) <= str(valued_at):
         return None
     same = bool(a.get("key")) and a.get("key") == sub.get("tu_values_valued_key")
-    these = "These details" if same else "The corrected details"
+    previous = _num(sub.get("tu_values_trade")) is not None or _num(sub.get("tu_values_retail")) is not None
+    these = "The corrected details" if previous and not same else "These details"  # as the app words it
     mm = a.get("mm_code") not in (None, "", "[]", "0")
     note = (f"TransUnion recognises {these.lower()} but hasn't published trade or retail values yet."
             if a.get("result_code") != "MSG039" and mm else f"{these} aren't in TransUnion's catalogue.")
