@@ -1,4 +1,4 @@
-/** Step 3 Condition & photos (app.js vSubmit step 3): Overall, the four areas, the six photos, paint work and accident damage. */
+/** Step 3 Condition & photos (app.js vSubmit step 3): Overall, the four areas, the six photos, paint work, accident damage and body panels. */
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -54,7 +54,6 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
               </Box>
             ))}
           </Grid>
-          <PanelMap vm={vm} desk={desk} />
         </>
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
@@ -108,6 +107,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
               </PillRow>
             </Box>
           ) : null}
+          <PanelMap vm={vm} desk={desk} />
         </>
       )}
     </View>
