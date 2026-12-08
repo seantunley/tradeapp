@@ -17,9 +17,13 @@ jest.mock("expo-router", () => {
 });
 
 // Each Car Feed screen stands in as its name, so the test reads which one a route chose.
-const stub = (name: string) => () => {
-  const { Text } = require("react-native");
-  return <Text>{name}</Text>;
+const stub = (name: string) => {
+  const Stub = () => {
+    const { Text } = require("react-native");
+    return <Text>{name}</Text>;
+  };
+  Stub.displayName = name;
+  return Stub;
 };
 jest.mock("@/src/redesign/home/HomeRedesign", () => ({ HomeRedesign: stub("HomeRedesign") }));
 jest.mock("@/src/redesign/home/SinceRedesign", () => ({ SinceRedesign: stub("SinceRedesign") }));
