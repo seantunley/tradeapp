@@ -6,7 +6,7 @@ import React from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { PHOTO_ORDER } from "@/src/features/submit/options";
+import { extrasText, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading, TYPE } from "../fonts";
 import { km, rand } from "../format";
@@ -67,6 +67,8 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
     ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : "—"],
     ["Service", vm.unseen ? "Unseen" : SERVICE.find(([v]) => v === vm.serviceHistory)?.[2] ?? "—"],
     ["Overall", vm.unseen ? "Unseen" : vm.overallCondition ?? "—"],
+    ["Extras", String(vm.extrasFitted.length + (vm.extrasOther.trim() ? 1 : 0))],
+    ["Panels marked", vm.unseen ? "Unseen" : String(vm.markedPanels.length)],
     ["Photos", `${taken} / 6`],
     ["Recon est.", vm.reconTotal ? rand(vm.reconTotal) : "—"],
   ];
@@ -99,6 +101,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
       ["Fuel · gearbox", [vm.fuelType, vm.transmission].filter(Boolean).join(" · ")],
       ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : ""], ["Body type", vm.bodyType ?? ""], ["Province", province ?? ""],
       ["Seen", vm.unseen ? "Not seen: valued as if perfect, subject to view" : "Seen"],
+      ["Extras fitted", extrasText({ extras_fitted: vm.extrasFitted, extras_other: vm.extrasOther.trim() })],
     ]],
     [2, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
       ["Service history", SERVICE.find(([v]) => v === vm.serviceHistory)?.[1] ?? ""],
@@ -110,6 +113,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
         ["Overall", vm.overallCondition ?? ""],
         ["Cosmetic · interior", `${pill(vm.cosmeticRating)} · ${pill(vm.interiorRating)}`],
         ["Mechanical · general", `${pill(vm.mechanicalRating)} · ${pill(vm.historyRating)}`],
+        ["Body panels", panelsText({ marked_panels: vm.markedPanels })],
         ["Paint work · accident", `${vm.paintEvidence ? `Yes${vm.paintQuality ? ` (${vm.paintQuality.toLowerCase()})` : ""}` : "No"} · ${yesNo(vm.accidentDamage)}`],
         ...(vm.accidentDamage ? [["Type of damage", vm.accidentTypes.join(", ")]] : []),
       ] as [string, string][]),

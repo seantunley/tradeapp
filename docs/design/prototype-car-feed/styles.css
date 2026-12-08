@@ -407,4 +407,5 @@ ul.phone-only{display:block}
 .glist a{text-decoration:none;color:inherit}
 .gback{align-self:flex-start;width:fit-content}
 .rows>li>b{white-space:nowrap;flex:none}
+.rows>li>b.wv{white-space:normal;flex:0 1 auto;text-align:right}
 .rows>li>div,.rows>li>span{min-width:0}

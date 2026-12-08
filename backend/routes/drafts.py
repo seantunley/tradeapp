@@ -7,12 +7,13 @@ from typing import Optional
 
 import trash
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from core.auth import get_current_user
 from core.db import db
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
+from models.submission import clean_extras, clean_extras_other, clean_panels
 
 router = APIRouter()
 
@@ -22,6 +23,17 @@ class SubmissionDraft(BaseModel):
     id: Optional[str] = None
     label: Optional[str] = None
     data: dict  # arbitrary partial form-state; validated when finalised
+
+    @field_validator("data")
+    @classmethod
+    def _extras_and_panels(cls, data: dict) -> dict:
+        """Extras fitted and marked panels (#631) keep the submission's shape in a draft too: an unknown extra or
+        panel is refused here, not only at submit."""
+        for key, clean in (("extras_fitted", clean_extras), ("extras_other", clean_extras_other),
+                           ("marked_panels", clean_panels)):
+            if key in data:
+                data[key] = clean(data[key])
+        return data
 
 
 @router.get("/drafts")
