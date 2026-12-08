@@ -72,6 +72,7 @@ def test_the_image_route_serves_only_ad_images_to_whom_the_lists_show_them(monke
         running, ended = slots[0]["image_url"].split("?")[0], slots[1]["image_url"].split("?")[0]
         grant_for_ended = slots[1]["image_url"].split("?")[1]
         a, b, adm = (auth(tokens[w]) for w in ("a", "b", "admin"))
+        etag = {"If-None-Match": f'"{ended.rsplit("/", 1)[1]}"'}
         codes = {
             "dealer A, running": (await api.get(running, headers=a)).status_code,
             "dealer B, ended": (await api.get(ended, headers=b)).status_code,
@@ -80,14 +81,60 @@ def test_the_image_route_serves_only_ad_images_to_whom_the_lists_show_them(monke
             "not a hash": (await api.get("/api/ads/images/nope", headers=adm)).status_code,
             "no sign-in": (await api.get(running)).status_code,
             "grant for another path": (await api.get(f"{running}?{grant_for_ended}")).status_code,
+            # a revalidation is checked as a first fetch: no 304 without the sign-in, nor for an ended ad
+            "revalidation, no sign-in": (await api.get(ended, headers=etag)).status_code,
+            "revalidation, dealer B, ended": (await api.get(ended, headers={**b, **etag})).status_code,
+            "revalidation, admin": (await api.get(ended, headers={**adm, **etag})).status_code,
         }
         listed = (await api.get("/api/ads/active?light=1", headers=a)).json()["ads"]
+        # the same image in an ended slot (found first) and a running one: shown, as the running slot lists it
+        await db.advertising_slots.update_one({"slot_number": 2}, {"$set": {"ends_at": "2099-01-01T00:00:00+00:00"}})
+        await _book(api, tokens, 1, AD2)
+        await db.advertising_slots.update_one({"slot_number": 1}, {"$set": {"ends_at": "2020-01-01T00:00:00+00:00"}})
+        codes["same image, one slot running"] = (await api.get(ended, headers=b)).status_code
         return codes, listed
 
     codes, listed = run(monkeypatch, scenario)
     assert codes == {"dealer A, running": 200, "dealer B, ended": 404, "admin, ended": 200, "car photo hash": 404,
-                     "not a hash": 404, "no sign-in": 401, "grant for another path": 401}
+                     "not a hash": 404, "no sign-in": 401, "grant for another path": 401,
+                     "revalidation, no sign-in": 401, "revalidation, dealer B, ended": 404, "revalidation, admin": 304,
+                     "same image, one slot running": 200}
     assert [ad["slot_number"] for ad in listed] == [1]
+
+
+def test_an_older_servers_save_and_a_save_before_stage_two_are_shown_inline(monkeypatch):
+    """An older server (rolling deploy, compatible phase) replaces a slot's image but not its reference: the
+    reference is stale (its stamp isn't the save's), so lists show the row's own image and the route no longer serves
+    the old one. Before stage 2 is recorded, a save keeps the image on the row only and names nothing in the store."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from core.storage import BLOBS
+        b = auth(tokens["b"])
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        await _book(api, tokens, 1, AD)
+        old_url = (await api.get("/api/ads/active?light=1", headers=b)).json()["ads"][0]["image_url"]
+        await db.advertising_slots.update_one({"slot_number": 1}, {"$set": {  # the older server's save
+            "image_base64": OLD, "updated_at": "2099-01-01T00:00:00+00:00"}})
+        stale = ((await api.get("/api/ads/active?light=1", headers=b)).json()["ads"][0],
+                 (await api.get(old_url)).status_code,
+                 (await api.get("/api/admin/ads/1", headers=auth(tokens["admin"]))).json()["slot"]["image_base64"])
+        await db.migrations.insert_one({"id": photo_store.CUTOVER, "confirmed": True})  # recorded by #552's build
+        photo_store._CONFIRMED[0] = 1
+        await _book(api, tokens, 2, AD2)
+        legacy = (await db.advertising_slots.find_one({"slot_number": 2}, {"_id": 0}),
+                  (await api.get("/api/ads/active?light=1", headers=b)).json()["ads"][1])
+        await db.advertising_slots.delete_many({"slot_number": 1})
+        swept = await photo_store.sweep()
+        return stale, legacy, swept, await BLOBS.keys()
+
+    from core import photo_store as ps
+    monkeypatch.setattr(ps, "_CONFIRMED", [None])
+    stale, legacy, swept, left = run(monkeypatch, scenario)
+    ad, old_route, editor = stale
+    assert ad["image_base64"] == OLD and "image_url" not in ad and old_route == 404 and editor == OLD
+    row, listed = legacy
+    assert row["image_base64"] == AD2 and "image_ref" not in row and listed["image_base64"] == AD2
+    assert swept == 2 and left == set()  # nothing stored for the slot saved before stage 2
 
 
 def test_the_sweep_keeps_an_ads_image_live_and_in_the_trash(monkeypatch):
@@ -131,7 +178,7 @@ def test_older_servers_and_apps_during_the_staged_cutover_and_the_way_back(monke
         await trash.move_to_trash(db, "advertising_slots", {"slot_number": 3}, label="ad 3", reason="test")
         monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
         back = [await photo_store.restore_inline(), await photo_store.restore_inline()]
-        rows = await db.advertising_slots.find({}, {"_id": 0, "slot_number": 1, "image_base64": 1}).sort("slot_number", 1).to_list(None)
+        rows = await db.advertising_slots.find({}, {"_id": 0, "slot_number": 1, "image_base64": 1, "image_ref": 1}).sort("slot_number", 1).to_list(None)
         entry = await db.trash.find_one({"collection": "advertising_slots"}, {"_id": 0, "bundle": 1})
         return compatible, light, moved, back, rows, entry["bundle"][0]["documents"][0], await ad_images.uncovered()
 
@@ -140,5 +187,52 @@ def test_older_servers_and_apps_during_the_staged_cutover_and_the_way_back(monke
     assert light[0]["image_url"] and light[1]["image_base64"] == OLD and "image_url" not in light[1]
     assert all("image_base64" not in s and s["image_ref"] for s in moved)
     assert back[0]["ads"] == 3 and back[1]["ads"] == 0 and back[0]["failed"] == [] and back[0]["uncovered"] == []
-    assert rows == [{"slot_number": 1, "image_base64": AD}, {"slot_number": 2, "image_base64": OLD}]
-    assert trashed["image_base64"] == AD2 and uncovered == []
+    assert rows == [{"slot_number": 1, "image_base64": AD}, {"slot_number": 2, "image_base64": OLD}]  # no references left
+    assert trashed["image_base64"] == AD2 and "image_ref" not in trashed and uncovered == []
+
+
+def test_one_cutover_and_one_way_back_for_every_holder(monkeypatch):
+    """Cars' photos, recon lines, drafts and ad slots, live and in the trash, moved by one cutover: the sweep in
+    between keeps every byte any of them names, and one way back puts all of them back, verified, with nothing
+    uncovered; lost bytes in any holder fail it closed."""
+    async def scenario(api, tokens, db):
+        import trash
+        from core import photo_store
+        from core.storage import BLOBS
+        from test_draft_photos import DATA
+        from test_recon_photos import LINES
+        b = auth(tokens["b"])
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")  # everything written where older servers read it first
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": OLD}, "reconditioning_items": LINES}})
+        draft = (await api.post("/api/drafts", headers=b, json={"data": DATA})).json()["draft"]["id"]
+        await _book(api, tokens, 1, AD)
+        await _book(api, tokens, 2, AD2)
+        before = {"car": await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1, "reconditioning_items": 1}),
+                  "draft": (await db.submission_drafts.find_one({"id": draft}, {"_id": 0}))["data"]}
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        await photo_store.move_existing()
+        await trash.move_to_trash(db, "advertising_slots", {"slot_number": 2}, label="ad 2", reason="test")
+        await trash.move_to_trash(db, "submission_drafts", {"id": draft}, label="d", reason="test")
+        named, swept = await BLOBS.keys(), await photo_store.sweep()
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        back = await photo_store.restore_inline()
+        after = {"car": await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1, "reconditioning_items": 1}),
+                 "ad": (await db.advertising_slots.find_one({"slot_number": 1}, {"_id": 0}))}
+        bundles = {e["collection"]: e["bundle"][0]["documents"][0]
+                   for e in await db.trash.find({}, {"_id": 0, "collection": 1, "bundle": 1}).to_list(None)}
+        # lost bytes: an ad saved off-record again, then its original disappears
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        await _book(api, tokens, 1, AD)
+        key = (await db.advertising_slots.find_one({"slot_number": 1}, {"_id": 0}))["image_ref"]["original"]["key"]
+        await db.photo_blobs.delete_many({"id": key})
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        broken = await photo_store.restore_inline()
+        return before, named, swept, back, after, bundles, broken
+
+    before, named, swept, back, after, bundles, broken = run(monkeypatch, scenario)
+    assert named and swept == 0  # every byte named by a car, a recon line, a draft or an ad, live or trashed, kept
+    assert back["restored"] == 1 and back["recon"] == 1 and back["drafts"] == 1 and back["ads"] == 2
+    assert back["failed"] == [] and back["uncovered"] == []
+    assert after["car"] == before["car"] and after["ad"]["image_base64"] == AD and "image_ref" not in after["ad"]
+    assert bundles["submission_drafts"]["data"] == before["draft"] and bundles["advertising_slots"]["image_base64"] == AD2
+    assert broken["failed"] == ["ad:1"] and broken["uncovered"] == ["ad:1"]  # fails closed

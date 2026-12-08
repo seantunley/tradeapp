@@ -78,11 +78,11 @@ async def _ad_public_full(slot: dict) -> dict:
 # ---- Images (#592) ------------------------------------------------------
 # A list names each image by its own content-hashed route instead of carrying it (light=1, the current apps); an older
 # app's list (no light) still gets a data URL. The route's answer may be kept by the viewer's own browser (`private`,
-# never a shared cache) for a day without asking again: the hash is in the path, so a changed image is a new URL. The
-# list signs a five-minute download grant into each URL (an <img> can't send the sign-in header); the browser keeps
-# what it fetched under that URL. ponytail: a new grant per list read means a new URL, so a reopened home downloads
-# the images again; #561's period-stable photo grants make it one download a day.
-AD_CACHE_CONTROL = "private, max-age=86400, immutable"
+# never a shared cache) but is revalidated on every view (`no-cache`, as #561's car photos): each time the route checks
+# the sign-in (or grant) and that the ad is still running before answering 304 without the bytes. The list signs a
+# five-minute download grant into each URL (an <img> can't send the sign-in header). ponytail: a new grant per list
+# read means a new URL, so a reopened home downloads the images again; #561's period-stable grants (#609) fix that.
+AD_CACHE_CONTROL = "private, no-cache"
 AD_IMAGE_PATH = re.compile(r"/api/ads/images/[0-9a-f]{40}")
 LIGHT = {"_id": 0, "image_base64": 0}  # a light list reads the rows without the image bytes, trimmed in Postgres
 
@@ -94,15 +94,16 @@ def _has_image(slot: dict) -> bool:
 
 async def _with_image(slot: dict, light: bool, session: tuple) -> dict:
     """A light list's image link (`image_url`), or an older app's data URL (`image_base64`: the row's own copy, else
-    the display copy). A row saved before the store, not moved yet, has no link: its own copy is read and sent."""
+    the display copy). A row without a current reference (saved before stage 2, or by an older server since) has no
+    link: its own copy is read and sent."""
     h = ad_images.display_hash(slot)
     if light and h:
         user, claims = session
         path = f"/api/ads/images/{h}"
         return {"image_url": f"{path}?access_token={sign_download_grant(user['id'], path, claims, user)}"}
-    if "image_base64" not in slot and not slot.get("image_ref"):  # read light, not moved yet
-        slot = await db.advertising_slots.find_one({"slot_number": slot.get("slot_number")},
-                                                   {"_id": 0, "image_base64": 1}) or {}
+    if "image_base64" not in slot:  # read light: its own copy, if it has one
+        slot = {**slot, **(await db.advertising_slots.find_one({"slot_number": slot.get("slot_number")},
+                                                               {"_id": 0, "image_base64": 1}) or {})}
     return {"image_base64": await ad_images.shown(slot)}
 
 
@@ -115,14 +116,16 @@ def _active(slot: dict, now: datetime) -> bool:
 async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
                    if_none_match: Optional[str] = Header(None)):
     """One advertising image's display copy (WebP), by its content hash: only an image a slot names (never any other
-    photo store bytes), a running ad's to anyone signed in, as /ads/active lists it, any slot's to an admin. The
-    sign-in header or a download grant for this path. ETag = the hash: a revalidation answers 304 without the bytes."""
+    photo store bytes, nor one a slot names only by a stale reference), a running ad's to anyone signed in, as
+    /ads/active lists it, any slot's to an admin. The same image may be in several slots: allowed if any of them is.
+    The sign-in header or a download grant for this path, checked on every request, a revalidation too. ETag = the
+    hash: a revalidation answers 304 without the bytes."""
     if not re.fullmatch(r"[0-9a-f]{40}", image_hash):
         raise HTTPException(404, "Image not found")
     now = datetime.now(timezone.utc)
-    slots = await db.advertising_slots.find({}, {"_id": 0, "image_ref": 1, "ends_at": 1}).to_list(50)
-    slot = next((s for s in slots if ad_images.display_hash(s) == image_hash), None)
-    if not slot or not (current.get("role") == "admin" or _active(slot, now)):
+    fields = {"_id": 0, "ends_at": 1, **{f: 1 for f in ad_images.REF_FIELDS}}
+    slots = [s for s in await db.advertising_slots.find({}, fields).to_list(50) if ad_images.display_hash(s) == image_hash]
+    if not slots or not (current.get("role") == "admin" or any(_active(s, now) for s in slots)):
         raise HTTPException(404, "Image not found")
     headers = {"Cache-Control": AD_CACHE_CONTROL, "ETag": f'"{image_hash}"'}
     if if_none_match and f'"{image_hash}"' in if_none_match:
@@ -135,15 +138,14 @@ async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
 
 # ---- Routes -----------------------------------------------------------
 @router.get("/admin/ads")
-async def admin_list_ads(session: tuple = Depends(current_session), light: bool = False):
+async def admin_list_ads(current: dict = Depends(require_admin), session: tuple = Depends(current_session),
+                         light: bool = False):
     """List all 10 advertising slots (fills in empty placeholders).
 
     `light=1` (the current admin cockpit): each populated slot names its image by link (`image_url`), so the grid
     carries no image bytes; the editor reads the slot itself (with the original) when it opens. Without it (older
-    apps), each slot carries `image_base64` as before.
+    apps), each slot carries `image_base64` as before. (`session`: the claims each link's grant is bound to.)
     """
-    if session[0].get("role") != "admin":
-        raise HTTPException(403, "Admin access required")
     docs = {
         d["slot_number"]: d
         async for d in db.advertising_slots.find({}, LIGHT if light else {"_id": 0})
@@ -216,8 +218,10 @@ async def admin_upsert_ad(
     if not dship:
         raise HTTPException(404, "Dealership not found")
 
-    # The image goes to the photo store with its display copy, made here, off the event loop (#592).
-    image = await ad_images.prepare(image_data_url)
+    # The image goes to the photo store with its display copy, made here, off the event loop (#592), once stage 2 is
+    # recorded (photo_store.refs_on: every running sweep knows ad slots); before that the slot is saved as before.
+    on = photo_store.refs_on()
+    image = await ad_images.prepare(image_data_url) if on else {"ref": None, "blobs": {}}
 
     now = datetime.now(timezone.utc)
     existing = await db.advertising_slots.find_one({"slot_number": slot_number},
@@ -246,7 +250,6 @@ async def admin_upsert_ad(
         "slot_number": slot_number,
         "dealership_id": payload.dealership_id,
         "dealership_name": dship.get("name"),
-        "image_ref": image["ref"],
         "image_content_type": ctype,
         "image_bytes": len(img_bytes),
         "duration_months": new_total_months,
@@ -256,8 +259,14 @@ async def admin_upsert_ad(
         "updated_at": now.isoformat(),
         "updated_by": current["id"],
     }
-    # Until the recorded cutover the row keeps the image too, as older servers read it (photo_store.off_record).
-    off = photo_store.off_record()
+    # The reference is stamped with this save's updated_at (ad_images.ref). In the compatible phase the row keeps the
+    # image too, as older servers read it (photo_store.off_record); before stage 2 it keeps only the image.
+    off = on and photo_store.off_record()
+    unset = {"image_base64": ""} if off else {}
+    if on:
+        doc |= {"image_ref": image["ref"], "image_ref_at": doc["updated_at"]}
+    else:
+        unset = {"image_ref": "", "image_ref_at": ""}
     if not off:
         doc["image_base64"] = image_data_url
     import docstore
@@ -265,7 +274,7 @@ async def admin_upsert_ad(
     async with docstore.transaction(db):  # the row first (its lock), then the bytes under the sweep lock
         await db.advertising_slots.update_one(
             {"slot_number": slot_number},
-            {"$set": doc, **({"$unset": {"image_base64": ""}} if off else {})},
+            {"$set": doc, **({"$unset": unset} if unset else {})},
             upsert=True,
         )
         await photo_store.store_blobs(image["blobs"])
@@ -295,7 +304,8 @@ async def list_active_ads(session: tuple = Depends(current_session), light: bool
     app): each ad names its image by link (`image_url`), so the list carries no image bytes (#592); without it (older
     apps) each carries `image_base64` as before."""
     now = datetime.now(timezone.utc)
-    fields = {"_id": 0, "slot_number": 1, "dealership_name": 1, "ends_at": 1, "image_ref": 1, "image_bytes": 1}
+    fields = {"_id": 0, "slot_number": 1, "dealership_name": 1, "ends_at": 1, "image_bytes": 1,
+              **{f: 1 for f in ad_images.REF_FIELDS}}
     docs = await db.advertising_slots.find({}, fields if light else {"_id": 0}).sort("slot_number", 1).to_list(50)
     out = []
     for d in docs:

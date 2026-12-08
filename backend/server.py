@@ -342,7 +342,8 @@ async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
     # The one reviewed exception (#592): an advertising image at its content-hashed path may be kept by the viewer's
-    # own browser (`private`, never a shared cache); a changed image has a new hash, so a new path.
+    # own browser (`private`, never a shared cache) and is revalidated on every view (`no-cache`: the route checks the
+    # sign-in and that the ad still runs, then answers 304 without the bytes).
     if path.startswith("/api/") and not (response.status_code in (200, 304) and AD_IMAGE_PATH.fullmatch(path)
                                          and response.headers.get("Cache-Control") == AD_CACHE_CONTROL):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"

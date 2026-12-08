@@ -6,8 +6,11 @@ display copy (`display/<hash>`, WebP, AD_EDGE px on the long edge, re-encoded fr
 bytes go through core.storage.BLOBS, so they reach R2 with the car photos. A list names the display copy by its own
 content-hashed route (routes/ads.py), which a browser keeps; the admin's editor still gets the original, to re-save.
 
-Staged with a car's photos (photo_store.off_record): until the recorded cutover a save keeps `image_base64` on the row
-too, as older servers read it; move_existing takes it off rows saved before, and restore_inline is the way back."""
+Staged: nothing names the store until stage 2 is recorded (photo_store.refs_on: the cutover recorded by a build whose
+sweep knows ad slots, every older server drained); until then a save is exactly as before. After it, in the compatible
+phase, a save keeps `image_base64` on the row too; move_existing takes it off rows saved before, and restore_inline
+is the way back. `image_ref_at` is the `updated_at` of the save that wrote `image_ref`: a save by an older server
+changes the image and `updated_at` but not the reference, which is then stale and never used (`ref`)."""
 from __future__ import annotations
 
 import logging
@@ -19,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 SLOTS = "advertising_slots"
 AD_EDGE = 1600  # px, long edge: routes/ads.AD_RECOMMENDED_WIDTH, sharp on the web home's hero
+REF_FIELDS = ("image_ref", "image_ref_at", "updated_at")  # what `ref` reads
 
 
 async def prepare(image_data_url: str) -> dict:
@@ -27,24 +31,31 @@ async def prepare(image_data_url: str) -> dict:
     return {"ref": prepared["set"]["image"], "blobs": prepared["blobs"]}
 
 
+def ref(slot: dict):
+    """The slot's photo store entry, if the last save wrote it (an older server's save leaves it stale), else None."""
+    if slot.get("image_ref") and slot.get("image_ref_at") == slot.get("updated_at"):
+        return slot["image_ref"]
+    return None
+
+
 def display_hash(slot: dict):
     """The content hash naming the slot's display copy (its image route), or None."""
-    key = ((slot.get("image_ref") or {}).get("display") or {}).get("key") or ""
+    key = ((ref(slot) or {}).get("display") or {}).get("key") or ""
     return key.split("/", 1)[1] if key.startswith("display/") else None
 
 
 async def original(slot: dict):
     """The image exactly as uploaded: the row's own copy (not moved yet, or written by an older server), or the store's."""
-    if slot.get("image_base64") or not slot.get("image_ref"):
+    if slot.get("image_base64") or not ref(slot):
         return slot.get("image_base64")
-    return (await photo_store.rebuild_values({"i": slot["image_ref"]}))["i"]
+    return (await photo_store.rebuild_values({"i": ref(slot)}))["i"]
 
 
 async def shown(slot: dict):
     """The image as an older app reads it from a list (a data URL): the row's own copy, else the display copy."""
-    if slot.get("image_base64") or not slot.get("image_ref"):
+    if slot.get("image_base64") or not ref(slot):
         return slot.get("image_base64")
-    return (await photo_store.display_values({"i": slot["image_ref"]}))["i"]
+    return (await photo_store.display_values({"i": ref(slot)}))["i"]
 
 
 async def display_bytes(key: str):
@@ -58,7 +69,7 @@ async def _move_one(slot_number: int) -> bool:
     """Copy one slot's image to the store, verify, then unset it, in one transaction on the locked row (row lock first,
     then the sweep lock). Changed meanwhile: left for the next run."""
     import docstore
-    s = await db[SLOTS].find_one({"slot_number": slot_number}, {"_id": 0, "image_base64": 1})
+    s = await db[SLOTS].find_one({"slot_number": slot_number}, {"_id": 0, "image_base64": 1, "updated_at": 1})
     if not (s or {}).get("image_base64"):
         return False
     prepared = await prepare(s["image_base64"])
@@ -67,10 +78,11 @@ async def _move_one(slot_number: int) -> bool:
     await docstore.prepare(db, [SLOTS])
     async with docstore.transaction(db):
         locked = (await db[SLOTS].find_locked({"slot_number": slot_number}) or [None])[0]
-        if not locked or locked.get("image_base64") != s["image_base64"]:
+        if not locked or locked.get("image_base64") != s["image_base64"] or locked.get("updated_at") != s.get("updated_at"):
             return False
-        await db[SLOTS].update_one({"slot_number": slot_number}, {"$set": {"image_ref": prepared["ref"]},
-                                                                  "$unset": {"image_base64": ""}})
+        await db[SLOTS].update_one({"slot_number": slot_number}, {
+            "$set": {"image_ref": prepared["ref"], "image_ref_at": locked.get("updated_at")},
+            "$unset": {"image_base64": ""}})
         await photo_store.store_blobs(prepared["blobs"])
         after = await db[SLOTS].find_one({"slot_number": slot_number}, {"_id": 0})
         if await original(after) != s["image_base64"]:
@@ -96,13 +108,18 @@ async def move_existing() -> int:
 
 async def _back(slot: dict) -> dict:
     """The image_base64 to put back on a slot that has only its reference: exactly as uploaded, all bytes or raise."""
-    if slot.get("image_base64") or not slot.get("image_ref"):
+    if slot.get("image_base64") or not ref(slot):
         return {}
-    return {"image_base64": (await photo_store.rebuild_values({"i": slot["image_ref"]}, strict=True))["i"]}
+    return {"image_base64": (await photo_store.rebuild_values({"i": ref(slot)}, strict=True))["i"]}
+
+
+_NO_REF = {"image_ref": "", "image_ref_at": ""}
 
 
 async def restore_inline() -> dict:
-    """Rollback: every slot's image back on its row, live and in the trash, verified. Never changes the store."""
+    """Rollback: every slot's image back on its row, live and in the trash, verified, and the references dropped, so
+    each row is as an older server writes it (a sweep from before stage 2, which doesn't know them, leaves none
+    dangling). Never changes the store."""
     import docstore
     import governance
     restored, trash_fixed, failed = 0, 0, []
@@ -111,13 +128,15 @@ async def restore_inline() -> dict:
         try:
             async with docstore.transaction(db):
                 locked = (await db[SLOTS].find_locked({"slot_number": s["slot_number"]}) or [None])[0]
-                back = await _back(locked or {})
-                if back:
-                    await db[SLOTS].update_one({"slot_number": s["slot_number"]}, {"$set": back})
-                    after = await db[SLOTS].find_one({"slot_number": s["slot_number"]}, {"_id": 0, "image_base64": 1})
-                    if after.get("image_base64") != back["image_base64"]:
-                        raise RuntimeError("did not verify")  # rolled back
-                    restored += 1
+                if not locked:
+                    continue
+                back = await _back(locked)
+                await db[SLOTS].update_one({"slot_number": s["slot_number"]},
+                                           {"$unset": _NO_REF, **({"$set": back} if back else {})})
+                after = await db[SLOTS].find_one({"slot_number": s["slot_number"]}, {"_id": 0, "image_base64": 1})
+                if back and after.get("image_base64") != back["image_base64"]:
+                    raise RuntimeError("did not verify")  # rolled back
+                restored += bool(back)
         except Exception:
             logger.exception("ad image restore: slot %s not restored", s.get("slot_number"))
             failed.append(f"ad:{s.get('slot_number')}")
@@ -128,7 +147,10 @@ async def restore_inline() -> dict:
                 for doc in part.get("documents") or []:
                     back = await _back(doc)
                     doc.update(back)
-                    changed |= bool(back)
+                    if "image_ref" in doc:
+                        doc.pop("image_ref")
+                        doc.pop("image_ref_at", None)
+                        changed = True
             if changed:
                 await db[governance.TRASH_COLLECTION].update_one({"id": entry["id"]}, {"$set": {"bundle": entry["bundle"]}})
                 trash_fixed += 1
