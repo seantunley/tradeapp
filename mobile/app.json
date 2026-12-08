@@ -22,7 +22,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#101214"
+        "backgroundColor": "#1B1D20"
       },
       "package": "za.co.tradeapp.app",
       "permissions": [
@@ -42,7 +42,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#B0F800"
+          "color": "#22C78A"
         }
       ],
       [
@@ -63,7 +63,7 @@
           "image": "./assets/images/splash-image.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#101214"
+          "backgroundColor": "#1B1D20"
         }
       ],
       "expo-video",
