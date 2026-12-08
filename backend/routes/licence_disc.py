@@ -157,16 +157,19 @@ def _read_disc(img) -> Optional[str]:
     return None
 
 
+TILTS = tuple(s * d for d in range(8, 45, 4) for s in (1, -1))  # 8, -8, 12, -12 … 44, -44 (see _decode_barcode)
 # The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
 PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + (
-    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5")
+    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5") + tuple(
+    f"tilted-{a}" for a in TILTS)
 
 
 def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
     """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
     Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; then those that
     rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
-    sharpened copies (glare, dull light, slight blur), a half-size copy (noise) and the middle turned ±5°. Each view
+    sharpened copies (glare, dull light, slight blur), a half-size copy (noise), the middle turned ±5° and the whole
+    photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525). Each view
     is made only once the one before has been read, and none is started after `budget_s`. `info` gets the name of
     the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
     import time
@@ -192,6 +195,12 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
         yield "half-size", img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
         for angle in (5, -5):  # a disc photographed a little crooked
             yield f"middle-turned-{angle}", middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
+        # A photo taken at any angle, or a barcode printed askew on the disc (one real disc has it 10° off its text,
+        # #525): zxing reads PDF-417 only within about 4° of level, and itself tries quarter turns. So the photo is
+        # turned every 4° out to 44° either way, nearest first (about 0.13 s a view at full size), and every angle
+        # of the circle is covered while the budget lasts.
+        for angle in TILTS:
+            yield f"tilted-{angle}", img.rotate(angle, expand=True, fillcolor=(255, 255, 255))
 
     try:
         views = _views()
