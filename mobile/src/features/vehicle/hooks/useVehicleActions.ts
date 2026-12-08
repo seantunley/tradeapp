@@ -91,57 +91,69 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   // focus doesn't read again, and a refresh never downloads every photo (it used to fetch the full ~3-4 MB record on
   // every open, 2.3 s on the owner's line). loadSub keeps the photos already shown, fetches them again from /media,
   // aborts an older read, and shows "expired" on a 404, as the open does.
-  const focusedOnce = useRef<string | null>(null);
+  // With a disc to attach, nothing is read first: the refresh follows the PATCH, so a read started before it can never
+  // answer after it and put back the old VIN or disc photo (#540 review). A change of account is no later focus: the
+  // open's own read (useVehicleData) covers it, and clearing `attach` after the attach doesn't refresh a second time.
+  const lastFocus = useRef<{ id?: string; owner?: string; attach?: string } | null>(null);
   useFocusEffect(
     useCallback(() => {
+      const was = lastFocus.current;
+      const later = was?.id === id && was?.owner === owner;
+      lastFocus.current = { id, owner, attach };
+      if (attach !== "1") {
+        if (later && was?.attach !== "1") void loadSub();
+        return;
+      }
       let cancelled = false;
       (async () => {
-        if (focusedOnce.current === id) void loadSub();
-        focusedOnce.current = id ?? null;
-
         // "attach license disk" side-effect: the user just came back from
         // /scan?returnPath=attachDisk. Consume the stashed scan payload,
         // PATCH the sub non-billably, then refresh and show a toast.
-        if (attach === "1" && !cancelled) {
-          try {
-            // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
-            // (the route param can linger) and another account's scan is never attached.
-            const scan = await takeScan(owner, `attach:${id}`);
-            const raw = scan?.raw ?? "";
-            const photo = scan?.photo ?? "";
-            if (!raw || !raw.trim()) {
-              toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
-            } else {
-              try {
-                const patched = await apiFetch(
-                  `/api/submissions/${id}/license-disk`,
-                  {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      license_disk_data: raw,
-                      license_disk_photo: photo || undefined,
-                    }),
-                  },
-                );
-                if (!cancelled) {
-                  setSub(patched.submission);
-                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
-                }
-              } catch (patchErr: any) {
-                toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
+        let patchedOk = false;
+        try {
+          // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
+          // (the route param can linger) and another account's scan is never attached.
+          const scan = await takeScan(owner, `attach:${id}`);
+          const raw = scan?.raw ?? "";
+          const photo = scan?.photo ?? "";
+          if (cancelled) {
+            // Left the car, or another account signed in, while the scan was read: nothing is sent for it.
+          } else if (!raw || !raw.trim()) {
+            toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
+          } else {
+            try {
+              const patched = await apiFetch(
+                `/api/submissions/${id}/license-disk`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    license_disk_data: raw,
+                    license_disk_photo: photo || undefined,
+                  }),
+                },
+              );
+              if (!cancelled) {
+                setSub(patched.submission);
+                patchedOk = true;
+                toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
               }
+            } catch (patchErr: any) {
+              toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
             }
-          } catch (e) {
-            console.log("attach license disk flow failed", e);
           }
-          // Clear the `attach` param from the URL so refreshes don't
-          // re-trigger the flow.
-          try {
-            router.setParams({ attach: undefined } as any);
-          } catch (_e) {
-            /* setParams is optional-safe */
-          }
+        } catch (e) {
+          console.log("attach license disk flow failed", e);
+        }
+        // The refresh, only now: it aborts every older light and media read and reads this car again under the current
+        // user and dealership. After a PATCH always; otherwise only on a later focus (the open already read it).
+        if (!cancelled && (patchedOk || later)) void loadSub();
+        // Clear the `attach` param from the URL so refreshes don't
+        // re-trigger the flow.
+        try {
+          router.setParams({ attach: undefined } as any);
+        } catch (_e) {
+          /* setParams is optional-safe */
         }
       })();
       return () => {
