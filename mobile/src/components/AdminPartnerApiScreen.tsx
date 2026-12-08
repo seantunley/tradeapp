@@ -17,6 +17,7 @@
  *   3. Modal for creating a new client (returns the one-time raw key)
  *   4. Modal for viewing a client's monthly usage with a month picker
  */
+import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Modal, Platform, Linking } from "react-native";
@@ -448,7 +449,7 @@ export default function AdminPartnerApiScreen() {
                             <Text style={[styles.tblCell, { flex: 0.8, color: r.status_code === 200 ? colors.success : colors.danger }]}>{r.status_code}</Text>
                             <Text style={[styles.tblCell, { flex: 0.9 }]}>{r.served_from_cache ? "cached" : (r.outvin_hit ? "Outvin" : "—")}</Text>
                             <Text style={[styles.tblCell, { flex: 0.9 }]}>R{r.cost_billed_zar}</Text>
-                            <Text style={[styles.tblCell, { flex: 1.6 }]} numberOfLines={1}>{String(r.started_at).slice(0, 19).replace("T", " ")}</Text>
+                            <Text style={[styles.tblCell, { flex: 1.6 }]} numberOfLines={1}>{parseTime(r.started_at) ? `${sastDay(r.started_at)} ${String(sastParts(parseTime(r.started_at)!).hours).padStart(2, "0")}:${String(sastParts(parseTime(r.started_at)!).minutes).padStart(2, "0")}` : String(r.started_at ?? "")}</Text>
                           </View>
                         ))}
                       </View>

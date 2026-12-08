@@ -1,3 +1,4 @@
+import { sastDay } from "@/src/utils/sast";
 import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image, Platform } from "react-native";
@@ -36,7 +37,7 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
       const submitterLine = isAdmin
         ? [item.dealer_name, item.company_name].filter(Boolean).join(" · ")
         : [item.submitted_by_name, item.submitted_by_job_title].filter(Boolean).join(" · ");
-      const dateStr = item.created_at ? (item.created_at || "").slice(0, 10) : "";
+      const dateStr = sastDay(item.created_at);
       return (
         <TouchableOpacity
           testID={`submission-card-${item.id}`}
@@ -118,7 +119,7 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
     if (Platform.OS !== "web") {
       const submitterName = isAdmin ? item.dealer_name : item.submitted_by_name;
       const submitterRole = isAdmin ? item.company_name : item.submitted_by_job_title;
-      const dateStr = item.created_at ? (item.created_at || "").slice(0, 10) : "";
+      const dateStr = sastDay(item.created_at);
       return (
         <TouchableOpacity
           testID={`submission-card-${item.id}`}
@@ -254,7 +255,7 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
               <Text style={styles.dealerText} numberOfLines={1}>
                 {item.dealer_name}
                 {item.company_name ? ` · ${item.company_name}` : ""}
-                {item.created_at ? ` · ${(item.created_at || "").slice(0, 10)}` : ""}
+                {item.created_at ? ` · ${sastDay(item.created_at)}` : ""}
               </Text>
             </View>
           ) : null}
@@ -264,7 +265,7 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
               <Text style={styles.dealerText} numberOfLines={1}>
                 {item.submitted_by_name}
                 {item.submitted_by_job_title ? ` · ${item.submitted_by_job_title}` : ""}
-                {item.created_at ? ` · ${(item.created_at || "").slice(0, 10)}` : ""}
+                {item.created_at ? ` · ${sastDay(item.created_at)}` : ""}
               </Text>
             </View>
           ) : null}

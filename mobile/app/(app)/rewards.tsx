@@ -1,3 +1,4 @@
+import { sastDay } from "@/src/utils/sast";
 import { RewardsRedesign } from "@/src/redesign/rewards/RewardsRedesign";
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -219,7 +220,7 @@ function RewardsScreen() {
               You earn one point every time a dealer you referred earns a TradeAPP Reward point — for the lifetime of their account.
             </Text>
             {data.referred_dealers.map((d) => {
-              const joined = (d.joined_at || "").slice(0, 10);
+              const joined = sastDay(d.joined_at);
               const statusColor =
                 d.status === "active" ? colors.success
                 : d.status === "suspended" ? colors.warning
@@ -262,7 +263,7 @@ function RewardsScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.redAmount}>R{r.voucher_value_zar} {r.voucher_provider}</Text>
                     <Text style={styles.redEmail}>→ {r.requested_email}</Text>
-                    <Text style={styles.redDate}>{r.requested_at.slice(0, 10)}</Text>
+                    <Text style={styles.redDate}>{sastDay(r.requested_at)}</Text>
                   </View>
                   <View style={[styles.statusPill, statusStyles[r.status]]}>
                     <Text style={[styles.statusPillText, statusTextStyles[r.status]]}>{r.status.toUpperCase()}</Text>
@@ -309,7 +310,7 @@ function RewardsScreen() {
                         {referralLabel || e.note || e.type}
                       </Text>
                     </View>
-                    <Text style={styles.ledgerDate}>{e.at.slice(0, 10)}</Text>
+                    <Text style={styles.ledgerDate}>{sastDay(e.at)}</Text>
                   </View>
                   <Text style={[
                     styles.ledgerDelta,

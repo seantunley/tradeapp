@@ -53,34 +53,6 @@ def parse_iso(ts: Optional[str]) -> Optional[datetime]:
 SAST = timezone(timedelta(hours=2), "SAST")
 
 
-# Every time a person reads is SAST (owner, 8 December 2026, #671): stored times stay UTC; these turn one into what is
-# shown. A stored time is ISO text ("Z" or no zone means UTC), epoch seconds or a datetime (naive means UTC).
-def in_sast(value) -> Optional[datetime]:
-    """A stored time in SAST, or None when it isn't one."""
-    if value in (None, ""):
-        return None
-    if isinstance(value, datetime):
-        d = value
-    elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        d = datetime.fromtimestamp(value, timezone.utc)
-    else:
-        d = parse_iso(str(value).strip().replace("Z", "+00:00"))
-        if d is None:
-            return None
-    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(SAST)
-
-
-def sast_date(value, fallback: str = "") -> str:
-    """'5 Dec 2026', the SAST date of a stored time; `fallback` (default "") when it isn't one."""
-    d = in_sast(value)
-    return f"{d.day} {d:%b %Y}" if d else fallback
-
-
-def sast_datetime(value, fallback: str = "") -> str:
-    """'5 Dec 2026 at 10:24 SAST' from a stored time; `fallback` (default "") when it isn't one."""
-    d = in_sast(value)
-    return f"{d.day} {d:%b %Y} at {d:%H:%M} SAST" if d else fallback
-
 
 def month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
     """A calendar month in SAST, as [start, end)."""

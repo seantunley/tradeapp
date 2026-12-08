@@ -15,7 +15,7 @@ describe("SAST", () => {
   });
 
   it("formats every Date#toLocale* in SAST unless a zone is given", () => {
-    expect(installSastDefault()).toBe(true);
+    expect(installSastDefault()).toBe("zone");
     const d = new Date(LATE);
     expect(d.toLocaleDateString("en-GB")).toBe("09/12/2026");
     expect(d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");

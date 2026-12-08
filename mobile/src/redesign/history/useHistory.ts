@@ -4,7 +4,7 @@
  * per user and acting dealership; an error is told apart from an empty list); "now" is taken with each load so the
  * timeframes follow the date. The screen is keyed by scope (useScopeKey), so filters reset on a change.
  */
-import { sastDate } from "@/src/utils/sast";
+import { sastDate, sastMonthStart } from "@/src/utils/sast";
 import { useEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
@@ -55,7 +55,7 @@ export function useHistory() {
   const need: number | null = range(tf, mounted).span?.[0] ?? null;
   const load = useScopedLoad(async (signal) => {
     const from: number | null = need;
-    const since = from === null ? "" : `?since=${encodeURIComponent(new Date(Math.floor(from / 12), from % 12, 1).toISOString())}`;
+    const since = from === null ? "" : `?since=${encodeURIComponent(sastMonthStart(from).toISOString())}`;
     const r: any = await apiFetch(`/api/history${since}`, { signal });
     return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from };
   }, { skipUnchanged: true, key: (): string => String(need) });

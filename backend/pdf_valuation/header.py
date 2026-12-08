@@ -101,7 +101,7 @@ def add_header(ctx: PdfContext) -> None:
     # A PDF asked for after the submission moved to the archive is a snapshot of historical data: say so.
     if ctx.expired:
         archived_iso = sub.get("archived_at") or sub.get("priced_at") or sub.get("submitted_at") or ""
-        from core.util import sast_date
+        from core.sast import sast_date
         archived_display = sast_date(archived_iso, str(archived_iso or ""))  # SAST (#671)
         banner(
             '<font name="Helvetica-Bold" size="9" color="#FFFFFF">'

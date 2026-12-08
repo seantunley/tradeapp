@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from core.util import in_sast, sast_date  # every time shown is SAST (#671)
+from core.sast import in_sast, sast_date  # every time shown is SAST (#671)
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -41,7 +41,8 @@ def _zar(n: Optional[float]) -> str:
 
 def _read_at(epoch) -> str:
     try:
-        return in_sast(float(epoch)).strftime("%Y-%m-%d %H:%M SAST")  # SAST (#671)
+        at = in_sast(float(epoch))  # SAST (#671)
+        return at.strftime("%Y-%m-%d %H:%M SAST") if at else "an unknown time"
     except (TypeError, ValueError, OverflowError, OSError):
         return "an unknown time"
 

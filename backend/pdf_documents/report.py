@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from core.car_name import model_label
-from core.util import sast_date, sast_datetime  # every time shown is SAST (#671)
+from core.sast import sast_date, sast_datetime  # every time shown is SAST (#671)
 import asyncio
 from typing import Any
 

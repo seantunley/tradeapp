@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from core.util import sast_datetime  # every time shown is SAST (#671)
+from core.sast import sast_datetime  # every time shown is SAST (#671)
 from typing import Any
 
 from xml.sax.saxutils import escape

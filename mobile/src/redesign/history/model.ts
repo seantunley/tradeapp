@@ -4,6 +4,7 @@
  * yet valued), Ready to sell (valued, no outcome yet), No valuation (declined), and once an outcome is recorded Deal
  * done / No deal.
  */
+import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
@@ -34,13 +35,13 @@ export function statusOf(s: Row): Status {
 const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;
 
 /** A month as a number (year * 12 + month), so ranges are simple comparisons. */
-export const monthOf = (d: Date) => d.getFullYear() * 12 + d.getMonth();
+export const monthOf = (d: Date) => sastMonth(d); // SAST months (#671)
 export const monthLabel = (m: number) => `${MONTHS[m % 12]} ${Math.floor(m / 12)}`;
 
 /** The months a timeframe covers, inclusive (null: all time), and how the summary names it: as its chip does. */
 export function range(tf: Timeframe, now: Date): { span: [number, number] | null; label: string } {
   const m = monthOf(now);
-  const y = now.getFullYear();
+  const y = Math.floor(sastMonth(now) / 12);
   const label = TIMEFRAMES.find((t) => t.key === tf)?.label ?? "";
   if (tf === "all") return { span: null, label };
   if (tf === "year") return { span: [y * 12, y * 12 + 11], label };
@@ -56,8 +57,8 @@ export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`
 /** Is a date inside the timeframe's months (null: all time)? */
 export const inSpan = (iso: unknown, span: [number, number] | null) => {
   if (!span) return true;
-  const d = new Date(String(iso ?? ""));
-  return !Number.isNaN(d.getTime()) && monthOf(d) >= span[0] && monthOf(d) <= span[1];
+  const d = parseTime(iso);
+  return !!d && monthOf(d) >= span[0] && monthOf(d) <= span[1];
 };
 
 /** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
@@ -91,7 +92,7 @@ export const cell = (v: unknown) => {
 export function toCsv(shown: { raw: Row; status: Status }[]) {
   const head = ["Reference", "Vehicle", "VIN", "Mileage (km)", "Submitted", "Valuation (R)", "Top cover (R)", "Status"];
   const lines = shown.map(({ raw: s, status }) => [
-    s.reference, titleOf(s), s.vin, s.mileage, String(s.created_at ?? "").slice(0, 10),
+    s.reference, titleOf(s), s.vin, s.mileage, sastDay(s.created_at), // the SAST date (#671)
     s.status === "priced" ? s.price : "", s.highest_cover_zar ?? "", status,
   ].map(cell).join(","));
   return [head.join(","), ...lines].join("\n");

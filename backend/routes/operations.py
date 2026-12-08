@@ -1,6 +1,6 @@
 """Operations telemetry, read-only diagnostics and audited incident acknowledgement."""
 import asyncio
-from core.util import in_sast  # every time shown is SAST (#671)
+from core.sast import in_sast  # every time shown is SAST (#671)
 import importlib.util
 import os
 import shutil
@@ -129,7 +129,8 @@ async def database_probe():
 def database_probe_source(db, on_demand=False):
     """Describe a reading, not a promised polling cadence."""
     checked = db.get("observed_at") or db.get("last_checked_at")
-    when = in_sast(checked).strftime("%Y-%m-%d %H:%M:%S SAST") if checked is not None else None  # SAST (#671)
+    at = in_sast(checked) if checked is not None else None  # SAST (#671); a value that isn't a time: none
+    when = at.strftime("%Y-%m-%d %H:%M:%S SAST") if at else None
     if db.get("status") == "unknown":
         prefix = "On-demand probe" if on_demand else "Database probe"
         return prefix + (" — not currently measured; last checked at " + when

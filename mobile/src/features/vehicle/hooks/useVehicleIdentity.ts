@@ -1,4 +1,4 @@
-import { sastDate, sastParts } from "@/src/utils/sast";
+import { parseTime, sastDate, sastParts } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -124,8 +124,8 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   };
   const _formatTuFetchedAt = (iso: string | null): string => {
     if (!iso) return "";
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return iso;
+    const d = parseTime(iso);
+    if (!d) return iso;
     const sameDay = sastDate(d) === sastDate(new Date()); // SAST (#671)
     if (sameDay) {
       const { hours, minutes } = sastParts(d);

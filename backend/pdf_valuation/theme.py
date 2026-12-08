@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from xml.sax.saxutils import escape
 
-from core.util import sast_date, sast_datetime
+from core.sast import sast_date, sast_datetime
 
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.enums import TA_CENTER

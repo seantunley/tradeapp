@@ -75,7 +75,7 @@ _BACKEND = Path(__file__).resolve().parent.parent
 LOGO = _BACKEND.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png"
 BUILDER_FILES = sorted([
     *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
-    _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "report_catalog.py",
+    _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "sast.py", _BACKEND / "core" / "report_catalog.py",
     _BACKEND / "pdf_safety.py", _BACKEND / "services" / "cartrust_ownership.py",  # the cleaner the reports print through
     *([LOGO] if LOGO.exists() else []),
 ])
