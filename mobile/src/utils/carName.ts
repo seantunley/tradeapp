@@ -28,3 +28,5 @@ export function carName(year?: unknown, make?: string | null, model?: string | n
   const repeated = !!m && !!d && (d.toUpperCase() === m.toUpperCase() || d.toUpperCase().startsWith(`${m.toUpperCase()} `));
   return [year, make, repeated ? "" : m, d].filter(Boolean).join(" ");
 }
+
+// probe (#667): an app-only change; never merged
