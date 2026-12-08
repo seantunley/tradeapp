@@ -18,7 +18,7 @@ jest.mock("expo-image-picker", () => ({
   launchCameraAsync: (...a: unknown[]) => mockCamera(...a),
   launchImageLibraryAsync: (...a: unknown[]) => mockLibrary(...a),
   requestCameraPermissionsAsync: () => mockPermission(),
-  MediaTypeOptions: { Images: "Images" },
+  MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" },
 }));
 jest.mock("@/src/utils/photo", () => ({ toUploadDataUrl: async () => "data:image/jpeg;base64,AA" }));
 jest.mock("@/src/utils/photoUploads", () => ({ uploadInBackground: () => {} }));
@@ -44,6 +44,7 @@ test("a phone on the web opens the camera at once, with no question", async () =
   expect(isTouchScreen()).toBe(true);
   expect(await pickImage()).toBe("data:image/jpeg;base64,AA");
   expect(mockCamera).toHaveBeenCalledTimes(1);
+  expect(mockCamera.mock.calls[0][0]).toMatchObject({ cameraType: "back" }); // the rear camera, not the selfie one
   expect(mockLibrary).not.toHaveBeenCalled();
   expect(mockChoose).not.toHaveBeenCalled();
   expect(mockPermission).not.toHaveBeenCalled(); // the browser asks for the camera itself
