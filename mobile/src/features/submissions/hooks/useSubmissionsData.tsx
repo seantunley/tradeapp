@@ -9,6 +9,7 @@ import { apiFetch } from "@/src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { type Submission, type DealBucket, computeDealBucket, type BucketCounts, type Draft } from "@/src/features/submissions/model";
 import { makeStyles } from "@/src/features/submissions/styles";
+import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 import { reloadGate } from "@/src/redesign/reloadGate";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -170,10 +171,14 @@ export function useSubmissionsData() {
     useCallback(() => {
       load({ silent: true, auto: true });
       if (process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true") return;
+      // No requests while the app is in the background or the browser tab is hidden; catch up at once when it
+      // comes back.
       pollRef.current = setInterval(() => {
-        load({ silent: true, auto: true });
+        if (isAppVisible()) load({ silent: true, auto: true });
       }, 30_000);
+      const stopListening = onAppVisible(() => load({ silent: true, auto: true }));
       return () => {
+        stopListening();
         if (pollRef.current) {
           clearInterval(pollRef.current);
           pollRef.current = null;

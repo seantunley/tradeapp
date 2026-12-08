@@ -158,6 +158,43 @@ def test_catalogue_and_site_wordings_are_read_alike():
     assert _same("1.0 Expression Auto", "KWID 1.0 EXPRESSION 5DR AMT", "Renault", "Kwid")  # AMT is a gearbox
 
 
+def _wbc(variant, body, stock):
+    return ll._listing(year=2021, variant=variant, price=400000, mileage=90000, colour="White", location="Gauteng",
+                       body=body, fuel="Diesel", transmission="Automatic", site="webuycars",
+                       url=f"https://www.webuycars.co.za/car-for-sale/Ford/Ranger/{stock}")
+
+
+def test_webuycars_wordings_of_the_ranger_wildtrak():
+    """#582: WeBuyCars writes the catalogue's wording in its own case, short forms spelled out ("2.0d XLT Auto Pick Up
+    Double Cab", "Sup/cab", as read 8 Dec 2026), with its own body field beside it. The 2021 4x2 Wildtrak (catalogue
+    drive R) matches its Wildtraks however bi-turbo is written, and never an XLT, Raptor, Stormtrak, Wildtrak X, a
+    4x4 or a SuperCab."""
+    car = ll.describe("RANGER 2.0D BI-TURBO WILDTRAK A/T P/U D/C", "Ford", "Ranger", "RANGER 2007 - 2022", "R")
+    c = ll.Criteria(2020, 2022, "Diesel", "Automatic")
+    match = lambda variant, body="Double Cab": ll.with_trim(  # noqa: E731
+        _wbc(variant, body, 1), "Ford", "Ranger", car, c)["match"]
+    for same in ("2.0d Bi-turbo Wildtrak Auto Pick Up Double Cab", "2.0d Bi Turbo Wildtrak Auto Pick Up Double Cab",
+                 "2.0d Bi-t Wildtrak Auto Pick Up Double Cab", "2.0d Biturbo Wildtrak Auto Pick Up D/c",
+                 "2.0d Wildtrak Auto Pick Up Double Cab"):
+        assert match(same) == "exact", same
+    for other in ("2.0d XLT Auto Pick Up Double Cab", "2.0d Bi-turbo XLT Auto Pick Up Double Cab",
+                  "2.0d Bi-turbo Raptor 4x4 Auto Pick Up Double Cab", "2.0d Bi-turbo Stormtrak Auto Pick Up Double Cab",
+                  "2.0d Bi-turbo Wildtrak X Auto Pick Up Double Cab", "2.0d Bi-turbo Wildtrak 4x4 Auto Pick Up Double Cab",
+                  "2.2tdci XL Auto Pick Up Double Cab"):
+        assert match(other) is None, other
+    # "Sup/cab" is a SuperCab, whatever WeBuyCars' body field says ("Single Cab"): never our double cab, never a
+    # single cab, and the catalogue's SUP/CAB, SUP CAB and SUPER CAB are the same cab.
+    assert match("2.0d Bi-turbo Wildtrak Auto Pick Up Sup/cab", "Single Cab") is None
+    assert ll.attributes("2.2tdci XL Auto Pick Up Sup/cab", "Single Cab")["body_type"] == "Extended cab"
+    for cab in ("P/U SUP/CAB", "SUP CAB P/U", "SUPER CAB P/U"):
+        assert ll.attributes(f"RANGER 2.2TDCI XL A/T {cab}")["body_type"] == "Extended cab", cab
+        assert _same("2.2tdci XL Auto Pick Up Sup/cab", f"RANGER 2.2TDCI XL A/T {cab}", "Ford", "Ranger"), cab
+    assert ll.trim("2.2tdci XL Auto Pick Up Sup/cab", "Ford", "Ranger")[1] == "2.2 tdci xl"
+    single = ll.describe("RANGER 2.2TDCI XL P/U S/C", "Ford", "Ranger", "RANGER 2007 - 2022", "R")
+    assert ll.with_trim(_wbc("2.2tdci XL Auto Pick Up Sup/cab", "Single Cab", 1), "Ford", "Ranger", single,
+                        c)["match"] is None
+
+
 def test_an_advert_must_name_a_real_trim_word():
     """An engine size, or an engine word (GD-6, TSI, VVTi), alone could be any trim: never exact. Unless our derivative
     itself is named by its engine alone, and the advert says all of it."""

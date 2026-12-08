@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import trash
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import business_events
-from core.auth import get_current_user, is_cover_agent
+from core import business_events, photo_store
+from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
@@ -78,12 +80,14 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     doc.update(await _valued(doc, payload.tu_quote_id, current))
+    media = await _media(doc, current)  # the photos live beside the record, not in it (#546)
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
+            await photo_store.put(sub_id, media)
             await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
                                        dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
@@ -94,9 +98,60 @@ async def create_submission(
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
+    except photo_store.UploadRefused as e:  # an upload used or expired since it was checked: nothing was saved
+        raise HTTPException(400, str(e)) from None
     doc.pop("_id", None)
     notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
+
+
+async def _media(doc: dict, current: dict) -> dict:
+    """The photo fields prepared for core.photo_store (#546): taken off the new record, or, in the compatible phase
+    of the cutover (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read
+    them. A photo sent as an `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be
+    this user's, for this dealership, and not used yet; the list thumbnail is the one made on its upload, and in the
+    compatible phase the record holds the uploaded photo itself, never the reference."""
+    off = photo_store.off_record()
+    media = {f: doc.pop(f) if off else doc[f] for f in photo_store.FIELDS if f in doc}
+    try:
+        uploads = await photo_store.uploaded(media, current["id"], doc.get("dealership_id"))
+    except photo_store.UploadRefused as e:
+        raise HTTPException(400, str(e)) from None
+    if uploads and not doc.get("thumbnail"):
+        doc["thumbnail"] = await photo_store.upload_thumbnail(media.get("photos"), uploads)
+    if uploads and not off:
+        doc["photos"] = await photo_store.upload_originals(media["photos"], uploads)
+    return await photo_store.prepare(media, uploads)
+
+
+@router.post("/photo-uploads")
+async def upload_photo(request: Request, current: dict = Depends(get_current_user)):
+    """One vehicle photo, uploaded as soon as the dealer takes or picks it (#565): the image bytes as the request
+    body (not base64 in JSON). Processed once, off the event loop (core/photo_store.accept_upload); the answer's
+    `ref` is what the submission names the photo by. Kept UPLOAD_HOURS for this dealer and dealership only."""
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Only dealers can add vehicle photos")
+    if current.get("active") is False:
+        raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
+    return await photo_store.accept_upload(await _body_within(request, photo_store.UPLOAD_MAX_BYTES), current["id"],
+                                           await _get_user_dealership_id(current))
+
+
+async def _body_within(request: Request, limit: int) -> bytes:
+    """The request body, refused (413) as soon as it passes `limit` bytes: a declared length over it is refused before
+    anything is read, and a body without one is read in chunks and dropped the moment it is too long (#570 review)."""
+    too_large = HTTPException(413, "That photo is too large. Please use a smaller one.")
+    try:
+        if int(request.headers.get("content-length") or 0) > limit:
+            raise too_large
+    except ValueError:
+        raise HTTPException(400, "Invalid Content-Length") from None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise too_large
+    return bytes(body)
 
 
 async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
@@ -227,11 +282,16 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
-        await db.submissions.insert_one(doc)
-        await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
-                                   "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
-                                   version=doc.get("version"))
+    media = await _media(doc, current)
+    try:
+        async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
+            await db.submissions.insert_one(doc)
+            await photo_store.put(new_id, media)
+            await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
+                                       "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
+                                       version=doc.get("version"))
+    except photo_store.UploadRefused as e:  # used or expired since it was checked: nothing saved; the claim is released
+        raise HTTPException(400, str(e)) from None
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole
@@ -572,11 +632,11 @@ async def submission_history(
     return {"submissions": results, "total": len(results), **({"oldest": oldest} if since else {})}
 
 
-# The heavy parts of a car's record (#513): its photos (base64), licence disc photo and the submitter's pictures, about
-# 3.7 MB of a 4 MB record. A car page asks for the record without them (light=1) so it shows at once, then fetches them
-# from /submissions/{id}/media. ponytail: still base64 in JSON; signed photo links (#436) are the upgrade.
+# The heavy parts of a car (#513): its photos, licence disc photo and the submitter's pictures. The record never carries
+# them (the photos live in core/photo_store, #546): a car page reads the record, then its display copies from
+# /submissions/{id}/media. _STORED_MEDIA is left out of record reads all the same, for a record not moved yet.
 _MEDIA = ("photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo")
-_STORED_MEDIA = {"photos": 0, "license_disk_photo": 0}  # on the record itself; the other two come from the submitter
+_STORED_MEDIA = {"photos": 0, "license_disk_photo": 0}
 
 
 async def _readable(sub_id: str, current: dict, projection: dict) -> dict:
@@ -602,9 +662,11 @@ async def _agent_view(current: dict, sub: dict) -> bool:
 
 
 @router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: bool = False):
-    # light (#513): the photos and licence disc photo never leave the database, nor are the submitter's pictures read
-    sub = await _readable(sub_id, current, _STORED_MEDIA if light else {})
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
+    # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
+    # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
+    # before; once the photos are off the records it is light whatever is asked.
+    sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -627,14 +689,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
-    # Enrich with the submitter's profile pic + cover photo so the
-    # detail page can show a WhatsApp-Business-style header banner
-    # without a separate request. Exposed to EVERY viewer — admins,
-    # owner-dealership members AND pricing agents (SD-7) — so the "Give Cover"
-    # network can see who's submitting the vehicle they're pricing. Done before
-    # the cover-agent view below, which checks the image addresses.
-    if not light:
-        sub.update(await _submitter_pictures(sub))
+    if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)
+        sub.update(await _submitter_pictures(sub))  # before the cover-agent view below, which checks them
     # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
     if sub.get("dealership_id"):
         dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
@@ -673,13 +729,70 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
 
 
 @router.get("/submissions/{sub_id}/media")
-async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user)):
-    """The photos of a car page opened with light=1 (#513): only the media fields, with get_submission's access check
-    and the same cover-agent allowlist (cover_view is per field, so it gives exactly the full record's media). Nothing
-    else is read, enriched or written."""
+async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user), original: bool = False):
+    """A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the
+    submitter's pictures (shown to every viewer, SD-7), with get_submission's access check. A cover agent from another
+    dealership gets them through the same allowlist as the record (real images only, never the disc). `original=1`
+    gives the photos as uploaded, for Edit & Re-submit: never to a cover agent. Nothing is enriched or written."""
     sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
                                             **{k: 1 for k in _STORED_MEDIA}})
-    media = {k: sub[k] for k in _STORED_MEDIA if k in sub} | await _submitter_pictures(sub)
+    agent = await _agent_view(current, sub)
+    inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
+    pictures = await _submitter_pictures(sub)
+    if original and not agent:
+        return {"media": {**await photo_store.originals(sub_id), **inline, **pictures}}
+    # Photo links (#546): each display copy is its own file at a hashed URL, cached by the viewer's browser; a cover
+    # agent's links are made for the allowlisted photos only (photo_store.links), and serve only those.
+    stored = await photo_store.links(sub_id, _photo_signer(current), ("photos",) if agent else photo_store.FIELDS,
+                                     agent=agent) or {}
+    if agent:  # the rest (a record not moved yet, the submitter's pictures) through the record's allowlist
+        return {"media": {**_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")), **stored}}
+    return {"media": {**stored, **inline, **pictures}}
+
+
+def _photo_signer(current: dict):
+    from core.auth import sign_photo_grant
+    return lambda path: sign_photo_grant(path, current.get("_session") or {}, current)
+
+
+@router.get("/submissions/{sub_id}/photos/{digest}")
+async def get_submission_photo(sub_id: str, digest: str, request: Request,
+                               current: dict = Depends(get_user_flexible)):
+    """One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the
+    record, on every request; a cover agent from another dealership gets only an allowlisted photo, never the disc.
+    A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
+    that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
+    access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1})
+    ref = re.fullmatch(r"[0-9a-f]{16,64}", digest) and await photo_store.display_ref(
+        sub_id, digest, agent=await _agent_view(current, sub))
+    if not ref:
+        raise HTTPException(404, "Photo not found")
+    if ref["field"] == "license_disk_photo":
+        got = await photo_store.display_bytes(ref["key"])
+        return Response(content=got[0], media_type=got[1]) if got else Response(status_code=404)
+    etag = f'"{digest}"'  # the content hash: a changed photo has another
+    kept = {"Cache-Control": PHOTO_CACHE_CONTROL, "ETag": etag}
+    if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=kept)
+    got = await photo_store.display_bytes(ref["key"])
+    if not got:
+        raise HTTPException(404, "Photo not found")
+    return Response(content=got[0], media_type=got[1], headers=kept)
+
+
+# Kept by the viewer's browser only, and revalidated on every view (#561 review). A longer, unchecked cache
+# (max-age) would save the revalidation round trip but serve the photo after a sign-out: an owner decision.
+PHOTO_CACHE_CONTROL = "private, no-cache"
+
+
+@router.get("/submissions/{sub_id}/market-values")
+async def get_submission_market_values(sub_id: str, current: dict = Depends(get_current_user)):
+    """Only the car's market values, for the "Fetching" card's poll (#551): a few hundred bytes instead of the whole
+    record every 3 s. get_submission's access check and cover-agent allowlist; it never calls the supplier."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                            "market_values": 1})
+    view = {"market_values": sub.get("market_values")}
     if await _agent_view(current, sub):
-        media = _sanitise_sub_for_pricing_agent(media, current.get("id"))
-    return {"media": media}
+        view = _sanitise_sub_for_pricing_agent(view, current.get("id"))
+    return {"market_values": view.get("market_values")}

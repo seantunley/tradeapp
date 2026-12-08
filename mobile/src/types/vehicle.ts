@@ -124,7 +124,6 @@ export type MarketAnalysis = {
   mileage_positioning?: string;
   listings_summary?: string;
   key_factors?: string[];
-  kredo_alignment?: string;
   margin_pct?: number;
   recon_impact_zar?: number;
   confidence?: "low" | "medium" | "high";
@@ -133,11 +132,18 @@ export type MarketAnalysis = {
 };
 
 export type MarketAnalysisPayload = {
-  analysis: MarketAnalysis;
+  /** Absent when `outdated`. */
+  analysis?: MarketAnalysis;
+  /** Made by an older method whose figures can't be trusted (#122): nothing of it is shown, only "refresh". */
+  outdated?: boolean;
   /** Made before input fingerprints: its inputs can't be confirmed (the server marks it). */
   inputs_unverified?: boolean;
-  generated_at: string;
-  model: string;
+  /** Over 30 days old (the server marks it): still shown, with a note to tap Refresh (owner, 8 Dec 2026). */
+  aged?: boolean;
+  /** Whole days since it was made, with `aged`; null when its date can't be read. */
+  age_days?: number | null;
+  generated_at?: string;
+  model?: string;
 };
 
 /** Canonical valuation submission shape used by the dealer / admin /
@@ -230,6 +236,12 @@ export type Submission = {
   tu_values_retail?: number | null;
   tu_values_list_price?: number | null;
   tu_values_fetched_at?: string | null;
+  tu_values_last_attempt_at?: string | null;
+  tu_values_result_code?: string | null;
+  // the latest TransUnion answer, keyed by the details it was for, and the details the last good valuation was for (#571)
+  tu_values_attempt?: { key?: string | null; at?: string | null; trade?: number | null; retail?: number | null;
+    list_price?: number | null; mm_code?: string | null; result_code?: string | null } | null;
+  tu_values_valued_key?: string | null;
 };
 
 /** Photo slot ordering matches the submit flow. Feb 2027: added

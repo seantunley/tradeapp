@@ -251,14 +251,20 @@ async def lock(key: str) -> None:
 
 
 @contextlib.asynccontextmanager
-async def transaction(db: "Database"):
+async def transaction(db: "Database", isolation: Optional[str] = None, lock: Optional[str] = None):
     """Run several writes, across any collections, as one PostgreSQL transaction: all of them (and their audit
-    entries) commit together or none do. Nested use becomes a savepoint.
+    entries) commit together or none do. Nested use becomes a savepoint (and keeps its parent's isolation).
 
         async with docstore.transaction(db):
             await db.invoices.update_one(...)
             await db.payments.insert_one(...)
 
+    isolation="repeatable_read": every read sees one snapshot, and a write to a row another transaction changed
+    after it raises asyncpg's SerializationError (the caller retries). Default: READ COMMITTED.
+    lock: lock(key) held for the whole transaction, taken by its FIRST statement, so its snapshot never predates the
+    lock: when the key is busy, that attempt is rolled back, the transaction waits (at most LOCK_WAIT seconds) for the
+    holder to finish, and starts again. Transaction-scoped only: nothing outlives the transaction, so it is safe
+    behind a transaction-mode pooler (Neon's pooled endpoint, PgBouncer).
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
@@ -268,6 +274,8 @@ async def transaction(db: "Database"):
         hooks = _AFTER_COMMIT.set(mine)
         try:
             async with outer.transaction():
+                if lock is not None:
+                    await outer.execute("SELECT pg_advisory_xact_lock(hashtext($1))", lock)
                 yield
         finally:
             _AFTER_COMMIT.reset(hooks)
@@ -281,14 +289,52 @@ async def transaction(db: "Database"):
     await db._ensure_schema(pool)
     committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
-        async with conn.transaction():
-            token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
+        tx = await _start_locked(conn, isolation, lock)
+        token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
+        try:
+            yield
+        except BaseException:
             try:
-                yield
-            finally:
-                _TX_CONN.reset(token)
-                _AFTER_COMMIT.reset(hooks)
+                await tx.rollback()
+            except Exception:  # a broken connection: the pool discards it, and the transaction with it
+                logging.getLogger(__name__).warning("Transaction rollback failed", exc_info=True)
+            raise
+        else:
+            await tx.commit()
+        finally:
+            _TX_CONN.reset(token)
+            _AFTER_COMMIT.reset(hooks)
     await _run_committed(committed)
+
+
+LOCK_WAIT = 60  # seconds transaction(lock=...) waits for a busy lock before giving up with TimeoutError
+
+
+async def _start_locked(conn, isolation: Optional[str], key: Optional[str]):
+    """A started transaction on `conn`; with `key`, one whose first statement took lock(key). A try that finds the key
+    busy is rolled back (its snapshot would predate the holder's commit), then a short transaction waits for the
+    holder (bounded by lock_timeout) and releases the key again at once, and the next try starts afresh."""
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        tx = conn.transaction(isolation=isolation)
+        await tx.start()
+        try:
+            if key is None or await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", key):
+                return tx
+        except BaseException:
+            await tx.rollback()
+            raise
+        await tx.rollback()
+        left_ms = int((deadline - time.monotonic()) * 1000)
+        busy = TimeoutError(f"docstore: lock {key!r} still busy after {LOCK_WAIT} s")
+        if left_ms <= 0:
+            raise busy
+        try:
+            async with conn.transaction():
+                await conn.execute(f"SET LOCAL lock_timeout = {left_ms}")  # an int: safe to format
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", key)
+        except asyncpg.exceptions.LockNotAvailableError:
+            raise busy from None
 
 
 async def prepare(db: "Database", names) -> None:
@@ -1042,6 +1088,50 @@ class Collection:
             n = len(await self._select(filter or {}, ordered=False))  # a count needs no order
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
+
+    async def content_checksum(self, filter=None, drop=()) -> tuple[int, str]:
+        """(count, md5) of the documents matching `filter`, top-level `drop` fields left out, independent of row
+        order. Computed inside Postgres, so only a few bytes leave the database whatever the collection's size.
+        Only for filters SQL judges exactly (no Python re-check runs). It reads `doc` (jsonb), which keeps every value
+        but a NUL character or a number's exponent form, so a change to only those isn't seen."""
+        w = _Where()
+        where = w.filter(filter or {})
+        if not w.exact or w.odd:
+            raise _Unsupported(f"docstore: content_checksum can't judge {filter!r} exactly in SQL")
+        drop_arg = w.arg(list(drop))
+        sql = (f"SELECT count(*) AS n, md5(coalesce(string_agg(h, '' ORDER BY h), '')) AS checksum FROM "
+               f"(SELECT md5((doc - {drop_arg}::text[])::text) AS h FROM {self._tbl}"
+               + (f" WHERE {where}" if where else "") + ") s")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            r = await c.fetchrow(sql, *w.args)
+        return r["n"], r["checksum"]
+
+    async def content_diff(self, filter, side: str, new: str, key, drop=(), watch=()) -> dict:
+        """Among the documents matching `filter`, compare those whose top-level `side` field is the string `new`
+        against the rest, matched on the top-level `key` fields: {"added", "removed", "changed", "watch_changed"}
+        (content compared with the `drop` fields left out; watch_changed counts the matched pairs whose top-level
+        `watch` fields differ; a key repeated on one side counts once). Computed inside Postgres, so only four
+        numbers leave the database. Same filter rule and `doc` caveat as content_checksum."""
+        w = _Where()
+        where = w.filter(filter or {})
+        if not w.exact or w.odd:
+            raise _Unsupported(f"docstore: content_diff can't judge {filter!r} exactly in SQL")
+        s, n, k, d, p = w.arg(side), w.arg(new), w.arg(list(key)), w.arg(list(drop)), w.arg(list(watch))
+        fields = lambda arg: (f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
+                              f"WHERE e.key = ANY({arg}::text[]))")
+        part = "SELECT DISTINCT ON (k) k, h, p FROM s WHERE {} ORDER BY k, h"
+        sql = (f"WITH s AS (SELECT (doc ->> {s}::text) IS NOT DISTINCT FROM {n}::text AS is_new, {fields(k)} AS k, "
+               f"md5((doc - {d}::text[])::text) AS h, {fields(p)} AS p FROM {self._tbl}"
+               + (f" WHERE {where}" if where else "") + "), "
+               f"o AS ({part.format('NOT is_new')}), n AS ({part.format('is_new')}) "
+               "SELECT count(*) FILTER (WHERE o.k IS NULL) AS added, count(*) FILTER (WHERE n.k IS NULL) AS removed, "
+               "count(*) FILTER (WHERE o.h <> n.h) AS changed, count(*) FILTER (WHERE o.p <> n.p) AS watch_changed "
+               "FROM o FULL JOIN n ON o.k = n.k")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            r = await c.fetchrow(sql, *w.args)
+        return {f: r[f] for f in ("added", "removed", "changed", "watch_changed")}
 
     async def estimated_document_count(self, **_ignored):
         pool = await self._conn_pool()

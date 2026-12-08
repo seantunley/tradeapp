@@ -147,14 +147,17 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // only skips the compare feature for this file).
   const selectedRequest = useCallback(async () => {
     if (!selectedId) return { id: null as string | null, submission: null, matches: [] as any[] };
-    const [data, vinData] = await Promise.all([
+    // The record has no photos (#546): its display copies and the submitter's pictures come from /media.
+    const [data, med, vinData] = await Promise.all([
       apiFetch(`/api/submissions/${selectedId}`),
+      apiFetch(`/api/submissions/${selectedId}/media`).catch(() => null),
       apiFetch(`/api/admin/submissions/${selectedId}/vin-history`).catch((vinErr) => {
         console.log("vin-history fetch failed:", vinErr);
         return null;
       }),
     ]);
-    return { id: selectedId as string | null, submission: data.submission, matches: ((vinData?.matches || []) as any[]) };
+    const submission = data.submission ? { ...data.submission, ...(med?.media || {}) } : data.submission;
+    return { id: selectedId as string | null, submission, matches: ((vinData?.matches || []) as any[]) };
   }, [selectedId]);
   const applySelected = useCallback((r: { id: string | null; submission: any; matches: any[] }) => {
     if (!r.id) {
