@@ -77,7 +77,6 @@ colorama==0.4.6
     #   -r requirements.txt
     #   click
     #   pytest
-    #   tqdm
 cryptography==50.0.2
     # via
     #   -r requirements.txt
@@ -92,7 +91,6 @@ distro==1.9.0
     # via
     #   -r requirements.txt
     #   google-genai
-    #   openai
 dnspython==2.9.2
     # via
     #   -r requirements.txt
@@ -119,7 +117,7 @@ google-auth==2.56.0
     # via
     #   -r requirements.txt
     #   google-genai
-google-genai==2.11.0
+google-genai==3.7.0
     # via -r requirements.txt
 greenlet==3.5.4
     # via
@@ -148,14 +146,13 @@ httpcore2==2.17.0
     #   -r requirements.txt
     #   httpx2
 httpx==0.28.1
-    # via
-    #   -r requirements.txt
-    #   google-genai
-    #   openai
+    # via -r requirements.txt
 httpx2==2.17.0
     # via
     #   -r requirements.txt
     #   anthropic
+    #   google-genai
+    #   openai
 hyperframe==6.1.0
     # via
     #   -r requirements.txt
@@ -185,7 +182,7 @@ multidict==7.2.1
     #   -r requirements.txt
     #   aiohttp
     #   yarl
-openai==1.99.9
+openai==3.65.0
     # via -r requirements.txt
 openpyxl==3.1.5
     # via -r requirements.txt
@@ -249,7 +246,7 @@ pyee==13.0.1
     # via
     #   -r requirements.txt
     #   playwright
-pyflakes==3.4.0
+pyflakes==4.1.0
     # via -r requirements-dev.in
 pygments==2.21.0
     # via pytest
@@ -300,10 +297,6 @@ tenacity==9.1.4
     # via
     #   -r requirements.txt
     #   google-genai
-tqdm==4.68.4
-    # via
-    #   -r requirements.txt
-    #   openai
 truststore==0.10.5
     # via
     #   -r requirements.txt

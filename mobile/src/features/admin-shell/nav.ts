@@ -53,7 +53,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
       { key: "ai", label: "AI", icon: Bot, testID: "cockpit-view-ai" },
       { key: "users", label: "Users & permissions", icon: UserCog, testID: "cockpit-view-users" },
-      { key: "governance", label: "Data governance", icon: ShieldCheck, testID: "web-admin-governance-link" },
+      { key: "governance", label: "Audit and logs", icon: ShieldCheck, testID: "web-admin-governance-link" },
       { key: "operations", label: "Operations", icon: Activity, testID: "web-admin-operations-link" },
     ],
   },

@@ -84,7 +84,9 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from core import business_events
 from core.auth import is_manager, is_cover_agent, get_current_user
+from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import owns, visible_dealerships
@@ -305,7 +307,9 @@ async def transfer_to_stock(
       4. Stock number must be unique within the caller's dealership
          (case-insensitive, stored upper-case).
     """
-    sub = await db.submissions.find_one({"id": sid}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sid}, car_fields(  # what the transfer checks and copies (#555)
+        "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "dealership_name", "year", "make_name", "model_name",
+        "derivative_name", "market_values.mm_code", "mileage", "vin", "colour", "condition_score"))
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -324,7 +328,7 @@ async def transfer_to_stock(
     _dealer_offer = _deal.get("dealer_offer_zar") or sub.get("dealer_offer_zar") or 0
     try:
         _dealer_offer_int = int(_dealer_offer or 0)
-    except Exception:
+    except Exception:  # silent-ok: display fallback for a value that won't format
         _dealer_offer_int = 0
     if not sub.get("priced_at") and _dealer_offer_int <= 0:
         raise HTTPException(
@@ -406,6 +410,9 @@ async def transfer_to_stock(
         },
     )
     logging.info("stock.transfer: submission %s → stock %s (%s)", sid, new_id, stock_number)
+    await business_events.emit("stock.transferred", f"Submission {sid} moved into stock as {stock_number}", "stock_items", new_id,
+                               dealership_id=doc.get("dealership_id"), submission_id=sid,
+                               target_sell_price_zar=doc.get("target_sell_price_zar"))
     return {
         "id": new_id,
         "submission_id": sid,
@@ -422,7 +429,7 @@ async def untransfer_from_stock(
     """Reverse a transfer — deletes the stock item and unlocks the
     submission's My Offer price.  Sold items cannot be un-transferred.
     """
-    sub = await db.submissions.find_one({"id": sid}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -461,6 +468,7 @@ async def untransfer_from_stock(
         },
     )
     logging.info("stock.untransfer: submission %s ← stock %s", sid, stock_id)
+    await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id, submission_id=sid)
     return {"submission_id": sid, "removed_stock_id": stock_id}
 
 
@@ -494,7 +502,7 @@ async def list_stock(current: dict = Depends(get_current_user)):
         try:
             cap_int = int(cap or 0)
             total_capital += cap_int
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             cap_int = 0
         # Floorplan running total — nullable, treat missing as 0 for
         # the total but only bump when we actually have a value so the
@@ -516,7 +524,7 @@ async def list_stock(current: dict = Depends(get_current_user)):
                 row_gp = int(sell) - (int(cost) + int(recon))
                 total_gp += row_gp
                 total_gp_items += 1
-            except Exception:
+            except Exception:  # silent-ok: display fallback for a value that won't format
                 row_gp = None
         d = row.get("days_in_stock")
         if isinstance(d, int):
@@ -635,6 +643,8 @@ async def mark_sold(
     }
     await db.stock_items.update_one({"id": sid}, {"$set": update})
     logging.info("stock.mark_sold: %s sold for R%s", sid, body.sale_price_zar)
+    await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}", "stock_items", sid,
+                               sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)
     return {"id": sid, **update}
 
 

@@ -10,7 +10,7 @@ jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: any[]) => m
 jest.mock("@/src/components/feedback/toast", () => ({  // looked up when called: the factory runs before mockToast is set
   toast: { error: (...a: any[]) => mockToast.error(...a), info: (...a: any[]) => mockToast.info(...a) },
 }));
-jest.mock("lucide-react-native", () => ({ FileText: () => null }));
+jest.mock("lucide-react-native/icons/file-text", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/src/features/admin-shell/ui", () => {
   const React = require("react");
   const { Pressable, Text, View } = require("react-native");

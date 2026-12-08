@@ -10,7 +10,9 @@ import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from core import business_events
 from core.auth import require_admin
+from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
@@ -54,7 +56,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
         }
         try:
             await db.reward_ledger.insert_one(doc)
-        except Exception as e:
+        except Exception as e:  # silent-ok: a duplicate means the point was already awarded; every other failure is logged below
             # Partial unique index (type=earn, sub_id) blocks concurrent duplicates.
             # Anything else we log and swallow — rewards must never break pricing.
             if "duplicate" not in str(e).lower():
@@ -83,7 +85,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     }
     try:
         await db.reward_ledger.insert_one(ref_doc)
-    except Exception as e:
+    except Exception as e:  # silent-ok: a duplicate means the referral point already exists; every other failure is logged below
         if "duplicate" not in str(e).lower():
             logger.warning("Referral point insert failed (non-blocking): %s", e)
 
@@ -112,7 +114,7 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
         is_bimmer_supported_make,
     )
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "make_name", "make", "bimmer_spec"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -264,6 +266,8 @@ async def admin_decline(
         "priced_at": None,
     }
     await db.submissions.update_one({"id": sub_id}, {"$set": update})
+    await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
+                               "submissions", sub_id, dealership_id=sub.get("dealership_id"))
     try:
         await send_push(
             recipients=[sub["dealer_id"]],
@@ -298,6 +302,8 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
                      ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
                      ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id})],
         )
+    await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
+                               "submissions", sub_id, trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
@@ -322,7 +328,7 @@ async def admin_submission_vin_history(
       • Excludes the caller's own submission (the one we're comparing
         FROM).
     """
-    current_sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    current_sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin"))  # #555
     if not current_sub:
         raise HTTPException(404, "Submission not found")
     vin = clean_vin(current_sub.get("vin"))
