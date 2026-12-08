@@ -58,6 +58,11 @@ CONTENT = "cartrust.callback_content"
 MAX_SEALED = 2 * 1024 * 1024  # a sealed callback content at the callback's own cap (1 MB), with room: not opened if longer
 # A supplier PDF (the report or the certificate): the one size source for the download (routes/cartrust), the reader
 # (services/cartrust_ownership), the route (routes/cartrust_reports._decode) and the migration below.
+# The records that hold a report, and where in them, whose supplier PDFs may live in the photo store by key
+# (services/cartrust_files, #588). Here, not there, so core.photo_store (the sweep, the trash entries it reads) and
+# trash.py (the transfers it locks) know every holder without an import cycle. A holder is added in the build whose
+# sweep knows it.
+HOLDERS = {"submissions": "reports.kredo_cartrust"}
 MAX_PDF_BYTES = 10 * 1024 * 1024                                  # downloaded, stored and read back at most
 MAX_PDF_B64 = 4 * ((MAX_PDF_BYTES + 2) // 3)                      # its base64, as stored
 # Sealed by field_crypto: "fe1:" + 8-character key id + ":" + base64 of (12-byte nonce + text + 16-byte tag).

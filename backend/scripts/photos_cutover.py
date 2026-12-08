@@ -2,6 +2,9 @@
 precondition is stated and the build runs with PHOTOS_OFF_RECORD=1; records the confirmation, then runs the move and
 the sweep. Until it is confirmed, no server moves or sweeps anything. The rollback script withdraws it. See PR #552.
 
+The supplier's ownership PDFs (#588) are recorded with it, for the record types this build's sweep knows: after
+deploying a build that adds one over an older confirmation, run this again (old servers drained), then restart.
+
     cd backend && PYTHONPATH=. python scripts/photos_cutover.py --old-servers-drained --backup-taken --rollback-rehearsed
 
 --old-servers-drained   every instance of an older build has stopped (Railway: the deploy shows only this build)
@@ -26,6 +29,8 @@ async def main(argv: list) -> int:
         return 1
     await photo_store.confirm_cutover(getpass.getuser(),  # who ran it, for the record (not a setting)
                                       {s.strip("-"): True for s in STEPS})
+    from services import cartrust_files  # #588: with this build's holders, so the supplier PDFs move too
+    await cartrust_files.confirm_cutover(getpass.getuser())
     moved = await photo_store.move_existing()
     print(f"cutover confirmed; photos moved off {moved} records. Restart the service: a server reads the confirmation"
           " at start-up, so until then it keeps writing photos on records (the safe direction)")
