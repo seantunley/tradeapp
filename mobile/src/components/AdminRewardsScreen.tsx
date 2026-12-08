@@ -13,7 +13,7 @@ import { apiFetch } from "@/src/api";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
-import { PlusCircle } from "lucide-react-native";
+import PlusCircle from "lucide-react-native/icons/plus-circle";
 import { AdminPage, Button, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
 
 type Redemption = {

@@ -1,18 +1,16 @@
-import {
-  Activity,
-  Bot,
-  Building2,
-  Car,
-  Gauge,
-  Gift,
-  Inbox,
-  LayoutDashboard,
-  Megaphone,
-  PlugZap,
-  ShieldCheck,
-  UserCog,
-  type LucideIcon,
-} from "lucide-react-native";
+import Activity from "lucide-react-native/icons/activity";
+import Bot from "lucide-react-native/icons/bot";
+import Building2 from "lucide-react-native/icons/building-2";
+import Car from "lucide-react-native/icons/car";
+import Gauge from "lucide-react-native/icons/gauge";
+import Gift from "lucide-react-native/icons/gift";
+import Inbox from "lucide-react-native/icons/inbox";
+import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
+import Megaphone from "lucide-react-native/icons/megaphone";
+import PlugZap from "lucide-react-native/icons/plug-zap";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
+import UserCog from "lucide-react-native/icons/user-cog";
+import type { LucideIcon } from "lucide-react-native";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 
 /** Every place the admin sidebar can go. "governance" and "operations" are their own routes; the rest are cockpit views. */

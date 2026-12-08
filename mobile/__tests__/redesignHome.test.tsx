@@ -15,6 +15,7 @@ let mockActing: string | null = null;
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
 jest.mock("@/src/utils/storage", () => ({ storage: { getItem: () => new Promise(() => {}), setItem: () => Promise.resolve(true) } }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
+jest.mock("@/src/redesign/reloadGate", () => ({ reloadGate: () => ({ check: async () => ({ v: null, fresh: false }), loaded: () => {} }) })); // its own tests: reloadGate
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));

@@ -92,9 +92,18 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
+    # Which paid reports the answer carries, by type and order (a report ordered again is another view, #372 review).
+    delivered = sorted({f"{r.get('type')}:{r.get('id') or ''}" for r in reports
+                        if (r.get("status") or "") == "delivered" and r.get("type")})
     if not await owns(current, sub):  # a cover agent pricing the car: the allowlisted view (core/cover_view)
         from core import cover_view
         reports = cover_view.report_orders(reports, current["id"])
+        delivered = [d for d in delivered if d.split(":", 1)[0] in {r.get("type") for r in reports}]
+    if delivered:  # the list carries the delivered reports' contents: opening it is opening them (#283)
+        types = sorted({d.split(":", 1)[0] for d in delivered})
+        await business_events.viewed("viewed.paid_report", f"Opened the paid reports on a submission: {', '.join(types)}",
+                                     "submissions", sub_id, view={"as": "list"}, reports=delivered,
+                                     dealership_id=sub.get("dealership_id"))
     return {"reports": reports}
 
 
@@ -414,6 +423,7 @@ async def download_report_pdf(
     """
     if report_type not in REPORT_CATALOG:
         raise HTTPException(400, "Unknown report type")
+    seen: dict = {}  # the car's dealership and the order, as read before any agent's view hides them (for the view)
 
     async def prepare(user: dict) -> tuple:
         """The checks and reads for `user`: run for this request, and again (the user read afresh) before any stored
@@ -430,6 +440,7 @@ async def download_report_pdf(
             raise HTTPException(404, "Report has not been ordered for this submission")
         if (order.get("status") or "") != "delivered":
             raise HTTPException(400, "Report has not been delivered yet")
+        seen.update(dealership_id=sub.get("dealership_id"), order_id=order.get("id") or "")
         owner = await owns(user, sub)
         if not owner:  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
             from core import cover_view
@@ -449,6 +460,10 @@ async def download_report_pdf(
     except Exception:
         logger.exception("Report PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+    # Recorded once the PDF is built and the caller checked again: a failed build is not a view (#372 review).
+    await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: {report_type}", "submissions",
+                                 sub_id, view={"as": "pdf"}, reports=[f"{report_type}:{seen.get('order_id', '')}"],
+                                 dealership_id=seen.get("dealership_id"))
 
     filename = f"{report_type}_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     return Response(

@@ -4,7 +4,9 @@
  */
 import React, { useCallback, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { BellRing, RefreshCw, ScanSearch } from "lucide-react-native";
+import BellRing from "lucide-react-native/icons/bell-ring";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import ScanSearch from "lucide-react-native/icons/scan-search";
 import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { toast } from "@/src/components/feedback/toast";
