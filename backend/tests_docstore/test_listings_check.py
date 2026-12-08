@@ -61,7 +61,8 @@ def test_the_real_budget_stops_the_run_and_unanswered_searches_are_never_zero(mo
 
     run(monkeypatch, scenario)
     printed = capsys.readouterr().out
-    assert [c["id"] for c in json.loads(cars.read_text())] == ["car-0", "car-1", "car-2", "car-3"]
+    exported = [c["id"] for c in json.loads(cars.read_text())]  # the fixture's own cars are there too
+    assert [i for i in exported if i.startswith("car-")] == ["car-0", "car-1", "car-2", "car-3"]
     assert "TA-1 | autotrader: unavailable | webuycars: unavailable" in printed  # reported, never "0 adverts"
     assert "You've run many live-listing searches" in printed                 # the real budget's refusal
     assert "resume with --after car-1" in printed
@@ -70,7 +71,8 @@ def test_the_real_budget_stops_the_run_and_unanswered_searches_are_never_zero(mo
     assert not any(a[3] == "Polo Playa" for a in asked)
     assert not any(a[0] in ("car-2", "car-3") and a[1] == "webuycars" for a in asked) and not any(a[0] == "car-3" for a in asked)
     snap = json.loads(out.read_text())
-    assert snap["stopped"] is True and snap["resume_after"] == "car-1" and snap["eligible"] == 4 and snap["scanned"] == 1
+    assert snap["stopped"] is True and snap["resume_after"] == "car-1" and snap["scanned"] == 1
+    assert snap["eligible"] == len(exported)  # every car with a make and model, the fixture's included
     rows = {(r["car"], r["site"]): r for r in snap["rows"]}
     assert rows[("car-1", "autotrader")]["how"] == "approx" and rows[("car-1", "autotrader")]["status"] == "unavailable"
     two = rows[("car-2", "autotrader")]
