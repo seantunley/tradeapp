@@ -275,6 +275,8 @@ api_router.include_router(vin_reports_router)
 api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
 api_router.include_router(admin_ai_router)
+from routes.admin_rating import router as admin_rating_router  # noqa: E402  (#584: admin-only shadow trial)
+api_router.include_router(admin_rating_router)
 
 
 from routes.operations import router as operations_router, collector_loop, register_job
