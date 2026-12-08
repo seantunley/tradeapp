@@ -539,6 +539,14 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
+# Fields a collection works out from the rest of its document, set on every insert, update and replace through this
+# layer, whoever writes (#556): {collection name: fn(document) -> fields to set}. Registered by the app.
+DERIVED: dict = {}
+
+
+def _derived(name: str, doc: dict) -> dict:
+    fn = DERIVED.get(name)
+    return {**doc, **fn(doc)} if fn else doc
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
 NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
 PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
@@ -929,18 +937,20 @@ class Collection:
     async def insert_one(self, document, **_ignored):
         if "_id" not in document:
             document["_id"] = ObjectId()
+        stored = _derived(self.name, document)
         pool = await self._conn_pool()
         async with _acquire(pool) as conn:
             async with conn.transaction():
-                await self._insert(conn, document)
-                await self._record(conn, "insert", [(None, document)])
+                await self._insert(conn, stored)
+                await self._record(conn, "insert", [(None, stored)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
-        documents = list(documents)
-        for d in documents:
+        given = list(documents)
+        for d in given:
             if "_id" not in d:
                 d["_id"] = ObjectId()
+        documents = [_derived(self.name, d) for d in given]  # as stored
         pool = await self._conn_pool()
         first_err = None
         async with _acquire(pool) as conn:
@@ -1016,7 +1026,7 @@ class Collection:
                 if not rows:
                     if not upsert:
                         return UpdateResult({"n": 0, "nModified": 0}, True), None, None
-                    new = _apply_update(_upsert_seed(filter), update, is_insert=True)
+                    new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
                     if "_id" not in new:
                         new = {"_id": ObjectId(), **new}
                     await self._insert(conn, new)
@@ -1026,7 +1036,7 @@ class Collection:
                 before = after = None
                 changed = []
                 for key, doc in (rows if many else rows[:1]):
-                    new = _apply_update(doc, update, is_insert=False)
+                    new = _derived(self.name, _apply_update(doc, update, is_insert=False))
                     if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
                         raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
                     if _dump(new) != _dump(doc):

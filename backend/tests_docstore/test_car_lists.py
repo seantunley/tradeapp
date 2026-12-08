@@ -2,6 +2,8 @@
 submissions doesn't read archived cars (and lists exactly the cars it listed before); History reads from `since` on."""
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 HEAVY = {"photos", "license_disk_photo", "reports", "outvin_spec", "market_values", "market_analysis",
@@ -49,29 +51,49 @@ def test_list_rows_carry_what_the_screens_show_and_nothing_heavy(monkeypatch):
 
 
 
-def _spy_list_reads(monkeypatch) -> list:
-    """The filters of the full (list-field) reads of submissions: those carrying `thumbnail`."""
+def _spy_list_reads(monkeypatch, dated: list | None = None) -> list:
+    """The filters of the full (list-field) reads of submissions (those carrying `thumbnail`); with `dated`, the ids of
+    the cars whose dates My submissions read (its _BUCKET_FIELDS read)."""
     import docstore
+    from routes.submissions import _BUCKET_FIELDS
     seen, orig = [], docstore.Collection.find
 
     def spy(self, filter=None, projection=None, *a, **k):
+        cursor = orig(self, filter, projection, *a, **k)
         if self.name == "submissions" and isinstance(projection, dict) and projection.get("thumbnail"):
             seen.append(filter)
-        return orig(self, filter, projection, *a, **k)
+        if self.name == "submissions" and dated is not None and projection == _BUCKET_FIELDS:
+            to_list = cursor.to_list
+
+            async def recorded(length=None):
+                rows = await to_list(length)
+                dated.extend(r.get("id") for r in rows)
+                return rows
+            cursor.to_list = recorded
+        return cursor
 
     monkeypatch.setattr(docstore.Collection, "find", spy)
     return seen
 
 
 THIS_YEAR = datetime.now(timezone.utc).year
+ARCHIVED = {"old priced", "old declined", "priced 30.5 days", "priced, submitted long ago", "empty date, old submitted",
+            "old Z", "old date only"}
 
 
-def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch):
-    """Exactly the cars compute_bucket shows, whatever form a date is in, and only those are read in full: an archived
-    car's dates are read, nothing else (#556, review of #574)."""
-    full = _spy_list_reads(monkeypatch)
+@pytest.mark.parametrize("flagged", [True, False])
+def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch, flagged):
+    """Exactly the cars compute_bucket shows, whatever form a date is in, and only those are read in full (#556, review
+    of #574). With list_until stored (every write sets it), archived and retracted cars aren't read at all, not even
+    their dates; a car without one yet (written before #556) is judged by its dates, so nothing is hidden or shown
+    wrongly mid-backfill."""
+    import docstore
+    dated: list = []
+    full = _spy_list_reads(monkeypatch, dated)
 
     async def scenario(api, tokens, db):
+        if not flagged:  # written before #556: no list_until
+            monkeypatch.delitem(docstore.DERIVED, "submissions")
         car = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
         rows = [
             ("recent priced", {"status": "priced", "created_at": _ago(2)}),
@@ -101,14 +123,88 @@ def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch):
             ("old date only", {"status": "declined", "created_at": _ago(90)[:10]}),
         ]
         await db.submissions.insert_many([{**car, "id": name, **extra} for name, extra in rows])
+        stored = {s["id"]: s.get("list_until") for s in await db.submissions.find(
+            {"dealership_id": "DA"}, {"_id": 0, "id": 1, "list_until": 1}).to_list(None)}
+        monkeypatch.setitem(docstore.DERIVED, "submissions", deals._derive_list_until)
         got = (await api.get("/api/submissions/my", headers=auth(tokens["a"]))).json()["submissions"]
-        return {s["id"] for s in got}
+        return {s["id"] for s in got}, stored
 
+    from core import deals
     shown = {"recent priced", "old pending", "old no status", "old empty status", "old odd status", "priced 29 days",
              "priced, no dates", "priced, recent submitted only", "empty date, recent submitted", "number date",
              "day first", "slashes", "words", "ISO-looking, bad", "this year, bad month"}
-    assert run(monkeypatch, scenario) == shown
+    got, stored = run(monkeypatch, scenario)
+    assert got == shown
     assert len(full) == 1 and set(full[0]["id"]["$in"]) == shown  # archived and retracted cars: never read in full
+    if flagged:
+        assert all(isinstance(v, str) for v in stored.values()) and stored["retracted"] == deals.LIST_GONE
+        assert stored["old pending"] == stored["words"] == deals.LIST_NEVER
+        assert set(dated) == shown  # archived and retracted: not even their dates are read
+    else:
+        assert set(stored.values()) == {None} and set(dated) == shown | ARCHIVED | {"retracted"}  # judged by dates
+
+
+def test_list_until_follows_every_write_and_the_clock(monkeypatch):
+    """A car crossing the archive line leaves the list as the clock passes its list_until (no write needed), and a
+    write that changes its status or dates moves list_until with it: priced, re-dated, retracted, un-retracted."""
+    import asyncio
+
+    async def scenario(api, tokens, db):
+        from core import deals
+        a = auth(tokens["a"])
+        ids = lambda: api.get("/api/submissions/my", headers=a)  # noqa: E731
+        base = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
+        edge = (datetime.now(timezone.utc) - timedelta(days=30) + timedelta(seconds=3)).isoformat()
+        await db.submissions.insert_many([{**base, "id": "edge", "status": "priced", "created_at": edge},
+                                          {**base, "id": "w", "status": "pending", "created_at": _ago(90)}])
+        until = lambda sid: db.submissions.find_one({"id": sid}, {"_id": 0, "list_until": 1})  # noqa: E731
+        r = {"before": {s["id"] for s in (await ids()).json()["submissions"]},
+             "edge until": (await until("edge"))["list_until"], "w pending": (await until("w"))["list_until"]}
+        await asyncio.sleep(4)  # the edge car crosses the archive line: nothing is written
+        r["after"] = {s["id"] for s in (await ids()).json()["submissions"]}
+        await db.submissions.update_one({"id": "w"}, {"$set": {"status": "priced"}})  # priced 90 days after loading
+        r["w priced"] = (await until("w"))["list_until"]
+        await db.submissions.update_one({"id": "w"}, {"$set": {"created_at": _ago(1)}})  # re-dated
+        r["w recent"] = {s["id"] for s in (await ids()).json()["submissions"]}
+        await db.submissions.update_one({"id": "w"}, {"$set": {"retracted": True}})
+        r["w retracted"] = ((await until("w"))["list_until"], {s["id"] for s in (await ids()).json()["submissions"]})
+        await db.submissions.update_one({"id": "w"}, {"$set": {"retracted": False}})  # a re-submit rolled back
+        r["w back"] = {s["id"] for s in (await ids()).json()["submissions"]}
+        return r, deals
+
+    r, deals = run(monkeypatch, scenario)
+    assert r["before"] == {"edge", "w"} and r["w pending"] == deals.LIST_NEVER and r["edge until"] > _ago(0.01)
+    assert r["after"] == {"w"}
+    assert r["w priced"] < _ago(59)  # 30 days after loading: long past
+    assert r["w recent"] == {"w"}
+    assert r["w retracted"] == (deals.LIST_GONE, set())
+    assert r["w back"] == {"w"}
+
+
+def test_backfill_sets_list_until_in_batches_and_is_safe_to_rerun(monkeypatch):
+    import docstore
+
+    async def scenario(api, tokens, db):
+        from core import deals
+        monkeypatch.delitem(docstore.DERIVED, "submissions")
+        await db.submissions.insert_many([{"id": f"b{i}", "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
+                                           "created_at": _ago(90 if i % 2 else 2)} for i in range(5)])
+        refused = None
+        try:
+            await deals.backfill_list_until()
+        except RuntimeError:
+            refused = True  # never runs where writes don't work it out
+        monkeypatch.setitem(docstore.DERIVED, "submissions", deals._derive_list_until)
+        first = await deals.backfill_list_until(batch=2)
+        again = await deals.backfill_list_until(batch=2)
+        stored = {s["id"]: s.get("list_until") for s in await db.submissions.find(
+            {}, {"_id": 0, "id": 1, "list_until": 1, "status": 1, "created_at": 1}).to_list(None)}
+        expected = {s["id"]: deals.list_until(s) for s in await db.submissions.find({}, {"_id": 0}).to_list(None)}
+        return refused, first, again, stored, expected
+
+    refused, first, again, stored, expected = run(monkeypatch, scenario)
+    assert refused and first == 5 and again == 0  # the five cars (the fixture's own car has one); none left the second time
+    assert stored == expected
 
 
 def test_history_since_reads_from_then_on_keeps_unreadable_dates_and_says_when_the_first_car_was(monkeypatch):

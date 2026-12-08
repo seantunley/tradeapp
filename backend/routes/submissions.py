@@ -19,7 +19,7 @@ from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
-from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
+from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 from models.submission import VehicleSubmission
@@ -331,9 +331,11 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    # Archived and retracted cars are never shown here, so only their dates are read (#556): compute_bucket decides on
-    # every car's dates, then the cars it shows are read; the recon items only for the total's fallback.
-    dates = await db.submissions.find(query, _BUCKET_FIELDS).to_list(None)
+    # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, kept by
+    # every write), so Postgres leaves out the archived ones: they are not read at all. The rest have their dates read
+    # and compute_bucket decides (a car with no list_until yet is judged by its dates), then the cars it shows are read
+    # in full; the recon items only for the total's fallback.
+    dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
     subs = await db.submissions.find({"id": {"$in": shown}}, {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
         "created_at", -1).to_list(MY_CAP + 1) if shown else []

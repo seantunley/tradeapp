@@ -21,7 +21,7 @@ from docstore.query import NUL_ROWS, not_string, string_key
 logger = logging.getLogger(__name__)
 
 QUERY_INDEXES = {
-    "submissions": ["created_at", "priced_at"],
+    "submissions": ["created_at", "priced_at", "list_until"],  # list_until: My submissions leaves archived cars out (#556)
     "users": ["created_at"],
     "dealerships": ["name", "created_at"],
     "cover_offers": ["created_at"],
