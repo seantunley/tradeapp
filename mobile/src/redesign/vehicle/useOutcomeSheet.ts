@@ -1,5 +1,5 @@
 /**
- * Which outcome dialog is open (Record a sale / Sell to, or No deal). It lives in useVehicleScreen, above the desktop
+ * Which outcome dialog is open (Deal done, or No deal). It lives in useVehicleScreen, above the desktop
  * and phone layouts (review on #506): a resize that swaps the layout keeps the dialog open, and the draft (buyer,
  * agreed price, reason) and any save in flight stay in useOutcome, so nothing is lost or sent twice.
  */

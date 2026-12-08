@@ -1,6 +1,6 @@
 /**
  * My car, desktop (Car Feed #479, app.js carDesk, desktop.css `.mc`): the header with photo, timeline and the action
- * block (covers and range, Record a sale / No deal, the buy-in); the spec bar with the TransUnion values and the Trust
+ * block (covers and range, Deal done / No deal, the buy-in); the spec bar with the TransUnion values and the Trust
  * Report PDF; then the covers table beside the gauge and the tabs. Fills the window; each block scrolls inside itself.
  */
 import React from "react";
@@ -74,7 +74,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
       </Text>
       {x.canEdit ? (
         <View style={s.btns}>
-          <Btn small label="Record a sale" onPress={record} style={s.btn} testID="record-sale" />
+          <Btn small label="Deal done" onPress={record} style={s.btn} testID="record-sale" />
           <Btn small label="No deal" onPress={noDeal} style={s.btn} testID="no-deal" />
         </View>
       ) : <Text style={sand}>A manager at your dealership records the outcome.</Text>}

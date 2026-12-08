@@ -118,7 +118,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
               ))}
             </View>
           ) : null}
-          <Panel title="My buy-in price"><BuyIn x={x} /></Panel>
+          <Panel title="My offer"><BuyIn x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>
