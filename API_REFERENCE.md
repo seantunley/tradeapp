@@ -296,10 +296,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/drafts` | signed in |  |
+| GET | `/api/drafts` | signed in | The dealer's drafts, newest first, without their photos, disc or recon lines (#590): the lists show a label and a date, and opening a draft reads it whole. Trim |
 | POST | `/api/drafts` | signed in | Create or update a submission draft for the current dealer. |
 | DELETE | `/api/drafts/{draft_id}` | signed in |  |
-| GET | `/api/drafts/{draft_id}` | signed in |  |
+| GET | `/api/drafts/{draft_id}` | signed in | One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted it only. Every app reads it as before. |
 
 ## history
 
