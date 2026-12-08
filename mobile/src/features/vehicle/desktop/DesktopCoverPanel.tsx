@@ -8,6 +8,7 @@ import { WEB_BADGE_TEAL } from "@/src/features/vehicle/webBadgeColours";
 import { webStyles } from "@/src/features/vehicle/webStyles";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
+import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 
 /** Cover mode panel, or pricing for admins (desktop). */
 export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
@@ -51,7 +52,11 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                     />
                     <Text style={webStyles.cardTitle}>Cover Price</Text>
                   </View>
-                  {coverMeta?.my_cover ? (
+                  {coverMeta?.my_cover?.status === "declined" ? ( // the owner declined it; another price may be given (#442)
+                    <View style={[webStyles.statusChip, webStyles.statusChipMuted]}>
+                      <Text style={[webStyles.statusChipText, { color: "#F5B971" }]}>{coverMeta?.can_place === false ? "Declined" : "Declined · give another price"}</Text>
+                    </View>
+                  ) : coverMeta?.my_cover ? (
                     <View style={[webStyles.statusChip, webStyles.statusChipOk]}>
                       <Text
                       style={[webStyles.statusChipText, { color: "#4ADE80" }]}
@@ -77,6 +82,12 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                 <Text style={webStyles.cardBody}>
                   Binding subject to physical inspection.
                 </Text>
+                {coverMeta?.can_place === false ? ( // out of the live feed or concluded (#454): read-only
+                  <Text style={webStyles.cardBody} testID="web-vehicle-cover-off-feed">
+                    {coverMeta.my_cover ? offFeedMine(coverMeta.my_cover.status === "declined") : OFF_FEED}
+                  </Text>
+                ) : (
+                <>
                 <View style={webStyles.inputRow}>
                   <View style={webStyles.offerInputWrap}>
                     <Text style={webStyles.offerInputPrefix}>R</Text>
@@ -128,7 +139,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                         setCoverPriceInput("");
                         if (isUpdate) {
                           await loadCoverMeta();
-                          toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}. No additional charge for updates.`);
+                          toast.success("Cover updated", `Your binding cover is now R${n.toLocaleString()}.`);
                         } else {
                           router.replace({
                             pathname: "/(app)/cover",
@@ -163,8 +174,8 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                     disabled={placingCover || decliningCover}
                     onPress={async () => {
                       const proceed = await confirmAsync(
-                        "Decline this cover?",
-                        "You won't see this submission on your Available list again. You can restore it later from the Declined silo.",
+                        "Decline this car?",
+                        "You won't see this car in Available again. You can restore it later from the Declined tab.",
                         "Decline",
                       );
                       if (!proceed) return;
@@ -178,7 +189,7 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                           "/(app)/cover?tab=available" as never,
                         );
                       } catch (e: any) {
-                        toast.error("Couldn't decline the cover", e);
+                        toast.error("Couldn't decline the car", e);
                       } finally {
                         setDecliningCover(false);
                       }
@@ -199,6 +210,8 @@ export function DesktopCoverPanel({ view }: { view: VehicleDetailView }) {
                     )}
                   </Pressable>
                 ) : null}
+                </>
+                )}
               </View>
             ) : (
   <View style={webStyles.card} testID="web-vehicle-my-offer">

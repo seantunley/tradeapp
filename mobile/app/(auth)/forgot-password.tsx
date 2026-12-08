@@ -26,8 +26,15 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius } from "@/src/theme";
 import { darkPalette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { ForgotRedesign } from "@/src/redesign/auth/ForgotRedesign";
 
-export default function ForgotPasswordScreen() {
+/** Dealer portal redesign (#484): Reset your password in the Car Feed look while the flag is on; today's screen otherwise. */
+export default function ForgotEntry() {
+  return REDESIGN ? <ForgotRedesign /> : <ForgotPasswordScreen />;
+}
+
+function ForgotPasswordScreen() {
   const colors = darkPalette;
   const router = useRouter();
   const [email, setEmail] = useState("");

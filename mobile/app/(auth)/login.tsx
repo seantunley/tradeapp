@@ -79,7 +79,7 @@ function Login() {
     try {
       const next = await login(email.trim(), password);
       if (next) setSecond(next);
-      else router.replace("/(app)");
+      // Signed in: the root layout navigates (one owner, navigation/returnTo.rootRedirect, #337).
     } catch (e: any) {
       setError(signInError(e));
     } finally {
@@ -91,8 +91,7 @@ function Login() {
     setLoading(true);
     setError(null);
     try {
-      await passkeyLogin();
-      router.replace("/(app)");
+      await passkeyLogin(); // signed in: the root layout navigates
     } catch (e: any) {
       if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     } finally {
@@ -152,7 +151,7 @@ function Login() {
             step={second}
             colors={colors}
             onCancel={() => { setSecond(null); setPassword(""); }}
-            onDone={() => router.replace("/(app)")}
+            onDone={() => undefined /* signed in: the root layout navigates (#337) */}
           />
         ) : (
         <>

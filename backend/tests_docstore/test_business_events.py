@@ -52,9 +52,6 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
         codes = []
         for price in (90000, 95000, 88000, 88000):
             codes.append((await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": price})).status_code)
-        codes.append((await api.post("/api/admin/submissions/sub-b/price", headers=admin, json={"price": 80000, "notes": ""})).status_code)
-        codes.append((await api.post("/api/admin/submissions/sub-b/price", headers=admin,
-                                     json={"price": 82000, "notes": "", "change_comment": "Service history confirmed"})).status_code)
         codes.append((await api.post("/api/admin/dealers/ub/active", headers=admin, json={"active": False})).status_code)
         codes.append((await api.post("/api/auth/logout", headers=a)).status_code)
         codes.append((await api.get("/api/admin/audit/events", headers=admin)).status_code)
@@ -63,17 +60,16 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
         return codes, named, listed
 
     codes, named, listed = run(monkeypatch, _with_trail(scenario))
-    assert codes == [200] * 9, codes
+    assert codes == [200] * 7, codes
     by = {e["event"]: e for e in named}
-    assert [e["event"] for e in named] == ["cover.placed", "cover.raised", "cover.reduced", "cover.renewed", "submission.priced",
-                                          "submission.repriced", "user.deactivated", "auth.logout"]
+    # TradeAPP no longer prices cars (#331): no submission.priced or repriced.
+    assert [e["event"] for e in named] == ["cover.placed", "cover.raised", "cover.reduced", "cover.renewed",
+                                          "user.deactivated", "auth.logout"]
     placed, reduced = by["cover.placed"], by["cover.reduced"]
     assert placed["summary"] == "Cover of R90,000 placed on TA-9" and placed["collection"] == "cover_offers"
     assert (placed["actor_id"], placed["dealership_id"], placed["details"]["owner_dealership_id"]) == ("ua", "DA", "DB")
     assert reduced["summary"] == "Cover on TA-9 reduced: R95,000 to R88,000"
     assert (reduced["details"]["price_was"], reduced["details"]["price_now"]) == (95000, 88000)
-    assert by["submission.repriced"]["summary"] == "TA-9 repriced: R80,000 to R82,000"
-    assert by["submission.repriced"]["details"]["comment"] == "Service history confirmed" and by["submission.repriced"]["actor_id"] == "adm"
     assert by["user.deactivated"]["entity_id"] == "ub" and by["auth.logout"]["actor_id"] == "ua"
     groups = {g["group"]: [e["event"] for e in g["events"]] for g in listed["groups"]}
     assert "cover.reduced" in groups["Covers"] and "report.ordered" in groups["Reports"]

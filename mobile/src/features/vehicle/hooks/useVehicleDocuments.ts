@@ -99,7 +99,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
       const path = `/api/submissions/${sub.id}/valuation.pdf`;
       const session = await withSession();
-      const filename = `valuation_${sub.reference || sub.id}.pdf`;
+      const filename = `TradeAPP_Trust_Report_${sub.reference || sub.id}.pdf`;
 
       if (Platform.OS === "web") {
         // Fetch as blob, then trigger a download link.
@@ -143,7 +143,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         const session = await withSession();
         const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
         if (cacheDir && sub) {
-          const target = `${cacheDir}valuation_${sub.reference || sub.id}.pdf`;
+          const target = `${cacheDir}TradeAPP_Trust_Report_${sub.reference || sub.id}.pdf`;
           const dl = await FileSystem.downloadAsync(
             `${backend}/api/submissions/${sub.id}/valuation.pdf`,
             target,
@@ -154,7 +154,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
             if (canShare) {
               await Sharing.shareAsync(dl.uri, {
                 mimeType: "application/pdf",
-                dialogTitle: "Valuation PDF",
+                dialogTitle: "Trust Report",
                 UTI: "com.adobe.pdf",
               });
               return;
@@ -165,7 +165,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         // eslint-disable-next-line no-console
         console.error("[valuation-pdf] fallback share failed:", fallbackErr);
       }
-      toast.error("Couldn't open the valuation PDF", e);
+      toast.error("Couldn't open the Trust Report", e);
     } finally {
       setDownloadingPdf(false);
     }

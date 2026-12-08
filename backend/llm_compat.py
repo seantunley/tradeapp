@@ -15,7 +15,8 @@ directly.
 
 Inputs are capped (MAX_INPUT_CHARS, MAX_HISTORY turns); the subscription provider takes text only. The `api_key`
 argument callers pass is ignored; keys come from the environment. When the text AI can't run, the error says why,
-starting "AI unavailable: ", in our own words: `public_error` is what a caller may show or store.
+starting "AI unavailable: ", in our own words, for the log and the cockpit; `public_error` is the plain line a caller
+may show a dealer (no AI wording, #378).
 """
 from __future__ import annotations
 
@@ -70,11 +71,19 @@ class UserMessage:
     file_contents: list = field(default_factory=list)
 
 
+PUBLIC_ERROR = "it can't be made right now. Try again later."
+
+
 def public_error(e: Exception) -> str:
-    """What a caller may show a user or store: our own "AI unavailable: ..." wording, never a provider's text."""
+    """What a caller may show a user: one plain line, never the provider's text nor ours (which names the AI and its
+    provider). Dealers never see AI wording (owner's rule, 5 December 2026, #378); the reason stays in the log and
+    the admin cockpit's AI status."""
+    from core.config import logger
     from services.ai_settings import AiUnavailable
 
-    return str(e) if isinstance(e, AiUnavailable) else "AI unavailable: the AI provider failed. Try again later."
+    if isinstance(e, AiUnavailable):  # our own wording, never a provider's text: safe to log
+        logger.warning("AI request not answered: %s", e)
+    return PUBLIC_ERROR
 
 
 class LlmChat:
@@ -132,10 +141,11 @@ class LlmChat:
         conn = chosen.get("chatgpt") or {}
         owner = conn.get("connected_by")
         expect = None
-        if chosen["provider"] == "chatgpt" and self.user_id and owner and self.user_id == owner:
-            # A subscription serves only the person who holds it (OpenAI's Sign in with ChatGPT terms): the admin
-            # who connected it, for their own requests. Everyone else stays on the API key, by design and as the
-            # cockpit says. Switched off on this server: refused plainly, never sent to another provider.
+        if chosen["provider"] == "chatgpt" and owner and (self.user_id == owner or ai_settings.subscription_enabled()):
+            # Where the subscription is allowed (development and local servers, never the commercial service,
+            # subscription_enabled), it serves every user's requests, so the owner can test every screen (owner's
+            # decision, 5 December 2026). Where it isn't, the admin who connected it is refused plainly, never sent
+            # to another provider, and everyone else stays on the API key.
             if not ai_settings.subscription_enabled():
                 raise AiUnavailable("ChatGPT subscription mode is switched off on this server. Choose the OpenAI API "
                                     "key (cockpit > AI).")

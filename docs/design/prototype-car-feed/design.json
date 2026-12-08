@@ -1,0 +1,451 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T00:00:00Z",
+  "title": "Design System: TradeAPP Car Feed",
+  "seededFrom": {
+    "world": "pop-culture-shelf-vertical-video-feed-surface",
+    "seed": "fa178cf936fd3710",
+    "note": "Two contracts: this file is the visual contract for the dealer portal (adopted by the owner on 7 December 2026, #474). Behaviour, data, permissions and security follow the backend and the current app, plus the owner's recorded rules; where the prototype disagrees on behaviour, they win. The earlier dealer redesign handoff and its Barlow fonts are superseded for visuals."
+  },
+  "extensions": {
+    "colorMeta": {
+      "white": {
+        "role": "primary",
+        "displayName": "Interface White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(25% 0 0)",
+          "oklch(35% 0 0)",
+          "oklch(45% 0 0)",
+          "oklch(55% 0 0)",
+          "oklch(65% 0 0)",
+          "oklch(80% 0 0)",
+          "oklch(100% 0 0)"
+        ]
+      },
+      "sand": {
+        "role": "secondary",
+        "displayName": "Dune Sand",
+        "canonical": "#C7B9A6",
+        "tonalRamp": [
+          "oklch(15% 0.01 75)",
+          "oklch(25% 0.015 75)",
+          "oklch(35% 0.02 75)",
+          "oklch(45% 0.025 75)",
+          "oklch(55% 0.025 75)",
+          "oklch(65% 0.025 75)",
+          "oklch(78% 0.025 75)",
+          "oklch(95% 0.01 75)"
+        ]
+      },
+      "paper": {
+        "role": "secondary",
+        "displayName": "Warm Paper",
+        "canonical": "#E9E4DC",
+        "tonalRamp": [
+          "oklch(15% 0.005 80)",
+          "oklch(25% 0.007 80)",
+          "oklch(35% 0.009 80)",
+          "oklch(45% 0.01 80)",
+          "oklch(55% 0.012 80)",
+          "oklch(65% 0.012 80)",
+          "oklch(80% 0.012 80)",
+          "oklch(92% 0.012 80)"
+        ]
+      },
+      "amber": {
+        "role": "tertiary",
+        "displayName": "Closing Amber",
+        "canonical": "#FFB86B",
+        "tonalRamp": [
+          "oklch(15% 0.03 65)",
+          "oklch(25% 0.05 65)",
+          "oklch(35% 0.07 65)",
+          "oklch(45% 0.09 65)",
+          "oklch(55% 0.11 65)",
+          "oklch(65% 0.12 65)",
+          "oklch(83% 0.12 65)",
+          "oklch(95% 0.04 65)"
+        ]
+      },
+      "green": {
+        "role": "tertiary",
+        "displayName": "Placed Green",
+        "canonical": "#7FD8A4",
+        "tonalRamp": [
+          "oklch(15% 0.03 155)",
+          "oklch(25% 0.05 155)",
+          "oklch(35% 0.07 155)",
+          "oklch(45% 0.09 155)",
+          "oklch(55% 0.1 155)",
+          "oklch(65% 0.11 155)",
+          "oklch(82% 0.11 155)",
+          "oklch(95% 0.04 155)"
+        ]
+      },
+      "red": {
+        "role": "tertiary",
+        "displayName": "Lapse Red",
+        "canonical": "#FF6B6B",
+        "tonalRamp": [
+          "oklch(15% 0.04 22)",
+          "oklch(25% 0.07 22)",
+          "oklch(35% 0.1 22)",
+          "oklch(45% 0.13 22)",
+          "oklch(55% 0.16 22)",
+          "oklch(70% 0.17 22)",
+          "oklch(80% 0.1 22)",
+          "oklch(95% 0.03 22)"
+        ]
+      },
+      "void": {
+        "role": "neutral",
+        "displayName": "Void",
+        "canonical": "#0A0A0A",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(25% 0 0)",
+          "oklch(35% 0 0)",
+          "oklch(45% 0 0)",
+          "oklch(55% 0 0)",
+          "oklch(65% 0 0)",
+          "oklch(80% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#121316",
+        "tonalRamp": [
+          "oklch(15% 0.006 270)",
+          "oklch(18% 0.006 270)",
+          "oklch(35% 0.008 270)",
+          "oklch(45% 0.008 270)",
+          "oklch(55% 0.008 270)",
+          "oklch(65% 0.006 270)",
+          "oklch(80% 0.004 270)",
+          "oklch(95% 0.002 270)"
+        ]
+      },
+      "slate": {
+        "role": "neutral",
+        "displayName": "Slate",
+        "canonical": "#1E2026",
+        "tonalRamp": [
+          "oklch(15% 0.008 270)",
+          "oklch(23.5% 0.01 270)",
+          "oklch(35% 0.012 270)",
+          "oklch(45% 0.012 270)",
+          "oklch(55% 0.01 270)",
+          "oklch(65% 0.008 270)",
+          "oklch(80% 0.005 270)",
+          "oklch(95% 0.002 270)"
+        ]
+      },
+      "mist": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "#2A2F39",
+        "tonalRamp": [
+          "oklch(15% 0.01 265)",
+          "oklch(25% 0.015 265)",
+          "oklch(30% 0.02 265)",
+          "oklch(45% 0.02 265)",
+          "oklch(55% 0.018 265)",
+          "oklch(65% 0.014 265)",
+          "oklch(80% 0.008 265)",
+          "oklch(95% 0.003 265)"
+        ]
+      },
+      "fog": {
+        "role": "neutral",
+        "displayName": "Fog",
+        "canonical": "#5A6472",
+        "tonalRamp": [
+          "oklch(15% 0.01 255)",
+          "oklch(25% 0.015 255)",
+          "oklch(35% 0.02 255)",
+          "oklch(49% 0.025 255)",
+          "oklch(55% 0.025 255)",
+          "oklch(65% 0.02 255)",
+          "oklch(80% 0.01 255)",
+          "oklch(95% 0.004 255)"
+        ]
+      },
+      "dusk": {
+        "role": "neutral",
+        "displayName": "Dusk",
+        "canonical": "#8B857E",
+        "tonalRamp": [
+          "oklch(15% 0.005 70)",
+          "oklch(25% 0.007 70)",
+          "oklch(35% 0.009 70)",
+          "oklch(45% 0.01 70)",
+          "oklch(55% 0.01 70)",
+          "oklch(62% 0.01 70)",
+          "oklch(80% 0.006 70)",
+          "oklch(95% 0.003 70)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "text-xs": {
+        "displayName": "Text XS",
+        "purpose": "Tags, tab-bar and rail captions, provenance labels, timeline and meter captions."
+      },
+      "text-sm": {
+        "displayName": "Text SM",
+        "purpose": "Labels, hints, meta lines, chips, pills, in-page tabs, toasts, tables."
+      },
+      "text-md": {
+        "displayName": "Text MD",
+        "purpose": "Base body size; buttons, input values, menu rows, definition values."
+      },
+      "text-lg": {
+        "displayName": "Text LG",
+        "purpose": "Lead paragraph style (paper, max 56ch) and story paragraphs; desktop wizard step names (Antonio); VIN values."
+      },
+      "display-sm": {
+        "displayName": "Display SM",
+        "purpose": "Panel and section heads, row names, figures, cover amounts, logo."
+      },
+      "display-md": {
+        "displayName": "Display MD",
+        "purpose": "Phone page titles, car names, sheet titles, top cover and big figures."
+      },
+      "display-lg": {
+        "displayName": "Display LG",
+        "purpose": "Desktop page titles and feed card names; phone story hero."
+      },
+      "display-xl": {
+        "displayName": "Display XL",
+        "purpose": "Desktop sign-in and story headlines only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "toast-lift",
+        "value": "0 8px 24px rgba(0,0,0,.35)",
+        "purpose": "The white status toast only."
+      },
+      {
+        "name": "over-photo-caption",
+        "value": "text-shadow: 0 1px 2px rgba(0,0,0,.6)",
+        "purpose": "12px rail captions over photos."
+      },
+      {
+        "name": "scanner-mask",
+        "value": "0 0 0 2000px rgba(10,10,10,.45)",
+        "purpose": "Darkens the camera view outside the disc guide; pulses to .6 while reading."
+      },
+      {
+        "name": "scrim-bottom",
+        "value": "linear-gradient(180deg,rgba(10,10,10,0) 0%,rgba(10,10,10,.72) 45%,#0A0A0A 100%)",
+        "purpose": "Bottom 75% of every photo; carries text legibility."
+      },
+      {
+        "name": "on-photo-stroke",
+        "value": "border-color: rgba(255,255,255,.4)",
+        "purpose": "Round controls placed on a photo (scanner close)."
+      },
+      {
+        "name": "scrim-top",
+        "value": "linear-gradient(0deg,rgba(10,10,10,0),rgba(10,10,10,.75))",
+        "purpose": "Top 140px of feed cards under the header."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.16,1,.3,1)",
+        "purpose": "All transitions."
+      },
+      {
+        "name": "press",
+        "value": "150ms",
+        "purpose": "Shutter press."
+      },
+      {
+        "name": "state",
+        "value": "200ms",
+        "purpose": "Buttons, glyphs, fields, dots."
+      },
+      {
+        "name": "veil",
+        "value": "250ms",
+        "purpose": "Sheet backdrop, switch knob, accordion icon."
+      },
+      {
+        "name": "sheet",
+        "value": "350ms",
+        "purpose": "Bottom sheet and toast slide."
+      },
+      {
+        "name": "tile-zoom",
+        "value": "600ms",
+        "purpose": "Photo tile hover zoom to 1.03."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: transitions 0.01ms, no animation, instant scroll",
+        "purpose": "Respected everywhere."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "form-two-up",
+        "value": "600px"
+      },
+      {
+        "name": "desktop",
+        "value": "960px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Buttons",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary (solid white), ghost (white outline) and danger (red outline) pills.",
+      "html": "<div class=\"ds-row\"><button class=\"ds-btn ds-primary\">Place cover</button><button class=\"ds-btn ds-ghost\">Cancel</button><button class=\"ds-btn ds-danger\">Withdraw car</button></div>",
+      "css": ".ds-row{display:flex;gap:10px;flex-wrap:wrap;padding:16px;background:#0A0A0A} .ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 22px;border-radius:999px;font:600 16px/1.5 'Schibsted Grotesk',system-ui,sans-serif;border:1.5px solid #FFFFFF;background:transparent;color:#FFFFFF;cursor:pointer;transition:background .2s cubic-bezier(.16,1,.3,1),color .2s cubic-bezier(.16,1,.3,1),transform .2s cubic-bezier(.16,1,.3,1)} .ds-btn:active{transform:scale(.98)} .ds-btn:focus-visible{outline:2px solid #FFFFFF;outline-offset:3px} .ds-primary{background:#FFFFFF;color:#0A0A0A} .ds-primary:hover{background:#C7B9A6;border-color:#C7B9A6} .ds-ghost:hover{background:rgba(255,255,255,.08)} .ds-danger{border-color:#FF6B6B;color:#FF6B6B}"
+    },
+    {
+      "name": "Choice Chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Every choice is a pill row; the selected pill fills white.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\" aria-pressed=\"true\">Full service history</button><button class=\"ds-chip\" aria-pressed=\"false\">Partial</button><button class=\"ds-chip\" aria-pressed=\"false\">None</button></div>",
+      "css": ".ds-chips{display:flex;gap:8px;flex-wrap:wrap;padding:16px;background:#0A0A0A} .ds-chip{min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid #2A2F39;background:transparent;font:600 14px 'Schibsted Grotesk',system-ui,sans-serif;white-space:nowrap;color:#C7B9A6;cursor:pointer;transition:background .2s,color .2s} .ds-chip:hover{color:#FFFFFF} .ds-chip:focus-visible{outline:2px solid #FFFFFF;outline-offset:3px} .ds-chip[aria-pressed=true]{background:#FFFFFF;color:#0A0A0A;border-color:#FFFFFF}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Ink field, mist stroke turning white on focus, sand label above.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-label\">Your cover</span><span class=\"ds-input\"><span class=\"ds-pre\">R</span><input placeholder=\"e.g. 305 000\" inputmode=\"numeric\"></span><span class=\"ds-hint\">Blind. It stands for 14 days.</span></label>",
+      "css": ".ds-field{display:grid;gap:6px;padding:16px;background:#0A0A0A;color:#FFFFFF;font:400 16px/1.5 'Schibsted Grotesk',system-ui,sans-serif} .ds-label,.ds-hint{font-size:14px;color:#C7B9A6} .ds-input{display:flex;align-items:center;min-height:52px;border:1.5px solid #2A2F39;border-radius:14px;background:#121316;padding:0 14px;transition:border-color .2s} .ds-input:focus-within{border-color:#FFFFFF} .ds-input input{flex:1;background:none;border:0;outline:0;min-width:0;height:50px;color:#FFFFFF;font:inherit} .ds-input input::placeholder{color:#8B857E} .ds-pre{color:#C7B9A6;margin-right:6px;font:24px Antonio,'Arial Narrow',sans-serif}"
+    },
+    {
+      "name": "Hairline Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "A section opened by a top hairline, with key and value rows; no box.",
+      "html": "<section class=\"ds-panel\"><h2>Vehicle</h2><dl class=\"ds-kv\"><div><dt>Mileage</dt><dd>84 200 km</dd></div><div><dt>Colour</dt><dd>White</dd></div></dl></section>",
+      "css": ".ds-panel{border-top:1px solid #2A2F39;padding:20px 16px 6px;display:grid;gap:14px;background:#0A0A0A;color:#FFFFFF;font:400 16px/1.5 'Schibsted Grotesk',system-ui,sans-serif} .ds-panel h2{margin:0;font:600 24px/1.1 Antonio,'Arial Narrow',sans-serif;text-transform:uppercase} .ds-kv{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px;margin:0} .ds-kv dt{font-size:14px;color:#C7B9A6} .ds-kv dd{margin:2px 0 0;font-size:16px}"
+    },
+    {
+      "name": "Status Callouts",
+      "kind": "custom",
+      "refersTo": "callout",
+      "description": "Tinted status blocks with a coloured lead line; no icon, no side bar.",
+      "html": "<div class=\"ds-stack\"><div class=\"ds-callout\"><b>Your call</b><p>The highest cover closes in 16h 12m.</p></div><div class=\"ds-callout ds-ok\"><b>Sold</b><p>You accepted a cover of R 338 000.</p></div><div class=\"ds-callout ds-dim\"><b>Waiting for the scan</b><p>The link works for 15 minutes.</p></div></div>",
+      "css": ".ds-stack{display:grid;gap:12px;padding:16px;background:#0A0A0A;font:400 16px/1.5 'Schibsted Grotesk',system-ui,sans-serif} .ds-callout{padding:14px 16px;border-radius:14px;background:rgba(255,184,107,.12)} .ds-callout b{color:#FFB86B} .ds-callout p{margin:0;font-size:14px;color:#C7B9A6} .ds-ok{background:rgba(127,216,164,.12)} .ds-ok b{color:#7FD8A4} .ds-dim{background:#121316} .ds-dim b{color:#FFFFFF}"
+    },
+    {
+      "name": "Glyph Rail",
+      "kind": "custom",
+      "refersTo": "glyph",
+      "description": "Signature right-hand rail over a feed photo; flat translucent fill, no blur.",
+      "html": "<div class=\"ds-rail\"><div class=\"ds-cell\"><button class=\"ds-glyph ds-place\" aria-label=\"Place cover\"><svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\"><path d=\"M12 5v14M5 12h14\"/></svg></button><span class=\"ds-lb\">Place cover</span></div><div class=\"ds-cell\"><button class=\"ds-glyph\" aria-pressed=\"true\" aria-label=\"Save\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\"><path d=\"M7 4h10v16l-5-3.5L7 20z\"/></svg></button><span class=\"ds-lb\">Save</span></div><div class=\"ds-cell\"><button class=\"ds-glyph\" aria-label=\"Skip\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\"><path d=\"M12 4v15M6 13l6 6 6-6\"/></svg></button><span class=\"ds-lb\">Skip</span></div></div>",
+      "css": ".ds-rail{display:flex;flex-direction:column;gap:16px;align-items:center;padding:16px;background:#1E2026;width:max-content;color:#FFFFFF;font-family:'Schibsted Grotesk',system-ui,sans-serif} .ds-cell{display:flex;flex-direction:column;align-items:center} .ds-glyph{width:52px;height:52px;border-radius:50%;border:1.5px solid #FFFFFF;display:grid;place-items:center;background:rgba(10,10,10,.55);color:#FFFFFF;cursor:pointer;transition:background .2s cubic-bezier(.16,1,.3,1),color .2s cubic-bezier(.16,1,.3,1)} .ds-glyph svg{stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round} .ds-glyph:hover{background:rgba(255,255,255,.14)} .ds-glyph:focus-visible{outline:2px solid #FFFFFF;outline-offset:3px} .ds-glyph[aria-pressed=true]{background:#FFFFFF;color:#0A0A0A} .ds-place{width:66px;height:66px;background:#FFFFFF;color:#0A0A0A} .ds-lb{font-size:12px;font-weight:600;margin-top:4px;text-shadow:0 1px 2px rgba(0,0,0,.6)}"
+    },
+    {
+      "name": "Feed Card",
+      "kind": "card",
+      "refersTo": "tile",
+      "description": "Signature full-bleed car card: photo, void scrim, name, plate, TU figures, closing line.",
+      "html": "<article class=\"ds-card\"><div class=\"ds-scrim\"></div><div class=\"ds-info\"><h2 class=\"ds-name\">2021 Ford Ranger 2.2 XLT</h2><p class=\"ds-meta\"><span class=\"ds-plate\">CA 901-334</span>Double cab · 61 500 km</p><div class=\"ds-figs\"><div><small>TU trade</small><b>R 371 000</b></div><div><small>TU retail</small><b>R 425 000</b></div><div><small>Covers</small><b>2</b></div></div><p class=\"ds-closing\">Covering closes in 18h</p></div></article>",
+      "css": ".ds-card{position:relative;height:420px;max-width:360px;border-radius:20px;overflow:hidden;background:linear-gradient(135deg,#2A2F39,#1E2026);color:#FFFFFF;font:400 16px/1.5 'Schibsted Grotesk',system-ui,sans-serif} .ds-scrim{position:absolute;inset:auto 0 0 0;height:75%;background:linear-gradient(180deg,rgba(10,10,10,0) 0%,rgba(10,10,10,.72) 45%,#0A0A0A 100%)} .ds-info{position:absolute;left:18px;right:18px;bottom:22px;display:grid;gap:10px} .ds-name{margin:0;font:700 40px/.98 Antonio,'Arial Narrow',sans-serif;text-transform:uppercase} .ds-meta{margin:0;color:#C7B9A6;font-size:14px} .ds-plate{display:inline-flex;align-items:center;height:22px;padding:0 9px;margin-right:8px;border:1.5px solid #FFFFFF;border-radius:5px;color:#FFFFFF;font:600 14px Antonio,'Arial Narrow',sans-serif;letter-spacing:.08em} .ds-figs{display:flex;gap:20px;flex-wrap:wrap} .ds-figs small{display:block;font-size:14px;color:#C7B9A6} .ds-figs b{font:600 24px/1.15 Antonio,'Arial Narrow',sans-serif;font-variant-numeric:tabular-nums} .ds-closing{margin:0;font-size:14px;font-weight:600;color:#FFB86B}"
+    },
+    {
+      "name": "Tags and Plate",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "Solid status pills and the outlined licence plate.",
+      "html": "<div class=\"ds-tags\"><span class=\"ds-tag\">Your call</span><span class=\"ds-tag ds-amber\">Closing</span><span class=\"ds-tag ds-green\">Accepted</span><span class=\"ds-tag ds-red\">Lapsed</span><span class=\"ds-tag ds-dim\">Valuing</span><span class=\"ds-plate2\">CA 482-913</span></div>",
+      "css": ".ds-tags{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:16px;background:#0A0A0A} .ds-tag{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;font:600 12px 'Schibsted Grotesk',system-ui,sans-serif;background:#FFFFFF;color:#0A0A0A} .ds-amber{background:#FFB86B} .ds-green{background:#7FD8A4} .ds-red{background:#FF6B6B} .ds-dim{background:#2A2F39;color:#FFFFFF} .ds-plate2{display:inline-flex;align-items:center;height:26px;padding:0 9px;border:1.5px solid #FFFFFF;border-radius:5px;color:#FFFFFF;font:600 16px Antonio,'Arial Narrow',sans-serif;letter-spacing:.08em}"
+    },
+    {
+      "name": "Tab Bar",
+      "kind": "nav",
+      "refersTo": "tabs",
+      "description": "Phone bottom navigation: dusk icons and 12px captions, active tab white.",
+      "html": "<nav class=\"ds-tabs\"><a href=\"#\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\"><path d=\"M3 11l9-7 9 7\"/><path d=\"M5 10v10h14V10\"/></svg>Home</a><a href=\"#\"><svg viewBox=\"0 0 24 24\"><path d=\"M8 6h12M8 12h12M8 18h12\"/></svg>Submissions</a><a href=\"#\"><svg viewBox=\"0 0 24 24\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg>More</a></nav>",
+      "css": ".ds-tabs{display:flex;height:72px;background:#0A0A0A;border-top:1px solid #2A2F39;font-family:'Schibsted Grotesk',system-ui,sans-serif} .ds-tabs a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;color:#8B857E;text-decoration:none} .ds-tabs a:hover{color:#FFFFFF} .ds-tabs a:focus-visible{outline:2px solid #FFFFFF;outline-offset:-4px} .ds-tabs a[aria-current=page]{color:#FFFFFF;font-weight:600} .ds-tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}"
+    },
+    {
+      "name": "Switch",
+      "kind": "custom",
+      "refersTo": "toggle",
+      "description": "Mist pill track with sand knob; on turns the track white and the knob void.",
+      "html": "<div class=\"ds-sw-row\"><button class=\"ds-toggle\" role=\"switch\" aria-checked=\"true\" aria-label=\"WhatsApp alerts\"></button><button class=\"ds-toggle\" role=\"switch\" aria-checked=\"false\" aria-label=\"SMS alerts\"></button></div>",
+      "css": ".ds-sw-row{display:flex;gap:12px;padding:16px;background:#0A0A0A} .ds-toggle{position:relative;width:52px;height:30px;border:0;border-radius:999px;background:#2A2F39;cursor:pointer;transition:background .2s} .ds-toggle::after{content:'';position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#C7B9A6;transition:transform .25s cubic-bezier(.16,1,.3,1),background .2s} .ds-toggle[aria-checked=true]{background:#FFFFFF} .ds-toggle[aria-checked=true]::after{transform:translateX(22px);background:#0A0A0A} .ds-toggle:focus-visible{outline:2px solid #FFFFFF;outline-offset:3px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "One Car Owns the Screen",
+    "overview": "The owner adopted this design for the dealer portal on 7 December 2026 (#474). It is a working prototype of every dealer screen in the catalog's full-screen vertical-feed world (world pop-culture-shelf-vertical-video-feed-surface, seed fa178cf936fd3710). Its centre is the Give cover feed. Each waiting car fills the screen edge to edge, and the next car is one flick away. A dealer places a blind cover with a thumb on the right-hand rail. Everything else follows the feed's look: near-black grounds, car photos under dark gradients, white type and white controls. Colour is kept for status.\n\nDensity is low and the type is loud. Car names, headings and money are set in tall condensed capitals (Antonio). Everything you read is in Schibsted Grotesk. There are no boxes. Sections are split by hairline rules, lists are rows on hairlines, and choices are rows of pills. Depth comes from the photos and their gradients, never from cards, shadows or blur. The world is phone-first. On desktop it becomes a top bar with left-aligned layouts that fill the window: a filmstrip plus stage for the feed, and split columns for detail, wizard, profile and policy pages.",
+    "keyCharacteristics": [
+      "Full-bleed car photography under a void gradient scrim; white type set straight onto it.",
+      "A vertical scroll-snap feed with one card per viewport, a right rail of circular glyph buttons and position dots.",
+      "Exactly eight type sizes: Schibsted Grotesk text at 12, 14, 16 and 18px; Antonio display at 24, 40, 64 and 96px.",
+      "Hairline-split sections, hairline row lists and pill rows. No boxed cards, tiles or icon rows.",
+      "White is the interface colour. Amber, green and red appear only as status, either as tinted blocks or as solid tags.",
+      "Left-aligned layouts with 18px (phone) and 40px (desktop) gutters, never a centred column."
+    ],
+    "rules": [
+      {
+        "name": "The White Is the Interface Rule",
+        "body": "Every control strokes or fills in white. Status hues mark state, never a primary action. One exception: a destructive action uses a red outline.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tint, Not the Box Rule",
+        "body": "A status message is a block tinted at 12% (amber, green or ink) with a coloured bold lead line. It has no icon, no side bar and no border.",
+        "section": "colors"
+      },
+      {
+        "name": "The Eight Sizes Rule",
+        "body": "Only 12, 14, 16, 18, 24, 40, 64 and 96px exist. A new element takes the nearest step; it never adds a size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Caps Are for Cars and Money Rule",
+        "body": "Antonio is always uppercase. It's used for names, headings, plates and figures, never for sentences. Every number that can change uses tabular figures.",
+        "section": "typography"
+      },
+      {
+        "name": "The Left Edge Rule",
+        "body": "Every screen fills the window from its left gutter. Narrow content stops short on the right. Nothing is centred in a column with wide margins on both sides.",
+        "section": "layout"
+      },
+      {
+        "name": "The No Glass Rule",
+        "body": "Nothing uses backdrop blur. To make text legible over a photo, put a void gradient or a flat translucent void behind it.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do give each car the whole viewport in the feed: one snap card at a time, photo full bleed, text bottom-left, rail right.",
+      "Do use only the eight type sizes (12, 14, 16, 18, 24, 40, 64, 96px).",
+      "Do split sections with a top hairline, and list things as rows on hairlines.",
+      "Do offer choices as rows of pills that fill white when selected.",
+      "Do show status as a tinted block with a coloured lead line, or as a solid tag.",
+      "Do anchor every layout at the 18px or 40px left gutter and let it fill the window.",
+      "Do let the dealer accept any cover, not only the highest. Every cover row carries its own sell action.",
+      "Do label stock photos and credit them. Mark sample data as sample data."
+    ],
+    "donts": [
+      "Don't copy the prototype's behaviour into the app where it is mock (sample data, demo clock, password rules, generated estimates and recalls, inert contact buttons). Take the look from here and the behaviour from the backend and current app.",
+      "Don't centre content in a column with wide margins on both sides.",
+      "Don't use numbered step circles, tracked-caps kickers or micro-labels, boxed card grids, rows of cards made of an icon, a heading and text, hero-metric or stat tiles, success screens with a tick in a circle, alert boxes with icons, glass blur, or unicode arrows and ticks as icons.",
+      "Don't show any fee, price or charge for using TradeAPP (billing is undecided).",
+      "Don't use AI wording, and don't name a vehicle data source. TransUnion may be named. Listing marketplaces (AutoTrader, WeBuyCars) may also be named on dealer screens (owner, 7 Dec 2026).",
+      "Don't add a colour accent for actions. White is the action colour."
+    ]
+  }
+}

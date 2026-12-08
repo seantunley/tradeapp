@@ -36,14 +36,17 @@ export type LiveListingsModalProps = {
   year: number | null | undefined;
   yearFrom?: number | null | undefined;
   yearTo?: number | null | undefined;
+  /** The car being viewed: while it is open for cover, the backend keeps re-checking its search (#345). */
+  submissionId?: string | null;
 };
 
 export function LiveListingsModal({
   visible, brand, onBrandChange, onClose, colors, make, model, derivative, year, yearFrom, yearTo, fuelType,
-  transmission,
+  transmission, submissionId,
 }: LiveListingsModalProps) {
   const { width, height } = useWindowDimensions();
   const wide = width >= 900;
+  const phone = width < 600; // phone width: the site tabs show their logos only, no truncated names
   const styles = useMemo(() => makeStyles(colors, wide), [colors, wide]);
   const maxBodyHeight = Math.round(height * (wide ? 0.8 : 0.78));
   const tab = TABS.find((t) => t.site === brand) ?? TABS[0];
@@ -63,12 +66,15 @@ export function LiveListingsModal({
                   onPress={() => onBrandChange(t.site)}
                   activeOpacity={0.85}
                   accessibilityRole="tab"
+                  accessibilityLabel={t.label}
                   accessibilityState={{ selected: brand === t.site }}
                 >
-                  <Image source={SITE_META[t.site].logo} style={styles.tabLogo} resizeMode="contain" />
-                  <Text numberOfLines={1} style={[styles.brandTabTxt, brand === t.site && styles.brandTabTxtActive]}>
-                    {t.label}
-                  </Text>
+                  <Image source={SITE_META[t.site].logo} style={[styles.tabLogo, phone && styles.tabLogoPhone]} resizeMode="contain" />
+                  {phone ? null : (
+                    <Text numberOfLines={1} style={[styles.brandTabTxt, brand === t.site && styles.brandTabTxtActive]}>
+                      {t.label}
+                    </Text>
+                  )}
                 </TouchableOpacity>
               ))}
             </View>
@@ -88,7 +94,8 @@ export function LiveListingsModal({
               <LiveListingsResults site={brand} make={make} model={model} derivative={derivative}
                 // the derivative's production years when known, as the original buttons searched
                 year={yearFrom && yearTo ? yearFrom : (year ?? yearFrom)} yearTo={yearFrom && yearTo ? yearTo : null}
-                fuel={fuelType} transmission={transmission} colors={colors} wide={wide} />
+                fuel={fuelType} transmission={transmission} carYear={year} submissionId={submissionId}
+                colors={colors} wide={wide} />
             ) : null}
             <View style={styles.advisory} testID="live-listings-advisory">
               <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} style={{ marginTop: 1 }} />
@@ -163,6 +170,7 @@ const makeStyles = (colors: any, wide: boolean) =>
       borderRadius: 5,
       backgroundColor: "#FFFFFF",
     },
+    tabLogoPhone: { width: 28, height: 28, borderRadius: 6 },
     brandTabTxt: {
       color: colors.textSecondary,
       fontSize: 12,
