@@ -37,9 +37,11 @@ export function MarketAnalysisCard({
 }: MarketAnalysisCardProps) {
   const summary = analysis?.analysis?.estimated_market_range_zar
     ? `R ${analysis.analysis.estimated_market_range_zar.low.toLocaleString()} — R ${analysis.analysis.estimated_market_range_zar.high.toLocaleString()}`
-    : analysis?.generated_at
-      ? "Analysis ready"
-      : "Not yet analysed";
+    : analysis?.outdated
+      ? "Out of date"
+      : analysis?.generated_at
+        ? "Analysis ready"
+        : "Not yet analysed";
 
   return (
     <CollapsibleSection
@@ -75,9 +77,17 @@ export function MarketAnalysisCard({
           Updated {new Date(analysis.generated_at).toLocaleString()}
         </Text>
       ) : null}
+      {analysis?.aged && analysis.analysis ? (
+        <Text style={[styles.disclaimer, { marginBottom: spacing.sm }]} testID="market-analysis-aged">
+          This estimate is over 30 days old: tap Refresh for a current one.
+        </Text>
+      ) : null}
 
       {analysis?.analysis ? (
         <View style={styles.analysisCard} testID="market-analysis-card">
+          {analysis.analysis.disclaimer ? (
+            <Text style={styles.disclaimer} testID="market-analysis-source">{analysis.analysis.disclaimer}</Text>
+          ) : null}
           {analysis.analysis.estimated_market_range_zar ? (
             <View style={styles.rangeBox}>
               <View style={styles.rangeCol}>
@@ -139,7 +149,10 @@ export function MarketAnalysisCard({
           ) : null}
 
           {analysis.analysis.listings_summary ? (
-            <Text style={styles.summary}>{analysis.analysis.listings_summary}</Text>
+            <View style={styles.factorsBox}>
+              <Text style={styles.factorsTitle}>LIVE ADVERTS</Text>
+              <Text style={styles.factorText} testID="market-analysis-adverts">{analysis.analysis.listings_summary}</Text>
+            </View>
           ) : null}
 
           {analysis.analysis.key_factors?.length ? (
@@ -173,16 +186,15 @@ export function MarketAnalysisCard({
           {analysis.inputs_unverified ? (
             <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.</Text>
           ) : null}
-          {analysis.analysis.disclaimer ? (
-            <Text style={styles.disclaimer}>{analysis.analysis.disclaimer}</Text>
-          ) : null}
         </View>
       ) : (
         <View style={styles.analysisEmpty}>
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
-          <Text style={styles.analysisEmptyText}>
-            Tap Analyse for an estimate of this car&apos;s market value from its details and TransUnion values.
-            It is not a read of live adverts.
+          <Text style={styles.analysisEmptyText} testID="market-analysis-empty">
+            {analysis?.outdated
+              ? "This estimate is out of date and is no longer shown. Tap Refresh to get a current estimate."
+              : "Tap Analyse for an estimate of this car's market value from its details, TransUnion values and " +
+                "live adverts for the same trim, within three years of its year, on AutoTrader and WeBuyCars."}
           </Text>
         </View>
       )}

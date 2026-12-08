@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Platform, Alert, LayoutAnimation, useWindowDimensions } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -9,6 +9,7 @@ import { apiFetch, setRecordDealership } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { type TuValuesState } from "@/src/features/vehicle/vehicleTypes";
 import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
+import { sameCar } from "@/src/features/vehicle/hooks/useVehicleData";
 
 /** Screen state, section toggles and TransUnion market values. */
 export function useVehicleCore() {
@@ -54,7 +55,13 @@ export function useVehicleCore() {
     (key: string) => openSections.has(key),
     [openSections],
   );
-  const [sub, setSub] = useState<Submission | null>(null);
+  const [sub, setSubState] = useState<Submission | null>(null);
+  // No record the server sends carries the photos (they come from /media, #546), so a record for the same car
+  // keeps the media already shown, unless it names them itself (useVehicleData's /media answer does, to clear one).
+  const setSub = useCallback<Dispatch<SetStateAction<Submission | null>>>(
+    (next) => setSubState((prev) => sameCar(prev, typeof next === "function" ? next(prev) : next)),
+    [],
+  );
   // True when the currently signed-in user belongs to the same
   // dealership that submitted the vehicle. Any colleague on the same
   // dealership can SEE deal-tracking / dealer-offer data — only the

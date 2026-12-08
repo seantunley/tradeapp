@@ -12,6 +12,7 @@ from routes.kredo import MV_RETRY_AFTER_S, _ensure_market_values
 from services.kredo_client import get_kredo_client, KredoAPIError
 
 from core.auth import get_current_user
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.tenancy import owns
@@ -41,7 +42,7 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     returns the cached snapshot with `locked: true`. Loading placeholders
     and previously-errored snapshots can still be retried.
     """
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values"))  # the fetch reads its own (#555)
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):

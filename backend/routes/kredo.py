@@ -40,6 +40,7 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
@@ -63,6 +64,11 @@ _IN_FLIGHT_MARKET_VALUES: dict[str, "asyncio.Task[dict]"] = {}
 # After the 1st, 2nd and 3rd failed market-values fetch in a row, opening the car calls Kredo again only once this
 # long has passed (5 min, 1 h, 24 h); after the 4th, only the dealer's Refresh does (#551).
 MV_RETRY_AFTER_S = (300, 3600, 86400)
+
+# What the background market-values fetch reads of the car (#555): what it sends, and the failures in a row that its
+# back-off counts (market_values.failures, #551/#571).
+_MV_FETCH_FIELDS = car_fields("mileage", "make_name", "model_name", "derivative_name", "year_of_production",
+                              "market_values.failures")
 
 
 def _select_kredo_model_by_year(candidates: list[str], year: int) -> Optional[str]:
@@ -360,7 +366,7 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
     for M&M code + new_list_price, and writes the result back onto the
     submission. Always returns the persisted `market_values` dict. `failures`: failed fetches in a row before this one
     (#551); `claimed_at`: the placeholder this fetch claimed."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, _MV_FETCH_FIELDS)
     if not sub:
         return {"status": "error", "error": "Submission not found", "fetched_at": now_utc()}
 
