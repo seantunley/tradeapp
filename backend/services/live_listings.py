@@ -254,6 +254,8 @@ def webuycars_url(make: str, model: str, c: Criteria) -> str:
           "SortBy": "Price_Amount", "SortOrder": "ASC"}
     if c.fuel:
         qs["FuelType"] = json.dumps([c.fuel])
+    if c.transmission:
+        qs["Gearbox"] = json.dumps([c.transmission])
     return "https://www.webuycars.co.za/buy-a-car?" + urlencode(qs)
 
 
@@ -282,10 +284,15 @@ def parse_webuycars(data: dict, exact: bool = False) -> tuple[list[dict], Option
 
 
 async def _webuycars(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+    # The service answers at most 24 adverts per request, whatever `size` asks (checked 8 Dec 2026, #600), so its
+    # fuel and gearbox filters decide which 24 we read: without the gearbox, about half were the other gearbox and
+    # were dropped by fits(). Both are honoured (all 24 matched them on that check); fits() still applies them.
     body = {"to": 0, "size": 25 * MAX_PAGES, "filter_type": "all", "q": "", "Make": [make], "Model": [model],
             "Year_Gte": c.year_from, "Year_Lte": c.year_to}
     if c.fuel:
-        body["FuelType"] = [c.fuel]  # honoured; its gearbox filter isn't, so fits() applies that
+        body["FuelType"] = [c.fuel]
+    if c.transmission:
+        body["Gearbox"] = [c.transmission]
     raw = await net.fetch("webuycars", "POST", WBC_SEARCH, json=body,
                           headers={"Origin": "https://www.webuycars.co.za", "Referer": "https://www.webuycars.co.za/"})
     try:

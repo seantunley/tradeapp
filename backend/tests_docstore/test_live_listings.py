@@ -164,6 +164,7 @@ def test_original_search_criteria_reach_every_site():
     assert "dealerrating=3" in at
     assert "year=2018-2020" in ll.carscoza_url("Toyota", "Corolla", c)
     assert "Year_Gte=2018" in ll.webuycars_url("Toyota", "Corolla", c)
+    assert "Gearbox=%5B%22Automatic%22%5D" in ll.webuycars_url("Toyota", "Corolla", c)
     row = lambda fuel, gear: ll._listing(year=2019, variant="x", price=1, mileage=1, colour=None, location=None,  # noqa: E731
                                          url="u", fuel=fuel, transmission=gear)
     assert ll.fits(row("Petrol", "Automatic"), c) and ll.fits(row(None, None), c)   # unknown is kept
@@ -195,6 +196,21 @@ def row(**kw):
     base = dict(year=2019, variant="1.8 Prestige", price=200000, mileage=80000, colour="White", location=None,
                 url="https://www.cars.co.za/for-sale/used/2019-toyota-corolla/1", site="carscoza")
     return ll._listing(**{**base, **kw})
+
+
+def test_webuycars_is_asked_for_our_fuel_and_gearbox(monkeypatch):
+    """#600: WeBuyCars answers 24 adverts a request, so its own filters decide which 24: the gearbox is sent too."""
+    sent = []
+
+    async def fake_fetch(site, method, url, **kw):
+        sent.append(kw["json"])
+        return json.dumps({"total": {"value": 0}, "data": []}).encode()
+
+    monkeypatch.setattr(net, "fetch", fake_fetch)
+    asyncio.run(ll._webuycars("Ford", "Ranger", ll.Criteria(2019, 2023, "Diesel", "Automatic")))
+    asyncio.run(ll._webuycars("Ford", "Ranger", ll.Criteria(2019, 2023)))
+    assert sent[0]["FuelType"] == ["Diesel"] and sent[0]["Gearbox"] == ["Automatic"]
+    assert "Gearbox" not in sent[1] and "FuelType" not in sent[1]                    # unknown: not filtered
 
 
 def test_money_mileage_and_year_are_validated():
