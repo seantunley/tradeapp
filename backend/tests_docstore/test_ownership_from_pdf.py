@@ -267,6 +267,9 @@ def test_a_report_without_its_ownership_section_is_not_included_not_no_record():
     no_section = pdf(["VEHICLE CONFIRMATION", "Financial interest", "No financial interest found"])
     assert derive_ownership(REAL_SHAPE, no_section) == ("not_included", None)
     assert derive_ownership(REAL_SHAPE, pdf(["Ownership History Only", "Name ID Type Date"])) == ("no_record", None)
+    # Prose that mentions ownership history (a disclaimer) is not the section (#528 review): still not included.
+    disclaimer = pdf(["VEHICLE CONFIRMATION", "Owner details are taken from the vehicle's ownership history where held."])
+    assert derive_ownership(REAL_SHAPE, disclaimer) == ("not_included", None)
     fields = ownership_fields("not_included", None, "no_record", "s")
     assert fields["ownership_status"] == "not_included"
     assert ownership_fields("not_included", None, "populated", "s").get("ownership_status") is None  # owners kept

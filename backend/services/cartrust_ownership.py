@@ -31,7 +31,7 @@ _PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s
 # The heading of the vendor PDF's ownership section ("Ownership History", "Ownership History Only"). A report
 # can come without it (TA-000002, 7 Dec: one callback, no ownership section): then its owners weren't included,
 # which is not the same as none on record (#527).
-_PDF_SECTION = re.compile(r"\bownership\s+history\b", re.I)
+_PDF_SECTION = re.compile(r"^\s*ownership\s+history\b", re.I)  # a heading starts its line; prose mentions don't count
 
 
 def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
@@ -64,7 +64,7 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
                     continue
                 read += 1
                 for line in text.splitlines():
-                    section = section or bool(_PDF_SECTION.search(line))
+                    section = section or bool(_PDF_SECTION.match(line))
                     m = _PDF_OWNER_ROW.match(line)
                     if not m:
                         continue
