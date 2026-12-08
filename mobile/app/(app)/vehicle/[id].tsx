@@ -16,12 +16,76 @@ import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile"
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
+import { CarUnavailable } from "@/src/redesign/vehicle/CarUnavailable";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
 // so the collapsible section animations feel smooth on all platforms.
 if (Platform.OS === "android" && UIManager?.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+/** The last good snapshot of an expired car as a PDF (the backend stamps "SUBMISSION EXPIRED" on page 1). */
+async function downloadSnapshot(id: string) {
+  // Download the last-known-good snapshot. The backend
+  // stamps a red "SUBMISSION EXPIRED" banner on page 1
+  // so the dealer never mistakes this for a live doc.
+  try {
+    // IMPORTANT: auth tokens are written via
+    // `storage.secureSet` (Keychain / SecureStore).
+    // Reading with `getItem` (AsyncStorage) returns
+    // null and the request goes out unauthenticated →
+    // the backend rejects it with 401. Always use
+    // `secureGet` for TOKEN_KEY.
+    const token = await storage.secureGet<string>(TOKEN_KEY, "");
+    const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+    const fetchUrl = `${base}/api/submissions/${id}/valuation.pdf`;
+    const res = await fetch(fetchUrl, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+    const blob = await res.blob();
+    if (Platform.OS === "web") {
+      const dl = URL.createObjectURL(blob);
+      const a = globalThis.document?.createElement?.("a");
+      if (a) {
+        a.href = dl;
+        a.download = `TradeAPP_Trust_Report_${id}_expired.pdf`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(dl), 60_000);
+      }
+    } else {
+      // Native: write the blob to the cache dir as a
+      // real .pdf and hand it to the OS viewer / share
+      // sheet. We can't rely on `Linking.openURL` for
+      // the raw API URL because it wouldn't carry the
+      // Authorization header.
+      const b64: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      const path = `${FileSystem.cacheDirectory}TradeAPP_Trust_Report_${id}_expired.pdf`;
+      await FileSystem.writeAsStringAsync(path, b64, { encoding: FileSystem.EncodingType.Base64 });
+      // iOS `WebBrowser.openBrowserAsync` refuses
+      // file:// URLs ("The provided URL is not valid").
+      // Route through expo-sharing for an inline PDF
+      // preview + native save/print/mail options.
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(path, {
+          mimeType: "application/pdf",
+          dialogTitle: "Archived Trust Report",
+          UTI: "com.adobe.pdf",
+        });
+      } else {
+        await WebBrowser.openBrowserAsync(path);
+      }
+    }
+  } catch (err: any) {
+    toast.error("Couldn't download the PDF", err);
+  }
 }
 
 /**
@@ -51,6 +115,11 @@ function VehicleDetailScreen() {
     _winWidth,
   } = vm;
   if (loading || !sub) {
+    // Dealers: the Car Feed versions (#621); the snapshot download is the same one.
+    if (!vm.isAdmin && (expired || loadError)) {
+      return <CarUnavailable expired={!!expired} error={loadError || null} onBack={() => router.back()}
+        onRetry={() => { setLoading(true); loadSub(); }} onDownload={() => downloadSnapshot(id)} onResubmit={() => router.push("/(app)/submit" as any)} />;
+    }
     // "Expired" branch — sub was fetched and came back 404 (retention
     // window elapsed / archived). Show a friendly notice instead of
     // silently redirecting or leaving the previously-viewed vehicle
@@ -78,67 +147,7 @@ function VehicleDetailScreen() {
             <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm, flexWrap: "wrap", justifyContent: "center" }}>
               <TouchableOpacity
                 testID="expired-download-pdf"
-                onPress={async () => {
-                  // Download the last-known-good snapshot. The backend
-                  // stamps a red "SUBMISSION EXPIRED" banner on page 1
-                  // so the dealer never mistakes this for a live doc.
-                  try {
-                    // IMPORTANT: auth tokens are written via
-                    // `storage.secureSet` (Keychain / SecureStore).
-                    // Reading with `getItem` (AsyncStorage) returns
-                    // null and the request goes out unauthenticated →
-                    // the backend rejects it with 401. Always use
-                    // `secureGet` for TOKEN_KEY.
-                    const token = await storage.secureGet<string>(TOKEN_KEY, "");
-                    const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
-                    const fetchUrl = `${base}/api/submissions/${id}/valuation.pdf`;
-                    const res = await fetch(fetchUrl, {
-                      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-                    });
-                    if (!res.ok) throw new Error(`Server returned ${res.status}`);
-                    const blob = await res.blob();
-                    if (Platform.OS === "web") {
-                      const dl = URL.createObjectURL(blob);
-                      const a = globalThis.document?.createElement?.("a");
-                      if (a) {
-                        a.href = dl;
-                        a.download = `TradeAPP_Trust_Report_${id}_expired.pdf`;
-                        a.click();
-                        setTimeout(() => URL.revokeObjectURL(dl), 60_000);
-                      }
-                    } else {
-                      // Native: write the blob to the cache dir as a
-                      // real .pdf and hand it to the OS viewer / share
-                      // sheet. We can't rely on `Linking.openURL` for
-                      // the raw API URL because it wouldn't carry the
-                      // Authorization header.
-                      const b64: string = await new Promise((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-                        reader.onerror = () => reject(reader.error);
-                        reader.readAsDataURL(blob);
-                      });
-                      const path = `${FileSystem.cacheDirectory}TradeAPP_Trust_Report_${id}_expired.pdf`;
-                      await FileSystem.writeAsStringAsync(path, b64, { encoding: FileSystem.EncodingType.Base64 });
-                      // iOS `WebBrowser.openBrowserAsync` refuses
-                      // file:// URLs ("The provided URL is not valid").
-                      // Route through expo-sharing for an inline PDF
-                      // preview + native save/print/mail options.
-                      const canShare = await Sharing.isAvailableAsync();
-                      if (canShare) {
-                        await Sharing.shareAsync(path, {
-                          mimeType: "application/pdf",
-                          dialogTitle: "Archived Trust Report",
-                          UTI: "com.adobe.pdf",
-                        });
-                      } else {
-                        await WebBrowser.openBrowserAsync(path);
-                      }
-                    }
-                  } catch (err: any) {
-                    toast.error("Couldn't download the PDF", err);
-                  }
-                }}
+                onPress={() => downloadSnapshot(id)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",

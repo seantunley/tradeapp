@@ -27,6 +27,7 @@ import { C, LAYOUT, useDesk } from "../tokens";
 import { useNow } from "../useNow";
 import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { ReportSheet } from "../vehicle/Sheets";
 import { useMarket, type SiteSummary } from "../vehicle/useMarket";
 import { showBar } from "../vehicle/view";
 import { ConditionService, Identity, Listings, LOGOS, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
@@ -62,7 +63,7 @@ function openReport(subId: string, type: string) {
 }
 
 /** app.js vinSheet: the VIN reports the seller ordered; a finished one opens as its PDF. Nothing is ordered here. */
-function ReportsSheet({ open, onClose, d }: { open: boolean; onClose: () => void; d: CarDetail }) {
+function ReportsSheet({ open, onClose, d, onView }: { open: boolean; onClose: () => void; d: CarDetail; onView: (r: any) => void }) {
   const sub = d.sub;
   return (
     <Sheet open={open} onClose={onClose} title="VIN-linked reports" testID="reports-sheet"
@@ -77,7 +78,7 @@ function ReportsSheet({ open, onClose, d }: { open: boolean; onClose: () => void
                   <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{r.name || r.type}</Text>
                   <Text style={sand}>{r.status === "delivered" ? "Ordered by the seller" : "Ordered by the seller · pending"}</Text>
                 </View>
-                {r.status === "delivered" ? <Btn small label="View" onPress={() => openReport(sub.id, r.type)} testID={`report-view-${r.type}`}
+                {r.status === "delivered" ? <Btn small label="View" onPress={() => onView(r)} testID={`report-view-${r.type}`}
                   accessibilityLabel={`View ${r.name || r.type}`} /> : <Tag label="Processing" tone="dim" />}
               </Row>
             ))}
@@ -171,6 +172,7 @@ export function CoverCar({ id }: { id: string }) {
   const queue = useQueue(scope);
   const market = useMarket(d.sub, !!d.sub);
   const [reports, setReports] = useState(false);
+  const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const [place, setPlace] = useState(false);
   const [bar, setBar] = useState(false);
   const sub = d.sub;
@@ -202,7 +204,12 @@ export function CoverCar({ id }: { id: string }) {
     );
   }
   const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} />;
-  const sheets = <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} />;
+  const sheets = (
+    <>
+      <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); setViewing(r); }} />
+      <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => setViewing(null)} onOpenPdf={(type) => openReport(sub.id, type)} />
+    </>
+  );
 
   if (desk) {
     return (
