@@ -136,9 +136,9 @@ def test_a_retry_cannot_pay_twice(monkeypatch):
 KEY = f"{VIN}|CA123456|1000|2020|G|None|None"  # the car's lookup inputs, as routes/market_values keys them
 
 
-def racing(monkeypatch, finish):
-    """The lookup guard's first read of the car, then another request's lookup finishing (`finish` written) before this
-    one claims: the window the claim's condition must close (#571 review)."""
+def racing(monkeypatch, finish, coll="submissions", who=None):
+    """The lookup guard's first read of the car, then something changing (`finish` written to `coll`, on the car or on
+    `who`) before it goes on: another lookup finishing, the car edited or moved, the user's access changed (#571 review)."""
     from routes import market_values
     real = market_values.db
     raced = []
@@ -148,7 +148,7 @@ def racing(monkeypatch, finish):
             doc = await real.submissions.find_one(flt, projection, *a, **k)
             if projection is market_values._TU_STATE and not raced:
                 raced.append(1)
-                await real.submissions.update_one({"id": flt["id"]}, {"$set": finish})
+                await getattr(real, coll).update_one({"id": who or flt["id"]}, {"$set": finish})
             return doc
 
         def __getattr__(self, name):
@@ -267,6 +267,35 @@ def test_the_car_is_checked_again_once_claimed(monkeypatch):
     assert moved == 403
     assert calls == []
     assert all("tu_values_claim" not in d for d in docs)
+
+
+def test_a_stored_answer_is_refused_when_access_or_the_details_change_during_the_wait(monkeypatch):
+    """A reused answer gets the same fresh checks as a new lookup: the car moved to another dealership, its plate
+    changed, or the user moved to another dealership while the request waited: 403 or 409, the stored answer is not
+    handed out, and nothing is sent to the supplier (#571 review)."""
+    calls = supplier(monkeypatch, [PRICED])
+    stored = {"key": KEY, "at": ago(seconds=30), "trade": 250000.0, "retail": 290000.0, "list_price": None,
+              "mm_code": "12345678", "result_code": "MSG000", "result_description": None}
+
+    async def scenario(api, tokens, db):
+        r = {}
+        for sub_id, change in (("moved", {"dealership_id": "DB"}), ("replated", {"license_plate": "CA555555"})):
+            await car(db, sub_id, tu_values_attempt=stored)
+            racing(monkeypatch, change)
+            reply = await lookup(api, tokens, sub_id)(auto=True)
+            r[sub_id] = (reply.status_code, "250000" in reply.text)
+        await car(db, "user-moved", tu_values_attempt=stored)
+        racing(monkeypatch, {"dealership_id": "DB"}, coll="users", who="ua")
+        reply = await lookup(api, tokens, "user-moved")(auto=True)
+        r["user-moved"] = (reply.status_code, "250000" in reply.text)
+        r["claims"] = [d for d in await db.submissions.find({"tu_values_claim": {"$exists": True}}).to_list(None)]
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["moved"] == (403, False)
+    assert r["replated"] == (409, False)
+    assert r["user-moved"] == (403, False)
+    assert calls == [] and r["claims"] == []
 
 
 def test_the_fetching_poll_reads_only_the_market_values(monkeypatch):

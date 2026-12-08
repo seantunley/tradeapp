@@ -4,9 +4,9 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from routes.kredo import MV_RETRY_AFTER_S, _ensure_market_values
 from services.kredo_client import get_kredo_client, KredoAPIError
@@ -153,15 +153,21 @@ def _extract_vin_from_submission(sub: dict) -> Optional[str]:
 
 @router.post("/kredo/tu-values")
 async def fetch_tu_values(
-    payload: TUValuesRequest, current: dict = Depends(get_current_user)
+    payload: TUValuesRequest, request: Request, current: dict = Depends(get_current_user)
 ):
     """A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests
     (two tabs, a double tap) can't both pay: the second finds the first's quote (services/tu_valuation). A car's
     lookup is claimed on its record (_tu_answer_or_claim), across servers, and the claim is let go here (#553)."""
     if payload.submission_id:
         token = uuid.uuid4().hex
+
+        async def actor() -> dict:
+            """The signed-in user as now, loaded as get_current_user loads them (session, account, acting dealership)."""
+            return await get_current_user(request, request.headers.get("authorization"),
+                                          request.headers.get("x-dealership-id"))
+
         try:
-            return await _fetch_tu_values(payload, current, token)
+            return await _fetch_tu_values(payload, current, token, actor)
         finally:  # only this request's claim, if it took one
             await db.submissions.update_one({"id": payload.submission_id, "tu_values_claim.by": token},
                                             {"$unset": {"tu_values_claim": ""}})
@@ -282,7 +288,8 @@ async def _tu_failed(sub_id: Optional[str], state: dict, key: str, token: Option
     return HTTPException(status_code=502, detail=TU_DOWN)
 
 
-async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token: Optional[str] = None):
+async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token: Optional[str] = None,
+                           reload_actor: Optional[Callable[[], Awaitable[dict]]] = None):
     """Fetch TransUnion trade + retail values via Kredo's TU Values
     passthrough. Preferred form:
         { "submission_id": "<uuid>" }
@@ -371,16 +378,18 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     state: dict = {}
     if sub is not None:
         stored, state = await _tu_answer_or_claim(payload.submission_id, key, payload.auto, claim_token)
-        if stored:
-            return stored
-        # Claimed, perhaps after waiting: the car as it is now must still be this user's to look up, with the same
-        # inputs, or nothing is sent (the claim is let go by the caller). The answer is stored under the inputs sent.
+        # The user and the car as they are now (a wait for another lookup can outlast a change of either): a stored
+        # answer is handed out, and a new one paid for, only while the car is still this user's to look up and still
+        # has the inputs it is keyed by; otherwise nothing is returned or sent (a claim is let go by the caller).
+        actor = await reload_actor() if reload_actor else current
         now = await db.submissions.find_one({"id": payload.submission_id}, _TU_FIELDS)
-        if not now or not await owns(current, now):
+        if not now or not await owns(actor, now):
             raise HTTPException(403, "Not authorized")
         v2, r2, m2, y2 = _submission_inputs(now)
         if _tu_key(typed_vin(v2), r2, m2, y2, condition, payload) != key:
             raise HTTPException(409, "This car's details changed just now. Try again.")
+        if stored:
+            return stored
     await tu_valuation.charge_lookup(current.get("id"))  # every fresh (paid) lookup, the detail refresh too
 
     kredo = get_kredo_client()
