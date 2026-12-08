@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-235 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+236 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -242,7 +242,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
-| GET | `/api/cover/mine` | cover agent | List every cover this pricing agent has placed, newest first. |
+| GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
 | GET | `/api/cover/saved-searches` | cover agent |  |
 | POST | `/api/cover/saved-searches` | cover agent |  |
 | DELETE | `/api/cover/saved-searches/{sid}` | cover agent |  |
@@ -279,7 +279,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/kredo/cartrust/callback` | signed webhook (HMAC, checked in the handler) | Webhook receiver for Kredo CarTrust PDF completions. |
 | POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
-| GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in | Stream the CarTrust PDF back to authorised callers. |
+| GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in, or a download grant for this path | Stream the CarTrust PDF back to authorised callers. ``?certificate=1`` (admins only, #471): the certificate Kredo sends beside the report. |
 | GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
 | GET | `/api/kredo/derivatives` | signed in |  |
 | GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
@@ -301,7 +301,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/my-dealership` | signed in | Return the currently-signed-in user's dealership record so the Profile screen can pre-fill the Company Invoice Details form. |
 | PATCH | `/api/my-dealership` | signed in | Dealer self-serves updates to their own dealership's invoice details (banking, contact, website, notes). |
-| GET | `/api/my-dealership/invoice-details.pdf` | signed in | Generate a clean, UN-BRANDED PDF summarising the dealership's invoice-issuing details so the dealer can attach it to correspondence with suppliers / customers. |
+| GET | `/api/my-dealership/invoice-details.pdf` | signed in, or a download grant for this path | Generate a clean, UN-BRANDED PDF summarising the dealership's invoice-issuing details so the dealer can attach it to correspondence with suppliers / customers. |
 
 ## notifications
 
@@ -453,15 +453,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
 | POST | `/api/submissions/{sub_id}/market-analysis` | signed in |  |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
-| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in | Downloadable profit-analysis PDF (see _profit for who may have it). |
-| GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
+| GET | `/api/submissions/{sub_id}/media` | signed in | The photos of a car page opened with light=1 (#513): only the media fields, with get_submission's access check and the same cover-agent allowlist (cover_view is |
+| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in, or a download grant for this path | Downloadable profit-analysis PDF (see _profit for who may have it). |
+| GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in, or a download grant for this path | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
 | POST | `/api/submissions/{sub_id}/reconditioning/{index}/supplier` | signed in | Attach (or detach) a supplier to a specific reconditioning line item on `sub_id`. Body: `{ "supplier_id": "..." }` to attach, or `{ "supplier_id": null }` to cl |
 | GET | `/api/submissions/{sub_id}/reports` | signed in |  |
 | POST | `/api/submissions/{sub_id}/reports` | signed in | Dealer orders a chargeable VIN report against a priced submission. |
-| GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
+| GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in, or a download grant for this path | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
 | POST | `/api/submissions/{sub_id}/resubmit` | signed in |  |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
-| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in |  |
+| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path |  |
 | POST | `/api/submissions/{sub_id}/vehicle-insights` | signed in | GPT-5.2 pulls together publicly-known recalls, common failure modes, and things a dealer would want to check on this specific make / model / year before buying  |
 
 ## suppliers
@@ -502,4 +503,4 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report. Failed vendor calls are stored as `status=failed`. |
 | GET | `/api/vin-reports/request/{request_id}` | signed in | The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the same for another user's key. How the app settles |
 | GET | `/api/vin-reports/{order_id}` | signed in |  |
-| GET | `/api/vin-reports/{order_id}/pdf` | signed in |  |
+| GET | `/api/vin-reports/{order_id}/pdf` | signed in, or a download grant for this path |  |

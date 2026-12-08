@@ -3,26 +3,56 @@
     cd backend && python scripts/gen_api_reference.py          # rewrite API_REFERENCE.md
     cd backend && python scripts/gen_api_reference.py --check  # exit 1 if it is out of date (CI runs this)
 
-It imports the app with placeholder development settings only: every key, secret, token, password and database
-address in the environment is removed first, so no real database or provider is reachable. It refuses to write when
-it finds no routes, a route twice, or an override for a route that no longer exists.
+It never imports the app in the caller's environment. It runs itself again in a child process whose environment is
+an allowlist (system paths only) plus placeholder development settings; `.env` loading is switched off
+(PYTHON_DOTENV_DISABLED) and every network connection is refused. After the import it stops if any key, secret,
+token, password or address other than its placeholders is in the environment. It refuses to write when it finds no
+routes, a route twice, or an override for a route that no longer exists.
 """
 import inspect
 import os
 import re
+import socket
+import subprocess
 import sys
 from collections import defaultdict
 
-# Placeholder development settings: nothing real is reachable while the app is imported.
-for k in list(os.environ):
-    if re.search(r"(KEY|SECRET|TOKEN|PASSWORD|_URL|_DSN)$", k, re.I):
-        del os.environ[k]
-os.environ.update({"APP_ENV": "development", "DATABASE_URL": "postgresql://placeholder.invalid/x",
-                   "JWT_SECRET": "placeholder-" + "x" * 40, "ADMIN_PASSWORD": "placeholder", "DB_NAME": "placeholder"})
+# Only these come through from the caller: what Python itself needs to start on Windows and Linux.
+ALLOWED_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL")
+PLACEHOLDERS = {"APP_ENV": "development", "APP_STAGE": "development", "PYTHON_DOTENV_DISABLED": "1",
+                "DATABASE_URL": "postgresql://placeholder.invalid/x", "JWT_SECRET": "placeholder-" + "x" * 40,
+                "ADMIN_PASSWORD": "placeholder", "DB_NAME": "placeholder", "GEN_API_REFERENCE_CHILD": "1"}
+SECRET_NAME = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD|PASS|CREDENTIAL|_URL|_DSN|_URI)", re.I)
+
+
+def _isolated_env() -> dict:
+    return {**{k: os.environ[k] for k in ALLOWED_ENV if k in os.environ}, **PLACEHOLDERS}
+
+
+def _refuse_network(*_a, **_k):
+    raise OSError("gen_api_reference: network is switched off while the routes are read")
+
+
+def _secrets_loaded() -> list:
+    """Names of secret-like settings that are not the placeholders (a `.env` or the app put them there)."""
+    return sorted(k for k, v in os.environ.items()
+                  if SECRET_NAME.search(k) and k not in ALLOWED_ENV and PLACEHOLDERS.get(k) != v)
+
+
+if os.environ.get("GEN_API_REFERENCE_CHILD") != "1":
+    if __name__ != "__main__":
+        raise ImportError("Run gen_api_reference.py as a script: it reads the routes in its own isolated process.")
+    sys.exit(subprocess.run([sys.executable, os.path.abspath(__file__), *sys.argv[1:]], env=_isolated_env()).returncode)
+
+socket.socket.connect = socket.socket.connect_ex = socket.create_connection = _refuse_network
+socket.getaddrinfo = _refuse_network
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import server  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
+
+if _secrets_loaded():
+    sys.exit(f"Secret settings were loaded while reading the routes, refusing: {_secrets_loaded()}")
 
 TARGET = os.path.join(os.path.dirname(__file__), "..", "..", "API_REFERENCE.md")
 
@@ -35,7 +65,8 @@ LABELS = [
     ({"require_pricing_agent"}, "cover agent"),
     ({"_resolve_partner_client"}, "partner key"),
     ({"recent_session"}, "signed in, recent step-up"),
-    ({"get_current_user", "get_user_flexible", "current_session"}, "signed in"),
+    ({"get_user_flexible"}, "signed in, or a download grant for this path"),
+    ({"get_current_user", "current_session"}, "signed in"),
     ({"get_optional_user"}, "session optional"),
 ]
 
@@ -142,8 +173,9 @@ def render(table: list) -> str:
            "scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: "
            "`<backend>/docs`.", "",
            f"{len(table)} operations. Access is the least a route's dependencies require: no session, session optional, "
-           "signed in (any user), signed in with a recent step-up, cover agent, admin, security operator, partner key, "
-           "a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the "
+           "signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute "
+           "`?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security "
+           "operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the "
            "dealership, manager rights, the row's owner and feature switches, as each route's documentation says.", ""]
     groups = defaultdict(list)
     for section, path, m, access, summary in table:
