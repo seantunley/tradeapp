@@ -1,10 +1,8 @@
 /**
  * VIN Reports — landing screen.
  *
- * Shows every VIN-linked report the caller has ordered, newest first,
- * with a prominent "New Report" CTA at the top. Every user (dealer,
- * pricing agent, admin) can access this screen — it's not gated
- * behind Managerial / pricing-agent permissions.
+ * The classic screen, for admins only: dealers get the Car Feed VIN reports screen (#623, #622). Shows every
+ * VIN-linked report the caller has ordered, newest first, with a "New Report" CTA at the top.
  *
  * Tapping a row shows the order's payload (or a friendly failed
  * state). Tapping "New Report" routes into the make → VIN → picker
@@ -22,13 +20,13 @@ import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
-import { REDESIGN } from "@/src/redesign/tokens";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 
-/** Dealer portal redesign (#211): the list and the order form on one screen (#2b) while the flag is on; admins keep today's. */
+/** Dealers only ever get the Car Feed screen (#623, #622): the list, the order form and the report sheet. Admins keep
+ * the classic screen below. */
 export default function VinReportsEntry() {
   const { user } = useAuth();
-  return REDESIGN && user?.role === "dealer" ? <VinReportsRedesign /> : <VinReportsScreen />;
+  return user?.role === "admin" ? <VinReportsScreen /> : <VinReportsRedesign />;
 }
 
 type VinReportOrder = {

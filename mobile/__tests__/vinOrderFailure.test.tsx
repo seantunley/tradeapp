@@ -32,7 +32,7 @@ jest.mock("@/src/components/feedback/toast", () => ({
 }));
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
-  return { useRouter: () => ({ push: jest.fn(), replace: jest.fn() }), useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
+  return { useRouter: () => ({ push: jest.fn(), replace: jest.fn(), setParams: jest.fn() }), useLocalSearchParams: () => ({}), useFocusEffect: (fn: () => void) => useEffect(fn, [fn]) };
 });
 
 async function ready() {
