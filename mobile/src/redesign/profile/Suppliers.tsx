@@ -150,9 +150,9 @@ function Screen() {
       <Sheet open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"
         actions={(
           <>
-            <Btn label="Cancel" block={!desk} onPress={close} disabled={saving} testID="supplier-cancel" />
             <Btn kind="primary" block={!desk} label={saving ? "Saving…" : target ? "Save changes" : "Add supplier"} onPress={() => { void save(); }}
               disabled={saving} testID="supplier-save" />
+            <Btn label="Cancel" block={!desk} onPress={close} disabled={saving} testID="supplier-cancel" />
           </>
         )}>
         <View style={st.form}>
