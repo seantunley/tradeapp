@@ -5,9 +5,6 @@
  */
 import { Platform, useWindowDimensions } from "react-native";
 
-/** On while the redesign is built step by step; off in every hosted build until the owner switches it on. */
-export const REDESIGN = process.env.EXPO_PUBLIC_DEALER_REDESIGN === "true";
-
 /** The palette (`:root`). White is the only control colour; amber, green and red are status only. */
 export const C = {
   void: "#0A0A0A",

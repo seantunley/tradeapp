@@ -1,5 +1,5 @@
 /**
- * #622: the Car Feed is the only dealer UI. With EXPO_PUBLIC_DEALER_REDESIGN off (as in every hosted build), every
+ * #622: the Car Feed is the only dealer UI (there is no switch any more). Every
  * dealer route and every signed-out page renders its Car Feed screen; Since goes home for anyone but a dealer.
  * Admins keep their own screens on a phone or narrow web (covered by screens.test.tsx).
  */
@@ -9,7 +9,6 @@ import React from "react";
 
 let mockRole = "dealer";
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: mockRole } }) }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), REDESIGN: false }));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: true, loaded: true }) }));
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
