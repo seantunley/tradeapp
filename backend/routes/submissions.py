@@ -14,7 +14,7 @@ from routes.kredo import _ensure_market_values
 
 from core import business_events
 from core.auth import get_current_user, is_cover_agent
-from core.config import ARCHIVE_AFTER_DAYS, logger
+from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
@@ -291,20 +291,19 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail"), 1)}
 
 
-def _maybe_open(now: datetime) -> dict:
-    """Every car compute_bucket might not call archived (#556). Only a priced or declined car whose `created_at` is an
-    ISO date ("YYYY-..." from 1990 on) more than ARCHIVE_AFTER_DAYS and a day (any time zone) old is left out: that one
-    is archived. Every other car is read and compute_bucket decides: a recent one, any other status, a missing, empty or
-    non-string `created_at` (the submitted_at, priced_at or declined_at fallback), and a date in another form, which
-    compute_bucket can't read and never archives ("20/08/2025", "2025/08/20", "Aug 2025"). The other strings are kept
-    by ranges: below "1990-", between one year's "YYYY-" dates and the next, and from `recent` on. Each clause is one SQL
-    can narrow on (status ranges are "any other string")."""
-    recent = (now - timedelta(days=ARCHIVE_AFTER_DAYS + 1)).isoformat()
-    other_forms = [{"created_at": {"$lt": "1990-"}}] + [
-        {"created_at": {"$gte": f"{y}.", "$lt": f"{y + 1}-"}} for y in range(1990, int(recent[:4]))]  # "." follows "-"
-    return {"$or": [{"created_at": {"$gte": recent}}, *other_forms, {"created_at": {"$not": {"$type": "string"}}},
-                    {"status": {"$not": {"$type": "string"}}}, {"status": {"$lt": "declined"}},
-                    {"status": {"$gt": "declined", "$lt": "priced"}}, {"status": {"$gt": "priced"}}]}
+# What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
+# (#556, review of #574). Exact by construction, whatever form a stored date is in.
+_BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at",
+                                             "declined_at"), 1)}
+
+
+def _when(value) -> Optional[datetime]:
+    """A stored date as compute_bucket reads it (ISO; no time zone means UTC), or None when it can't be read."""
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def _warn_if_capped(rows: list, cap: int, what: str) -> None:
@@ -332,10 +331,12 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    # Archived cars are never shown here, so they aren't read (#556); the recon items only for the total's fallback.
-    query = {"$and": [query, _maybe_open(datetime.now(timezone.utc))]}
-    subs = await db.submissions.find(query, {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
-        "created_at", -1).to_list(MY_CAP + 1)
+    # Archived and retracted cars are never shown here, so only their dates are read (#556): compute_bucket decides on
+    # every car's dates, then the cars it shows are read; the recon items only for the total's fallback.
+    dates = await db.submissions.find(query, _BUCKET_FIELDS).to_list(None)
+    shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+    subs = await db.submissions.find({"id": {"$in": shown}}, {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
+        "created_at", -1).to_list(MY_CAP + 1) if shown else []
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
     _warn_if_capped(subs, MY_CAP, "My Evaluations")
@@ -524,13 +525,18 @@ async def submission_history(
         query["status"] = status
     oldest = None
     if since:
-        first = await db.submissions.find({**query, "created_at": {"$gt": ""}}, {"_id": 0, "created_at": 1}).sort(
-            "created_at", 1).limit(1).to_list(1)
-        oldest = first[0]["created_at"] if first else None
-        at = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
-        query["created_at"] = {"$gte": (at.astimezone(timezone.utc) - timedelta(days=1)).isoformat()}
+        # Every car's date is read first (small); a car whose date can't be read, or is missing, is always kept, so the
+        # app decides on it as before: nothing goes missing for a date in an odd form (review of #574).
+        at = (since if since.tzinfo else since.replace(tzinfo=timezone.utc)) - timedelta(days=1)
+        dates = [(d, _when(d.get("created_at")))
+                 for d in await db.submissions.find(query, {"_id": 0, "id": 1, "created_at": 1}).to_list(None)]
+        known = [w for _, w in dates if w]
+        oldest = min(known).isoformat() if known else None  # the first car with a readable date, as a valid date
+        query = {"id": {"$in": [d["id"] for d, w in dates if d.get("id") and (w is None or w >= at)]}}
+        if not query["id"]["$in"]:  # no car to read (an empty $in would scan every row)
+            query = None
 
-    subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).to_list(4000)
+    subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).to_list(4000) if query is not None else []
     _warn_if_capped(subs, 4000, "History")
 
     results = []

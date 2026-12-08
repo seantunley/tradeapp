@@ -48,13 +48,28 @@ def test_list_rows_carry_what_the_screens_show_and_nothing_heavy(monkeypatch):
     assert {"dealer_email", "dealer_name"} <= set(out["admin history"][0])
 
 
-def test_my_submissions_skips_archived_cars_and_lists_the_same_cars(monkeypatch):
-    from docstore.query import _Where
-    from routes.submissions import _maybe_open
-    flt = _maybe_open(datetime.now(timezone.utc))
-    w = _Where()
-    sql = w.filter(flt)
-    assert sql and sql.count(" OR ") >= 6  # every clause narrows in SQL: archived cars aren't read
+
+def _spy_list_reads(monkeypatch) -> list:
+    """The filters of the full (list-field) reads of submissions: those carrying `thumbnail`."""
+    import docstore
+    seen, orig = [], docstore.Collection.find
+
+    def spy(self, filter=None, projection=None, *a, **k):
+        if self.name == "submissions" and isinstance(projection, dict) and projection.get("thumbnail"):
+            seen.append(filter)
+        return orig(self, filter, projection, *a, **k)
+
+    monkeypatch.setattr(docstore.Collection, "find", spy)
+    return seen
+
+
+THIS_YEAR = datetime.now(timezone.utc).year
+
+
+def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch):
+    """Exactly the cars compute_bucket shows, whatever form a date is in, and only those are read in full: an archived
+    car's dates are read, nothing else (#556, review of #574)."""
+    full = _spy_list_reads(monkeypatch)
 
     async def scenario(api, tokens, db):
         car = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
@@ -66,20 +81,22 @@ def test_my_submissions_skips_archived_cars_and_lists_the_same_cars(monkeypatch)
             ("old odd status", {"status": "on hold", "created_at": _ago(90)}),
             ("old priced", {"status": "priced", "created_at": _ago(90)}),
             ("old declined", {"status": "declined", "created_at": _ago(90)}),
-            ("priced 30.5 days", {"status": "priced", "created_at": _ago(30.5)}),  # inside the day's margin: Python decides
+            ("priced 30.5 days", {"status": "priced", "created_at": _ago(30.5)}),
             ("priced 29 days", {"status": "priced", "created_at": _ago(29)}),
             ("priced, no dates", {"status": "priced"}),
             ("priced, submitted long ago", {"status": "priced", "submitted_at": _ago(90)}),
             ("priced, recent submitted only", {"status": "priced", "submitted_at": _ago(2)}),
             ("retracted", {"status": "priced", "created_at": _ago(2), "retracted": True}),
-            # Legacy dates (#574 review): empty or a number falls back to submitted_at; a date in another form can't
-            # be read, so compute_bucket never archives it; an ISO date with Z or without a time archives as usual.
+            # Legacy dates: empty falls back to submitted_at; a number, a date in another form or an ISO-looking string
+            # that isn't a date can't be read, so compute_bucket never archives it; Z or no time archives as usual.
             ("empty date, old submitted", {"status": "priced", "created_at": "", "submitted_at": _ago(90)}),
             ("empty date, recent submitted", {"status": "declined", "created_at": "", "submitted_at": _ago(2)}),
             ("number date", {"status": "priced", "created_at": 1733650000}),
             ("day first", {"status": "priced", "created_at": "20/08/2025"}),
             ("slashes", {"status": "declined", "created_at": "2025/08/20"}),
             ("words", {"status": "priced", "created_at": "Aug 2025"}),
+            ("ISO-looking, bad", {"status": "priced", "created_at": "2025-01-bad"}),
+            ("this year, bad month", {"status": "declined", "created_at": f"{THIS_YEAR}-13-45T00:00:00+00:00"}),
             ("old Z", {"status": "priced", "created_at": _ago(90).replace("+00:00", "Z")}),
             ("old date only", {"status": "declined", "created_at": _ago(90)[:10]}),
         ]
@@ -87,29 +104,42 @@ def test_my_submissions_skips_archived_cars_and_lists_the_same_cars(monkeypatch)
         got = (await api.get("/api/submissions/my", headers=auth(tokens["a"]))).json()["submissions"]
         return {s["id"] for s in got}
 
-    assert run(monkeypatch, scenario) == {
-        "recent priced", "old pending", "old no status", "old empty status", "old odd status", "priced 29 days",
-        "priced, no dates", "priced, recent submitted only", "empty date, recent submitted", "number date",
-        "day first", "slashes", "words"}
+    shown = {"recent priced", "old pending", "old no status", "old empty status", "old odd status", "priced 29 days",
+             "priced, no dates", "priced, recent submitted only", "empty date, recent submitted", "number date",
+             "day first", "slashes", "words", "ISO-looking, bad", "this year, bad month"}
+    assert run(monkeypatch, scenario) == shown
+    assert len(full) == 1 and set(full[0]["id"]["$in"]) == shown  # archived and retracted cars: never read in full
 
 
-def test_history_since_reads_from_then_on_and_says_when_the_first_car_was(monkeypatch):
+def test_history_since_reads_from_then_on_keeps_unreadable_dates_and_says_when_the_first_car_was(monkeypatch):
+    """A car is read in full when its date is from `since` (a day early) on, or when its date is missing or can't be
+    read, so the app decides on it as before; `oldest` is the earliest readable date, as a valid date."""
+    full = _spy_list_reads(monkeypatch)
+
     async def scenario(api, tokens, db):
         car = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "make_name": "VW", "model_name": "Polo"}
         await db.submissions.insert_many([{**car, "id": "h-2y", "created_at": "2024-12-08T10:00:00+00:00"},
                                           {**car, "id": "h-60", "created_at": _ago(60)},
                                           {**car, "id": "h-5", "created_at": _ago(5)},
-                                          {**car, "id": "h-none"}])
+                                          {**car, "id": "h-none"},
+                                          {**car, "id": "h-bad", "created_at": "2023-01-bad"},
+                                          {**car, "id": "h-slashes", "created_at": "2023/01/05"}])
         a = auth(tokens["a"])
         since = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
         some = (await api.get("/api/history", headers=a, params={"since": since})).json()
         edge = (await api.get("/api/history", headers=a, params={"since": _ago(60.5)})).json()  # a day early
+        future = (await api.get("/api/history", headers=a, params={"since": "2099-01-01T00:00:00Z"})).json()
+        n = len(full)
         every = (await api.get("/api/history", headers=a)).json()
         bad = (await api.get("/api/history", headers=a, params={"since": "last tuesday"})).status_code
-        return some, edge, every, bad
+        return some, edge, future, every, bad, full[n:]
 
-    some, edge, every, bad = run(monkeypatch, scenario)
-    assert [s["id"] for s in some["submissions"]] == ["h-5"] and some["oldest"] == "2024-12-08T10:00:00+00:00"
-    assert [s["id"] for s in edge["submissions"]] == ["h-5", "h-60"]
-    assert {s["id"] for s in every["submissions"]} == {"h-2y", "h-60", "h-5", "h-none"} and "oldest" not in every
+    some, edge, future, every, bad, every_reads = run(monkeypatch, scenario)
+    unreadable = {"h-none", "h-bad", "h-slashes"}
+    assert {s["id"] for s in some["submissions"]} == {"h-5"} | unreadable
+    assert some["oldest"] == "2024-12-08T10:00:00+00:00"
+    assert {s["id"] for s in edge["submissions"]} == {"h-5", "h-60"} | unreadable
+    assert {s["id"] for s in future["submissions"]} == unreadable
+    assert {s["id"] for s in every["submissions"]} == {"h-2y", "h-60", "h-5"} | unreadable and "oldest" not in every
+    assert "id" not in every_reads[0]  # without `since`, one read as before
     assert bad == 422
