@@ -325,6 +325,53 @@ def test_the_worker_reads_only_reports_that_need_deriving(monkeypatch):
     assert read == ["car-1", "car-3"]                                     # only the two that needed it
 
 
+@NEEDS_DB
+def test_the_weekly_check_flags_damaged_reports_in_capped_batches_reading_only_its_batch(monkeypatch):
+    """PR #572 (owner, 8 Dec): stamped reports are re-verified weekly. A report whose PDF can't be opened, or whose
+    content no longer matches its fingerprint, is flagged (an error in the System Log); a run opens at most
+    VERIFY_BATCH reports and reads only those; a sweep resumes from its checkpoint and the next one starts a week
+    after the last one started. Nothing is written to the reports."""
+    from core import field_crypto
+    from routes import cartrust_reports as cr
+    from services.cartrust_store import seal_pdf
+    monkeypatch.setattr(cr, "VERIFY_BATCH", 2)
+    errors = []
+    monkeypatch.setattr(cr.logger, "error", lambda msg, *a, **k: errors.append(a[:2]))
+    seen = loads(monkeypatch)
+    reports = {f"car-{n}": sealed_report(REAL_SHAPE, pdf(ROWS)) for n in range(5)}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": k, "dealership_id": "DB", "reports": {"kredo_cartrust": r}}
+                                          for k, r in reports.items()])
+        await db.submissions.insert_one({"id": "car-new", "reports": {"kredo_cartrust": sealed_report(REAL_SHAPE, pdf(ROWS))}})
+        await cr.rederive_stored_ownership()  # all stamped
+        await db.submissions.update_one({"id": "car-new"}, {"$set": {"reports.kredo_cartrust.ownership_derivation": None}})
+        # car-1: its PDF no longer opens; car-3: another PDF in its place, so its fingerprint doesn't match
+        await db.submissions.update_one({"id": "car-1"}, {"$set": {"reports.kredo_cartrust.pdf_b64": "fe1:" + "x" * 80}})
+        await db.submissions.update_one({"id": "car-3"}, {"$set": {"reports.kredo_cartrust.pdf_b64": seal_pdf(
+            base64.b64encode(pdf(NINE)).decode(), field_crypto.CARTRUST_PDF)}})
+        before = await db.submissions.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        runs, reads, t = [], [], 1_000_000.0
+        for _ in range(4):
+            seen.clear()
+            runs.append(await cr.verify_stored_reports(now=t))
+            reads.append([k for k, r in reports.items() if any(r["pdf_b64"] in raw for raw in seen)])
+        later = await cr.verify_stored_reports(now=t + cr.VERIFY_SWEEP_S + 1)  # a week on: a new sweep
+        after = await db.submissions.find({}, {"_id": 0}).sort("id", 1).to_list(None)
+        return runs, reads, later, before == after
+
+    runs, reads, later, untouched = run(monkeypatch, scenario)
+    assert [r["checked"] for r in runs] == [2, 2, 1, 0]                   # capped; the last checks nothing
+    assert [r["done"] for r in runs] == [False, False, True, True]        # resumed, then idle until the week is up
+    assert reads == [["car-0"], ["car-2"], ["car-4"], []]                 # only its batch (car-1 and 3 replaced)
+    flagged = [d for r in runs for d in r["damaged"]]
+    assert [(c, i) for c, i, _ in flagged] == [("submissions", "car-1"), ("submissions", "car-3")]
+    assert "PDF can't be opened" in flagged[0][2] and "fingerprint" in flagged[1][2]
+    assert [a for a in errors if a and a[0] == "submissions"] == [("submissions", "car-1"), ("submissions", "car-3")]
+    assert later["checked"] == 2 and not later["done"]                    # a week later the next sweep starts
+    assert untouched                                                      # nothing written to any report
+
+
 def test_status_and_count_use_one_evidence_rule():
     """#473 re-review: an ID number alone, nested or unrecognised metadata never makes an owner, so "populated"
     always comes with a count of at least one, by the same rule."""

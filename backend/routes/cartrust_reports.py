@@ -5,13 +5,14 @@ import asyncio
 import os
 import base64 as _base64
 import threading
+import time
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         needs_ownership, ownership_fields)
+                                         needs_ownership, ownership_fields, source_fingerprint)
 
 from core import field_crypto
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
@@ -210,6 +211,109 @@ def start_ownership_rederive(background: set) -> None:
     _rederive_task = asyncio.create_task(run(), name="ownership-rederive")
     background.add(_rederive_task)
     _rederive_task.add_done_callback(background.discard)
+
+
+# The weekly check of stored reports (owner, 8 Dec 2026, PR #572): neither the poll nor the start-up worker opens a
+# stamped report, so this does, slowly. A sweep starts a week after the last one started and walks every stamped
+# report in id order, at most VERIFY_BATCH per run, one run every VERIFY_EVERY_S (economy mode: at the shared
+# wake-up only, so the database still sleeps). Its checkpoint is a row in db.migrations, so a restart carries on.
+# ponytail: economy mode runs 4 batches a day, so a sweep covers about 1,400 reports a week; raise VERIFY_BATCH past
+# that. Two servers at once may check the same batch twice (read-only, harmless).
+VERIFY_JOB = "cartrust_report_check"
+VERIFY_BATCH = 50
+VERIFY_EVERY_S = 3600
+VERIFY_SWEEP_S = 7 * 24 * 3600
+_VERIFY_JOBS = (
+    ("submissions", {"reports.kredo_cartrust.status": "completed"}, "reports.kredo_cartrust"),
+    ("vin_report_orders", {"report_type": "kredo_cartrust", "status": "completed"}, "result_data"))
+_VERIFY_FIELDS = ("pdf_b64", "callback_payload", "certificate_b64", "ownership_derivation")
+
+
+def _damage(report: dict) -> Optional[str]:
+    """Why a stamped report is damaged, or None: its PDF, callback or certificate can't be opened, or what it holds
+    opened is no longer what its ownership was derived from (the stamp's fingerprint). Runs in a worker thread."""
+    content, pdf = _sources(report)
+    if pdf == b"":
+        return "its PDF can't be opened"
+    cb = report.get("callback_payload")
+    if isinstance(cb, dict) and "sealed" in cb and not content:
+        return "its callback can't be opened"
+    if source_fingerprint(content, pdf) != (report.get("ownership_derivation") or {}).get("source"):
+        return "its content no longer matches the fingerprint its ownership was derived from"
+    if report.get("certificate_b64") and _decode(report["certificate_b64"], field_crypto.CARTRUST_CERT) == b"":
+        return "its certificate can't be opened"
+    return None
+
+
+async def verify_stored_reports(now: Optional[float] = None) -> dict:
+    """One run of the weekly check: up to VERIFY_BATCH stored reports from the checkpoint, each read on its own with
+    only what checking it needs, opened and fingerprinted. A damaged one is logged as an error (the System Log, for
+    admins) and returned; nothing is changed and no dealer sees anything different. Returns {"checked", "damaged":
+    [(collection, id, why)], "done"}."""
+    now = time.time() if now is None else now
+    state = await db.migrations.find_one({"id": VERIFY_JOB}, {"_id": 0}) or {}
+    checkpoint = state.get("checkpoint")
+    if checkpoint is None:  # no sweep under way: the next starts a week after the last one started
+        if now - float(state.get("started") or 0) < VERIFY_SWEEP_S:
+            return {"checked": 0, "damaged": [], "done": True}
+        checkpoint, state["started"] = {}, now
+    checked, damaged = 0, []
+    for name, query, path in _VERIFY_JOBS:
+        last = checkpoint.get(name) or ""
+        stamp = f"{path}.ownership_derivation.v"
+        while last != "done" and checked < VERIFY_BATCH:
+            page = await db[name].find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1, stamp: 1}).sort("id", 1) \
+                .limit(VERIFY_BATCH - checked).to_list(None)
+            if not page:
+                last = "done"
+                break
+            for row in page:
+                last = row["id"]
+                if _at(row, stamp) != OWNERSHIP_DERIVATION_VERSION:
+                    continue  # never derived by this version: the start-up worker and the poll derive it
+                checked += 1
+                doc = await db[name].find_one({**query, "id": last},
+                                              {"_id": 0, **{f"{path}.{k}": 1 for k in _VERIFY_FIELDS}})
+                report = _at(doc or {}, path) or {}
+                why = await asyncio.to_thread(_damage, report) if report else None
+                if why:
+                    damaged.append((name, last, why))
+                    logger.error("cartrust: the stored ownership report on %s %s is damaged: %s. Order the report "
+                                 "again or restore it; dealers still see its ownership as stored.", name, last, why)
+        checkpoint[name] = last
+        if checked >= VERIFY_BATCH:
+            break
+    done = all(checkpoint.get(n) == "done" for n, _q, _p in _VERIFY_JOBS)
+    await db.migrations.update_one({"id": VERIFY_JOB}, {"$set": {
+        "started": state["started"], "checkpoint": None if done else checkpoint,
+        **({"finished": now} if done else {})}}, upsert=True)
+    if done:
+        logger.info("cartrust: weekly check of stored ownership reports finished")
+    return {"checked": checked, "damaged": damaged, "done": done}
+
+
+def start_report_check(background: set) -> Optional[asyncio.Task]:
+    """The weekly check's runs, at the house job pattern (ops_jobs readings for the operations console)."""
+    if os.environ.get("APP_ENV") == "test":  # tests run verify_stored_reports themselves
+        return None
+    from core import economy, ops_jobs
+
+    async def run():
+        while True:
+            ops_jobs.start(VERIFY_JOB, VERIFY_EVERY_S)
+            error = None
+            try:
+                await verify_stored_reports()
+            except Exception as exc:  # noqa: BLE001
+                error = type(exc).__name__
+                logger.exception("cartrust: the weekly check of stored reports failed; the next run carries on")
+            wait = economy.interval(VERIFY_EVERY_S)
+            ops_jobs.finish(VERIFY_JOB, wait, error=error)
+            await asyncio.sleep(wait)
+    task = asyncio.create_task(run(), name="cartrust-report-check")
+    background.add(task)
+    task.add_done_callback(background.discard)
+    return task
 
 
 # Renders run in worker threads, at most RENDER_SLOTS at once; a request past that is told to try again (503), never
