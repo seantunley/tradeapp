@@ -33,6 +33,7 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
 COPY backend/ /app/backend/
 COPY mobile/assets/images/logo-tradeapp.png /app/mobile/assets/images/logo-tradeapp.png
 COPY mobile/assets/make-icons/ /app/mobile/assets/make-icons/
+COPY mobile/assets/make-logos/ /app/mobile/assets/make-logos/
 RUN install -d -m 0750 -o tradeapp -g tradeapp /var/lib/tradeapp \
     && install -m 0640 -o tradeapp -g tradeapp /app/backend/vehicle_specs_kredo.json.gz /var/lib/tradeapp/vehicle_specs_kredo.json.gz \
     && chmod -R go-w /app/backend /app/mobile \

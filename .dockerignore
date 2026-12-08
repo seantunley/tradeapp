@@ -8,6 +8,8 @@
 !mobile/assets/images/logo-tradeapp.png
 !mobile/assets/make-icons/
 !mobile/assets/make-icons/*.png
+!mobile/assets/make-logos/
+!mobile/assets/make-logos/*.png
 
 # Never include environment files, host-local credentials, state or tests.
 **/.env

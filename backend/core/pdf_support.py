@@ -40,6 +40,9 @@ MAKE_ICON_WHITELIST: frozenset[str] = frozenset({
 
 
 _MAKE_ICON_DIR = str(ROOT_DIR.parent / "mobile" / "assets" / "make-icons")
+# The reports' full-colour make logos (#685, owner 9 Dec 2026): car-logos-dataset v2.8.0 (MIT), held here and in R2,
+# never fetched from anywhere at run time (mobile/assets/make-logos/SOURCE.md). For a light background.
+MAKE_LOGO_DIR = ROOT_DIR.parent / "mobile" / "assets" / "make-logos"
 
 
 def _normalise_make_key(raw: str | None) -> str:
@@ -65,6 +68,17 @@ def _resolve_make_icon_path(make_name: str | None) -> str | None:
     if not os.path.exists(path):
         return None
     return path
+
+
+def _resolve_make_logo_path(make_name: str | None) -> str | None:
+    """The make's full-colour logo for a report (drawn on white), when we hold one; else None, and the report uses the
+    white icon on charcoal (_resolve_make_icon_path) or none. Every file here is a real logo (no stand-in labels), so
+    MAKE_ICON_WHITELIST, which keeps the white pack's placeholders out, doesn't apply."""
+    slug = _normalise_make_key(make_name)
+    if not slug:
+        return None
+    path = MAKE_LOGO_DIR / f"{slug}.png"
+    return str(path) if path.exists() else None
 
 
 # ============ Valuation PDF ============

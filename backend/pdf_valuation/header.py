@@ -11,7 +11,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Image as RLImage, Paragraph, Table, TableStyle
 
 from core.config import logger
-from core.pdf_support import _resolve_make_icon_path
+from core.pdf_support import _resolve_make_icon_path, _resolve_make_logo_path
 from core.util import now_utc
 from .theme import (
     BLOCK_GAP, BORDER, CARD_BG, CONTENT_W_MM, DANGER, HEADER_BG, esc, fmt_date, fmt_datetime, styles,
@@ -58,12 +58,14 @@ def add_header(ctx: PdfContext) -> None:
         f"Issued {fmt_datetime(now_utc())}",
     ], 2)
 
-    # The make's emblem on a charcoal block, when we hold one for this make.
+    # The make's logo: in colour on a white block when we hold one (#685), else its white emblem on a charcoal block.
     emblem = None
-    icon_path = _resolve_make_icon_path(sub.get("make_name"))
+    logo_path = _resolve_make_logo_path(sub.get("make_name"))
+    icon_path = logo_path or _resolve_make_icon_path(sub.get("make_name"))
     if icon_path:
         try:
-            emblem = RLImage(icon_path, width=10 * mm, height=10 * mm, mask="auto")
+            side = (13 if logo_path else 10) * mm
+            emblem = RLImage(icon_path, width=side, height=side, mask="auto")
         except Exception:
             logger.warning("_build_valuation_pdf: handled failure, continuing with: emblem = None", exc_info=True)
     meta_w = 62.0
@@ -82,7 +84,7 @@ def add_header(ctx: PdfContext) -> None:
         ("TOPPADDING", (text_from, 0), (-1, -1), 11), ("BOTTOMPADDING", (text_from, 0), (-1, -1), 12),
     ]
     if emblem is not None:
-        card_style += [("BACKGROUND", (0, 0), (0, 0), HEADER_BG), ("ALIGN", (0, 0), (0, 0), "CENTER"),
+        card_style += [("BACKGROUND", (0, 0), (0, 0), rl_colors.white if logo_path else HEADER_BG), ("ALIGN", (0, 0), (0, 0), "CENTER"),
                        ("LEFTPADDING", (0, 0), (0, 0), 0), ("RIGHTPADDING", (0, 0), (0, 0), 0)]
     card.setStyle(TableStyle(card_style))
     story.append(card)
