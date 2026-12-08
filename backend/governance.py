@@ -75,6 +75,9 @@ NOT_AUDITED = {
     "log_scan_known_errors", "log_scan_state", "log_scan_pending", "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
     "auth_challenges", "cartrust_callback_deliveries",
+    # A catalogue file staged for 30 minutes between its preview and confirm: vehicle data, not a decision. The
+    # preview and the confirm are each recorded as an event with their counts.
+    "catalogue_previews",
     # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
     # personal data in them; each record carries its own first/last seen and price history.
     "market_listings", "market_searches",
