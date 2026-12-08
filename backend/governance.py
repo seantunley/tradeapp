@@ -71,7 +71,8 @@ def request_ip(request) -> str:
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
 NOT_AUDITED = {
-    AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "counters",
+    AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "audit_seals", "audit_seal_checkpoint", "audit_findings",
+    "log_scan_known_errors", "log_scan_state", "log_scan_pending", "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
     "auth_challenges", "cartrust_callback_deliveries",
     # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
@@ -89,7 +90,10 @@ AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
 SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$)", re.I)
 MAX_VALUE_CHARS = 2000
-BULK_THRESHOLD = 50  # writes touching more documents than this are recorded as one summary entry
+BULK_THRESHOLD = 50  # writes touching more documents than this get one summary entry
+BULK_IDS_KEPT = 20000  # ids listed on the summary
+BULK_VALUES_MAX = 20000  # above this a bulk update or delete keeps the summary only, and says so on it
+BULK_VALUES_EXEMPT = {"vehicle_specs"}  # the vehicle catalogue: reference data replaced wholesale on each upload
 
 # The current request: a mutable dict so the auth dependency can name the actor and the request
 # middleware (outside it) still sees the name when it records the request.
@@ -256,7 +260,7 @@ class ConsoleRedaction(logging.Filter):
                 record.exc_text = console_text(record.exc_text)
             if record.stack_info:
                 record.stack_info = console_text(record.stack_info)
-        except Exception as e:
+        except Exception as e:  # silent-ok: the line is replaced by a notice naming the error, so the console still shows it
             record.msg, record.args = f"[log line withheld: it could not be masked ({type(e).__name__})]", None
             record.exc_info = record.exc_text = record.stack_info = None
         return True
@@ -287,6 +291,7 @@ def _entry(collection: str, op: str, **fields) -> dict:
         "actor_name": actor.get("name"),
         "actor_email": actor.get("email"),
         "actor_role": actor.get("role"),
+        "actor_dealership_id": actor.get("dealership_id"),  # whose record a dealer changed can be compared with whose they are (#293)
         **_context_fields(),
         **fields,
     }
@@ -305,22 +310,28 @@ async def scrub_history(db) -> int:
     """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
     Re-sanitizes them in place, once each (marked). Returns how many it rewrote.
 
-    Never stops start-up: where the trail refuses the rewrite (the append-only guard of #284, a role without UPDATE),
-    it warns once and leaves the rest unmarked for a maintenance run (core.audit_integrity.maintenance, #303)."""
+    The trail is append-only, so this goes through maintenance, the one door (#284). It never stops start-up: where
+    the trail refuses the rewrite (a role that may not run maintenance, #325), it warns and leaves the entries as
+    they are, unmarked, for the next start."""
+    from core import audit_integrity
     done = 0
     query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
     entries = await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None)
-    for i, e in enumerate(entries):
-        fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
-        try:
-            await db[AUDIT_COLLECTION].update_one({"id": e["id"]}, {"$set": {**fixed, SCRUBBED: True}})
-        except Exception as exc:  # the warning below says so; start-up goes on
-            logging.getLogger("governance").warning(
-                "Audit trail: the trail refused the SEC-03 re-redaction of older entries (%s); %d left as they are "
-                "until a maintenance run redacts them (core.audit_integrity.maintenance, #303).",
-                type(exc).__name__, len(entries) - i)
-            break
-        done += any(fixed[k] != e[k] for k in fixed)
+    if not entries:
+        return 0
+    reason = "SEC-03: ID and bank numbers redacted in older entries"
+    try:
+        async with audit_integrity.maintenance(db, reason):
+            for e in entries:
+                fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
+                await audit_integrity.rewrite_entry(db, e["id"], {**fixed, SCRUBBED: True}, reason)
+                done += any(fixed[k] != e[k] for k in fixed)
+    except Exception as exc:  # the warning below says so; start-up goes on
+        logging.getLogger("governance").warning(
+            "Audit trail: the trail refused the SEC-03 re-redaction of %d older entries (%s); they stay as they are "
+            "until a start that can run audit maintenance (core.audit_integrity.maintenance).",
+            len(entries), type(exc).__name__)
+        return 0
     if done:
         logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
     return done
@@ -328,6 +339,20 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    entries = _change_entries(collection, op, pairs)
+    if entries:
+        _note_activity()
+    return entries
+
+
+def _note_activity() -> None:
+    """Something reached the trail or the system log: jobs that follow writes (sealing, the log scans) have work.
+    Only matters in economy mode, where they otherwise wait for the shared wake-up (core/job_loop.py)."""
+    from core import job_loop
+    job_loop.note_activity()
+
+
+def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if collection in live_changes.WATCHED and pairs:  # the lists' "anything new?" (#332), once committed
         scopes = set().union(*(live_changes.scopes_of_write(collection, b, a) for b, a in pairs))
         docstore.after_commit(lambda: live_changes.bump(scopes))
@@ -346,12 +371,29 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if omit:
         pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
     try:
+        out = []
         if len(pairs) > BULK_THRESHOLD:
             ids = [_doc_id(b or a) for b, a in pairs]
             fields = sorted({k for b, a in pairs if b and a for k in _changes(b, a)}) if op == "update" else []
-            return [_entry(collection, f"bulk_{op}", entity_id=None, count=len(pairs), entity_ids=ids[:1000],
-                           changed_fields=fields, summary=f"{len(pairs)} {collection} documents ({op})")]
-        out = []
+            summary = _entry(collection, f"bulk_{op}", entity_id=None, count=len(pairs), entity_ids=ids[:BULK_IDS_KEPT],
+                             changed_fields=fields, summary=f"{len(pairs)} {collection} documents ({op})")
+            # A bulk update or delete destroys the old values, so each record's entry is kept too (#285), tied to
+            # the summary by `bulk_id`. A bulk insert destroys nothing (the documents are in the table), and
+            # reference data replaced wholesale (BULK_VALUES_EXEMPT) would bury the trail: summary only.
+            # One dealership's records only: the summary is that dealership's, so reports can attribute it.
+            dealerships = {(b or a or {}).get("dealership_id") for b, a in pairs}
+            if len(dealerships) == 1 and next(iter(dealerships)):
+                summary["dealership_id"] = next(iter(dealerships))
+            if op == "insert" or collection in BULK_VALUES_EXEMPT or len(pairs) > BULK_VALUES_MAX:
+                if op != "insert" and collection not in BULK_VALUES_EXEMPT:
+                    summary["values_not_kept"] = f"more than {BULK_VALUES_MAX} records"
+                summary["per_record"] = False  # this entry is the only record of these changes
+                return [summary]
+            summary["per_record"] = True  # each record also has its own entry, carrying this one's id as bulk_id
+            out.append(summary)
+            bulk = {"bulk_id": summary["id"]}
+        else:
+            bulk = {}
         for before, after in pairs:
             doc = after if after is not None else before
             base = {"entity_id": _doc_id(doc), "dealership_id": doc.get("dealership_id")}
@@ -359,9 +401,9 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                 changes = _changes(before, after)
                 if not changes:
                     continue
-                out.append(_entry(collection, op, **base, changed_fields=list(changes), changes=changes))
+                out.append(_entry(collection, op, **base, **bulk, changed_fields=list(changes), changes=changes))
             else:
-                out.append(_entry(collection, op, **base, document=sanitize({k: v for k, v in doc.items() if k != "_id"})))
+                out.append(_entry(collection, op, **base, **bulk, document=sanitize({k: v for k, v in doc.items() if k != "_id"})))
         return out
     except Exception as e:  # never let a bug here block the business write: record that the entry was degraded
         HEALTH["degraded_entries"] += 1
@@ -373,15 +415,17 @@ def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
 # What has gone wrong with the trail itself, per process since start (#286). Shown by
 # GET /api/admin/governance/health and read by the log scans, so a hole in the trail is never only a log line.
 HEALTH = {"event_write_failures": 0, "events_written_late": 0, "events_lost": 0, "degraded_entries": 0,
-          "early_log_records_dropped": 0, "last_failure_at": None}
+          "early_log_records_dropped": 0, "system_log_write_failures": 0, "system_log_lines_lost": 0,
+          "last_failure_at": None}
 PENDING_MAX = 2000
 RETRY_EVERY_S = 30
 _pending: collections.deque = collections.deque()  # (database, entry) whose write failed: tried again by _retry
 
 
 def health() -> dict:
-    from core import edge_refusals
-    return {**HEALTH, "events_waiting": len(_pending), "refused_before_audit": edge_refusals.snapshot()}
+    from core import audit_integrity, edge_refusals
+    return {**HEALTH, "events_waiting": len(_pending), "system_log_lines_waiting": len(_log_backlog),
+            "refused_before_audit": edge_refusals.snapshot(), "integrity": audit_integrity.state()}
 
 
 _retry_lock: Optional[tuple] = None  # (loop, lock): one retry pass at a time, per event loop
@@ -410,7 +454,7 @@ async def retry_pending() -> int:
                 database, entry = item
                 try:
                     await database[AUDIT_COLLECTION].insert_one(dict(entry))
-                except Exception as e:
+                except Exception as e:  # silent-ok: record() logged the first failure; the event stays queued and health() counts it
                     if type(e).__name__ != "DuplicateKeyError":
                         break  # the database is still failing: keep the order and try again later
                 if _pending and _pending[0] is item:  # record() may have given this one up to the cap meanwhile
@@ -424,31 +468,69 @@ async def retry_pending() -> int:
 
 
 async def _retry() -> None:
+    from core import ops_jobs
     while True:
         await asyncio.sleep(RETRY_EVERY_S)
+        ops_jobs.start("audit_event_retry", RETRY_EVERY_S)
+        error = None
         try:
             if _pending:
                 await retry_pending()
-        except Exception:
+        except Exception as exc:
+            error = type(exc).__name__
             logging.getLogger("governance").exception("Audit event retry pass failed")
+        ops_jobs.finish("audit_event_retry", RETRY_EVERY_S, error=error)
 
 
 async def record(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
-                 dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None) -> None:
+                 dealership_id: Optional[str] = None, details: Optional[dict] = None, db=None,
+                 must_commit_with_change: bool = False) -> None:
     """A business event that isn't a single data change (an export, a login, a trash restore). Outside a
     transaction it never raises: a failure is logged as an ERROR (system log and console), counted (HEALTH) and the
     event is kept in memory and written again every RETRY_EVERY_S until it lands (#286). Inside
-    docstore.transaction() the event is part of the change, so a failure raises and rolls the change back."""
+    docstore.transaction() the event is part of the change: it commits with it, a rollback takes it too, and a
+    failure to write it raises and rolls the change back.
+
+    `must_commit_with_change` is for events that may never exist without their change, or the change without them
+    (changes to access and credentials): outside a transaction, or where the event could only be written after the
+    commit, it raises instead of recording best effort."""
     db = db if db is not None else _db
-    if db is None:
+    if db is None:  # before start(): there is no trail to write to yet. Said and counted, not dropped quietly.
+        HEALTH["events_lost"] += 1
+        logging.getLogger("governance").warning("Audit event %s was recorded before the audit trail started and is lost", event)
         return
     entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
                    dealership_id=dealership_id, details=sanitize(details or {}))
+    _note_activity()
+    in_transaction = docstore._TX_CONN.get() is not None
+    if must_commit_with_change and not in_transaction:
+        raise RuntimeError(f"Audit event {event} must be recorded inside the transaction that makes the change")
+    if in_transaction and not db[AUDIT_COLLECTION]._ready:
+        if must_commit_with_change:
+            # Deferring would let the change commit without its event. Fail instead: the transaction rolls back.
+            raise RuntimeError(f"Audit event {event} must commit with its change, and the audit table is not open in this "
+                               "process: open it before the transaction (business_events.change() does)")
+        # Inside a transaction, in a process that has not opened the audit table yet (the server's start() does; a
+        # script or a test may not have). Opening it here needs a second connection, which the transaction may be
+        # holding the last of (#37 RR-22). So the event is written straight after the commit, and not at all if the
+        # transaction rolls back. It then takes the same path as any event outside a transaction: a failed write is
+        # counted, capped and retried.
+        async def after():
+            await _write_event(db, entry, event)
+        docstore.after_commit(after)
+        return
+    if in_transaction:
+        await db[AUDIT_COLLECTION].insert_one(entry)  # all or nothing with the change: a failure raises
+        return
+    await _write_event(db, entry, event)
+
+
+async def _write_event(db, entry: dict, event: str) -> None:
+    """Write one event outside a transaction. Never raises: a failed write is counted, kept (up to PENDING_MAX, the
+    oldest giving way, counted) and tried again by the retry worker."""
     try:
         await db[AUDIT_COLLECTION].insert_one(entry)
     except Exception:
-        if docstore._TX_CONN.get() is not None:  # inside a transaction the event is part of the change: all or nothing
-            raise
         HEALTH["event_write_failures"] += 1
         HEALTH["last_failure_at"] = now_iso()
         entry.pop("_id", None)
@@ -499,6 +581,7 @@ class SystemLogHandler(logging.Handler):
 
 
 EARLY_MAX = 200
+WRITER_BEAT_S = 60
 
 
 def attach_log_handlers() -> None:
@@ -523,28 +606,87 @@ _db = None
 _tasks: list[asyncio.Task] = []
 
 
-async def _writer() -> None:
-    log = logging.getLogger("governance.writer")
-    while True:
-        entry = await _handler.queue.get()
+LOG_BACKLOG_MAX = 2000
+WRITER_RETRY_S = 10
+_log_backlog: collections.deque = collections.deque()  # system log lines not yet stored, oldest first
+
+
+async def _store_log_lines() -> Optional[str]:
+    """Store the waiting lines, oldest first. Returns None when all are stored, or the error's class name while the
+    database is still refusing them. A line leaves the backlog only once its write is confirmed."""
+    while _log_backlog:
+        entry = _log_backlog[0]
         try:
-            await _db[SYSTEM_LOG_COLLECTION].insert_one(entry)
-        except Exception as e:  # the database itself is failing: the console is the last place left
-            stderr_line(f"[system-log] could not store {entry['level']} {entry['scope']}: {entry['message'][:300]} ({type(e).__name__}: {e})")
-            log.debug("system log write failed")
+            await _db[SYSTEM_LOG_COLLECTION].insert_one(dict(entry))
+        except Exception as e:  # silent-ok: counted here; _writer prints it to stderr and reports the job as failing
+            HEALTH["system_log_write_failures"] += 1
+            HEALTH["last_failure_at"] = now_iso()
+            return type(e).__name__
+        if _log_backlog and _log_backlog[0] is entry:
+            _log_backlog.popleft()
+        _note_activity()
+    return None
+
+
+def _hold_log_line(entry: dict, failing: Optional[str]) -> None:
+    """Put a line in the backlog. While the database is failing it is also printed (masked), so the console has it
+    even if the process dies first; over the cap the oldest line gives way and that loss is counted."""
+    if len(_log_backlog) >= LOG_BACKLOG_MAX:
+        _log_backlog.popleft()
+        HEALTH["system_log_lines_lost"] += 1
+    _log_backlog.append(entry)
+    if failing:
+        stderr_line(f"[system-log] database unavailable ({failing}); held to store later: "
+                    f"{entry['level']} {entry['scope']}: {entry['message'][:300]}")
+
+
+async def _writer() -> None:
+    """Store system log lines. A line whose write fails is kept and tried again every WRITER_RETRY_S; while that is
+    happening the job reports the error and its backlog to the operations cockpit instead of a healthy beat."""
+    from core import ops_jobs
+    failing: Optional[str] = None
+    while True:
+        # alive and waiting (the cockpit sees a stalled writer), or failing with this many lines held
+        ops_jobs.finish("system_log_writer", WRITER_BEAT_S, error=failing, backlog=len(_log_backlog) or None)
+        entry = None
+        try:
+            entry = await asyncio.wait_for(_handler.queue.get(), WRITER_RETRY_S if _log_backlog else WRITER_BEAT_S)
+        except asyncio.TimeoutError:
+            if not _log_backlog:
+                continue
+        ops_jobs.start("system_log_writer", WRITER_BEAT_S)
+        try:
+            if entry is not None:
+                _hold_log_line(entry, failing)
+            was_failing, failing = failing, await _store_log_lines()
+            if failing and not was_failing:
+                head = _log_backlog[0]
+                stderr_line(f"[system-log] could not store {head['level']} {head['scope']}: {head['message'][:300]} "
+                            f"({failing}); it is held and tried again every {WRITER_RETRY_S} s")
+            elif was_failing and not failing:
+                logging.getLogger("governance").warning(
+                    "System log: the database is taking lines again; %d line(s) were lost while it was not",
+                    HEALTH["system_log_lines_lost"])
         finally:
-            _handler.queue.task_done()
+            if entry is not None:
+                _handler.queue.task_done()
 
 
 async def _prune() -> None:
     """Remove system log entries older than the retention window, daily. Audit entries are never pruned."""
+    from core import ops_jobs
     while True:
+        ops_jobs.start("system_log_prune", 24 * 3600)
+        error = None
         try:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=SYSTEM_LOG_RETENTION_DAYS)).isoformat()
             await _db[SYSTEM_LOG_COLLECTION].delete_many({"at": {"$lt": cutoff}})
-        except Exception:
+        except Exception as exc:
+            error = type(exc).__name__
             logging.getLogger("governance").exception("System log retention sweep failed")
-        await asyncio.sleep(economy.interval(24 * 3600))
+        wait = economy.interval(24 * 3600)  # the real next run, so the cockpit's next_run and overdue mark hold
+        ops_jobs.finish("system_log_prune", wait, error=error)
+        await asyncio.sleep(wait)
 
 
 def _loop_exception_handler(loop, context) -> None:
@@ -561,6 +703,8 @@ async def start(db) -> list[asyncio.Task]:
     _db = db
     await db[AUDIT_COLLECTION].create_index([("id", 1)], unique=True, name="uniq_id",
                                             partialFilterExpression={"id": {"$type": "string"}})
+    from core import audit_integrity
+    await audit_integrity.install_guard(db)  # append-only at the database (#284); a failure is logged and shown
     docstore.AUDIT_HOOK = change_entries
     _handler.queue, _handler.loop = asyncio.Queue(), asyncio.get_running_loop()
     attach_log_handlers()
@@ -576,6 +720,37 @@ async def start(db) -> list[asyncio.Task]:
     return _tasks
 
 
+async def run_script(name: str, main):
+    """Run a maintenance script's `main()` with its writes on the audit trail (#297): the audit hook installed and
+    every entry attributed to `script:<name>` and the operating-system user who ran it. A script run on its own
+    never calls start(), so before this its changes left no trace.
+
+        asyncio.run(governance.run_script("purge-test-dealers", main))"""
+    import getpass
+    try:
+        who = getpass.getuser()
+    except Exception:  # silent-ok: no user database in a container; the script name still identifies the run
+        who = "unknown"
+    docstore.AUDIT_HOOK = change_entries
+    token = _system_actor.set(f"script:{name} (run by {who})")
+    try:
+        return await main()
+    finally:
+        _system_actor.reset(token)
+        if _pending:  # a named event whose write failed: one more try before the script's process ends
+            await retry_pending()
+        if _pending:
+            stderr_line(f"[audit] script {name}: {len(_pending)} audit event(s) could not be written")
+
+
+def use_database(db) -> None:
+    """Tell the trail which database a script works on, so its named events (governance.record) are stored there.
+    The server sets this in start(); a script calls it once it has opened its database. Change entries don't need
+    it: they are written on the connection that makes the change."""
+    global _db
+    _db = db
+
+
 async def flush(timeout: float = 5.0) -> None:
     """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
     if _handler.queue is None:
@@ -584,6 +759,8 @@ async def flush(timeout: float = 5.0) -> None:
         await asyncio.wait_for(_handler.queue.join(), timeout)
     except asyncio.TimeoutError:
         print(f"[system-log] {_handler.queue.qsize()} entries still unwritten at flush", file=sys.stderr)
+    if _log_backlog:
+        print(f"[system-log] {len(_log_backlog)} line(s) the database refused are still unstored at flush", file=sys.stderr)
     if _pending:  # audit events whose write failed: one last try before the process goes
         try:
             await asyncio.wait_for(retry_pending(), timeout)
@@ -596,6 +773,25 @@ async def flush(timeout: float = 5.0) -> None:
 # ----------------------------------------------------------------------------- request middleware
 
 AUDITED_GET = re.compile(r"\.(pdf|csv|xlsx)$|/export", re.I)
+# A response that hands out a document is recorded whatever its path is called (#279): the path rule above missed
+# /vin-reports/{id}/pdf and /kredo/cartrust/pdf/{id}. Images are not documents (every photo on a screen is one).
+DOCUMENT_TYPES = ("application/pdf", "text/csv", "application/vnd.", "application/zip", "application/octet-stream",
+                  "application/msword")
+
+
+def _hands_out_a_document(headers) -> bool:
+    for key, value in headers:
+        k = key.lower() if isinstance(key, bytes) else str(key).lower().encode()
+        v = (value if isinstance(value, bytes) else str(value).encode()).lower()
+        if k == b"content-type" and v.startswith(tuple(t.encode() for t in DOCUMENT_TYPES)):
+            return True
+        if k == b"content-disposition" and v.startswith(b"attachment"):
+            return True
+    return False
+# Open endpoints built to take volume, which keep their own record: an api.request row for each call would let an
+# anonymous caller fill a trail that can't be pruned. The client report endpoint stores each accepted report in the
+# system log and counts and says each refusal (routes/client_errors.py). The general case is #311.
+NOT_ON_REQUEST_TRAIL = {"/api/client-errors"}
 
 
 class GovernanceMiddleware:
@@ -617,12 +813,13 @@ class GovernanceMiddleware:
             "actor": None,
         }
         token = _request.set(ctx)
-        status = {"code": 500, "sent": False}
+        status = {"code": 500, "sent": False, "document": False}
         started = time.monotonic()
 
         async def send_wrapper(message):
             if message["type"] == "http.response.start":
                 status["code"], status["sent"] = message["status"], True
+                status["document"] = _hands_out_a_document(message.get("headers") or [])
                 message.setdefault("headers", []).append((b"x-request-id", ctx["request_id"].encode()))
             await send(message)
 
@@ -640,11 +837,13 @@ class GovernanceMiddleware:
         finally:
             try:
                 code = status["code"]
-                if ctx["path"].startswith("/api") and (scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                                                      or AUDITED_GET.search(ctx["path"]) or code in (401, 403)):
+                if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
+                        scope["method"] not in ("GET", "HEAD", "OPTIONS")
+                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)):
                     query = redact_text(scope.get("query_string", b"").decode("latin-1"))
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",
-                                 details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000)})
+                                 details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000),
+                                          **({"document": True} if status["document"] else {})})
                 if code >= 500:
                     logging.getLogger("governance.request").error("%s %s returned %s", ctx["method"], ctx["path"], code)
             finally:

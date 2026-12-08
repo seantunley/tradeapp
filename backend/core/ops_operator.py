@@ -28,7 +28,7 @@ STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authentica
 def claims_of(authorization: Optional[str]) -> dict:
     try:
         return jwt_keys.decode((authorization or "").removeprefix("Bearer "))
-    except Exception:
+    except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
         return {}
 
 

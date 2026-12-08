@@ -233,3 +233,86 @@ def test_the_way_back_fails_closed(monkeypatch):
     assert "photos" not in record and "license_disk_photo" not in record  # nothing half put back
     trashed = next(p for p in entry["bundle"] if p["collection"] == "submissions")["documents"][0]
     assert broken["trash"] == 1 and trashed["photos"] == {"front": SEEDED}  # the trashed car has its photos again
+
+
+def test_an_older_app_reads_the_api_as_before_in_the_compatible_phase(monkeypatch):
+    """#552 review, old client / new API: until the cutover, a read without light=1 (as apps before #513 make it) gets
+    the photos, the disc and the submitter's pictures from the record exactly as before; the current app's light=1 +
+    /media flow gets them too. After the cutover a read is light whatever is asked (the other tests)."""
+    monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+
+    async def scenario(api, tokens, db):
+        b = auth(tokens["b"])
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": PHOTOS, "license_disk_photo": DISC,
+                                                                   "market_values": {"status": "ok"}}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PIC}})
+        old = (await api.get("/api/submissions/sub-b", headers=b)).json()["submission"]
+        light = (await api.get("/api/submissions/sub-b?light=1", headers=b)).json()["submission"]
+        media = (await api.get("/api/submissions/sub-b/media", headers=b)).json()["media"]
+        return old, light, media
+
+    old, light, media = run(monkeypatch, scenario)
+    assert old["photos"] == PHOTOS and old["license_disk_photo"] == DISC and old["submitter_profile_pic"] == PIC
+    assert not set(MEDIA) & set(light) and media["photos"] == PHOTOS and media["license_disk_photo"] == DISC
+
+
+def test_the_one_sweep_keeps_every_kind_of_photo_bytes_still_named(monkeypatch):
+    """#587 review: one sweep for every holder of photo bytes: a car's manifest, a trashed car's, a person's pictures,
+    a trashed person's, and an upload not used yet (photo and thumbnail). An expired upload's bytes and bytes nothing
+    names are deleted; a rollback (records restored, manifests kept) changes nothing for it."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from core.storage import BLOBS
+        names = ("live", "trashed", "user", "trashed-user", "upload", "thumb", "expired", "unused")
+        keys = {n: f"original/{n}" for n in names}
+        for k in keys.values():
+            await BLOBS.put(k, b"x", "image/jpeg")
+        entry = lambda n: {"original": {"key": keys[n], "prefix": ""}}  # noqa: E731
+        await db.submission_media.insert_one({"id": "car-1", "photos": {"slots": {"front": entry("live")}}})
+        await db.trash.insert_one({"id": "t1", "collection": "submissions", "bundle": [
+            {"collection": "submission_media", "documents": [{"id": "car-2", "license_disk_photo": entry("trashed")}]}]})
+        await db.user_media.insert_one({"id": "u1", "profile_pic": entry("user"), "cover_photo": None})
+        await db.trash.insert_one({"id": "t2", "collection": "users", "bundle": [
+            {"collection": "user_media", "documents": [{"id": "u2", "cover_photo": entry("trashed-user")}]}]})
+        await db.photo_uploads.insert_many([{"id": "up1", "entry": entry("upload"), "thumb_key": keys["thumb"]},
+                                            {"id": "up2", "entry": entry("expired"), "thumb_key": keys["expired"]}])
+        await db.photo_uploads.delete_one({"id": "up2"})  # its time ran out
+        swept = await photo_store.sweep()
+        left = await BLOBS.keys()
+        await photo_store.restore_inline()
+        again = await photo_store.sweep()
+        return swept, left, again, await BLOBS.keys(), keys
+
+    swept, left, again, after, keys = run(monkeypatch, scenario)
+    assert swept == 2 and left == {keys[n] for n in ("live", "trashed", "user", "trashed-user", "upload", "thumb")}
+    assert again == 0 and after == left
+
+
+def test_the_destructive_move_needs_the_recorded_cutover(monkeypatch):
+    """#552 review: moving photos off records (and sweeping) runs only after an operator states every precondition
+    (old servers drained, backup taken, rollback rehearsed) with PHOTOS_OFF_RECORD set; the rollback script withdraws
+    the confirmation, so no restart moves them again."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    import photos_back_on_records
+    import photos_cutover
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": PHOTOS}})
+        codes = [await photos_cutover.main(["--old-servers-drained", "--backup-taken"])]  # one precondition missing
+        unconfirmed = await photo_store.cutover_confirmed()
+        codes.append(await photos_cutover.main(["--old-servers-drained", "--backup-taken", "--rollback-rehearsed"]))
+        moved = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1})
+        confirmed = await photo_store.cutover_confirmed()
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        codes.append(await photos_back_on_records.main())  # refused while the flag is set
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        codes.append(await photos_back_on_records.main())
+        back = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1})
+        return codes, unconfirmed, moved, confirmed, back, await photo_store.cutover_confirmed()
+
+    codes, unconfirmed, moved, confirmed, back, still = run(monkeypatch, scenario)
+    assert codes == [1, 0, 1, 0] and not unconfirmed and confirmed and moved == {} and back == {"photos": PHOTOS}
+    assert not still  # the rollback withdrew the confirmation
