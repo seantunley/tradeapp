@@ -182,7 +182,7 @@ def _stored_tu_reply(attempt: dict) -> dict:
     return {**{k: attempt.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
                                            "result_description")},
             "make": None, "model": None, "derivative": None, "year": None, "raw": None, "source": "kredo-tu-values",
-            "fetched_at": attempt.get("at"), "last_attempt_at": attempt.get("at"),
+            "fetched_at": attempt.get("at"), "last_attempt_at": attempt.get("at"), "key": attempt.get("key"),
             "quote_id": None, "dealership_id": None, "reused": True}
 
 
@@ -501,6 +501,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "tu_values_mm_code": mm_code,
                 "tu_values_raw": data,
                 "tu_values_fetched_at": fetched_at,
+                "tu_values_valued_key": key,  # the inputs the last good valuation was for (#571: "Previous details")
             })
         # Written only while this request still holds the car's claim (a claim left 90 s is taken over), and the claim
         # let go in the same write, so a late lookup never overwrites a newer one.
@@ -609,6 +610,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         "source": "kredo-tu-values",
         "fetched_at": fetched_at,
         "last_attempt_at": fetched_at,
+        "key": key if sub is not None else None,  # the inputs it was for (the car page compares them, #571)
         "quote_id": quote_id,
         "dealership_id": current.get("dealership_id") if quote_id else None,  # the quote's dealership (#331)
     }

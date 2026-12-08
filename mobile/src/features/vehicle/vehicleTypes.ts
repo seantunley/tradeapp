@@ -1,3 +1,5 @@
+import type { TuPrevious } from "@/src/features/vehicle/tuAnswer";
+
 
 
 export // -------- TU Values (Phase B) --------
@@ -18,8 +20,9 @@ export // -------- TU Values (Phase B) --------
     | { kind: "ok"; trade: number | null; retail: number | null; mmCode: string | null; fetchedAt: string | null }
     | { kind: "error"; message: string }
     | { kind: "vin_required" }
-    | { kind: "not_in_catalogue"; resultCode: string | null; fetchedAt: string | null }
-    | { kind: "catalogued_no_values"; mmCode: string; listPrice: number | null; fetchedAt: string | null };
+    // previous / note: the latest answer had no price and an older one is kept (src/features/vehicle/tuAnswer.ts, #571)
+    | { kind: "not_in_catalogue"; resultCode: string | null; fetchedAt: string | null; previous?: TuPrevious | null; note?: string }
+    | { kind: "catalogued_no_values"; mmCode: string; listPrice: number | null; fetchedAt: string | null; previous?: TuPrevious | null; note?: string };
 
 export // Kredo VIN accident history (admin-only)
   type KredoClaim = {

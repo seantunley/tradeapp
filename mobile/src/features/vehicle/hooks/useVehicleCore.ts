@@ -8,6 +8,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch, setRecordDealership } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { type TuValuesState } from "@/src/features/vehicle/vehicleTypes";
+import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
 
 /** Screen state, section toggles and TransUnion market values. */
 export function useVehicleCore() {
@@ -202,6 +203,11 @@ export function useVehicleCore() {
       return null;
     }
   }, [id]);
+  // The record as last rendered, for the lookup's answer to be read against (its last good valuation, #571).
+  const subRef = useRef<Submission | null>(null);
+  useEffect(() => {
+    subRef.current = sub;
+  }, [sub]);
   /** One TransUnion lookup (paid). `auto` marks the car page's own lookup on opening: the server then never repeats
    *  an answer it already holds, and after a failure waits before trying again (#553). No hidden second attempt:
    *  it could pay twice. */
@@ -234,16 +240,19 @@ export function useVehicleCore() {
     // `list_price` (Kredo's NewListPrice) is patched in so the NEW LIST PRICE row shows at once after Refresh.
     const listPrice = typeof r?.list_price === "number" ? r.list_price : null;
     const priced = trade !== null || retail !== null || listPrice !== null;
+    const at = r?.last_attempt_at ?? r?.fetched_at ?? null;
+    // The record as the server now holds it: this answer as the latest, and the last good valuation replaced only by a
+    // priced answer (an answer without a price keeps the older one, shown as "Previous details", #571).
     const patch = {
-      tu_values_trade: trade,
-      tu_values_retail: retail,
-      tu_values_mm_code: r?.mm_code ?? null,
-      tu_values_list_price: listPrice,
-      tu_values_fetched_at: priced ? (r?.fetched_at ?? null) : null,
-      tu_values_last_attempt_at: r?.last_attempt_at ?? r?.fetched_at ?? null,
+      tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: r?.mm_code ?? null,
+                           result_code: r?.result_code ?? null },
+      tu_values_last_attempt_at: at,
       tu_values_result_code: r?.result_code ?? null,
+      ...(priced ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_mm_code: r?.mm_code ?? null,
+                     tu_values_list_price: listPrice, tu_values_fetched_at: r?.fetched_at ?? at,
+                     tu_values_valued_key: r?.key ?? null } : {}),
     };
-    setTuValues(tuState(patch) ?? { kind: "error", message: "Market values unavailable" });
+    setTuValues(tuState({ ...subRef.current, ...patch }) ?? { kind: "error", message: "Market values unavailable" });
     setSub((prev) => (prev ? { ...prev, ...patch } : prev));
   }, [id, _tuFromSub, refetchSub]);
 
@@ -313,6 +322,14 @@ export function useVehicleCore() {
 /** The TransUnion card's state from a car's stored answer, or null when TransUnion hasn't answered yet. An answer
  *  without a price (e.g. not in the catalogue) is an answer too: it is shown, not looked up again (#553). */
 export function tuState(s: any): TuValuesState | null {
+  // The latest answer had no price: it is the card's state, with any older price as a labelled line (#571).
+  const latest = latestNoPrice(s);
+  if (latest) {
+    const extra = { fetchedAt: latest.at, previous: latest.previous, note: latest.note };
+    return latest.kind === "catalogued_no_values"
+      ? { kind: "catalogued_no_values", mmCode: latest.mmCode ?? "", listPrice: null, ...extra }
+      : { kind: "not_in_catalogue", resultCode: latest.resultCode, ...extra };
+  }
   const fetchedAt: string | null = s.tu_values_fetched_at ?? s.tu_values_last_attempt_at ?? null;
   if (!fetchedAt) return null;
   const trade = typeof s.tu_values_trade === "number" ? s.tu_values_trade : null;

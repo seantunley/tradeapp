@@ -243,6 +243,8 @@ def test_a_no_price_answer_for_new_inputs_is_replayed_as_it_came_not_with_the_ol
             {k: b[k] for k in ("trade", "retail", "list_price", "result_code", "fetched_at", "last_attempt_at")}
     assert n_after == 2                                   # no extra charge
     assert doc["tu_values_trade"] == 250000.0             # the last good valuation is kept, separately
+    assert doc["tu_values_valued_key"] == KEY            # with the details it was for (the page labels it, #571)
+    assert b["key"] == KEY.replace("CA123456", "CA999999") and all(r["key"] == b["key"] for r in replays)
     assert doc["tu_values_attempt"]["key"] == KEY.replace("CA123456", "CA999999")
 
 
