@@ -19,7 +19,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which suites a pull request can affect (#649, owner 8 Dec 2026: CI was too slow). A PR whose every changed file is
+  # app or prototype code skips the backend job; one whose every changed file is backend code skips the app job. A
+  # skipped required job counts as passed. Pushes to main and manual runs always run everything, and so does a PR
+  # whose changes can't be listed (fail open: run more, never less).
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.which.outputs.backend }}
+      mobile: ${{ steps.which.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2  # the PR's merge commit and main: its first parent
+      - id: which
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          all() { echo "backend=true" >> "$GITHUB_OUTPUT"; echo "mobile=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$EVENT" = "pull_request" ] || all
+          files=$(git diff --name-only HEAD^1 HEAD) || all
+          [ -n "$files" ] || all
+          echo "$files"
+          if echo "$files" | grep -qvE '^(mobile/|docs/design/)'; then echo "backend=true"; else echo "backend=false"; fi >> "$GITHUB_OUTPUT"
+          if echo "$files" | grep -qvE '^(backend/|API_REFERENCE\.md$)'; then echo "mobile=true"; else echo "mobile=false"; fi >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     services:
@@ -74,10 +103,13 @@ jobs:
         working-directory: backend
         timeout-minutes: 20
         # A test still running after 5 minutes prints every thread's stack (built-in faulthandler), so a hang names
-        # itself in the log; the slowest tests are listed at the end.
-        run: .venv/bin/python -m pytest -q -o faulthandler_timeout=300 --durations=10 tests_docstore
+        # itself in the log; the slowest tests are listed at the end. Four workers (the runner's 4 vCPUs, #649), each
+        # test file whole on one worker (--dist loadfile): every test already works in its own database schema.
+        run: .venv/bin/python -m pytest -q -n 4 --dist loadfile -o faulthandler_timeout=300 --durations=10 tests_docstore
 
   mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
