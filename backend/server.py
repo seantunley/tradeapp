@@ -357,7 +357,8 @@ MAX_REQUEST_BYTES = int(os.environ.get("MAX_REQUEST_BYTES", str(48 * 1024 * 1024
 class _BodyLimit:
     """Refuse a request body over MAX_REQUEST_BYTES before any of it is read (#162). The declared length decides:
     the HTTP server holds a sender to it, and a body sent without one (chunked) is refused, since nothing would
-    bound it. Outermost, so nothing inside ever buffers an oversized body. A 413 the app shows as it is."""
+    bound it. Outside everything but the origin gate (which reads no body), so nothing inside ever buffers an
+    oversized body. A 413 the app shows as it is."""
 
     def __init__(self, app):
         self.app = app
@@ -374,6 +375,8 @@ class _BodyLimit:
 
     @staticmethod
     async def _refuse(send, status: int, detail: bytes):
+        from core import edge_refusals
+        edge_refusals.note("size_limit", status)  # outside the audit layer: counted, so it isn't silent (#280)
         body = b'{"detail":"' + detail + b'"}'
         await send({"type": "http.response.start", "status": status,
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),

@@ -104,16 +104,21 @@ async def create_submission(
 
 
 async def _media(doc: dict, current: dict) -> dict:
-    """The photo fields taken off a new record and prepared for core.photo_store (#546). A photo sent as an
-    `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be this user's, for this
-    dealership, and not used yet; the list thumbnail is the one made on its upload."""
-    media = {f: doc.pop(f) for f in photo_store.FIELDS if f in doc}
+    """The photo fields prepared for core.photo_store (#546): taken off the new record, or, in the compatible phase
+    of the cutover (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read
+    them. A photo sent as an `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be
+    this user's, for this dealership, and not used yet; the list thumbnail is the one made on its upload, and in the
+    compatible phase the record holds the uploaded photo itself, never the reference."""
+    off = photo_store.off_record()
+    media = {f: doc.pop(f) if off else doc[f] for f in photo_store.FIELDS if f in doc}
     try:
         uploads = await photo_store.uploaded(media, current["id"], doc.get("dealership_id"))
     except photo_store.UploadRefused as e:
         raise HTTPException(400, str(e)) from None
     if uploads and not doc.get("thumbnail"):
         doc["thumbnail"] = await photo_store.upload_thumbnail(media.get("photos"), uploads)
+    if uploads and not off:
+        doc["photos"] = await photo_store.upload_originals(media["photos"], uploads)
     return await photo_store.prepare(media, uploads)
 
 
