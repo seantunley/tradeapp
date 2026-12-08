@@ -166,8 +166,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setResubmitLoading(true);
     (async () => {
       try {
-        const res = await apiFetch(`/api/submissions/${id}`);
-        const sub = res?.submission;
+        // The record has no photos (#546): they come as uploaded from /media, so the new version keeps them
+        // at full size.
+        const [res, med] = await Promise.all([
+          apiFetch(`/api/submissions/${id}`),
+          apiFetch(`/api/submissions/${id}/media?original=1`),
+        ]);
+        const sub = res?.submission ? { ...res.submission, ...(med?.media || {}) } : null;
         if (!sub) throw new Error("not found");
         // Guard: only priced valuations inside the 14d window can be
         // re-submitted. Backend enforces the same rule but a friendly

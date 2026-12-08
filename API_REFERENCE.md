@@ -487,7 +487,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
 | POST | `/api/submissions/{sub_id}/market-analysis` | signed in |  |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
-| GET | `/api/submissions/{sub_id}/media` | signed in | The photos of a car page opened with light=1 (#513): only the media fields, with get_submission's access check and the same cover-agent allowlist (cover_view is |
+| GET | `/api/submissions/{sub_id}/media` | signed in | A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the submitter's pictures (shown to every viewer, SD-7), with |
 | GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in, or a download grant for this path | Downloadable profit-analysis PDF (see _profit for who may have it). |
 | GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in, or a download grant for this path | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
 | POST | `/api/submissions/{sub_id}/reconditioning/{index}/supplier` | signed in | Attach (or detach) a supplier to a specific reconditioning line item on `sub_id`. Body: `{ "supplier_id": "..." }` to attach, or `{ "supplier_id": null }` to cl |

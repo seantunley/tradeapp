@@ -84,16 +84,19 @@ _AI_FIELDS = ("market_analysis", "market_analysis_at", "tyre_estimate", "tyre_es
 
 
 # Bookkeeping that changes without any AI input changing (the PDF cache, the list bucket, view counters, the
-# report list attached for display): left out, so downloading a PDF never makes a result look stale.
-_NOT_INPUTS = {"photos", "thumbnail", "_id", "report_orders_snapshot", "report_orders", "bucket", "updated_at",
-               "last_viewed_at", "view_count"}
+# report list attached for display): left out, so downloading a PDF never makes a result look stale. The photos and
+# the disc photo live off the record (core/photo_store); results stored before that are re-stamped when they move.
+_NOT_INPUTS = {"photos", "license_disk_photo", "thumbnail", "_id", "report_orders_snapshot", "report_orders", "bucket",
+               "updated_at", "last_viewed_at", "view_count"}
+AI_RESULTS = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb")
 
 
-def _fingerprint(sub: dict) -> str:
+def _fingerprint(sub: dict, skip=None) -> str:
     """The submission's AI inputs: the whole record (vehicle, condition, market and recon data, owner) except the
     AI results, the photos and bookkeeping. Any change to an input makes it differ."""
+    skip = _NOT_INPUTS if skip is None else skip
     data = {k: v for k, v in sub.items()
-            if k not in _AI_FIELDS and k not in _NOT_INPUTS and not k.startswith("pdf_cache")}
+            if k not in _AI_FIELDS and k not in skip and not k.startswith("pdf_cache")}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
@@ -121,8 +124,8 @@ async def _reports(sub: dict) -> dict:
     return {"report_orders": orders, "oem": newest}
 
 
-def _input_fp(sub: dict, reports: dict) -> str:
-    blob = _fingerprint(sub) + json.dumps(reports, sort_keys=True, default=str)
+def _input_fp(sub: dict, reports: dict, skip=None) -> str:
+    blob = _fingerprint(sub, skip) + json.dumps(reports, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
@@ -157,7 +160,7 @@ async def current_ai_results(view: dict) -> dict:
     and no AI result is shown; unreadable reports, and no result built from them is shown (market analysis, advert
     copy, a tyre estimate or recall check with an old whole-record fingerprint). A tyre estimate or recall check
     with its own fingerprint is not built from the reports (#537), so it stays, checked against its own fields."""
-    keys = [k for k in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb") if isinstance(view.get(k), dict)]
+    keys = [k for k in AI_RESULTS if isinstance(view.get(k), dict)]
     if not keys:
         return view  # nothing to check: no reads
     stored = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "photos": 0})

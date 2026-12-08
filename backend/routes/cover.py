@@ -390,6 +390,11 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "This vehicle is no longer in the live feed.")
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
+    # The display copies of its photos (core/photo_store), never the disc; the allowlist below checks each one.
+    from core import photo_store
+    sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
+    if "photos" not in sub:  # a record whose photos have moved (all of them, once the start-up move has run)
+        sub.update(await photo_store.display(sub_id, ("photos",)) or {})
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(
