@@ -8,7 +8,7 @@
  * - Icons, images, manifest: the cached copy at once, refreshed in the background.
  * - Push (#178): shows the generic notification; a tap opens or focuses the app with the event id.
  * Change VERSION when this file's behaviour changes: the old caches are deleted on activation. */
-const VERSION = "v1";
+const VERSION = "v2"; // v2: the green brand icons (8 Dec 2026)
 const SHELL = `tradeapp-shell-${VERSION}`;
 const STATIC = `tradeapp-static-${VERSION}`;
 const OFFLINE_URL = "/offline.html";

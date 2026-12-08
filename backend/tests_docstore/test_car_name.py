@@ -23,3 +23,20 @@ def test_car_name_names_the_model_once():
     assert car_name(None, "BMW", "X5", "X50I") == "BMW X5 X50I"
     assert car_name(2021, "Abarth", "124", "ABARTH 124 1.4T SPIDER") == "2021 Abarth 124 1.4T SPIDER"  # make repeated too
     assert car_name(2021, "Omoda", "C5", "OMODA C5 1.5T ELEGANCE") == "2021 Omoda C5 1.5T ELEGANCE"
+
+
+def test_the_shared_cases_name_each_car_as_the_app_does():
+    """#662: the cases the app checks too (fixtures/car_names.json): one set of naming rules, backend and app. A model
+    naming two ("POLO PLAYA / POLO") is the one the derivative names."""
+    import json
+    import pathlib
+    cases = json.loads((pathlib.Path(__file__).parent / "fixtures" / "car_names.json").read_text(encoding="utf-8"))["cases"]
+    for year, make, model, derivative, expected in cases:
+        assert car_name(year, make, model, derivative) == expected, (model, derivative)
+    assert model_label("POLO PLAYA / POLO", "POLO 2.0 GTI") == "POLO"
+
+
+def test_a_leading_make_on_the_derivative_is_read_past():
+    """#663 review: the halves of a model naming two are matched against the derivative without its make."""
+    assert model_label("500/695", "ABARTH 695 1.4T BIPOSTO", "Abarth") == "695"
+    assert model_label("500/695", "ABARTH 595 1.4T", "Abarth") == "500/695"  # names neither: kept whole

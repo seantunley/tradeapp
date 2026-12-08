@@ -25,7 +25,7 @@ import { useNow } from "../useNow";
 import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { ReportSheet } from "../vehicle/Sheets";
-import { useMarket, type SiteSummary } from "../vehicle/useMarket";
+import { countText, useMarket, type SiteSummary } from "../vehicle/useMarket";
 import { showBar } from "../vehicle/view";
 import { ConditionService, Identity, Listings, LOGOS, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
 import { timeLeft } from "./filters";
@@ -95,7 +95,7 @@ function SiteCard({ x }: { x: SiteSummary }) {
       <Image source={LOGOS[x.site]} style={s.logo} resizeMode="cover" accessibilityIgnoresInvertColors />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white, textTransform: "none" }]}>{x.label}</Text>
-        <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? `${x.count} listing${x.count === 1 ? "" : "s"}` : "No figures yet"}</Text>
+        <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? countText(x) : "No figures yet"}</Text>
         {x.price ? <Text style={sand}>{`median ${randK(x.price)}`}</Text> : null}
       </View>
     </View>
