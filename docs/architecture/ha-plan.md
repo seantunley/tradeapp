@@ -1,6 +1,23 @@
 # HA plan: HA-02 to HA-07 and the active PR dependency map
 
-**Revision 5** (5 December 2026, `main` at `abf2c0d`): status refreshed. #32 (#37's findings) merged on 30 November,
+**Revision 6** (8 December 2026, `main` at `a8eabe7`): status checked again against `main`; nothing below is built
+unless this paragraph or the gap matrix says so. Since `abf2c0d`:
+- **Built on `main`:** readiness shares one database check per process and reuses it for 2 s (#347 closed); CarTrust
+  callbacks are claimed per delivery under a lease, so a duplicate has one effect and a dead claim is taken over and
+  fenced (#459); the legacy unsigned-timestamp schemes are development-only (#184 closed) and the report link is
+  restricted to Kredo's storage (#186 closed); tokens carry a key id and `JWT_PREVIOUS_SECRETS` allows rotation
+  without signing everyone out (SEC-05, `core/jwt_keys.py`), which is HA-02's key item; the CarTrust seal migration
+  (#472) runs under a fenced lease in `db.migrations`, the first fenced lease in the code, for that one migration.
+- **Gone:** cover expiry. Covers no longer expire (#454), so `core/cover_expiry.py` and its job are removed.
+- **New per-process state:** the change signal behind `GET /api/changes` (#332, `core/live_changes.py`) covers only
+  the server that took the write; the market listings re-check (#345) is a new loop on every server.
+- **Still not built:** HA-02's configuration and single-instance guard, HA-04's reader contract, a general job lease,
+  the shared Kredo token, the writer epoch (#112) and HA-07.
+- **In review, not built:** the 8 December speed and cost audit (section 5).
+- **Edge:** the hosted development edge (Cloudflare Worker, origin gate) is recorded as a dated 4 December snapshot in
+  #278 (in review). This plan doesn't restate it; gap row 38 tracks what is open there (#361).
+
+**Revision 5** (historical: 5 December 2026, `main` at `abf2c0d`): status refreshed. #32 (#37's findings) merged on 30 November,
 so section 1.2's register is closed. Billing was removed on 3 December, which takes HA-05b's billing work and every
 billing input out of scope. What exists now, against each PR below: HA-03 is largely in (`/live`, `/ready`,
 draining); HA-06 has a container build in CI; HA-05a has one adopter (the e-mail outbox). Nothing of HA-02, HA-04's
@@ -31,9 +48,17 @@ Every PR follows the brief, section 6:
 
 No PR merges without a non-author approval. Items that need client input are marked **[CLIENT]**.
 
+**Design principle (owner, 8 December 2026): fast, efficient and cost-effective, in balance.** Speed comes first, but
+it must never eat the profit. Every HA step has a running cost: a second replica doubles the compute and the database
+connections, a standby provider is paid for while idle, and every background loop runs once per server. Each step
+below is taken when the business needs it, with its speed gain and its cost stated side by side, not because the
+design allows it.
+
 ---
 
-## 1. Active PR dependency map
+## 1. PR dependency map (historical, 30 November to 5 December 2026)
+
+Kept for the record. PR #3, PR #32 and PR #38 have all merged; the HA PRs in section 2 are still proposals.
 
 **Stack:** `main` ← PR #3 (`tradeapp-import`, the PostgreSQL move) ← PR #32 (`fix/audit-findings`) ← HA branches
 and PR #38.
@@ -111,6 +136,9 @@ flowchart LR
 
 **Gate:** existing defaults unchanged.
 
+**Status at `a8eabe7`:** only the `auth.py` row is built, as SEC-05 (`core/jwt_keys.py`; the variable is
+`JWT_PREVIOUS_SECRETS`, a list). The rest of this table is not built.
+
 | File | Change |
 |---|---|
 | `backend/core/config.py` | Append a validated block after the `APP_ENV` check. Every value is optional, and unset keeps today's behaviour. **`DEPLOYMENT_ID`** falls back to a platform id, then `GIT_COMMIT`. **`DEPLOY_REGION`**. **`DATABASE_READER_URL`** is validated as `postgres*://` if set, and unused until HA-04. **`DEPLOYMENT_MODE`** and **`RUN_BACKGROUND_JOBS`** are described below. **`JWT_SECRET_PREVIOUS`** is for verification only (ADR-HA-7). |
@@ -136,6 +164,10 @@ in code and in the pipeline:
 ### HA-03: health, readiness, draining and structured observability
 
 **Gate:** no secret or topology leakage; bounded probes.
+
+**Status at `a8eabe7`:** built in a different place: `/api/operations/live` and `/api/operations/ready`
+(`core/ops_readiness.py`) check start-up, draining, a guarded write and the schema, and share one bounded check per
+process (#347). Not built: the writer epoch and schema manifest (#112), the JSON log formatter, `/api/admin/health`.
 
 | File | Change |
 |---|---|
@@ -256,6 +288,10 @@ for PR #38, from HA-R2:
 Removed with billing: the RPO for payments and the wallet, the late-report liability policy, and the readiness
 policy for paused invoicing.
 
+**8 December:** every ADR stays **Proposed** until the owner approves it. ADR-HA-7's key rotation is built (SEC-05),
+so its open inputs are secret custody and the push keys. The Kredo row is narrower: a duplicate callback now has one
+effect (#459), but the token policy and whether order creation is idempotent are still unknown.
+
 ## 4. Release gate for more than one backend replica (refreshed 5 December 2026)
 
 Production runs **one** backend replica until **all** of the following are merged, deployed and tested together.
@@ -264,7 +300,7 @@ There is no partial gate.
 1. **One server does each job** (gap row 33): a database lease per background job, renewed while it runs, so a
    second server waits instead of repeating the work.
 2. **Shared state that is per process today is shared or keyed:** the Kredo token (row 1), the vehicle picker cache
-   (row 15), job health (row 34).
+   (row 15), job health (row 34), and the change signal behind `/api/changes` (row 40, #110).
 3. **Start-up is safe behind the pooler** (row 4): the start-up lock and index builds on a direct connection, unique
    indexes under the lock (row 7).
 4. **The connection budget fits** (rows 5 and 37): servers × `DB_POOL_SIZE` plus the operations store under the
@@ -273,10 +309,38 @@ There is no partial gate.
 6. **Two-server tests and drills** (row 25, HA-07): two processes against one database, a job lease taken over after
    a crash, a rolling deploy with both versions running.
 7. **Provider features validated on the actual plan** (HA-R19): the pooler mode, connection limit and lock
-   behaviour of the real database, not only a local PostgreSQL.
+   behaviour of the real database, not only a local PostgreSQL. Verified live, not assumed: whether `DATABASE_URL` is
+   Neon's pooled or direct endpoint, and how Kredo treats two servers each holding a token.
+8. **The cost is stated and accepted** (design principle above): the extra compute, connections and repeated
+   background work of the second replica, against the speed or availability it buys.
 
 **Enforced, not just written down:** until all of the above, the deploy configuration keeps one replica, and HA-02's
 single-instance switch (not built yet) must stop a rollout overlap from running jobs on two servers at once.
 
 The same gate applies to a second region and to the standby provider. Each of those also needs the ADR-HA-1 failover
 procedure rehearsed **and the HA-06 portability gate passed** on the exact image digest to be deployed there.
+
+## 5. The 8 December speed and cost audit (in review, not built)
+
+The audit measured where the code reads, sends or pays for more than a screen needs. Each finding is an issue; the
+fixes are open pull requests **awaiting review**. None is on `main` at `a8eabe7`, and none of them is counted as
+built anywhere in this plan.
+
+| Issue | Finding | Fix (in review) | Bearing on HA |
+|---|---|---|---|
+| #548 | Account photos read on every signed-in request | PR #560 | Less data per request through the pool |
+| #549 | List reads still send CarTrust PDFs; regex scans of whole records | PR #568 | Smaller reads per connection |
+| #550 | CarTrust status poll reads the whole car twice, decrypts every 8 s | PR #572 | Smaller, rarer reads |
+| #551 | Market values poll downloads the full car; Kredo re-called after an error | PR #571 | Fewer paid calls; less per-server work |
+| #552 | Car photos in their own store, with display copies (#546, part 1) | PR #552 itself | Photos off the hot record; private R2 (SEC-04) still later |
+| #553 | TransUnion looked up again (paid) on every open of a car it can't price | PR #571 | Paid calls once per need |
+| #554 | Ownership re-derive decrypts every stored CarTrust report at each start-up | PR #572 | Start-up time on every server |
+| #555 | Routes read the whole car when they need a few fields | PR #573 | Smaller reads per connection |
+| #556 | Car lists return every car with inline thumbnails, reload in full | PR #574 | Uses `/api/changes`, which is per server (row 40) |
+| #557 | Stored PDFs read whole before the fingerprint check | PR #572 | Smaller reads |
+| #558 | API responses leave Railway uncompressed | PR #567 | Less transfer per server |
+| #559 | Economy mode runs daily jobs four times a day | PR #564 | Fewer repeated jobs; still once per server (row 33) |
+| #360 | Hashed static assets served `no-store` through the Worker | No PR yet | Edge cost and repeat downloads |
+
+These lower the cost of each server before there is a second one, which is the order the design principle asks for:
+make one server cheap and fast first, then pay for more only when needed.

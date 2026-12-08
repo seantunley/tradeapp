@@ -95,6 +95,27 @@ JWT_EXPIRES_IN = int(os.environ.get('JWT_EXPIRES_IN', '604800'))
 # Earlier signing keys, still accepted (never used to sign) while their tokens run out after a rotation (SEC-05,
 # core/jwt_keys.py). Comma-separated; empty normally.
 JWT_PREVIOUS_SECRETS = [s.strip() for s in os.environ.get("JWT_PREVIOUS_SECRETS", "").split(",") if s.strip()]
+# DS-05 (5 December 2026 audit): production refuses a signing key that is short, a placeholder or one repeated
+# character, and two keys with the same key id. Length can't prove randomness: generate keys with
+# `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+_PLACEHOLDERS = ("changeme", "change-me", "change_me", "replace-me", "replace_me", "your-secret", "your_secret",
+                 "placeholder", "example", "secret-key", "secret_key", "jwt_secret", "jwt-secret", "test-only")
+
+
+def _weak_signing_key(key: str) -> bool:
+    low = key.lower()
+    return len(key) < 32 or len(set(key)) < 8 or any(p in low for p in _PLACEHOLDERS)
+
+
+if IS_PRODUCTION:
+    import hashlib
+    _signing = [JWT_SECRET, *JWT_PREVIOUS_SECRETS]
+    if any(_weak_signing_key(k) for k in _signing):  # never says which value, or any part of it
+        raise RuntimeError("In production JWT_SECRET and every JWT_PREVIOUS_SECRETS entry must be a random value of at "
+                           "least 32 characters, not a placeholder.")
+    if len({hashlib.sha256(k.encode()).hexdigest()[:8] for k in _signing}) != len(_signing):  # core.jwt_keys.kid
+        raise RuntimeError("In production JWT_SECRET and JWT_PREVIOUS_SECRETS must all be different keys (two share a "
+                           "key id).")
 # Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
 ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
@@ -137,6 +158,10 @@ if IS_PRODUCTION and not FIELD_ENCRYPTION_KEYS:
 
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# httpx logs every outbound request's full URL at INFO, and some URLs are secrets: a web-push endpoint is the
+# device's capability, and vendor URLs can carry keys (DS-03). Their warnings and errors still come through.
+for _noisy in ("httpx", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 logger = logging.getLogger("server")  # the name every log line has always carried
 
 # ============ Helpers ============
@@ -146,12 +171,26 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 # so a dealer always has the same predictable window to record an
 # outcome regardless of how quickly TradeAPP priced the car.
 ARCHIVE_AFTER_DAYS = 30
+# A loaded car is in the live feed (Give cover) for this many days from submission; a re-submitted car is a new
+# submission, so it starts again. Covers given in that time stay valid after it, until the outcome (owner, #454).
+COVER_FEED_DAYS = 14
 
 
 # ============ TradeAPP Rewards ============
 # 1 point per submission that becomes billable. 50 points redeems for a
 # R500 Takealot voucher. Points are per USER (not per dealership).
 REWARD_POINT_LABEL = "TradeAPP Rewards"
+
+
+def rewards_enabled() -> bool:
+    """TradeAPP Rewards is a module switched on later (owner, 7 December 2026, #440): off unless REWARDS_ENABLED is
+    set. Off, the rewards routes answer 404, no points are earned and the app shows no rewards (GET /api/app-config
+    `features`); points and redemptions already recorded are left as they are. Read on every call, so the setting
+    takes effect without a code change."""
+    return os.environ.get("REWARDS_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
+
 REWARD_POINTS_PER_VOUCHER = 50
 REWARD_VOUCHER_VALUE_ZAR = 500
 REWARD_VOUCHER_PROVIDER = "Takealot"

@@ -1,8 +1,9 @@
 # HA gap matrix
 
 Each row is one requirement of the brief (section number), set against the code at `cad8db6` (the snapshot the
-inventory describes). **The [Delta at `abf2c0d`](#delta-at-abf2c0d-5-december-2026) section below is the current
-status of every row (5 December 2026) and adds the rows later work created.** The older [Delta at `edf391a`](#delta-at-edf391a)
+inventory describes). **The current status is the [Delta at `abf2c0d`](#delta-at-abf2c0d-5-december-2026) read with
+the [Delta at `a8eabe7`](#delta-at-a8eabe7-8-december-2026), which lists only the rows that changed since (8 December
+2026) and adds two.** Where the two disagree, the 8 December delta wins. The older [Delta at `edf391a`](#delta-at-edf391a)
 is kept for history. Evidence and detail are in [ha-inventory.md](ha-inventory.md);
 the PRs are described in [ha-plan.md](ha-plan.md).
 
@@ -45,7 +46,26 @@ or the same behaviour. "Files" means the PR must touch a file that #37 is editin
 | 27 | 4.6, 9 | Data residency and RPO for financial data undecided | Region choice and replication mode cannot be chosen | **Client** decision before infrastructure phases | — | P1 |
 | 28 | 8 | Importer can replace live data (`backend/scripts/import_mongo_export.py`) | Restore and cut-over tooling is not safe yet | HA-07 runbooks after #37 RR-6 | **RR-6** (files: `backend/scripts/import_mongo_export.py`) | P1 |
 
+## Delta at a8eabe7 (8 December 2026)
+
+Only the rows that changed since `abf2c0d`, checked against `main` at `a8eabe7`. Open pull requests are "in review",
+never built. The 8 December speed and cost audit and its PRs are listed in [ha-plan.md](ha-plan.md) section 5.
+
+| Row | Status at `a8eabe7` | Remaining gap | Priority now |
+|---|---|---|---|
+| 6 | **Burst fixed** (#347 closed): concurrent `/ready` calls share one database check per process, reused for 2 s (`core/ops_readiness.py`). | The writer epoch and schema manifest (#112). | P1 |
+| 10 | **Resolved for production** (#184 closed): Kredo's signature is checked over canonical JSON (#459); the body-only legacy schemes are accepted only in development with `KREDO_CARTRUST_LEGACY_SIGNATURES=true`, never in production. | None in production. | — |
+| 11 | **Partly** (#459): each delivery is claimed in `cartrust_callback_deliveries` under a lease, keyed by the signed timestamp and body. A duplicate has one effect, a concurrent one gets a 503 to retry, a dead claim is taken over and fenced. The report link is limited to Kredo's storage (`_pdf_host_allowed`, #186 closed). | Still applied in-line, and no reconciliation poll for a callback that never arrives. | P1 |
+| 22 | **Resolved** (SEC-05): tokens carry a key id; `JWT_PREVIOUS_SECRETS` keeps old keys valid while their tokens expire (`core/jwt_keys.py`). | None for rotation. | — |
+| 33 | Cover expiry is no longer a job: covers never expire (#454), and `core/cover_expiry.py` is gone. New: the market listings re-check (`services/market_listings.py`, #345; on only with `MARKET_LISTINGS_STORE`) runs on every server, so N servers re-run the saved site searches N times. The CarTrust seal migration (#472) runs under a fenced lease in `db.migrations` (`services/cartrust_store.py`), the first fenced lease in the code, for that migration only. | A lease per job (HA-05a); the seal migration's lease is the pattern to reuse. | P1 (P0 for any job that is not idempotent) |
+| 38 | Unchanged in code; the dated 4 December edge record (Cloudflare Worker, origin gate in `enforce`) is in #278 (in review). | #361 (outage policy, shared-IP fairness, quotas); #360 (hashed static assets `no-store`). | P1 |
+| 39 | The audit PRs #301, #302, #303, #306, #309 and #310 are still open (in review); nothing of them is built. | As before. | P2 |
+| **40** (new) | The change signal behind `GET /api/changes` (#332, `core/live_changes.py`) is in memory: each server's version covers only its own writes (a random epoch per process; the app keeps a baseline per epoch). | With two servers, a write on one is not signalled to lists polling the other until their next full reload. #574 (in review) bounds a skipped reload to 5 minutes. Shared counts or a database signal before a second replica (#110). | P1 |
+| **41** (new) | Car photos load apart from the car (`/submissions/{id}/media`, #514), still base64 in JSON from PostgreSQL. Files stay in PostgreSQL (`core/storage.py`). | Their own store (#552, in review), then private R2 (SEC-04, not built). Large rows cost every server's pool and transfer. | P2 |
+
 ## Delta at abf2c0d (5 December 2026)
+
+Historical where the 8 December delta above lists a row; current for every other row.
 
 Every row checked against `main` at `abf2c0d`. Since `edf391a`: #32 (#37's findings) merged on 30 November; **billing
 was removed on 3 December** (owner's decision; it returns on a third-party platform), which closes every billing row;
@@ -118,6 +138,17 @@ and commits are named instead of line numbers, because line numbers drift with e
 | **30** (new) | The invoice-ledger backfill pauses invoicing on findings. **RR-24 (open, fix `03f20d7`):** the pause had lifted on a note; now every finding needs a verified resolution, re-verified at sign-off. | `68e9ecb`, `03f20d7` | The admin health view and PR #38 show "invoicing paused" and the findings. | P1 |
 | **31** (new) | In-flight purchases expire (sync 60 minutes, CarTrust 7 days), released uncharged. **RR-23 (open, fix `eba1fbf`):** a late completion could still charge; it is now re-authorised under the wallet lock or held. | `2955c60`, `eba1fbf` | Runs on every instance (harmless, compare-and-set); moves under the job lease with row 2. Held reports appear on the operations page. | P1 |
 | **32** (new) | **RR-26 (open, fix `8ffdc47`):** a missing catalogue marker failed open in production. **RR-27 (open, fix `9b2ea92`):** reconciliation loaded all history; now bounded pages and a cursor. | `8ffdc47`, `9b2ea92` | Open until accepted. HA-05b's leased job renews between reconciliation months. | P1 |
+
+## Per-server state added on 5 December 2026 (main `351295f`)
+
+Each of these is correct on one server, which is how TradeAPP runs, and each says so in its code. They join the
+release gate's list of things to settle before a second replica.
+
+| State | Where | What it holds | With two or more servers |
+|---|---|---|---|
+| Change versions and the profile cache | `backend/core/live_changes.py` (PR #339) | a counter per audience (a dealership, the cover queue, admins), bumped by writes to cars and covers, and each signed-in user's audiences (15-minute TTL, at most 5,000) | Each server's signal covers only its own writes (the app keeps a baseline per server), so a list reloads late for a write made on another server. Needs a shared change signal (#110). |
+| Readiness answer | `backend/core/ops_readiness.py` (PR #348) | one database check per burst, reused for 2 seconds | Harmless: each server checks its own readiness. |
+| TransUnion lookup lock and hourly cap | `backend/services/tu_valuation.py` `lookup_lock`, `charge_lookup` (PR #340) | one lock per person, dealership and car while a paid lookup runs; each person's fresh lookups in the last hour (`TU_LOOKUPS_PER_HOUR`, default 40) | Two servers can each pay for the same lookup when the requests arrive together, though a later repeat still reuses the stored quote (`recent_quote`). The cap is counted per server, so N servers allow N times the cap. |
 
 ## Already in place (reuse, do not rebuild)
 

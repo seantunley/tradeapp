@@ -39,7 +39,7 @@ const BLOCKS: Block[] = [
   { kind: "p", text: "Email: `dave@fourbuy.co.za`" },
   {
     kind: "p",
-    text: "We typically respond within one business day (Mon–Fri, 09:00–17:00 SAST).",
+    text: "We typically respond within one business day (Mon–Fri 08:00–17:00, Sat 08:00–13:00 SAST).",
   },
 
   { kind: "h2", text: "Common questions" },
@@ -69,7 +69,7 @@ const BLOCKS: Block[] = [
   { kind: "h3", text: "How do I delete my account?" },
   {
     kind: "p",
-    text: "Open the app → **Profile → Settings → Delete my account**. Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes.",
+    text: "Open the app → **Profile → Delete my account** (at the bottom of Profile). Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes.",
   },
 
   { kind: "h2", text: "Report a bug" },

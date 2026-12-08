@@ -100,16 +100,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [listRefreshing, setLoading] = useState(false);
   const [bucket, setBucket] = useState<Bucket>("incoming");
   const [search, setSearch] = useState("");
-  const [priceInput, setPriceInput] = useState("");
-  const [notesInput, setNotesInput] = useState("");
-  const [priceSubmitting, setPriceSubmitting] = useState(false);
-  // Update-price modal state — kept separate from the initial-offer
-  // input so the two flows don't step on each other. The modal enforces
-  // a mandatory rationale comment which is logged into `price_history`.
-  const [priceUpdateOpen, setPriceUpdateOpen] = useState(false);
-  const [priceUpdateInput, setPriceUpdateInput] = useState("");
-  const [priceUpdateComment, setPriceUpdateComment] = useState("");
-  const [priceUpdateNotes, setPriceUpdateNotes] = useState("");
   const [analysing, setAnalysing] = useState(false);
   const [estimatingTyres, setEstimatingTyres] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -173,8 +163,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
       return;
     }
     setSelected(r.submission);
-    setPriceInput(r.submission.price ? String(r.submission.price) : "");
-    setNotesInput(r.submission.price_notes || "");
     setVinMatches(r.matches);
     // Auto-open the compare modal the FIRST time an admin sees this submission with at least one prior match
     // (`vinAutoOpenedFor`), not every time they come back to the same file in this session.
@@ -284,20 +272,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setBucket,
     search,
     setSearch,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    priceSubmitting,
-    setPriceSubmitting,
-    priceUpdateOpen,
-    setPriceUpdateOpen,
-    priceUpdateInput,
-    setPriceUpdateInput,
-    priceUpdateComment,
-    setPriceUpdateComment,
-    priceUpdateNotes,
-    setPriceUpdateNotes,
     analysing,
     setAnalysing,
     estimatingTyres,

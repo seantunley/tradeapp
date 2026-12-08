@@ -5,7 +5,13 @@ decision. They describe target behaviour; nothing here is implemented in HA-01. 
 [ha-inventory.md](ha-inventory.md) (snapshot at `cad8db6`) and the delta in [ha-gap-matrix.md](ha-gap-matrix.md)
 (at `edf391a`, with RR-22 to RR-27 fixed at `9b2ea92` and awaiting re-review).
 
-**Revision 5** (5 December 2026, against `main` at `abf2c0d`): the context of each decision is brought up to date
+**Revision 6** (8 December 2026, against `main` at `a8eabe7`): short "Update at `a8eabe7`" notes where the
+5 December context is out of date (ADR-HA-1, -3, -6 and -7). Every decision is still **Proposed**; none is accepted
+without the owner. The owner's design principle of 8 December (fast, efficient and cost-effective, in balance: speed
+first, never eating the profit) applies to each: the running cost of a topology is weighed with its speed and
+availability ([ha-plan.md](ha-plan.md)).
+
+**Revision 5** (historical: 5 December 2026, against `main` at `abf2c0d`): the context of each decision is brought up to date
 below ("Update at `abf2c0d`"). The decisions themselves are unchanged and still **Proposed**. What has changed most:
 billing is gone (3 December), so no decision depends on payments, invoices or the wallet any more; readiness and a
 container build exist; e-mail has a leased outbox. [ha-plan.md](ha-plan.md) section 3 lists which decisions can now
@@ -37,6 +43,10 @@ no longer applies. Correctness still rests on one writer: unique indexes, row an
 transactions, and compare-and-set changes on covers (`core/cover_expiry.py`) and CarTrust. The audit trail's seals
 (#303) add one more reason: the chain assumes one writer's commit order. The decision stands; the recovery point
 for covers, submissions and the audit trail is the client input it still needs.
+
+**Update at `a8eabe7` (8 December).** Covers no longer expire (#454), so `core/cover_expiry.py` is gone. CarTrust
+callbacks are now claimed per delivery under a lease (#459). The audit seals (#303) are still in review, not built.
+The decision stands and stays **Proposed**.
 
 **Context**
 - TradeAPP stores everything in one PostgreSQL database through `docstore` (`backend/core/db.py:6-7`,
@@ -152,6 +162,10 @@ the Deal Outcomes sweep (`core/deals.py`). Nothing reads from a replica yet, so 
 with a claim lease (`core/notify_outbox.py`), which is this decision's outbox pattern in practice. Still open: every
 loop runs on every server with no job lease (gap row 33), job health is per process (row 34), and push is sent
 in-line (row 14). The decision stands; its first adoption should be a lease row per job.
+
+**Update at `a8eabe7` (8 December).** The first lease with fencing is in the code: the CarTrust seal migration (#472,
+`services/cartrust_store.py`) claims and renews a lease fenced on its owner and generation. It covers that migration
+only. The market listings re-check (#345) is a new loop on every server. Still **Proposed**.
 
 **Context**
 - Every instance runs every background loop:
@@ -367,6 +381,10 @@ start-up finished, not draining, the database writable by a guarded write, and t
 (`core/ops_readiness.py`). Not built: the writer epoch and the schema manifest (#112), and #347 (public `/ready`
 bursts). The billing pause in this decision's table no longer exists. **Ready to accept** for one server.
 
+**Update at `a8eabe7` (8 December).** #347 is fixed: concurrent `/ready` calls share one database check per process,
+reused for 2 s. The writer epoch and the schema manifest (#112) are still not built. Still **Proposed** until the owner
+accepts it.
+
 **Context**
 - There is no liveness or readiness endpoint today. `GET /api/` is static (`backend/routes/app_info.py:12-16`).
 - Start-up refuses to complete without the required unique indexes (`backend/server.py:325-331`).
@@ -425,6 +443,11 @@ bursts). The billing pause in this decision's table no longer exists. **Ready to
 **Update at `abf2c0d`.** Sessions can now be ended (a password fingerprint and a session generation in each token,
 `sessions_valid_from`). Still one HS256 secret with no `kid`, and the push keys are file paths. A container image
 exists. The decision stands.
+
+**Update at `a8eabe7` (8 December).** Key rotation is built (SEC-05, `core/jwt_keys.py`): every token names its key
+(`kid`), and `JWT_PREVIOUS_SECRETS` keeps old keys valid until their tokens expire. The push keys are still file paths.
+The backend trusts a forwarded visitor address only when it comes with a valid origin credential
+(`core/origin_guard.py`); the edge's dated 4 December configuration is in #278 (in review). Still **Proposed**.
 
 **Context**
 - The caller's IP feeds rate limits, the partner allow-list and the audit trail. It is taken from our nearest trusted

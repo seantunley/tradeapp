@@ -1,0 +1,81 @@
+/** Review on #499 (HOLD P1): the VIN box keeps what was typed or pasted, the shared rule (#457) checks that raw text,
+ *  and only a VIN that passes is ordered, sent as typedVin(raw). Rendered on the real VIN reports screen. */
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import React from "react";
+
+import { VIN_RULE } from "@/src/utils/vin";
+
+type Call = { path: string; init?: { method?: string; body?: string } };
+let mockCalls: Call[] = [];
+const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
+  mockCalls.push({ path, init });
+  if (path === "/api/vin-reports/mine") return { orders: [] };
+  if (path === "/api/vin-reports/makes") return { makes: ["Volkswagen"] };
+  if (path.startsWith("/api/vin-reports/available")) return { reports: [{ id: "vin_history", label: "Accident & Claim History", blurb: "Claims linked to the VIN." }] };
+  if (path === "/api/vin-reports/order") return { order: { id: "o1", status: "pending" } };
+  throw new Error(`unexpected ${path}`);
+});
+
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init as never) }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
+jest.mock("@/src/features/scan/discScan", () => ({ takeScannedDisc: () => Promise.resolve(null) }));
+jest.mock("@/src/utils/vinReportPdf", () => ({ openVinReportPdf: jest.fn() }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
+jest.mock("expo-router", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return { useRouter: () => ({ push: jest.fn() }), useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]) };
+});
+// The page frame and the phone's wheel picker are not under test: a plain frame, and a make picker that picks on press.
+jest.mock("@/src/redesign/Page", () => {
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  const React = jest.requireActual<typeof import("react")>("react");
+  const pass = ({ children }: { children?: React.ReactNode }) => React.createElement(View, null, children);
+  return { Page: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null };
+});
+jest.mock("@/src/redesign/submit/controls", () => {
+  const { Pressable } = jest.requireActual<typeof import("react-native")>("react-native");
+  const React = jest.requireActual<typeof import("react")>("react");
+  return { Select: ({ options, onChange, testID }: { options: string[]; onChange: (v: string) => void; testID?: string }) =>
+    React.createElement(Pressable, { testID, onPress: () => onChange(options[0]) }) };
+});
+
+const { VinReportsRedesign } = require("@/src/redesign/vin/VinReportsRedesign");
+const orders = () => mockCalls.filter((c) => c.path === "/api/vin-reports/order");
+
+async function ready() {
+  await render(<VinReportsRedesign />);
+  await waitFor(() => expect(mockCalls.some((c) => c.path === "/api/vin-reports/makes")).toBe(true));
+  await act(async () => {});
+  await fireEvent.press(screen.getByTestId("vin-make"));
+  await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
+}
+
+beforeEach(() => { mockCalls = []; });
+
+describe("VIN reports order: the VIN as typed (#457, review on #499)", () => {
+  it("a pasted VIN with a non-ASCII letter orders nothing and shows the rule under the VIN box", async () => {
+    await ready();
+    await fireEvent.changeText(screen.getByTestId("vin-input"), "WVWZZZ1KZAW0000ß");
+    expect(screen.getByTestId("vin-input").props.value).toBe("WVWZZZ1KZAW0000ß"); // kept as pasted, not upper-cased
+    await fireEvent.press(screen.getByTestId("vin-order"));
+    await act(async () => {});
+    expect(orders()).toEqual([]);
+    expect(screen.getByText(VIN_RULE)).toBeTruthy();
+  });
+
+  it("a valid VIN typed in lower case with spaces is ordered as WVWZZZ6RZEY000125", async () => {
+    await ready();
+    await fireEvent.changeText(screen.getByTestId("vin-input"), " wvwzzz6rzey 000125 ");
+    await fireEvent.press(screen.getByTestId("vin-order"));
+    await waitFor(() => expect(orders().length).toBe(1));
+    const body = JSON.parse(orders()[0].init!.body!);
+    expect(body.vin).toBe("WVWZZZ6RZEY000125");
+    expect(body.make).toBe("Volkswagen");
+    expect(body.report_type).toBe("vin_history");
+    expect(typeof body.request_id).toBe("string"); // the request-id retry key is still sent (#244)
+    expect(screen.queryByText(VIN_RULE)).toBeNull();
+  });
+});

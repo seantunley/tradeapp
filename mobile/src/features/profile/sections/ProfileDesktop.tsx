@@ -3,11 +3,13 @@ import { View, Text, Image, ActivityIndicator } from "react-native";
 import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
 import SecuritySection from "@/src/features/profile/SecuritySection";
 import { Ionicons } from "@expo/vector-icons";
+import { useFeatures } from "@/src/utils/features";
 import { webDesktopStyles } from "@/src/features/profile/styles";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
 
 /** Two-column dealer profile (desktop web). */
 export function ProfileDesktop({ view }: { view: ProfileVM }) {
+  const { rewards: rewardsOn } = useFeatures(); // the rewards module (#440)
   const {
     user,
     colors,
@@ -95,7 +97,9 @@ export function ProfileDesktop({ view }: { view: ProfileVM }) {
                       <Text style={webDesktopStyles.cardHeadText}>Share TradeAPP</Text>
                     </View>
                     <Text style={webDesktopStyles.cardBody}>
-                      Invite another dealer to TradeAPP. When they&apos;re onboarded and earn a TradeAPP Rewards point, you earn one too — for the lifetime of their account.
+                      {rewardsOn
+                ? "Invite another dealer to TradeAPP. When they're onboarded and earn a TradeAPP Rewards point, you earn one too — for the lifetime of their account."
+                : "Invite another dealer to TradeAPP with your code."}
                     </Text>
                     {referredBy ? (
                       <View style={webDesktopStyles.referredByRowWeb} testID="profile-referred-by-web">

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Car Feed components</title>
+<!-- The design system's shared parts, drawn with the prototype's own CSS and markup (styles.css, desktop.css, app.js
+     helpers), on sample data. The app's /design page (mobile/app/(app)/design.tsx) shows the same parts with the same
+     content, so the two can be screenshotted side by side (#476). Serve the docs/design folder and open
+     reskin-476/gallery.html. Only the page frame (.gal*) is styled here; every component is the prototype's class. -->
+<link rel="stylesheet" href="../prototype-car-feed/styles.css">
+<link rel="stylesheet" href="../prototype-car-feed/desktop.css" media="(min-width:960px)">
+<style>
+.gal{display:grid;gap:16px}
+.gal-main,.gal-rail{display:grid;gap:16px;align-content:start;min-width:0}
+.gal-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.gal-tags{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media (min-width:960px){
+  #view{padding-bottom:0}
+  .gal{display:flex;flex-direction:column;height:calc(100vh - var(--bar));overflow:hidden;padding-bottom:20px;gap:0}
+  .gal-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;margin-top:16px}
+  .gal-main{display:flex;flex-direction:column;min-height:0}
+  .gal-main>.tscroll{margin-top:0}
+  .gal-rail{min-height:0;overflow:auto}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M7 12h10"/></symbol>
+  <symbol id="i-give" viewBox="0 0 24 24"><path d="M3 14h4l3 2h5a2 2 0 000-4h-3"/><path d="M7 14v6M3 20h4"/><path d="M15 12l4.5-2.2a1.8 1.8 0 012 2.9L15 18H10"/><circle cx="15" cy="5" r="2.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".6"/><circle cx="4" cy="12" r=".6"/><circle cx="4" cy="18" r=".6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2"/><path d="M12 17.2v.1"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 00-1 1v16a1 1 0 001 1h12a1 1 0 001-1V8z"/><path d="M14 3v5h5"/><circle cx="11" cy="14" r="2.5"/><path d="M13 16l2.5 2.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a1 1 0 01-1 1A16 16 0 014 5a1 1 0 011-1z"/></symbol>
+</svg>
+
+<header class="topbar">
+  <a class="logo" href="#" aria-label="TradeApp home"><img src="../prototype-car-feed/assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></a>
+  <nav aria-label="Main">
+    <a href="#"><svg class="i"><use href="#i-home"/></svg>Home</a>
+    <a href="#"><svg class="i"><use href="#i-scan"/></svg>Get cover</a>
+    <a href="#"><svg class="i"><use href="#i-give"/></svg>Give cover</a>
+    <a href="#"><svg class="i"><use href="#i-list"/></svg>Submissions</a>
+    <a href="#"><svg class="i"><use href="#i-history"/></svg>History</a>
+    <a href="#"><svg class="i"><use href="#i-file"/></svg>VIN reports</a>
+  </nav>
+  <div class="end"><a class="pill" href="#"><svg class="i"><use href="#i-help"/></svg>Help</a><a class="round" href="#" aria-label="Profile">TD</a></div>
+</header>
+
+<main id="view">
+<div class="mhead"><a class="logo" href="#" aria-label="TradeApp home"><img src="../prototype-car-feed/assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></a><div class="end"><a class="pill" href="#"><svg class="i"><use href="#i-help"/></svg>Help</a><a class="round" href="#" aria-label="Profile">TD</a></div></div>
+<section class="wrap page gal">
+  <div class="dh-head"><div><h1 class="h1">Design system</h1><p class="sub">Sample data · the shared parts every dealer screen builds on</p></div>
+    <span class="desk-only"><a class="btn primary" href="#"><svg class="i s"><use href="#i-scan"/></svg>Get cover</a></span></div>
+  <div class="gal-grid">
+    <div class="gal-main">
+      <section class="panel"><header><h2>Buttons and choices</h2><a class="link" style="padding:0" href="#">History</a></header>
+        <div class="gal-row">
+          <button class="btn primary">Give cover</button><button class="btn ghost">Choose a cover</button><button class="btn danger">Decline this car</button>
+          <button class="btn primary sm">Sell to</button><button class="btn ghost sm"><svg class="i s"><use href="#i-phone"/></svg>Call</button>
+          <button class="btn primary" disabled>Sending</button><button class="btn ghost sm" data-open>Open a dialog</button><button class="btn ghost sm" data-toast>Show a toast</button>
+        </div>
+        <div class="chips"><button class="chip" aria-pressed="true">All · 7</button><button class="chip" aria-pressed="false">Ready to sell · 3</button><button class="chip" aria-pressed="false">Give cover · 4</button><button class="chip" aria-pressed="false">Leaving the feed within 24h · 1</button></div>
+        <div class="seg3"><button class="chip" aria-pressed="false">Poor</button><button class="chip" aria-pressed="true">Fair</button><button class="chip" aria-pressed="false">Good</button></div>
+        <div class="gal-row"><span class="toggle" role="switch" aria-checked="true" aria-label="Email"></span><span class="toggle" role="switch" aria-checked="false" aria-label="SMS"></span>
+          <div class="tabsbar" role="tablist" style="flex:1"><button role="tab" aria-selected="true">Market</button><button role="tab" aria-selected="false">Covers</button><button role="tab" aria-selected="false">Photos</button></div></div>
+      </section>
+      <div class="tscroll desk-only">
+        <table class="dtab"><thead><tr><th>Car</th><th class="r">Covers or trade value</th><th class="r">Live feed</th><th class="r"></th></tr></thead><tbody data-rows></tbody></table>
+      </div>
+      <section class="panel phone-only" style="display:grid"><h2>To do, soonest first</h2><ul class="rows" data-phone-rows></ul></section>
+    </div>
+    <aside class="gal-rail">
+      <section class="panel"><h2>Tags, plates and callouts</h2>
+        <div class="gal-tags"><span class="tag">New covers</span><span class="tag amber">Closing</span><span class="tag green">Deal done</span><span class="tag red">Declined</span><span class="tag dim">Valuing</span><span class="tag line">Off the feed</span></div>
+        <div class="gal-tags"><span class="plate">ND 123-456</span><span class="plate sm">CA 482-913</span></div>
+        <div class="callout"><b>Leaves the live feed in 18h</b><p class="sand small">Give your cover before it goes.</p></div>
+        <div class="callout ok"><b>Cover placed</b><p class="sand small">The submitting dealer sees your number; other dealers never do.</p></div>
+        <div class="callout dim"><b>What happens next</b><p class="sand small">The car is in the live feed for 14 days, and covers stay open until you record the outcome.</p></div>
+      </section>
+      <section class="panel"><h2>Fields</h2>
+        <div class="field"><label for="g-e">Email</label><div class="input"><input id="g-e" value="dealer@example.com"></div></div>
+        <div class="field"><label for="g-a">Your cover</label><div class="input"><span class="pre">R</span><input id="g-a" value="268 000"></div></div>
+        <div class="field"><label for="g-m">Mobile</label><div class="input bad"><input id="g-m" value="082 000"></div><p class="hint err">Enter a 10-digit mobile number.</p></div>
+        <div class="field"><label for="g-p">Password</label><div class="input"><input id="g-p" type="password" value="sample-only"><button type="button" aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button></div></div>
+      </section>
+      <section class="panel"><h2>Where the covers sit</h2><div class="cgauge" style="display:block;background:none;border:0;padding:0 0 64px;margin:0" data-gauge></div></section>
+      <section class="panel"><h2>This month</h2><ul class="rows"><li><span class="sand">Cars submitted</span><b class="num">3</b></li><li><span class="sand">Deals done</span><b class="num">0</b></li><li><span class="sand">Covers given</span><b class="num">3</b></li></ul></section>
+    </aside>
+  </div>
+</section>
+</main>
+
+<nav class="tabs" aria-label="Main">
+  <a href="#"><svg class="i"><use href="#i-home"/></svg>Home</a>
+  <a href="#"><svg class="i"><use href="#i-list"/></svg>Submissions</a>
+  <a href="#"><svg class="i"><use href="#i-give"/></svg>Give cover</a>
+  <a href="#"><svg class="i"><use href="#i-history"/></svg>History</a>
+  <a href="#"><svg class="i"><use href="#i-more"/></svg>More</a>
+</nav>
+<div class="veil" data-veil></div>
+<div class="sheet" data-sheet role="dialog" aria-modal="true" aria-labelledby="sheet-title"><div class="grab"></div><div data-sheet-body>
+  <h2 id="sheet-title">Decline this car?</h2><p class="sand">It moves to Declined. You can still give a cover while it's in the live feed.</p>
+  <button class="btn danger block" data-close>Decline</button><button class="btn ghost block" data-close>Cancel</button></div></div>
+<div class="toast" role="status" data-toastbox>Cover placed</div>
+
+<script>
+const ROWS = [
+  ["2018 Mercedes-Benz C180", "NU 44 KP GP · Sandton", "TransUnion trade", "R 268 000", "18h", true, "Give cover"],
+  ["2021 Ford Ranger 2.2 XLT", "CA 901-334 · Stellenbosch", "TransUnion trade", "R 371 000", "1d 4h", false, "Give cover"],
+  ["2017 Mercedes-Benz C200 AMG Line", "ND 123-456 · TA-24822", "1 cover", "R 271 000", "4d 0h", false, "Choose a cover"],
+  ["2019 Toyota Hilux 2.8 GD-6 Raider", "CA 482-913 · TA-24817", "3 covers", "R 322 000–R 338 000", "6d 0h", false, "Choose a cover"],
+  ["2019 VW Polo GTI", "CA 77-562 · Cape Town", "TransUnion trade", "R 289 000", "6d 2h", false, "Give cover"],
+  ["2022 BMW X3 xDrive20d M Sport", "JK 42 LP GP · TA-24830", "4 covers", "R 700 000–R 726 000", "9d 0h", false, "Choose a cover"],
+  ["2020 Suzuki Swift 1.2 GL", "SAMPLE 01 GP · Pretoria", "TransUnion trade", "R 139 000", "10d 2h", false, "Give cover"],
+  ["2016 Toyota Corolla 1.6 Prestige", "CY 330-112 · Bellville", "2 covers", "R 158 000–R 161 000", "12d 5h", false, "Choose a cover"],
+];
+document.querySelector("[data-rows]").innerHTML = ROWS.map(([n, m, l, v, t, hot, a]) => `<tr><td><span class="dcar"><b>${n}</b><span class="sand small">${m}</span></span></td>
+  <td class="r"><span class="sand small">${l}</span><br><span class="fig-n">${v}</span></td><td class="r"><span class="${hot ? "amber" : ""}">${t}</span><br><span class="sand small">left in the feed</span></td>
+  <td class="r"><button class="btn ${hot ? "primary" : "ghost"} sm">${a}</button></td></tr>`).join("");
+document.querySelector("[data-phone-rows]").innerHTML = ROWS.slice(0, 4).map(([n, m, l, v]) => `<li><div><b style="font-family:var(--display);font-weight:600;font-size:24px;text-transform:uppercase;display:block;line-height:1.1">${n}</b><span class="sand small">${m}</span></div><b class="num nw">${v.split("–")[0]}</b></li>`).join("");
+
+/* the prototype's gauge(), copied from app.js */
+const sp = n => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " "), rand = n => n ? `R ${sp(n)}` : "—", esc = s => s, kRand = v => `${Math.round(v / 1000)}k`;
+function gauge({ min, max, lo, hi, val, dots = [], amt, title, caption }) {
+  const cx = 130, cy = 132, r = 100, t = v => Math.max(0, Math.min(1, (v - min) / (max - min)));
+  const pt = (v, rad) => { const a = Math.PI * t(v); return [(cx - rad * Math.cos(a)).toFixed(1), (cy - rad * Math.sin(a)).toFixed(1)]; };
+  const arc = (v1, v2, rad) => `M${pt(v1, rad)} A${rad} ${rad} 0 0 1 ${pt(v2, rad)}`;
+  const seg = (v, r1, r2) => `M${pt(v, r1)} L${pt(v, r2)}`;
+  const ticks = Array.from({ length: 41 }, (_, i) => { const v = min + (max - min) * i / 40, major = i % 10 === 0; return `<path class="${major ? "g-maj" : "g-min"}" d="${seg(v, r + 11, r + (major ? 21 : 16))}"/>`; }).join("");
+  const lbl = (v, rad) => { const [x, y] = pt(v, rad), a = t(v); return `<text class="g-lbl" x="${x}" y="${y}" text-anchor="${a < .35 ? "end" : a > .65 ? "start" : "middle"}">${kRand(v)}</text>`; };
+  const deg = (-90 + 180 * t(amt)).toFixed(1);
+  return `<figure class="gauge"><svg viewBox="0 -28 260 178" role="img" aria-label="${title}">
+      <path class="g-face" d="M${cx - r + 8} ${cy} A${r - 8} ${r - 8} 0 0 1 ${cx + r - 8} ${cy} Z"/>${ticks}
+      <path class="g-track" d="${arc(min, max, r)}"/><path class="g-band" d="${arc(lo, hi, r)}"/>
+      <path class="g-edge" d="${seg(lo, r - 9, r + 9)}"/><path class="g-edge" d="${seg(hi, r - 9, r + 9)}"/>${lbl(lo, r + 30)}${lbl(hi, r + 30)}
+      ${dots.map(v => { const [x, y] = pt(v, r - 20); return `<circle class="g-dot" cx="${x}" cy="${y}" r="3.5"/>`; }).join("")}
+      ${val ? `<path class="g-val" d="M${pt(val, r - 12)} L${pt(val, r + 9)}"/>` : ""}
+      <text class="g-end" x="${cx - r}" y="${cy + 16}" text-anchor="middle">${kRand(min)}</text><text class="g-end" x="${cx + r}" y="${cy + 16}" text-anchor="middle">${kRand(max)}</text>
+      <g class="needle" data-needle data-a="${deg}" style="transform:rotate(-90deg)"><path d="M${cx - 4.5} ${cy} L${cx - 1} ${cy - r + 16} L${cx + 1} ${cy - r + 16} L${cx + 4.5} ${cy} L${cx + 2.5} ${cy + 7} L${cx - 2.5} ${cy + 7} Z"/></g>
+      <circle class="g-hub" cx="${cx}" cy="${cy}" r="9"/><circle class="g-pin" cx="${cx}" cy="${cy}" r="3"/>
+    </svg><figcaption><span class="sand small">${title}</span><b>${rand(amt)}</b><span class="small">${caption}</span></figcaption></figure>`;
+}
+document.querySelector("[data-gauge]").innerHTML = gauge({ min: 250000, max: 360000, lo: 255000, hi: 281000, val: 268000, dots: [262000, 271000, 275000], amt: 268000, title: "TransUnion trade value", caption: "Each dot is a cover" });
+requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll("[data-needle]").forEach(n => { n.classList.add("live"); n.style.transform = `rotate(${n.dataset.a}deg)`; })));
+
+const open = on => { document.querySelector("[data-veil]").classList.toggle("on", on); document.querySelector("[data-sheet]").classList.toggle("on", on); };
+document.querySelector("[data-open]").onclick = () => open(true);
+document.querySelectorAll("[data-close],[data-veil]").forEach(b => b.onclick = () => open(false));
+document.querySelector("[data-toast]").onclick = () => { const t = document.querySelector("[data-toastbox]"); t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2800); };
+</script>
+</body>
+</html>
