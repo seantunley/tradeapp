@@ -17,6 +17,9 @@ describe("the ownership report's row", () => {
     expect(ownershipNote(done("unknown"))).toBe("Ownership details couldn't be read: open the report");
     expect(ownershipNote(done("populated", { ownership_summary: { count: 9 } }))).toBe("9 owners on record");
     expect(ownershipNote(done("populated", { ownership_summary: { count: 1 } }))).toBe("1 owner on record");
+    // A partly read report: the count is a minimum (#473; PR #528 re-review).
+    expect(ownershipNote(done("populated", { ownership_summary: { count: 50, complete: false } }))).toBe("At least 50 owners on record");
+    expect(ownershipNote(done("populated", { ownership_summary: { count: 9, complete: true } }))).toBe("9 owners on record");
     expect(ownershipNote(done("populated"))).toBeNull();
     expect(ownershipNote({ status: "pending", ownership_status: "not_included" })).toBeNull(); // not delivered yet
     expect(ownershipNote(null)).toBeNull();

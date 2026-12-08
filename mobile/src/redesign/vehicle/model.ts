@@ -213,7 +213,9 @@ export function ownershipNote(ct: any): string | null {
     case "unknown": return "Ownership details couldn't be read: open the report";
     case "populated": {
       const n = ct.ownership_summary?.count;
-      return typeof n === "number" && n > 0 ? `${n} owner${n === 1 ? "" : "s"} on record` : null;
+      // complete false: the report was read in part (or had more owners than are kept), so the count is a minimum (#473)
+      const atLeast = ct.ownership_summary?.complete === false ? "At least " : "";
+      return typeof n === "number" && n > 0 ? `${atLeast}${n} owner${n === 1 ? "" : "s"} on record` : null;
     }
     default: return null;
   }
