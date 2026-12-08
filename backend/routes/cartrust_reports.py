@@ -30,8 +30,9 @@ async def kredo_cartrust_status(
     submission_id: str,
     current: dict = Depends(get_current_user),
 ):
-    """Poll the current CarTrust order status for a submission. Polled every few seconds while ownership is pending,
-    so it reads only what it answers with (#550): a dealer's view never reads the stored PDF, callback or certificate."""
+    """Poll the current CarTrust order status for a submission."""
+    # Polled every few seconds while ownership is pending, so it reads only what it answers with (#550): a dealer's
+    # view never reads the stored PDF, callback or certificate.
     sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
     if not sub:
         raise HTTPException(404, "Submission not found")
