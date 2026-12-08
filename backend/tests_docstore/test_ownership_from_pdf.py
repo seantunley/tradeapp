@@ -410,6 +410,37 @@ def test_the_weekly_check_is_bounded_by_reports_looked_at_and_time_however_many_
     assert opened == [[], [], ["car-9"], [], []]                          # passed-over reports' PDFs never read
 
 
+@NEEDS_DB
+def test_a_report_replaced_while_the_weekly_check_runs_is_not_called_damaged(monkeypatch):
+    """Review of #572: a callback that replaces a report's content between the check's page and its read of that
+    report clears the stamp; the check then leaves it to the deriver instead of calling it damaged."""
+    from core import field_crypto
+    from routes import cartrust_reports as cr
+    from services.cartrust_store import seal_pdf
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": f"car-{n}", "reports": {"kredo_cartrust": sealed_report(
+            REAL_SHAPE, pdf(ROWS))}} for n in range(2)])
+        await cr.rederive_stored_ownership()
+        coll, real = db.submissions, db.submissions.find_one
+        replaced = []
+
+        async def find_one(flt=None, projection=None, *a, **k):
+            if flt and flt.get("id") == "car-0" and "reports.kredo_cartrust.pdf_b64" in (projection or {}) \
+                    and not replaced:
+                replaced.append(1)  # a later delivery lands just now: new content, stamp cleared (_content_refresh)
+                await coll.update_one({"id": "car-0"}, {"$set": {
+                    "reports.kredo_cartrust.pdf_b64": seal_pdf(base64.b64encode(pdf(NINE)).decode(),
+                                                               field_crypto.CARTRUST_PDF),
+                    "reports.kredo_cartrust.ownership_derivation": None}})
+            return await real(flt, projection, *a, **k)
+        monkeypatch.setattr(coll, "find_one", find_one)
+        return replaced, await cr.verify_stored_reports(now=1_000_000.0)
+
+    replaced, out = run(monkeypatch, scenario)
+    assert replaced == [1] and out["done"] and out["damaged"] == []
+
+
 def test_status_and_count_use_one_evidence_rule():
     """#473 re-review: an ID number alone, nested or unrecognised metadata never makes an owner, so "populated"
     always comes with a count of at least one, by the same rule."""

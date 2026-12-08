@@ -284,7 +284,9 @@ async def verify_stored_reports(now: Optional[float] = None) -> dict:
                 if _at(row, stamp) != OWNERSHIP_DERIVATION_VERSION:
                     continue  # never derived by this version: the start-up worker and the poll derive it
                 checked += 1
-                doc = await db[name].find_one({**query, "id": last},
+                # Still stamped when read: a callback that replaced the content since clears the stamp, and that
+                # report is the deriver's again, not damaged.
+                doc = await db[name].find_one({**query, "id": last, stamp: OWNERSHIP_DERIVATION_VERSION},
                                               {"_id": 0, **{f"{path}.{k}": 1 for k in _VERIFY_FIELDS}})
                 report = _at(doc or {}, path) or {}
                 why = await asyncio.to_thread(_damage, report) if report else None
