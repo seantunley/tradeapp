@@ -239,9 +239,11 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # vehicle-only-5 (#108 round 4): same prompt text; results carry the fingerprint of the submission they were
 # built from (saved and reused only while it matches), and each feature's required fields are enforced.
 # vehicle-only-6 (#108 round 5): the fingerprint includes the delivered and OEM reports the prompts read.
-AI_PROMPT_VERSION = "vehicle-only-6"
+# vehicle-only-7 (#537): the tyre estimate's and recall check's prompts read the car only through _prompt_inputs
+# (make, model, derivative, year, and tyre condition or mileage), and their results are fingerprinted on those fields.
+AI_PROMPT_VERSION = "vehicle-only-7"
 VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",
-                              AI_PROMPT_VERSION})
+                              "vehicle-only-6", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
@@ -249,7 +251,8 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # the same vehicle data, so vehicle-only-6 still describes it.
 # 7d91c5ec9ff7abfa: #379 rewords only the error messages inside these functions (no AI wording for dealers); the
 # prompts and the vehicle data they carry are unchanged, so vehicle-only-6 still describes them.
-AI_PROMPT_SOURCE = "7d91c5ec9ff7abfa"
+# 82b364f9c21e38ee: vehicle-only-7 (#537); the hash now also covers _prompt_inputs and the _PROMPT_INPUTS lists.
+AI_PROMPT_SOURCE = "82b364f9c21e38ee"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
@@ -361,14 +364,21 @@ def _owner_name(v: Any) -> Optional[str]:
 _OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_iso=_date)
 _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
                          last_callback_at=_date, error=_failed,
-                         ownership_status=_enum("populated", "pending", "unknown"),
-                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50)))
+                         ownership_status=_enum("populated", "no_record", "not_included", "pending", "unknown"),
+                         # complete False: the source was read in part, so the count is "at least" (#473 re-review)
+                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50),
+                                                complete=_bool))
 _VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
                   status=_label(20), ordered_at=_date, completed_at=_date, error=_failed, request_id=_code(128))
 
 def ownership_report_view(report: Any) -> Optional[dict]:
-    """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it."""
-    return _OWNERSHIP_REPORT(report) if isinstance(report, dict) else None
+    """A submission's ownership report (reports.kredo_cartrust) or a VIN order's result as a dealer may see it: the
+    allowlist above (owners' names, initials, dates and status; never an identifier, contact detail or link). The owner
+    history is stored sealed (#466) and opened here."""
+    if not isinstance(report, dict):
+        return None
+    from services.cartrust_store import open_summary
+    return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})
 
 
 # The Service History report (#431): each part's title and its sections of label and value rows. Never the
@@ -436,15 +446,42 @@ def service_history_view(result: Any) -> Optional[dict]:
 _RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view}
 
 
+# Why a VIN report failed, as a dealer reads it (#509). The stored reason picks the message; a supplier's own words
+# never reach a dealer (admins see the stored error). Each says what happened, that nothing was charged, and what next.
+FAILED_BECAUSE = {
+    "not_covered": "{label} isn't available for {make}. Nothing was charged.",
+    "no_records": "No {label} records were found for this VIN. Nothing was charged.",
+    "invalid": "{label} couldn't be ordered with these details. Nothing was charged. Check the VIN and details, "
+               "then order it again.",
+    "unavailable": "{label} couldn't be fetched just now. Nothing was charged. Please order it again in a few minutes; "
+                   "if it keeps failing, contact TradeAPP.",
+}
+
+
+def failed_message(row: Any) -> Optional[str]:
+    """The dealer's message for a failed order, from its stored reason ("unavailable" when it has none)."""
+    if not isinstance(row, dict) or row.get("status") != "failed":
+        return None
+    text = FAILED_BECAUSE.get(row.get("failure")) or FAILED_BECAUSE["unavailable"]
+    label = _label(80)(row.get("report_label")) or "This report"
+    make = _label(80)(row.get("make")) or "this make"
+    return text.format(label=label, make=make)
+
+
 def vin_order_view(row: Any) -> Any:
     """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
     _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
-    app shows)."""
-    view = _RESULT_VIEWS.get(row.get("report_type")) if isinstance(row, dict) else None
-    if view is None:
+    app shows). A failed order's error is always the plain message (#509), never the stored text."""
+    if not isinstance(row, dict):
         return row
+    view = _RESULT_VIEWS.get(row.get("report_type"))
+    failed = failed_message(row)
+    if view is None:
+        return {**row, "error": failed} if failed else row
     out = _VIN_ORDER(row) or {}
     out["result_data"] = view(row.get("result_data"))
+    if failed:
+        out["error"] = failed
     return out
 
 

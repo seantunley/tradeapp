@@ -1,15 +1,15 @@
-/** Covers received, desktop (#4b): the car, the expiry banner, covers as radio choices, Accept or Decline all. */
+/** Covers received, desktop (#4b): the car, the live-feed banner (#454), covers as radio choices, Accept or Decline all. */
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { ago, expiry, rand } from "../format";
+import { ago, rand } from "../format";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { useTokens } from "../tokens";
+import { LAYOUT, useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Tag } from "../ui";
-import { coverPlace, expiryBanner, marketLine, titleOf } from "../vehicle/model";
+import { coverPlace, feedBanner, marketLine, titleOf } from "../vehicle/model";
 import { call, Radio, Thumb, whatsapp } from "./parts";
 import type { CoversScreen } from "./useCoversScreen";
 
@@ -18,7 +18,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
   const router = useRouter();
   const now = useNow();
   const [confirm, setConfirm] = useState(false);
-  const banner = expiryBanner(x.covers, now);
+  const banner = feedBanner(x.sub?.feed_until, now);
   const n = x.open.length;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -46,11 +46,10 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
             ) : null}
             <View style={s.headRow}>
               <Text style={[body(600), s.label, { color: t.muted }]}>{`${n} cover${n > 1 ? "s" : ""} from dealers, highest first`}</Text>
-              <Text style={[s.text13, { color: t.muted }]}>Covers stay open 14 days</Text>
+              <Text style={[s.text13, { color: t.muted }]}>Covers stay open until you record the outcome</Text>
             </View>
             {x.open.map((c) => {
               const on = c.id === x.pick?.id;
-              const exp = expiry(c.expires_at, now);
               return (
                 <Pressable key={c.id} onPress={() => x.setPick(c.id)} testID={`cover-${c.id}`}
                   style={[s.row, { borderColor: on ? t.text : t.divider, backgroundColor: on ? t.selected : "transparent" }]}>
@@ -61,7 +60,6 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
                     <Text style={[body(400), { fontSize: 13, color: t.text65 }]}>
                       {[coverPlace(c), ago(c.updated_at || c.created_at, now)].filter(Boolean).join(" · ")}
                     </Text>
-                    <Text style={[exp.warn ? body(700) : body(400), { fontSize: 12, marginTop: 2, color: exp.warn ? t.warning : t.muted }]}>{exp.text}</Text>
                   </View>
                   <Text style={[heading(600), { fontSize: 32, lineHeight: 32, color: t.text, fontVariant: ["tabular-nums"] }]}>{rand(c.price_zar)}</Text>
                 </Pressable>
@@ -137,7 +135,8 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
 }
 
 const s = StyleSheet.create({
-  page: { width: "100%", maxWidth: 860, alignSelf: "center", paddingTop: 36, paddingBottom: 48, gap: 18 },
+  // Left-aligned in the 40px gutter, never a centred column (owner's standing rule); it may stop short of the right.
+  page: { width: "100%", maxWidth: 860 + 2 * LAYOUT.gutterDesk, paddingTop: 36, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48, gap: 18 },
   text12: { ...body(400), fontSize: 12, lineHeight: 18.6 },
   text13: { ...body(400), fontSize: 13, lineHeight: 20.15 },
   ref: { fontSize: 11, letterSpacing: 1.32 },

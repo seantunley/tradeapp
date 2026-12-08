@@ -7,7 +7,6 @@ from typing import Optional
 
 import bcrypt
 import governance
-import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException, Query, Request
 
 from core import jwt_keys
@@ -198,6 +197,12 @@ async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting
     return (await _session_from_token(token, url_path=url_path, acting=acting, writing=writing))[0]
 
 
+# What a person sees when a session or document link can no longer be used: the app shows it on the sign-in screen
+# (#520; it used to show "Token expired" and "Missing or invalid Authorization header").
+SESSION_ENDED = "Your session has ended. Please sign in again."
+LINK_ENDED = "This link has expired. Open the document again from the app."
+
+
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                               writing: bool = False) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
@@ -207,17 +212,15 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     or a dealer since made a manager). A group manager's acting dealership is attached here (core.tenancy.attach_group)."""
     try:
         decoded = jwt_keys.decode(token)
-    except pyjwt.ExpiredSignatureError:
-        raise HTTPException(401, "Token expired")
-    except Exception:
-        raise HTTPException(401, "Invalid token")
+    except Exception:  # expired, tampered or not ours
+        raise HTTPException(401, LINK_ENDED if url_path is not None else SESSION_ENDED)
     if decoded.get("typ") == "download":
         if url_path is None or decoded.get("path") != url_path:
             raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
-        raise HTTPException(401, "Invalid token")
+        raise HTTPException(401, SESSION_ENDED)
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing)
@@ -234,7 +237,7 @@ async def reload_user(user: dict) -> dict:
     signing in would."""
     claims = user.get("_session") or {}
     if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] <= time.time():  # ran out while waiting
-        raise HTTPException(401, "Token expired")
+        raise HTTPException(401, SESSION_ENDED)
     return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
 
 
@@ -242,7 +245,7 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
     user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
-        raise HTTPException(401, "User not found")
+        raise HTTPException(401, SESSION_ENDED)
     refused = account_refusal(user, await home_dealership(user))
     if refused:
         raise refused
@@ -316,7 +319,7 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     """The user and the session token's claims. A group manager's app names the dealership it is working in
     (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored."""
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(401, "Missing or invalid Authorization header")
+        raise HTTPException(401, SESSION_ENDED)
     return await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
                                      writing=request.method not in ("GET", "HEAD", "OPTIONS"))
 
@@ -351,7 +354,7 @@ async def get_user_flexible(
         return await _user_from_token(authorization.split(" ", 1)[1])
     if access_token:
         return await _user_from_token(access_token, url_path=request.url.path)
-    raise HTTPException(401, "Missing authentication")
+    raise HTTPException(401, SESSION_ENDED)
 
 
 # Two separate dealer permissions (DEAL-12). The old `is_pricing_agent` flag did both jobs; users who only

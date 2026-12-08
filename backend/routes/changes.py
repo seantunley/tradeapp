@@ -11,6 +11,7 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Response
 
 from core import jwt_keys, live_changes
+from core.auth import SESSION_ENDED
 
 router = APIRouter()
 
@@ -23,6 +24,6 @@ async def changes(response: Response, authorization: Optional[str] = Header(None
     except Exception:
         claims = None
     if not claims or claims.get("typ") or claims.get("type") or type(claims.get("sv")) is not int:
-        raise HTTPException(401, "Missing or invalid Authorization header")
+        raise HTTPException(401, SESSION_ENDED)
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
     return {"version": live_changes.version_for(claims)}

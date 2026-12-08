@@ -17,7 +17,8 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mock
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn() } }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), warning: jest.fn() } }));
+jest.mock("@/src/redesign/TopBar", () => ({ Logo: () => null, HeaderActions: () => null })); // the shared logo bar: its own tests
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
@@ -71,6 +72,14 @@ describe("Get cover desktop", () => {
     expect(calls(POLL)).toBe(0); // the old dealership's link is no longer polled
     await lists("Golf");
     expect(screen.getByText("Resume Golf")).toBeTruthy();
+  });
+
+  it("opens the car itself from Current covers, as the prototype does (#515)", async () => {
+    await render(<GetCoverDesktop />);
+    await reply("/api/submissions/my", { submissions: [{ id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger" }] });
+    await reply("/api/drafts", { drafts: [] });
+    await act(async () => { fireEvent.press(screen.getByTestId("current-row-s1")); });
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
   });
 
   it("sends once however fast it is pressed", async () => {

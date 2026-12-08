@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { isVin, typedVin } from "@/src/utils/vin";
 
 export type TuQuote =
   | { state: "missing" | "loading" | "none" | "error"; trade: null; id: null }
@@ -31,10 +32,13 @@ const ERROR: TuQuote = { state: "error", trade: null, id: null };
 
 /** The lookup's key, or null when TransUnion can't be asked (no VIN, registration or mileage). */
 export function quoteKey({ vin, plate, mileage, year }: QuoteInputs): string | null {
-  const v = String(vin ?? "").trim().toUpperCase();
+  // Only a VIN that passes the one rule on its raw text is asked about, in its canonical form (#456): upper-casing
+  // first could turn "ß" into "SS" and ask TransUnion about a VIN nobody typed.
+  if (!isVin(vin)) return null;
+  const v = typedVin(vin);
   const p = String(plate ?? "").replace(/\s+/g, "").toUpperCase();
   const km = parseInt(String(mileage ?? "").replace(/[^\d]/g, ""), 10);
-  if (!v || v === "TBC" || !p || !Number.isFinite(km) || km <= 0) return null;
+  if (!p || !Number.isFinite(km) || km <= 0) return null;
   return [v, p, km, year ?? ""].join("|");
 }
 

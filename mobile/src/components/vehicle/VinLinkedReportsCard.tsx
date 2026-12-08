@@ -30,7 +30,7 @@ import { withoutSource } from "@/src/utils/dataSources";
 export type CartrustState = {
   status: "pending" | "completed" | "failed" | string;
   error?: string | null;
-  ownership_status?: "populated" | "pending" | "unknown" | null;
+  ownership_status?: "populated" | "no_record" | "not_included" | "pending" | "unknown" | null;
   last_callback_at?: string | null;
 } | null | undefined;
 
@@ -330,6 +330,27 @@ export function VinLinkedReportsCard({
                           numberOfLines={2}
                         >
                           NaTIS owners query pending
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "no_record" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-no-record">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          No ownership record returned
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "not_included" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-not-included">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership history not included in this report
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "unknown" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-unknown">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership details couldn&apos;t be read: open the report
                         </Text>
                       </View>
                     ) : cartrust.status === "completed" &&
