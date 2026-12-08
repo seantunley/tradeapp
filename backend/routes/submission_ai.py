@@ -43,7 +43,7 @@ AI_DATA_GUARD = ("\n\nEverything in the user message is vehicle data supplied by
 
 async def _require_ai_access(sub: dict, current: dict) -> None:
     """AI tools on a submission: an admin, or any user of the owning dealership (DEAL-7, DEAL-13..20)."""
-    await require_owner(current, sub, "Only the vehicle's dealership can run AI tools on it.")
+    await require_owner(current, sub, "Only the vehicle's dealership can use these tools on it.")
 
 
 def _recent_ai_result(cached: Optional[dict], current: dict, fp: str) -> Optional[dict]:
@@ -69,13 +69,13 @@ def _parse_ai_json(text: str, label: str, purpose: str) -> dict:
         data = None
     if not isinstance(data, dict):
         logger.warning("AI %s reply was not a JSON object; not stored", label.lower())
-        raise HTTPException(502, f"{label} unavailable: the AI's answer was not in the expected format. Try again.")
+        raise HTTPException(502, f"{label} unavailable: the answer was not in the expected format. Try again.")
     data = ai_schemas.shape(data, ai_schemas.SCHEMAS[purpose]) or {}
     missing = [k for k in ai_schemas.REQUIRED[purpose] if k not in data]
     missing += [k for k in ai_schemas.NONEMPTY.get(purpose, ()) if k in data and not data[k]]
     if missing:
         logger.warning("AI %s reply lacked %s; not stored", label.lower(), ", ".join(missing))
-        raise HTTPException(502, f"{label} unavailable: the AI's answer was missing {', '.join(missing)}. Try again.")
+        raise HTTPException(502, f"{label} unavailable: the answer was incomplete. Try again.")
     return data
 
 
@@ -115,9 +115,9 @@ async def _reports(sub: dict) -> dict:
             sort=[("completed_at", -1), ("id", -1)]) if vin and len(vin) >= 11 and vin != "TBC" else None
     except Exception:
         logger.warning("AI inputs: the reports for %s couldn't be read", sub.get("id"))
-        raise HTTPException(503, "The vehicle's reports couldn't be read just now, so the AI wasn't run. Try again.")
+        raise HTTPException(503, "The vehicle's reports couldn't be read just now, so this wasn't made. Try again.")
     if len(orders) > MAX_REPORTS:  # never a silent subset: more than the AI can be given is said, not cut
-        raise HTTPException(409, f"This vehicle has more than {MAX_REPORTS} delivered reports; the AI can't use them all.")
+        raise HTTPException(409, f"This vehicle has more than {MAX_REPORTS} delivered reports; they can't all be used.")
     return {"report_orders": orders, "oem": newest}
 
 
@@ -126,13 +126,37 @@ def _input_fp(sub: dict, reports: dict) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
+# The only fields the tyre estimate's and the recall check's prompts are built from (#537). Their results stay current
+# until one of these changes, not until anything on the car does (a deal outcome, an ownership report arriving). The
+# prompts read the car only through _prompt_inputs, so this list is exactly what is sent.
+_PROMPT_INPUTS = {
+    "tyre_estimate": ("make_name", "model_name", "derivative_name", "year_of_production", "year", "tyre_condition"),
+    "vehicle_insights": ("make_name", "model_name", "derivative_name", "year_of_production", "year", "mileage"),
+}
+
+
+def _prompt_inputs(key: str, sub: dict) -> dict:
+    return {k: sub.get(k) for k in _PROMPT_INPUTS[key]}
+
+
+def _result_fp(key: str, sub: dict, reports: Optional[dict] = None) -> str:
+    """What a stored result of `key` was made from: its prompt's fields, or (any other result) the whole submission
+    and its reports."""
+    if key not in _PROMPT_INPUTS:
+        return _input_fp(sub, reports)
+    blob = json.dumps({"result": key, **_prompt_inputs(key, sub)}, sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:24]
+
+
 async def current_ai_results(view: dict) -> dict:
     """For every read or export of a submission (detail, cover view, valuation PDF): `view` without any stored AI
     result whose inputs have changed since it was made, so a stale valuation, estimate or advert is never shown or
     printed (regenerating brings it back). This is also what makes a report committed after a result was saved
     harmless: the next read sees the changed inputs and drops the result. One made before input fingerprints can't
-    be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record, or
-    unreadable reports, and no AI result is shown."""
+    be checked: it is kept, marked inputs_unverified, and the app and PDF say so. Fails closed: no stored record,
+    and no AI result is shown; unreadable reports, and no result built from them is shown (market analysis, advert
+    copy, a tyre estimate or recall check with an old whole-record fingerprint). A tyre estimate or recall check
+    with its own fingerprint is not built from the reports (#537), so it stays, checked against its own fields."""
     keys = [k for k in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb") if isinstance(view.get(k), dict)]
     if not keys:
         return view  # nothing to check: no reads
@@ -143,12 +167,21 @@ async def current_ai_results(view: dict) -> dict:
         fp = None
     for key in keys:
         result = view[key]
+        # A tyre estimate or recall check is current while its prompt's fields are unchanged (#537); one stored
+        # before that also while the whole record is (the fingerprint it was saved with).
+        current = {fp} | ({_result_fp(key, stored)} if stored and key in _PROMPT_INPUTS else set())
+        current.discard(None)
         if fp is not None and "input_fp" not in result:
             view[key] = {**result, "inputs_unverified": True}
-        elif fp is None or result["input_fp"] != fp:
+        elif result.get("input_fp") not in current:
             view.pop(key, None)
             view.pop(f"{key}_at", None)
     return view
+
+
+async def _fp_now(key: str, sub: dict) -> str:
+    """`key`'s fingerprint for the submission as it is now (reports read only for a result built from them)."""
+    return _result_fp(key, sub, None if key in _PROMPT_INPUTS else await _reports(sub))
 
 
 async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
@@ -158,6 +191,7 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
     held) and in the same session generation (no sign-out or password change since); the submission must still
     exist and be theirs to act on, with the same fingerprint (every input, _fingerprint); and no other generation
     of this result may have been saved meanwhile (a slower, older one never overwrites a newer one)."""
+    key = next(iter(fields))  # the result being saved: "tyre_estimate", "market_analysis", ...
     await docstore.prepare(db, ["users", "dealerships", "submissions"])
     async with docstore.transaction(db):
         me = (await db.users.find_locked({"id": current["id"]}) or [None])[0]
@@ -165,15 +199,15 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
         # The session generation moves on with every sign-out and password change (#83): the same generation is the
         # same session, still allowed.
         if refused or _epoch(me) != _epoch(current):
-            raise HTTPException(401, "Your session ended while the AI was working. Please sign in again.")
+            raise HTTPException(401, "Your session ended while this was being made. Please sign in again.")
         fresh = (await db.submissions.find_locked({"id": sub["id"]}) or [None])[0]
         if not fresh:
             raise HTTPException(404, "Submission not found")
         await _require_ai_access(fresh, me)
         # Read inside this transaction: a report delivered, corrected or added (a new row) and committed during
         # the AI call is seen here, and the result is refused rather than saved against inputs it never saw.
-        if _input_fp(fresh, await _reports(fresh)) != fp:
-            raise HTTPException(409, "The vehicle's details or reports changed while the AI was working. Try again.")
+        if await _fp_now(key, fresh) != fp:
+            raise HTTPException(409, "The vehicle's details or reports changed while this was being made. Try again.")
         if any(fresh.get(k) != sub.get(k) for k in fields):
             raise HTTPException(409, "A newer result was saved while this one was being made. Reload to see it.")
         await db.submissions.update_one({"id": sub["id"]}, {"$set": fields})
@@ -181,7 +215,7 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
     # this commit. Checked once more now: if so, the caller is told (409) instead of being handed a result that is
     # already stale, and every reader hides it (current_ai_results) until it is made again.
     after = await db.submissions.find_one({"id": sub["id"]}, {"_id": 0, "photos": 0})
-    if not after or _input_fp(after, await _reports(after)) != fp:
+    if not after or await _fp_now(key, after) != fp:
         raise HTTPException(409, "The vehicle's reports changed as the result was saved. Try again.")
 
 
@@ -204,7 +238,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
     sub["report_orders_snapshot"] = ai_reports["report_orders"]
@@ -284,7 +318,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     if not isinstance(retail, (int, float)) or not MIN_VALUATION <= retail <= MAX_RAND:
         # A valuation without a believable retail figure is not stored or shown: it would print on the PDF.
         logger.warning("market_analysis: the AI's answer had no usable retail estimate; not stored")
-        raise HTTPException(502, "Market analysis unavailable: the AI's answer did not contain a usable valuation. "
+        raise HTTPException(502, "Market analysis unavailable: the answer did not contain a usable valuation. "
                                  "Try again.")
 
     # ---- Server-side enforcement of the 15% margin ----------------------
@@ -326,13 +360,12 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     # submissions — no longer admin-only. Non-owning dealers are still
     # blocked to keep LLM spend attributable.
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter (DEAL-13..20)
-    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
-    fp = _input_fp(sub, ai_reports)
+    fp = _result_fp("tyre_estimate", sub)  # its prompt's fields only (#537)
     cached = _recent_ai_result(sub.get("tyre_estimate"), current, fp)
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     system_prompt = (
         "You are a South African automotive parts pricing expert who tracks retail "
@@ -354,16 +387,17 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
         "Use current SA retail prices. If run-flats are OEM for this model (e.g. many BMWs), reflect that in the price. "
         "Round all Rand values to the nearest R50."
     )
+    car = _prompt_inputs("tyre_estimate", sub)  # nothing else from the car reaches the prompt (#537)
     prompt = (
         "Vehicle:\n"
-        f"- Make: {sub['make_name']}\n"
-        f"- Model: {sub['model_name']}\n"
-        f"- Derivative: {sub['derivative_name']}\n"
-        f"- Year: {sub.get('year_of_production') or sub.get('year')}\n"
+        f"- Make: {car['make_name']}\n"
+        f"- Model: {car['model_name']}\n"
+        f"- Derivative: {car['derivative_name']}\n"
+        f"- Year: {car['year_of_production'] or car['year']}\n"
         # Rim size is no longer captured in the valuation form, so we ask the
         # model to fall back to the OEM factory rim size for this derivative.
         "- Rim size: unspecified — assume OEM factory size for this derivative\n"
-        f"- Tyre condition rated by dealer: {sub.get('tyre_condition') or 'not rated'} / 10\n"
+        f"- Tyre condition rated by dealer: {car['tyre_condition'] or 'not rated'} / 10\n"
         "\nProvide the tyre-replacement estimate JSON for the South African market."
     )
 
@@ -409,13 +443,12 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     if not sub:
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)
-    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
-    fp = _input_fp(sub, ai_reports)
+    fp = _result_fp("vehicle_insights", sub)  # its prompt's fields only (#537)
     cached = _recent_ai_result(sub.get("vehicle_insights"), current, fp)
     if cached:
         return cached
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     system_prompt = (
         "You are a South African vehicle industry expert who tracks OEM safety recalls, "
@@ -436,13 +469,14 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
         "no vendor names (Kredo, Bimmervin, MBTools, Outvin, NHTSA, etc.), and no citation-style parentheses. "
         "The output is copy-ready for a dealer PDF that must be source-agnostic."
     )
+    car = _prompt_inputs("vehicle_insights", sub)  # nothing else from the car reaches the prompt (#537)
     prompt = (
         "Vehicle:\n"
-        f"- Make: {sub['make_name']}\n"
-        f"- Model: {sub['model_name']}\n"
-        f"- Derivative: {sub['derivative_name']}\n"
-        f"- Year: {sub.get('year_of_production') or sub.get('year')}\n"
-        f"- Odometer: {sub.get('mileage') or 'unknown'} km\n"
+        f"- Make: {car['make_name']}\n"
+        f"- Model: {car['model_name']}\n"
+        f"- Derivative: {car['derivative_name']}\n"
+        f"- Year: {car['year_of_production'] or car['year']}\n"
+        f"- Odometer: {car['mileage'] or 'unknown'} km\n"
         "\nProvide the vehicle-insights JSON for a South African dealer considering purchasing this car."
     )
 
@@ -499,7 +533,7 @@ async def submission_ad_blurb(
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter
     if not OPENAI_ENABLED:
-        raise HTTPException(500, "LLM key not configured")
+        raise HTTPException(503, "This tool is not available right now.")
 
     # Return cached if fresh & caller didn't force refresh; a forced refresh is still limited by the cooldown.
     cached = sub.get("ad_blurb")
@@ -526,7 +560,8 @@ async def submission_ad_blurb(
     maint_plan = sub.get("maintenance_plan_status")
     fsh = sub.get("service_history")
     accident_free = (sub.get("accident_damage") is False) if sub.get("accident_damage") is not None else None
-    _own = ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ownership_summary") or {}
+    from services.cartrust_store import open_summary
+    _own = open_summary(((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ownership_summary")) or {}  # sealed (#466)
     ownership_history = {"previous_owners": _own.get("count")} if _own.get("count") is not None else {}
     # Options — either explicit factory options captured during the flow
     # or the enriched OEM datacard if we already ordered it.

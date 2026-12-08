@@ -1,6 +1,7 @@
 """The Mongo-export importer never damages live data: preflight, staging, verification, atomic cut-over with a
 backup, and refusal of non-local targets without confirmation (PR #3 review, R3-3)."""
 import asyncio
+import docstore
 import json
 import os
 import subprocess
@@ -34,6 +35,7 @@ def schemas(prefix):
         async with pool.acquire() as c:
             rows = await c.fetch("SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE $1", prefix + "%")
         await client._pool.close()
+        await docstore.close_loop_pools()  # the app's shared clients too
         return sorted(r["schema_name"] for r in rows)
     return asyncio.run(go())
 
@@ -45,6 +47,7 @@ def users(name):
         client = AsyncIOMotorClient(URL)
         out = sorted(u["email"] for u in await client[name].users.find({}).to_list(None))
         await client._pool.close()
+        await docstore.close_loop_pools()  # the app's shared clients too
         return out
     return asyncio.run(go())
 
@@ -59,6 +62,7 @@ def drop(prefix):
             for s in await c.fetch("SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE $1", prefix + "%"):
                 await c.execute(f'DROP SCHEMA "{s["schema_name"]}" CASCADE')
         await client._pool.close()
+        await docstore.close_loop_pools()  # the app's shared clients too
     asyncio.run(go())
 
 
@@ -222,6 +226,7 @@ def test_import_guards_against_concurrent_writers_and_runs(tmp_path, monkeypatch
         finally:
             await server._pool.close()
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     try:
         asyncio.run(go())
@@ -287,6 +292,7 @@ def test_imported_ai_write_ups_lose_their_prompt_stamp(tmp_path):
             client = AsyncIOMotorClient(URL)
             doc = await client[name].submissions.find_one({"id": "s1"}, {"_id": 0})
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
             return doc
         doc = asyncio.run(read())
         for key in ("market_analysis", "tyre_estimate", "vehicle_insights"):

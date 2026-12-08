@@ -378,7 +378,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
         "email": email, "created_at": {"$gte": cutoff.isoformat()},
     })
     if recent_count >= PASSWORD_RESET_MAX_PER_HOUR:
-        logger.info("Password-reset rate-limited for %s (%d in last hour)", email, recent_count)
+        logger.info("Password-reset rate-limited (%d in last hour)", recent_count)
         return generic
 
     user = await db.users.find_one(

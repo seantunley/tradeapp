@@ -28,6 +28,7 @@ import collections
 
 from core import economy  # the shared wake-up in economy mode
 import contextvars
+import json
 import logging
 import os
 import re
@@ -39,6 +40,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import docstore
+from core import live_changes
 
 AUDIT_COLLECTION = docstore.AUDIT_COLLECTION
 SYSTEM_LOG_COLLECTION = "system_logs"
@@ -72,13 +74,21 @@ NOT_AUDITED = {
     AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "audit_seals", "audit_seal_checkpoint", "audit_findings",
     "log_scan_known_errors", "log_scan_state", "log_scan_pending", "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
-    "auth_challenges",
+    "auth_challenges", "cartrust_callback_deliveries",
+    # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
+    # personal data in them; each record carries its own first/last seen and price history.
+    "market_listings", "market_searches",
 }
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
+# Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
+# metadata (who, when, which version, size) is still recorded on insert and delete.
+AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$)", re.I)
+# owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
+# PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this get one summary entry
 BULK_IDS_KEPT = 20000  # ids listed on the summary
@@ -144,11 +154,38 @@ def sanitize(value: Any, depth: int = 0) -> Any:
         return items + ([f"[{len(value) - 200} more items]"] if len(value) > 200 else [])
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
+    if isinstance(value, str) and _json_like(value):
+        value = _sanitize_json_text(value, depth)
     if isinstance(value, str) and len(value) > MAX_VALUE_CHARS:
         return value[:200] + f"… [{len(value)} characters]"
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
+
+
+MAX_JSON_TEXT = 1_000_000  # characters parsed at most; a longer JSON-looking string is withheld whole
+# Text that starts with [ or { (after spaces) is parsed. If it doesn't parse, it is kept only when it can't hold a
+# key and its value: no quote, colon or equals sign anywhere ("[draft] see {ref}"). Otherwise it is withheld.
+_KEY_MARKS = re.compile(r"[\"':=]")
+
+
+def _json_like(text: str) -> bool:
+    return text.lstrip()[:1] in ("[", "{")
+
+
+def _sanitize_json_text(text: str, depth: int) -> str:
+    """JSON kept as a string (a vendor callback, a report payload) gets the same key rules as a dict, so an owner's
+    ID inside it isn't kept either (DS-01). Fails closed: bracketed text that doesn't parse (cut short, broken, too
+    deep, a Python dict written as text) or is too long to parse is withheld whole, since its keys can't be checked,
+    unless it can't carry a key at all."""
+    if len(text) > MAX_JSON_TEXT:
+        return text if not _KEY_MARKS.search(text) else f"[JSON text withheld: {len(text)} characters]"
+    try:
+        parsed = json.loads(text)
+    except (ValueError, RecursionError):
+        return text if not _KEY_MARKS.search(text) else f"[unparsed JSON text withheld: {len(text)} characters]"
+    clean = sanitize(parsed, depth + 1)
+    return text if clean == parsed else json.dumps(clean)
 
 
 _EMAIL = re.compile(r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
@@ -271,7 +308,10 @@ SCRUBBED = "sec03_scrubbed"
 
 async def scrub_history(db) -> int:
     """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
-    Re-sanitizes them in place, once each (marked). Returns how many it rewrote."""
+    Re-sanitizes them in place, once each (marked). Returns how many it rewrote.
+
+    Never stops start-up: where the trail refuses the rewrite (a maintenance run that can't start, a role without
+    the rights), it warns and leaves them unmarked for the next start or a maintenance run (#303)."""
     from core import audit_integrity
     done = 0
     query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
@@ -279,11 +319,18 @@ async def scrub_history(db) -> int:
     if not entries:
         return 0
     reason = "SEC-03: ID and bank numbers redacted in older entries"
-    async with audit_integrity.maintenance(db, reason):  # the trail is append-only: this is the one door (#284)
-        for e in entries:
-            fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
-            await audit_integrity.rewrite_entry(db, e["id"], {**fixed, SCRUBBED: True}, reason)
-            done += any(fixed[k] != e[k] for k in fixed)
+    try:
+        async with audit_integrity.maintenance(db, reason):  # the trail is append-only: this is the one door (#284)
+            for e in entries:
+                fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
+                await audit_integrity.rewrite_entry(db, e["id"], {**fixed, SCRUBBED: True}, reason)
+                done += any(fixed[k] != e[k] for k in fixed)
+    except Exception as exc:  # the warning below says so; start-up goes on
+        logging.getLogger("governance").warning(
+            "Audit trail: the trail refused the SEC-03 re-redaction of older entries (%s); %d left as they are "
+            "until the next start or a maintenance run (core.audit_integrity.maintenance, #303).",
+            type(exc).__name__, len(entries))
+        return 0
     if done:
         logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
     return done
@@ -291,6 +338,15 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    if op != "drop" and pairs:
+        if collection in live_changes.WATCHED:  # the lists' "anything new?" (#332), once committed
+            scopes = set().union(*(live_changes.scopes_of_write(collection, b, a) for b, a in pairs))
+            docstore.after_commit(lambda: live_changes.bump(scopes))
+        elif collection == "users":  # a suspension, sign-out everywhere or password change: no more signal
+            ids = [str((a or b or {}).get("id") or "") for b, a in pairs]
+            docstore.after_commit(lambda: live_changes.forget(ids))
+        elif collection in ("dealerships", "dealer_groups"):  # suspended dealership, group membership change
+            docstore.after_commit(live_changes.forget_all)
     entries = _change_entries(collection, op, pairs)
     if entries:
         _note_activity()
@@ -311,6 +367,9 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                        summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
+    omit = AUDIT_OMIT_FIELDS.get(collection)
+    if omit:
+        pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
     try:
         out = []
         if len(pairs) > BULK_THRESHOLD:

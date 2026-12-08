@@ -19,10 +19,12 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id
 from core.report_catalog import REPORT_CATALOG, vendor_result_has_data
 from core.util import now_utc
+from core.stored_documents import audience, fingerprint, stored_pdf
 from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
+REPORT_PDF_VERSION = "2026-12-07"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
@@ -89,13 +91,18 @@ async def list_submission_reports(sub_id: str, current: dict = Depends(get_curre
     reports = await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
+    # Which paid reports the answer carries, by type and order (a report ordered again is another view, #372 review).
+    delivered = sorted({f"{r.get('type')}:{r.get('id') or ''}" for r in reports
+                        if (r.get("status") or "") == "delivered" and r.get("type")})
     if not await owns(current, sub):  # a cover agent pricing the car: the allowlisted view (core/cover_view)
         from core import cover_view
         reports = cover_view.report_orders(reports, current["id"])
-    delivered = sorted({r.get("type") for r in reports if (r.get("status") or "") == "delivered" and r.get("type")})
+        delivered = [d for d in delivered if d.split(":", 1)[0] in {r.get("type") for r in reports}]
     if delivered:  # the list carries the delivered reports' contents: opening it is opening them (#283)
-        await business_events.viewed("viewed.paid_report", f"Opened the paid reports on a submission: {', '.join(delivered)}",
-                                     "submissions", sub_id, dealership_id=sub.get("dealership_id"), reports=delivered)
+        types = sorted({d.split(":", 1)[0] for d in delivered})
+        await business_events.viewed("viewed.paid_report", f"Opened the paid reports on a submission: {', '.join(types)}",
+                                     "submissions", sub_id, view={"as": "list"}, reports=delivered,
+                                     dealership_id=sub.get("dealership_id"))
     return {"reports": reports}
 
 
@@ -133,9 +140,13 @@ async def order_submission_report(
     # valid VIN. Admins are still blocked
     # from ordering on behalf of a dealer.
 
-    vin = (sub.get("vin") or "").strip()
-    if not vin or vin.upper() == "TBC":
+    from core.vin import VIN_RE, typed_vin, vin_unknown
+    if vin_unknown(sub.get("vin")):
         raise HTTPException(400, "VIN is required to order a report")
+    # One canonical VIN, checked as stored (never upper-cased first) and the same one kept and sent (#456).
+    vin = typed_vin(sub.get("vin"))
+    if not VIN_RE.match(vin):  # a malformed VIN is never sent to a paid supplier (#456)
+        raise HTTPException(400, "This car's VIN isn't a valid 17-character VIN, so this report can't be ordered.")
 
     catalog = REPORT_CATALOG.get(payload.type)
     if not catalog:
@@ -159,6 +170,10 @@ async def order_submission_report(
     )
     if existing:
         raise HTTPException(409, "This report has already been ordered for this submission")
+    if payload.type == "outvin_spec":
+        from services.outvin_client import NOT_SET_UP, configured
+        if not configured():  # before the claim: no order, trash or audit row for a report that can't run (#368)
+            raise HTTPException(503, NOT_SET_UP)
     dealership_id = sub.get("dealership_id") or await _get_user_dealership_id(current)
 
     now_ts = now_utc()
@@ -201,7 +216,7 @@ async def order_submission_report(
                 {"$set": {"bimmer_spec": spec}},
             )
             result_data = spec
-            note = "Sourced live from Bimmervin (BMW factory order data)."
+            note = "BMW factory order data, decoded from the VIN."  # never the data source (owner, 5 December 2026)
             mocked = False
         elif payload.type == "mb_options":
             # Mercedes-family VIN-linked report — LIVE mbtools.com lookup.
@@ -217,7 +232,7 @@ async def order_submission_report(
                 raise HTTPException(
                     404,
                     spec.get("error")
-                    or "No Mercedes factory data available for this VIN on mbtools yet.",
+                    or "No Mercedes factory data is available for this VIN yet.",
                 )
             if spec.get("status") != "ok":
                 raise HTTPException(
@@ -233,7 +248,7 @@ async def order_submission_report(
                 {"$set": {"mb_spec": spec}},
             )
             result_data = spec
-            note = "Sourced live from mbtools.com (Mercedes-Benz factory build data)."
+            note = "Mercedes-Benz factory build data, decoded from the VIN."
             mocked = False
         elif payload.type == "outvin_spec":
             # Multi-make Outvin datacard (30+ manufacturers). Same
@@ -253,17 +268,18 @@ async def order_submission_report(
             from services.outvin_client import fetch_outvin_spec
 
             spec = await fetch_outvin_spec(vin)
+            if spec.get("not_set_up"):
+                raise HTTPException(503, spec["error"])
             if spec.get("status") == "not_found":
                 raise HTTPException(
                     404,
                     spec.get("error")
-                    or "No factory data available for this VIN on Outvin. "
-                    "Not all models are in their dataset yet — please try again in a few weeks.",
+                    or "No factory options are on file for this VIN yet. Nothing was charged.",
                 )
             if spec.get("status") != "ok":
                 raise HTTPException(
                     502,
-                    spec.get("error") or "Could not fetch Outvin vehicle specification — please try again.",
+                    spec.get("error") or "The factory options report couldn't be fetched. Please try again.",
                 )
 
             # Mirror onto the submission so the valuation PDF and the mobile
@@ -275,7 +291,7 @@ async def order_submission_report(
             )
             result_data = spec
             mkname = (spec.get("make") or sub.get("make_name") or "Vehicle").strip()
-            note = f"Sourced live from Outvin ({mkname} OEM VIN datacard)."
+            note = f"{mkname} factory options, decoded from the VIN."
             mocked = False
         elif payload.type == "landrover_osh":
             # Live JLR Online Service History scrape. Same failure contract
@@ -286,7 +302,7 @@ async def order_submission_report(
             if spec.get("status") != "ok":
                 raise HTTPException(
                     502,
-                    spec.get("error") or "Could not fetch JLR service history — please try again.",
+                    spec.get("error") or "Could not fetch the service history — please try again.",
                 )
             # Mirror onto the submission so PDF / other future consumers can
             # find the payload without going through the report_orders row.
@@ -295,7 +311,7 @@ async def order_submission_report(
                 {"$set": {"landrover_osh": spec}},
             )
             result_data = spec
-            note = "Sourced live from osh.landrover.com (JLR Online Service History)."
+            note = "Online service history for this VIN."
             mocked = False
         elif payload.type == "porsche_vin":
             # Porsche VIN Decode — pure rule-based, zero external calls.
@@ -406,36 +422,52 @@ async def download_report_pdf(
     """
     if report_type not in REPORT_CATALOG:
         raise HTTPException(400, "Unknown report type")
+    seen: dict = {}  # the car's dealership and the order, as read before any agent's view hides them (for the view)
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
-    if not sub:
-        raise HTTPException(404, "Submission not found")
-    if not await _can_access_submission(sub, current):
-        raise HTTPException(403, "Not authorized")
+    async def prepare(user: dict) -> tuple:
+        """The checks and reads for `user`: run for this request, and again (the user read afresh) before any stored
+        or new copy is served (core/stored_documents)."""
+        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+        if not sub:
+            raise HTTPException(404, "Submission not found")
+        if not await _can_access_submission(sub, user):
+            raise HTTPException(403, "Not authorized")
+        order = await db.report_orders.find_one(
+            {"submission_id": sub_id, "type": report_type}, {"_id": 0}
+        )
+        if not order:
+            raise HTTPException(404, "Report has not been ordered for this submission")
+        if (order.get("status") or "") != "delivered":
+            raise HTTPException(400, "Report has not been delivered yet")
+        seen.update(dealership_id=sub.get("dealership_id"), order_id=order.get("id") or "")
+        owner = await owns(user, sub)
+        if not owner:  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
+            from core import cover_view
+            sub = cover_view.for_cover_agent(sub, user["id"])
+            order = cover_view.report_orders([order], user["id"])[0]
+        return (audience(owner, user), fingerprint(REPORT_PDF_VERSION, sub=sub, order=order),
+                lambda: _build_report_pdf(sub, order), sub)
 
-    order = await db.report_orders.find_one(
-        {"submission_id": sub_id, "type": report_type}, {"_id": 0}
-    )
-    if not order:
-        raise HTTPException(404, "Report has not been ordered for this submission")
-    if (order.get("status") or "") != "delivered":
-        raise HTTPException(400, "Report has not been delivered yet")
-    await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: {report_type}", "submissions", sub_id,
-                                 view=f"pdf:{report_type}", dealership_id=sub.get("dealership_id"), reports=[report_type])
-    if not await owns(current, sub):  # a cover agent's PDF is built from the allowlisted view (core/cover_view)
-        from core import cover_view
-        sub = cover_view.for_cover_agent(sub, current["id"])
-        order = cover_view.report_orders([order], current["id"])[0]
-
+    aud, fp, build, sub = await prepare(current)
     try:
-        pdf_bytes = await _build_report_pdf(sub, order)
-    except Exception as e:
+        # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned, per audience (#383): an agent's copy
+        # is built from, and kept apart as, their own allowlisted view, so the owner's copy is never served to them.
+        pdf_bytes = await stored_pdf(sub_id, f"report:{report_type}", aud, fp, build, requested_by=current,
+                                     recheck=prepare)
+    except HTTPException:
+        raise
+    except Exception:
         logger.exception("Report PDF generation failed")
-        raise HTTPException(500, f"Failed to generate report PDF: {e}")
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+    # Recorded once the PDF is built and the caller checked again: a failed build is not a view (#372 review).
+    await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: {report_type}", "submissions",
+                                 sub_id, view={"as": "pdf"}, reports=[f"{report_type}:{seen.get('order_id', '')}"],
+                                 dealership_id=seen.get("dealership_id"))
 
     filename = f"{report_type}_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": f'inline; filename="{filename}"',
+                 "Cache-Control": "private, no-store, max-age=0"},
     )

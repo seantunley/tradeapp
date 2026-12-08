@@ -1,6 +1,6 @@
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Alert, LogBox, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
@@ -13,6 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { rootRedirect } from "@/src/navigation/returnTo";
 import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
@@ -134,7 +135,10 @@ function RootNavigation() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const segments = useSegments();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
   const { colors } = useTheme();
+  const wasSignedIn = useRef(false); // losing the session after this is a sign-out, not a link opened signed out
 
   useEffect(() => {
     setReportContext({ screen: "/" + segments.join("/") });  // an error report says which screen it came from
@@ -142,19 +146,20 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
-    const inAuthGroup = segments[0] === "(auth)";
-    const inAppGroup = segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin");
-    // Public, unauthenticated routes that are always accessible.
+    // Public, unauthenticated routes that are always accessible: never bounce a public visitor.
     const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
-    const inPublic = PUBLIC_ROUTES.has(segments[0] || "");
-    if (inPublic) return; // never bounce a public visitor
-    if (!user && !inAuthGroup) {
-      router.replace("/(auth)/login");
-    } else if (user && !inAppGroup) {
-      // Covers both /(auth)/* AND the bare root "/" splash landing
-      router.replace("/(app)");
-    }
-  }, [user, loading, segments, router]);
+    // The one navigation owner around signing in (#337, navigation/returnTo): to log in, then back to a texted scan
+    // link opened while signed out (cold or warm), or home; the sign-in screens don't navigate themselves.
+    const to = rootRedirect({
+      signedIn: !!user, wasSignedIn: wasSignedIn.current,
+      inAuth: segments[0] === "(auth)",
+      inApp: segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin"),
+      inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
+      pathname, params: params as Record<string, string>,
+    });
+    wasSignedIn.current = !!user;
+    if (to) router.replace(to as never);
+  }, [user, loading, segments, router, pathname, params]);
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }

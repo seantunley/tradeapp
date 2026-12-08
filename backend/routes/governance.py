@@ -91,11 +91,12 @@ async def admin_audit(
 
 
 async def _viewed(event: str, summary: str, collection: str, filters: dict) -> None:
+    """The question is the view (its filters, as given, hashed into the view's key); the entry keeps only the filter
+    names and their masked, cut-short values, never the search text (business_events.kept_filters)."""
     from core import business_events
     used = {k: v for k, v in filters.items() if v}
-    view = "&".join(f"{k}={used[k]}" for k in sorted(used))
     await business_events.viewed(event, summary + (f" ({', '.join(sorted(used))})" if used else ""), collection, None,
-                                 view=view, filters=used)
+                                 view=used, filters=business_events.kept_filters(used))
 
 
 EXPORT_MAX = 10000
@@ -311,9 +312,10 @@ async def admin_trash_entry(trash_id: str, current: dict = Depends(require_admin
     entry = await db[trash.TRASH].find_one({"id": trash_id}, {"_id": 0})
     if not entry:
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
-    preview = [{"collection": p["collection"], "documents": governance.sanitize([{k: v for k, v in d.items() if k != "_id"}
-                                                                                for d in p["documents"][:20]])}
-               for p in entry.pop("bundle")]
+    # Never the fields the audit trail omits (a stored PDF's bytes, governance.AUDIT_OMIT_FIELDS): metadata only.
+    preview = [{"collection": p["collection"], "documents": governance.sanitize([
+        {k: v for k, v in d.items() if k != "_id" and k not in governance.AUDIT_OMIT_FIELDS.get(p["collection"], ())}
+        for d in p["documents"][:20]])} for p in entry.pop("bundle")]
     return {**entry, "preview": preview}
 
 

@@ -143,7 +143,7 @@ describe("cockpit AI page", () => {
   test("sign in is confirmed, then shows the code and opens the page", async () => {
     await open();
     await fireEvent.press(screen.getByTestId("ai-chatgpt-signin"));
-    expect(screen.getByText(/Everyone else stays on the OpenAI API key/)).toBeTruthy();
+    expect(screen.getByText(/Every user's AI requests on this development server/)).toBeTruthy();
     await confirmIt();
     expect(await screen.findByTestId("ai-chatgpt-code")).toBeTruthy();
     expect(screen.getByText("ABCD-1234")).toBeTruthy();

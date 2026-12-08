@@ -1,6 +1,6 @@
 """In economy mode an idle server leaves the database alone, so Neon can suspend: the routine jobs share one wake-up
-every six hours, the notice worker sleeps until a notice is queued or a retry falls due, and the cover sweep until
-the next cover expires. Outside economy mode nothing changes."""
+every six hours and the notice worker sleeps until a notice is queued or a retry falls due (covers have no timer, so
+no cover sweep wakes it, #454). Outside economy mode nothing changes."""
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -65,6 +65,9 @@ def test_the_notice_worker_sleeps_until_there_is_something_to_send(monkeypatch):
         from core import notify_outbox
         monkeypatch.setattr(notify_outbox, "db", db)
         monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+        # A whole six hours to the shared wake-up, whatever the clock says: run minutes before 00:00, 06:00, 12:00
+        # or 18:00 UTC, the real one would cap every wait below the 10-minute retry this test checks.
+        monkeypatch.setattr(economy, "until_shared_wake", lambda now=None: SIX_HOURS)
         await docstore.prepare(db, [notify_outbox.COLL])
         idle = await notify_outbox._next_wait()
         monkeypatch.setattr(notify_outbox, "_wake", asyncio.Event())
@@ -86,40 +89,6 @@ def test_the_notice_worker_sleeps_until_there_is_something_to_send(monkeypatch):
     assert due_now == 15  # work waiting: keep sweeping while there is some
     assert 590 <= retry <= 600  # wakes for the retry, not before
     assert normal == 15
-
-
-def test_the_cover_sweep_sleeps_until_the_next_cover_falls_due(monkeypatch):
-    async def scenario(db, governance):
-        from core import cover_expiry
-        monkeypatch.setattr(cover_expiry, "db", db)
-        monkeypatch.setenv("APP_ECONOMY_MODE", "true")
-        now = datetime(2026, 12, 4, 1, 0, tzinfo=timezone.utc)  # five hours before the 06:00 wake-up
-        none = await cover_expiry.next_wait(now)
-        placed = (now - timedelta(days=13, hours=23)).isoformat()  # due in an hour
-        await db.cover_offers.insert_one({"id": "c1", "submission_id": "s1", "status": "active", "created_at": placed, "updated_at": placed})
-        await db.cover_offers.insert_one({"id": "c2", "status": "expired", "created_at": "2020-01-01T00:00:00+00:00"})
-        one_hour = await cover_expiry.next_wait(now)
-        soon = (now - timedelta(days=14) + timedelta(seconds=30)).isoformat()
-        await db.cover_offers.update_one({"id": "c1"}, {"$set": {"updated_at": soon}})  # due in 30 seconds
-        thirty_seconds = await cover_expiry.next_wait(now)
-        await db.cover_offers.update_one({"id": "c1"}, {"$set": {"updated_at": "2020-01-01T00:00:00+00:00"}})  # overdue
-        overdue = await cover_expiry.next_wait(now)
-        monkeypatch.setenv("APP_ECONOMY_MODE", "false")  # production: the switch off restores the ten-minute sweep
-        normal = await cover_expiry.next_wait(now)
-        # Woken at the deadline itself, the sweep closes the cover (the boundary is inclusive, as is_expired is).
-        exact = (now - timedelta(days=14)).isoformat()
-        await db.cover_offers.insert_one({"id": "c3", "submission_id": "s3", "status": "active", "created_at": exact,
-                                          "updated_at": exact})
-        await cover_expiry.expire_covers(now)
-        closed_at_deadline = (await db.cover_offers.find_one({"id": "c3"}))["status"]
-        return none, one_hour, thirty_seconds, overdue, normal, closed_at_deadline
-
-    none, one_hour, thirty_seconds, overdue, normal, closed_at_deadline = run(monkeypatch, scenario)
-    assert none == 5 * 3600
-    assert one_hour == 3601 and thirty_seconds == 31  # a second past the deadline, not ten minutes
-    assert overdue == 600  # its close failed: tried again every ten minutes, not in a busy loop
-    assert normal == 600
-    assert closed_at_deadline == "expired"
 
 
 def _worker(monkeypatch, db, every_s: float):
@@ -145,6 +114,7 @@ def test_the_worker_itself_sleeps_wakes_on_commit_and_on_a_retry(monkeypatch):
     async def scenario(db, governance):
         import docstore
         monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+        monkeypatch.setattr(economy, "until_shared_wake", lambda now=None: SIX_HOURS)  # whatever the clock says
         outbox, drains, task = _worker(monkeypatch, db, every_s=0.05)
         await docstore.prepare(db, [outbox.COLL])
         try:

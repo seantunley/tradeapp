@@ -43,6 +43,17 @@ def store_photos(photos: Optional[dict], sub_id: str, folder: Optional[str] = No
     return photos
 
 
+def store_pdf(pdf: bytes, key: str) -> dict:
+    """The stored form of a generated PDF (core/stored_documents, #383): for now the bytes themselves, base64, kept
+    in its stored_documents row. `key` names where private storage (#148) will put it; then this returns a pointer."""
+    return {"pdf_b64": base64.b64encode(pdf).decode("ascii")}
+
+
+def load_pdf(stored: dict) -> bytes:
+    """The bytes of a PDF stored by store_pdf."""
+    return base64.b64decode(stored["pdf_b64"])
+
+
 # The photo a list row shows, in order of preference.
 THUMBNAIL_SLOTS = ("front", "front_quarter", "driver_side", "passenger_side", "rear", "interior")
 THUMBNAIL_EDGE = 480  # px, long edge: sharp on the largest list card (the phone row's hero image)

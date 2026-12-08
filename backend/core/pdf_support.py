@@ -11,6 +11,7 @@ from typing import Optional
 
 import httpx
 
+from core import pdf_seal
 from core.config import logger, ROOT_DIR
 
 
@@ -157,7 +158,7 @@ async def _prefetch_pdf_images(sub: dict) -> dict:
 
 
 # Bump when _build_valuation_pdf changes what it renders, so cached PDFs from older code are rebuilt.
-VALUATION_PDF_VERSION = "2026-11-30"
+VALUATION_PDF_VERSION = "2026-12-07"
 
 
 def _compute_valuation_pdf_etag(
@@ -183,6 +184,7 @@ def _compute_valuation_pdf_etag(
             "expired": expired,
             "submitter": submitter or {},
             "dealership": dealership or {},
+            "seal": pdf_seal.identity(),  # sealing switched on, or a new certificate, rebuilds stored copies (#489)
         },
         sort_keys=True,
         default=str,

@@ -22,7 +22,11 @@ fails if code emits a name that isn't here."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import logging
+import time
+from collections import OrderedDict
 from typing import Optional
 
 import docstore
@@ -37,13 +41,10 @@ EVENTS: dict[str, tuple[str, str]] = {
     "cover.raised": ("Covers", "An agent raised their cover"),
     "cover.reduced": ("Covers", "An agent reduced their cover"),
     "cover.renewed": ("Covers", "An agent renewed or re-saved a cover at the same price"),
-    "cover.expired": ("Covers", "A cover closed after 14 days"),
     "cover.accepted": ("Covers", "The owner sold the car to this cover's dealer"),
     "cover.declined": ("Covers", "An agent declined to cover a car"),
     "submission.created": ("Submissions", "A dealer submitted a car"),
     "submission.resubmitted": ("Submissions", "A dealer withdrew a car, edited it and submitted it again"),
-    "submission.priced": ("Submissions", "TradeAPP priced a car"),
-    "submission.repriced": ("Submissions", "TradeAPP changed a car's price"),
     "submission.declined": ("Submissions", "TradeAPP declined to price a car"),
     "submission.deleted": ("Submissions", "An admin moved a submission to the trash"),
     "submission.deal_recorded": ("Submissions", "The owner recorded the car's outcome"),
@@ -84,6 +85,10 @@ EVENTS: dict[str, tuple[str, str]] = {
 }
 
 VIEW_REPEAT_S = 600  # the same person opening the same thing again within this is one view, not one per refresh
+VIEW_SEEN_MAX = 10_000  # views remembered per server (oldest dropped first): a bounded dict, not a table
+VIEW_VALUE_MAX = 100  # characters of a filter value kept on a view's entry
+FREE_TEXT_FILTERS = frozenset({"q"})  # typed search text: never kept, it can hold a name, e-mail or ID number
+_SEEN: "OrderedDict[str, float]" = OrderedDict()  # view key -> when this server recorded it (time.monotonic)
 
 
 # Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
@@ -121,19 +126,64 @@ async def emit(event: str, summary: str, collection: str, entity_id: Optional[st
                             must_commit_with_change=event in SAME_TRANSACTION)
 
 
-async def viewed(event: str, summary: str, collection: str, entity_id: Optional[str], *, view: str = "",
-                 dealership_id: Optional[str] = None, **details) -> None:
-    """Record that someone read a sensitive record (#283): who, what, when, from the request. Called after the read
-    succeeded and never raises, so recording a view can't stop the person seeing the record; a failed write takes
-    governance.record's path (logged, counted, retried).
+def view_key(actor_id: Optional[str], event: str, collection: str, entity_id: Optional[str], view: Optional[dict],
+             reports: Optional[list]) -> str:
+    """A view's identity: a digest of its parts as canonical JSON (keys sorted, every value quoted), so two different
+    views never share a key whatever their filter text holds, and no filter value is kept in it (#372 review)."""
+    parts = [actor_id or "", event, collection, entity_id or "", view or {}, sorted(str(r) for r in reports or ())]
+    raw = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
-    One entry per person per thing per VIEW_REPEAT_S: a screen that refreshes or a poll that repeats is not a new
-    view. `view` says what was looked at beyond the record (the filters on a list), so a different question is a new
-    view. The check reads the trail itself, so it holds across servers; if it fails, the view is recorded anyway."""
+
+def _claim(key: str) -> bool:
+    """True the first time this server sees `key` within VIEW_REPEAT_S, and claimed in the same step: nothing is
+    awaited between the check and the claim, so two requests at once on one server record one view."""
+    now = time.monotonic()
+    seen = _SEEN.get(key)
+    if seen is not None and now - seen < VIEW_REPEAT_S:
+        return False
+    _SEEN[key] = now
+    _SEEN.move_to_end(key)
+    while len(_SEEN) > VIEW_SEEN_MAX:
+        _SEEN.popitem(last=False)
+    return True
+
+
+def kept_filters(filters: dict) -> dict:
+    """The filters a view keeps on the trail (#372 review): the names, and values that are record ids, dates or fixed
+    choices, masked like log text (e-mail addresses, phone numbers, long tokens) and cut to VIEW_VALUE_MAX characters.
+    Free text (FREE_TEXT_FILTERS) is never kept, only that it was used and how long it was."""
+    import governance
+    out = {}
+    for name, value in filters.items():
+        text = str(value)
+        if name in FREE_TEXT_FILTERS:
+            out[name] = f"[search text, {len(text)} characters]"
+        else:
+            out[name] = governance.redact_text(text, keep_ids=True)[:VIEW_VALUE_MAX]
+    return out
+
+
+async def viewed(event: str, summary: str, collection: str, entity_id: Optional[str], *, view: Optional[dict] = None,
+                 reports: Optional[list] = None, dealership_id: Optional[str] = None, **details) -> None:
+    """Record that someone read a sensitive record (#283): who, what, when, from the request. Called once the content
+    is in hand (a PDF built, a record read) and never raises, so recording a view can't stop the person seeing it; a
+    failed write takes governance.record's path (logged, counted, retried).
+
+    One entry per person per thing per VIEW_REPEAT_S: a refresh or a poll is not a new view. The thing is the record,
+    `view` (what was asked beyond it, such as a list's filters: a different question is a new view) and `reports`
+    (the paid reports the answer carried, by type and order: another report is another view).
+
+    Cost: a repeat on the same server is answered from memory (no database work at all). A first sighting reads the
+    trail once, so a view already recorded by another server in the window isn't recorded again. That second check
+    is best effort: two servers seeing the same view at the same moment can both record it (a duplicate entry, never
+    a missed view)."""
     import governance
     from datetime import datetime, timedelta, timezone
     actor_id = governance._actor().get("id")
-    key = f"{collection}:{entity_id or ''}:{view}"
+    key = view_key(actor_id, event, collection, entity_id, view, reports)
+    if not _claim(key):
+        return
     try:
         since = (datetime.now(timezone.utc) - timedelta(seconds=VIEW_REPEAT_S)).isoformat()
         if actor_id and await db[governance.AUDIT_COLLECTION].find_one(
@@ -142,7 +192,8 @@ async def viewed(event: str, summary: str, collection: str, entity_id: Optional[
     except Exception:
         logger.exception("Could not check for a repeat of view %s; recording it anyway", event)
     try:
-        await emit(event, summary, collection, entity_id, dealership_id=dealership_id, view_key=key, **details)
+        await emit(event, summary, collection, entity_id, dealership_id=dealership_id, view_key=key,
+                   **({"reports": sorted(str(r) for r in reports)} if reports else {}), **details)
     except Exception:  # emit outside a transaction does not raise; this is the last guard for a read
         logger.exception("Could not record view %s of %s %s", event, collection, entity_id)
 

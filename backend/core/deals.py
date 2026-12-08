@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from core.config import ARCHIVE_AFTER_DAYS
+from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS
 
 
 def _bad_date(sub: dict, value) -> None:
@@ -16,28 +16,49 @@ def _bad_date(sub: dict, value) -> None:
     from core.util import warn_once
     warn_once(logging.getLogger(__name__), f"deals.date:{sub.get('id')}",
               "Submission %s has a date that can't be read (%r); treated as priced, never archived", sub.get("id"), str(value)[:40])
+
+
 from core.db import db
 
 
-def open_until(sub: dict) -> Optional[str]:
-    """When the car archives: its valuation stops holding and it stops taking covers (ARCHIVE_AFTER_DAYS from
-    submission, as compute_bucket below). Shown as "Valuation valid N more days" and a car's time left (#211)."""
+def _made(sub: dict) -> Optional[datetime]:
     try:
         made = datetime.fromisoformat(sub.get("created_at") or sub.get("submitted_at"))
     except (TypeError, ValueError):
         return None
-    made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
-    return (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat()
+    return made if made.tzinfo else made.replace(tzinfo=timezone.utc)
 
 
-def open_for_cover(sub: dict) -> bool:
-    """A car still taking covers: awaiting or holding a valuation, not withdrawn for an edit, not past its window, and
-    no outcome recorded, no re-submit under way (#231). Read it under the car's cover lock before writing a cover. A car
-    that isn't there (None, or a read that found nothing) is not open."""
+def open_until(sub: dict) -> Optional[str]:
+    """When the car archives: its valuation stops holding (ARCHIVE_AFTER_DAYS from submission, as compute_bucket
+    below). Shown as "Valuation valid N more days" (#211)."""
+    made = _made(sub)
+    return (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat() if made else None
+
+
+def feed_until(sub: dict) -> Optional[str]:
+    """When the car leaves the live feed: COVER_FEED_DAYS from submission (#454). Shown as a car's time left."""
+    made = _made(sub)
+    return (made + timedelta(days=COVER_FEED_DAYS)).isoformat() if made else None
+
+
+def deal_open(sub: dict) -> bool:
+    """A car whose deal is still open: awaiting or holding a valuation, not withdrawn for an edit, not archived, no
+    outcome recorded, no re-submit under way (#231). Its owner may still decline or sell to the covers it has (#454).
+    A car that isn't there (None, or a read that found nothing) is not open."""
     if not sub or not sub.get("id") or sub.get("resubmit_in_progress"):
         return False
     return ((sub.get("status") or "pending") in ("pending", "priced") and compute_bucket(sub) not in ("archived", "retracted")
             and (sub.get("deal") or {}).get("done") is None)
+
+
+def open_for_cover(sub: dict) -> bool:
+    """A car taking new covers and re-prices: its deal is open and it is still in the live feed (#454). A car with no
+    readable submission date is not (fail closed). Read it under the car's cover lock before writing a cover."""
+    if not deal_open(sub):
+        return False
+    until = feed_until(sub)
+    return until is not None and datetime.now(timezone.utc) < datetime.fromisoformat(until)
 
 
 def compute_bucket(sub: dict) -> str:
@@ -155,14 +176,38 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         }
     }
     try:
-        result = await db.submissions.update_many(query, update)
-        n = getattr(result, "modified_count", 0) or 0
-        if n:
-            logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
-        return n
+        ids = [s["id"] for s in await db.submissions.find(query, {"_id": 0, "id": 1}).to_list(None)]
+        if ids:
+            import docstore
+            await docstore.prepare(db, ["submissions", "cover_offers"])
     except Exception as e:  # pragma: no cover — defensive; sweep is non-fatal
         logging.warning("auto_expire_pending_deal_outcomes failed: %s", e)
         return 0
+    n = 0
+    for sub_id in ids:
+        try:
+            n += await _expire_one(sub_id, query, update)
+        except Exception as e:  # this car is left as it was (rolled back) for the next sweep; the others go on
+            logging.warning("auto_expire_pending_deal_outcomes: %s not swept: %s", sub_id, e)
+    if n:
+        logging.info("auto_expire_pending_deal_outcomes: swept %s submission(s)", n)
+    return n
+
+
+async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
+    """One car, under its cover lock in one transaction (#455 re-review): eligibility is checked again after the lock
+    (an outcome a manager recorded meanwhile wins), then the no deal is written and the car's covers close, both or
+    neither, as a recorded no deal closes them (#454 review). 1 when this car was swept."""
+    import docstore
+    from routes.submission_edits import OPEN_COVER, cover_state_lock
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(sub_id))
+        res = await db.submissions.update_one({"$and": [{"id": sub_id}, query]}, update)
+        if not res.modified_count:
+            return 0
+        await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": OPEN_COVER}},
+                                          {"$set": {"status": "closed", "closed_reason": "outcome"}})
+        return 1
 
 
 async def _enrich_submissions_with_covers(subs: list) -> None:
@@ -181,11 +226,9 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         return
     # One read of every cover on these cars (no cap), so every figure below comes from the same rows (#236):
     #   highest_cover_zar / cover_count / highest_cover_id / highest_cover_by: all covers, as the lists always showed;
-    #   top_cover_*: the cover a sale can go to now, active and in date, highest price first, then the earliest
-    #     placed, then id, so the pick is stable; open_cover_count counts those;
+    #   top_cover_*: the cover a sale can go to now, active, highest price first, then the earliest placed, then id,
+    #     so the pick is stable; open_cover_count counts those (covers have no timer, #454);
     #   deal_buyer_name: who a recorded sale went to.
-    from core.cover_expiry import cover_expires_at, is_expired
-    now = datetime.now(timezone.utc)
     rows = await db.cover_offers.find(
         {"submission_id": {"$in": ids}},
         {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1, "status": 1, "updated_at": 1, "created_at": 1},
@@ -201,8 +244,9 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
     for s in subs:
         covers = sorted(by_sub.get(s.get("id"), []), key=order)
-        open_ = [c for c in covers if (c.get("status") or "active") == "active" and not is_expired(c, now)]
-        high, top = (covers or [None])[0], (open_ or [None])[0]
+        open_ = [c for c in covers if (c.get("status") or "active") == "active"]
+        standing = [c for c in covers if c.get("status") != "declined"]  # a price the owner declined isn't the highest (#442)
+        high, top = (standing or [None])[0], (open_ or [None])[0]
         s["cover_count"] = len(covers)
         s["highest_cover_zar"] = high.get("price_zar") if high else None
         s["highest_cover_id"] = high.get("id") if high else None
@@ -215,12 +259,12 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         bought = ((s.get("deal") or {}).get("buyer") or {}).get("cover_id")
         won = next((c for c in covers if c.get("id") == bought), None) if bought else None
         s["deal_buyer_name"] = names.get(won.get("agent_user_id")) if won else None
-        # Get cover's "Current covers" (#211 step 7): the last cover placed, and when the next open one expires.
+        # Get cover's "Current covers" (#211 step 7): the last cover placed, and when the car leaves the live feed.
         last = max(covers, key=lambda c: c.get("updated_at") or c.get("created_at") or "", default=None)
         s["last_cover_at"] = (last.get("updated_at") or last.get("created_at")) if last else None
         s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
         s["last_cover_zar"] = last.get("price_zar") if last else None
-        s["next_cover_expires_at"] = min((cover_expires_at(c) for c in open_ if cover_expires_at(c)), default=None)
+        s["feed_until"] = feed_until(s)
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal
