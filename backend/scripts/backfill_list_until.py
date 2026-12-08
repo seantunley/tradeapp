@@ -1,6 +1,7 @@
-"""Give the cars written before #556 their `list_until` (when a car leaves My submissions), in small batches. Start-up
-does the same in the background; this is for running it by hand. Safe to re-run and to stop at any point: only cars
-without one are touched, and until a car has one My submissions judges it by its dates.
+"""Work out `list_until` (when a car leaves My submissions) for the cars whose value is unknown: written before #556,
+cleared by the database's guard after a change by another writer, or from another rule or setting. Small batches; start-up
+does the same in the background; this is for running it by hand. Safe to re-run and to stop at any point: only those cars
+are touched, and until a car's value is known My submissions judges it by its dates.
 
     PYTHONPATH=backend python backend/scripts/backfill_list_until.py
 """

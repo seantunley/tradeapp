@@ -331,10 +331,11 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, kept by
-    # every write), so Postgres leaves out the archived ones: they are not read at all. The rest have their dates read
-    # and compute_bucket decides (a car with no list_until yet is judged by its dates), then the cars it shows are read
-    # in full; the recon items only for the total's fallback.
+    # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until: worked
+    # out by every write through docstore, cleared by the database when another writer changes what it depends on), so
+    # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
+    # decides (a car whose list_until is unknown is judged by its dates), then the cars it shows are read in full; the
+    # recon items only for the total's fallback.
     dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
     subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth

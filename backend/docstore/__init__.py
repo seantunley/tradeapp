@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import contextlib
+import hashlib
 import inspect
 import json
 import logging
@@ -542,14 +543,71 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
-# Fields a collection works out from the rest of its document, set on every insert, update and replace through this
-# layer, whoever writes (#556): {collection name: fn(document) -> fields to set}. Registered by the app.
+# A field a collection works out from other fields of its document (#556), registered by the app with derive():
+# {collection name: (field, the top-level fields it depends on, fn(document) -> its value)}. This layer sets it on
+# every insert, update and replace. A writer that doesn't (an older release during a deploy or after a rollback, plain
+# SQL) can change what it depends on and leave it as it was, so a trigger in the database guards it, whoever writes:
+# an update that changes any of its fields and leaves the derived value exactly as it was clears it (JSON null, in
+# `doc` and `raw`), and a cleared value means "unknown" to its readers. The app's value must therefore change whenever
+# its fields do (core.deals stamps it with a digest of them). A table where the guard couldn't be added stores null
+# instead, so a value is only ever stored where the guard is in place.
 DERIVED: dict = {}
+_GUARD_FN = "docstore_internal.derived_guard_v1"
 
 
-def _derived(name: str, doc: dict) -> dict:
-    fn = DERIVED.get(name)
-    return {**doc, **fn(doc)} if fn else doc
+def derive(name: str, field: str, depends: tuple, fn) -> None:
+    DERIVED[name] = (field, tuple(depends), fn)
+
+
+def _derived(coll: "Collection", doc: dict) -> dict:
+    spec = DERIVED.get(coll.name)
+    if not spec:
+        return doc
+    field, _, fn = spec
+    return {**doc, field: fn(doc) if coll._guarded else None}
+
+
+async def guarded(coll: "Collection") -> bool:
+    """Is the collection's derived field guarded by its trigger here (so a stored value can be trusted)?"""
+    await coll._conn_pool()
+    return coll._guarded
+
+
+def _guard_name(field: str, depends: tuple) -> str:
+    """One trigger per field and dependency list: a new list gets a new trigger, and the old one is dropped."""
+    return "docstore_derived_" + hashlib.sha1("|".join((field, *depends)).encode()).hexdigest()[:12]
+
+
+async def _add_derived_guard(conn, tbl: str, field: str, depends: tuple) -> None:
+    """Inside a transaction: the guard trigger for `field` on `tbl` (see DERIVED), each part looked up first, because
+    CREATE and DROP TRIGGER lock the table even when there is nothing to do. It fires before docstore_raw_only (names
+    in order), so raw_only is worked out on the text the guard leaves."""
+    if not await conn.fetchval("SELECT to_regprocedure($1::text)", _GUARD_FN + "()"):
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))")
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS docstore_internal")
+        # TG_ARGV[0] is the field, the rest the fields it depends on. The raw text is changed by replacing the exact
+        # `"field": <old value>` json_util wrote (the app's values need no escaping) with `"field": null`.
+        await conn.execute(
+            f"CREATE OR REPLACE FUNCTION {_GUARD_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$ "
+            "DECLARE f text := TG_ARGV[0]; d text; "
+            "BEGIN "
+            "IF jsonb_typeof(NEW.doc -> f) = 'string' AND (NEW.doc -> f) = (OLD.doc -> f) THEN "
+            "FOREACH d IN ARRAY TG_ARGV[1:] LOOP "
+            "IF (NEW.doc -> d) IS DISTINCT FROM (OLD.doc -> d) THEN "
+            "NEW.raw := replace(NEW.raw, to_jsonb(f)::text || ': ' || (OLD.doc -> f)::text, to_jsonb(f)::text || ': null'); "
+            "NEW.doc := jsonb_set(NEW.doc, ARRAY[f], 'null'::jsonb); "
+            "EXIT; END IF; END LOOP; "
+            "END IF; RETURN NEW; END $f$")
+    name = _guard_name(field, depends)
+    for old in await conn.fetch("SELECT tgname FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+                                "AND tgname LIKE 'docstore\\_derived\\_%' AND tgname <> $2", tbl, name):
+        await conn.execute(f"DROP TRIGGER IF EXISTS {_ident(old['tgname'])} ON {tbl}")
+    if not await conn.fetchval("SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass AND tgname = $2", tbl, name):
+        args = ", ".join("'" + a.replace("'", "''") + "'" for a in (field, *depends))
+        await conn.execute(f"CREATE TRIGGER {_ident(name)} BEFORE UPDATE ON {tbl} "
+                           f"FOR EACH ROW EXECUTE FUNCTION {_GUARD_FN}({args})")
+
+
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
 NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
 PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
@@ -587,6 +645,7 @@ class Collection:
         self._tbl = f"{_ident(database._schema)}.{_ident(_table_name(name))}"
         self._ready = False
         self._has_raw_only = False  # until first use finds raw_only's column and trigger (#594)
+        self._guarded = False  # until first use finds the trigger that guards its derived field (#556)
         self._ttl: list[tuple[str, int]] = database._ttl.setdefault(name, [])
         self._last_purge = float("-inf")  # monotonic() counts from boot: 0 would skip purges on a fresh machine
 
@@ -622,6 +681,8 @@ class Collection:
                         "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
                     )
                     self._has_raw_only = await self._add_raw_only_bounded(conn)
+                    if self.name in DERIVED:
+                        self._guarded = await self._add_derived_guard_bounded(conn)
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
@@ -785,6 +846,25 @@ class Collection:
             "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
             "AND NOT attisdropped) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
             "AND tgname = 'docstore_raw_only' AND tgenabled IN ('O', 'A'))", self._tbl))
+
+    async def _add_derived_guard_bounded(self, conn) -> bool:
+        """The trigger guarding this collection's derived field (DERIVED, #556), added at first use as raw_only's
+        column is (#595): in a savepoint, under COMMIT_ORDER_LOCK_TIMEOUT_MS, so a long transaction on the table never
+        holds first use up. If it can't, the failure is logged and this process stores the field as null (unknown, so
+        readers fall back to working it out); the next start tries again. Returns whether the trigger is in place."""
+        field, depends, _ = DERIVED[self.name]
+        name = _guard_name(field, depends)
+        try:
+            async with conn.transaction():  # a savepoint
+                await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
+                await _add_derived_guard(conn, self._tbl, field, depends)
+            await conn.execute(UNBOUNDED)  # the rest of first use as before
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "docstore: could not add the trigger guarding %s.%s (it needs a moment with no long transaction on the "
+                "table). This process stores it as unknown until the next start.", self.name, field)
+        return bool(await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+                                        "AND tgname = $2 AND tgenabled IN ('O', 'A'))", self._tbl, name))
 
     async def _add_commit_order(self, conn, base: str) -> None:
         """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
@@ -966,8 +1046,8 @@ class Collection:
     async def insert_one(self, document, **_ignored):
         if "_id" not in document:
             document["_id"] = ObjectId()
-        stored = _derived(self.name, document)
-        pool = await self._conn_pool()
+        pool = await self._conn_pool()  # first: it settles whether the derived field is guarded here
+        stored = _derived(self, document)
         async with _acquire(pool) as conn:
             async with conn.transaction():
                 await self._insert(conn, stored)
@@ -979,8 +1059,8 @@ class Collection:
         for d in given:
             if "_id" not in d:
                 d["_id"] = ObjectId()
-        documents = [_derived(self.name, d) for d in given]  # as stored
         pool = await self._conn_pool()
+        documents = [_derived(self, d) for d in given]  # as stored
         first_err = None
         async with _acquire(pool) as conn:
             rows = []
@@ -1055,7 +1135,7 @@ class Collection:
                 if not rows:
                     if not upsert:
                         return UpdateResult({"n": 0, "nModified": 0}, True), None, None
-                    new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
+                    new = _derived(self, _apply_update(_upsert_seed(filter), update, is_insert=True))
                     if "_id" not in new:
                         new = {"_id": ObjectId(), **new}
                     await self._insert(conn, new)
@@ -1065,7 +1145,7 @@ class Collection:
                 before = after = None
                 changed = []
                 for key, doc in (rows if many else rows[:1]):
-                    new = _derived(self.name, _apply_update(doc, update, is_insert=False))
+                    new = _derived(self, _apply_update(doc, update, is_insert=False))
                     if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
                         raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
                     if _dump(new) != _dump(doc):

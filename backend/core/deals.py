@@ -110,12 +110,23 @@ def archives_at(sub: dict) -> Optional[datetime]:
         return None
 
 
-# #556: when a car leaves its dealership's live lists (My submissions), stored on the car by every write
-# (docstore.DERIVED, registered below), so the list filters in Postgres and archived cars aren't read at all. A time,
-# not a yes/no, so it never goes stale as days pass: a car is listed while `list_until` >= now. Worked out from the car
-# alone by the same rule as compute_bucket; a car without one (written before #556, or not through the app) is
-# judged by its dates instead. UTC with microseconds, so the stored text compares in time order.
+
+# #556: when a car leaves its dealership's live lists (My submissions), stored on the car, so the list filters in
+# Postgres and archived cars aren't read at all. A time, not a yes/no, so it never goes stale as days pass: a car is
+# listed while its time is from now on. Worked out from the car alone by the same rule as compute_bucket, and kept
+# right whoever writes:
+# - every write through docstore works it out (docstore.derive, below);
+# - a writer that doesn't (an older release during a deploy or after a rollback, plain SQL) and changes a field it
+#   depends on is caught by the database: its trigger clears the value (null), because it was left exactly as it was.
+#   So the value carries a digest of those fields: the app's own value changes whenever they do;
+# - it is stamped with the rule (LIST_RULE, with ARCHIVE_AFTER_DAYS): a value from another rule or setting counts as
+#   unknown and the backfill works it out again.
+# An unknown value (none, null, another rule) means the car is judged by its dates, exactly as before #556.
+# Format: "<rule>|<UTC time with microseconds>#<digest>", so stored values of one rule compare in time order.
 LIST_UNTIL = "list_until"
+LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at")
+LIST_RULE = f"r1.{ARCHIVE_AFTER_DAYS}|"  # r1: archives_at as it is now; a change to the rule bumps it
+_RULE_END = LIST_RULE[:-1] + "}"  # the first text after every value of this rule ("}" follows "|")
 LIST_NEVER = "9999-12-31T23:59:59.999999+00:00"   # doesn't archive (incoming, or no readable date)
 LIST_GONE = "0000-01-01T00:00:00.000000+00:00"    # retracted (Edit & Re-submit): never listed
 
@@ -124,45 +135,60 @@ def iso_us(at: datetime) -> str:
     return at.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
+def _basis(sub: dict) -> str:
+    """A digest of the fields list_until depends on, as stored."""
+    import hashlib
+    import json
+    return hashlib.sha1(json.dumps([sub.get(k) for k in LIST_DEPENDS], default=str).encode()).hexdigest()[:12]
+
+
 def list_until(sub: dict) -> str:
     if sub.get("retracted") is True:
-        return LIST_GONE
-    until = archives_at(sub)
-    if until is None:
-        return LIST_NEVER
-    try:
-        return iso_us(until)
-    except OverflowError:
-        return LIST_NEVER
+        at = LIST_GONE
+    else:
+        until = archives_at(sub)
+        try:
+            at = LIST_NEVER if until is None else iso_us(until)
+        except OverflowError:
+            at = LIST_NEVER
+    return f"{LIST_RULE}{at}#{_basis(sub)}"
+
+
+def _unknown() -> list:
+    """The clauses for a value that isn't this rule's: none, null, or from another rule or setting."""
+    return [{LIST_UNTIL: {"$not": {"$type": "string"}}}, {LIST_UNTIL: {"$lt": LIST_RULE}},
+            {LIST_UNTIL: {"$gte": _RULE_END}}]
 
 
 def listed_now() -> dict:
-    """The filter for cars that may be listed now: list_until from now on, or none stored yet (judged by dates)."""
-    return {"$or": [{LIST_UNTIL: {"$gte": iso_us(datetime.now(timezone.utc))}},
-                    {LIST_UNTIL: {"$not": {"$type": "string"}}}]}
-
-
-def _derive_list_until(doc: dict) -> dict:
-    return {LIST_UNTIL: list_until(doc)}
+    """The filter for cars that may be listed now: this rule's value from now on, or an unknown one (judged by
+    dates). Every clause narrows in SQL."""
+    return {"$or": [{LIST_UNTIL: {"$gte": LIST_RULE + iso_us(datetime.now(timezone.utc)), "$lt": _RULE_END}},
+                    *_unknown()]}
 
 
 async def backfill_list_until(batch: int = 200) -> int:
-    """Give the cars written before #556 their list_until, `batch` at a time (each write works it out: docstore.DERIVED),
-    so no statement or lock runs long. Safe to re-run and to stop at any point: only cars without one are touched, and
-    until a car has one My submissions judges it by its dates. Returns the cars set."""
+    """Work out list_until for the cars whose value is unknown (written before #556, cleared by the database's guard,
+    or from another rule or setting), `batch` at a time, each through docstore's locked update (which works it out from
+    the car as it is then), so no statement or lock runs long. Safe to re-run, to stop at any point and to run beside
+    writes and other instances: until a car's value is known, My submissions judges it by its dates. Nothing is done
+    where the database's guard isn't in place (the value would be stored as unknown). Returns the cars set."""
     import docstore
-    if docstore.DERIVED.get("submissions") is not _derive_list_until:
+    if docstore.DERIVED.get("submissions", (None, None, None))[2] is not list_until:
         raise RuntimeError("list_until isn't worked out on writes here: nothing backfilled")
+    if not await docstore.guarded(db.submissions):
+        return 0
+    unknown = {"$or": _unknown()}
     done, seen = 0, set()
     while True:
-        rows = await db.submissions.find({LIST_UNTIL: {"$not": {"$type": "string"}}}, {"_id": 1}).limit(batch).to_list(batch)
+        rows = await db.submissions.find(unknown, {"_id": 1}).limit(batch).to_list(batch)
         fresh = [r["_id"] for r in rows if str(r["_id"]) not in seen]
         if not fresh:  # none left, or only cars that couldn't be set (never loops)
             return done
         for key in fresh:
             seen.add(str(key))
-            res = await db.submissions.update_one({"_id": key, LIST_UNTIL: {"$not": {"$type": "string"}}},
-                                                  {"$set": {LIST_UNTIL: None}})  # the write sets the real value
+            res = await db.submissions.update_one({"_id": key, **unknown},
+                                                  {"$set": {LIST_UNTIL: None}})  # the write works the value out
             done += res.modified_count
 
 
@@ -391,5 +417,5 @@ def _compute_deal_profit(deal: dict) -> dict:
     }
 
 
-# Every write of a car works out its list_until (#556), whoever writes through docstore.
-docstore.DERIVED["submissions"] = _derive_list_until
+# Every write of a car through docstore works out its list_until; the database guards it (#556).
+docstore.derive("submissions", LIST_UNTIL, LIST_DEPENDS, list_until)

@@ -93,6 +93,7 @@ def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch, flagge
 
     async def scenario(api, tokens, db):
         if not flagged:  # written before #556: no list_until
+            spec = docstore.DERIVED["submissions"]
             monkeypatch.delitem(docstore.DERIVED, "submissions")
         car = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
         rows = [
@@ -125,7 +126,8 @@ def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch, flagge
         await db.submissions.insert_many([{**car, "id": name, **extra} for name, extra in rows])
         stored = {s["id"]: s.get("list_until") for s in await db.submissions.find(
             {"dealership_id": "DA"}, {"_id": 0, "id": 1, "list_until": 1}).to_list(None)}
-        monkeypatch.setitem(docstore.DERIVED, "submissions", deals._derive_list_until)
+        if not flagged:
+            monkeypatch.setitem(docstore.DERIVED, "submissions", spec)
         got = (await api.get("/api/submissions/my", headers=auth(tokens["a"]))).json()["submissions"]
         return {s["id"] for s in got}, stored
 
@@ -138,11 +140,29 @@ def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch, flagge
     scope, ids = full[0]["$and"]  # the full read keeps the scope, and asks only for the cars shown
     assert len(full) == 1 and "$or" in scope and set(ids["id"]["$in"]) == shown  # archived, retracted: never in full
     if flagged:
-        assert all(isinstance(v, str) for v in stored.values()) and stored["retracted"] == deals.LIST_GONE
-        assert stored["old pending"] == stored["words"] == deals.LIST_NEVER
+        assert all(isinstance(v, str) for v in stored.values()) and _at(stored["retracted"]) == deals.LIST_GONE
+        assert _at(stored["old pending"]) == _at(stored["words"]) == deals.LIST_NEVER
         assert set(dated) == shown  # archived and retracted: not even their dates are read
     else:
         assert set(stored.values()) == {None} and set(dated) == shown | ARCHIVED | {"retracted"}  # judged by dates
+
+
+
+
+def _at(value: str) -> str:
+    """The time in a stored list_until ("<rule>|<time>#<digest>")."""
+    from core import deals
+    assert value.startswith(deals.LIST_RULE), value
+    return value[len(deals.LIST_RULE):].split("#")[0]
+
+
+def _old_writer(monkeypatch):
+    """Writes as a release from before #556 does (or a rollback): through docstore without working list_until out, so a
+    car's stored value is carried over as it was. Returns the call that puts the app back."""
+    import docstore
+    spec = docstore.DERIVED["submissions"]
+    monkeypatch.delitem(docstore.DERIVED, "submissions")
+    return lambda: monkeypatch.setitem(docstore.DERIVED, "submissions", spec)
 
 
 def test_list_until_follows_every_write_and_the_clock(monkeypatch):
@@ -151,7 +171,6 @@ def test_list_until_follows_every_write_and_the_clock(monkeypatch):
     import asyncio
 
     async def scenario(api, tokens, db):
-        from core import deals
         a = auth(tokens["a"])
         ids = lambda: api.get("/api/submissions/my", headers=a)  # noqa: E731
         base = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
@@ -171,23 +190,119 @@ def test_list_until_follows_every_write_and_the_clock(monkeypatch):
         r["w retracted"] = ((await until("w"))["list_until"], {s["id"] for s in (await ids()).json()["submissions"]})
         await db.submissions.update_one({"id": "w"}, {"$set": {"retracted": False}})  # a re-submit rolled back
         r["w back"] = {s["id"] for s in (await ids()).json()["submissions"]}
-        return r, deals
+        return r
 
-    r, deals = run(monkeypatch, scenario)
-    assert r["before"] == {"edge", "w"} and r["w pending"] == deals.LIST_NEVER and r["edge until"] > _ago(0.01)
+    from core import deals
+    r = run(monkeypatch, scenario)
+    assert r["before"] == {"edge", "w"} and _at(r["w pending"]) == deals.LIST_NEVER and _at(r["edge until"]) > _ago(0.01)
     assert r["after"] == {"w"}
-    assert r["w priced"] < _ago(59)  # 30 days after loading: long past
+    assert _at(r["w priced"]) < _ago(59)  # 30 days after loading: long past
     assert r["w recent"] == {"w"}
-    assert r["w retracted"] == (deals.LIST_GONE, set())
+    assert _at(r["w retracted"][0]) == deals.LIST_GONE and r["w retracted"][1] == set()
     assert r["w back"] == {"w"}
 
 
-def test_backfill_sets_list_until_in_batches_and_is_safe_to_rerun(monkeypatch):
-    import docstore
+def test_an_old_writer_reopening_a_car_never_hides_it(monkeypatch):
+    """Review of #574 (P1): a writer that doesn't work list_until out (an older release during a deploy or after a
+    rollback, plain SQL) re-opens a retracted car and an archived one, leaving their stored values as they were. The
+    database's trigger clears those values (in `doc` and `raw`), so both cars are judged by their dates and show. A
+    write by such a writer that changes nothing list_until depends on leaves it alone."""
+    async def scenario(api, tokens, db):
+        import docstore
+        a = auth(tokens["a"])
+        ids = lambda: api.get("/api/submissions/my", headers=a)  # noqa: E731
+        base = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
+        await db.submissions.insert_many([
+            {**base, "id": "gone", "status": "priced", "created_at": _ago(2), "retracted": True},
+            {**base, "id": "old", "status": "priced", "created_at": _ago(90)},
+            {**base, "id": "kept", "status": "priced", "created_at": _ago(90)}])
+        r = {"guarded": await docstore.guarded(db.submissions), "before": {s["id"] for s in (await ids()).json()["submissions"]}}
+        restore = _old_writer(monkeypatch)
+        await db.submissions.update_one({"id": "gone"}, {"$set": {"retracted": False}})     # a rolled-back re-submit
+        await db.submissions.update_one({"id": "old"}, {"$set": {"status": "pending"}})      # re-opened for valuation
+        await db.submissions.update_one({"id": "kept"}, {"$set": {"colour": "Red"}})          # nothing it depends on
+        restore()
+        whole = {s["id"]: s.get("list_until") for s in await db.submissions.find(  # read from `raw`
+            {"id": {"$in": ["gone", "old", "kept"]}}, {"_id": 0}).to_list(None)}
+        trimmed = {s["id"]: s.get("list_until") for s in await db.submissions.find(  # read from `doc`
+            {"id": {"$in": ["gone", "old", "kept"]}}, {"_id": 0, "id": 1, "list_until": 1}).to_list(None)}
+        r.update(whole=whole, trimmed=trimmed, after={s["id"] for s in (await ids()).json()["submissions"]})
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["guarded"] and r["before"] == set()  # retracted, and archived: neither listed
+    assert r["whole"]["gone"] is None and r["whole"]["old"] is None  # cleared in the stored text
+    assert r["trimmed"]["gone"] is None and r["trimmed"]["old"] is None  # and in the jsonb the SQL reads
+    assert isinstance(r["whole"]["kept"], str) and r["trimmed"]["kept"] == r["whole"]["kept"]
+    assert r["after"] == {"gone", "old"}
+
+
+def test_a_rule_or_setting_change_makes_stored_values_unknown(monkeypatch):
+    """Values are stamped with the rule and ARCHIVE_AFTER_DAYS. After a change (30 to 45 days here), a car loaded 40
+    days ago, stored as archived under 30 days, is judged by its dates and shows; the backfill works every value out
+    again under the new setting."""
+    async def scenario(api, tokens, db):
+        from core import deals
+        a = auth(tokens["a"])
+        ids = lambda: api.get("/api/submissions/my", headers=a)  # noqa: E731
+        await db.submissions.insert_one({"id": "c40", "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
+                                         "created_at": _ago(40)})
+        before = {s["id"] for s in (await ids()).json()["submissions"]}
+        old = (await db.submissions.find_one({"id": "c40"}, {"_id": 0, "list_until": 1}))["list_until"]
+        monkeypatch.setattr(deals, "ARCHIVE_AFTER_DAYS", 45)
+        monkeypatch.setattr(deals, "LIST_RULE", "r1.45|")
+        monkeypatch.setattr(deals, "_RULE_END", "r1.45}")
+        shown = {s["id"] for s in (await ids()).json()["submissions"]}
+        done = await deals.backfill_list_until()
+        new = (await db.submissions.find_one({"id": "c40"}, {"_id": 0, "list_until": 1}))["list_until"]
+        return before, old, shown, done, new, {s["id"] for s in (await ids()).json()["submissions"]}
+
+    before, old, shown, done, new, after = run(monkeypatch, scenario)
+    assert before == set() and old.startswith("r1.30|")
+    assert shown == {"c40"}  # another setting's value: unknown, judged by its dates under 45 days
+    assert done >= 2 and new.startswith("r1.45|") and new[6:] > _ago(0)  # every car, the fixture's too
+    assert after == {"c40"}
+
+
+def test_backfill_beside_writes_leaves_no_stale_value(monkeypatch):
+    """The backfill runs beside the app's own writes and an old writer's: every car ends with either an unknown value
+    or exactly the value its stored fields give, and the list shows exactly the cars compute_bucket shows."""
+    import asyncio
 
     async def scenario(api, tokens, db):
         from core import deals
-        monkeypatch.delitem(docstore.DERIVED, "submissions")
+        restore = _old_writer(monkeypatch)
+        cars = [{"id": f"c{i}", "dealership_id": "DA", "dealer_id": "ua", "status": "priced" if i % 3 else "pending",
+                 "created_at": _ago(90 if i % 2 else 2)} for i in range(24)]
+        await db.submissions.insert_many(cars)  # written before #556: no list_until
+        restore()
+
+        async def app_writes():
+            for i in range(0, 24, 2):
+                await db.submissions.update_one({"id": f"c{i}"}, {"$set": {"status": "declined", "created_at": _ago(1)}})
+                await asyncio.sleep(0)
+
+        async def retract():
+            for i in range(1, 24, 4):
+                await db.submissions.update_one({"id": f"c{i}"}, {"$set": {"retracted": True}})
+                await asyncio.sleep(0)
+
+        await asyncio.gather(deals.backfill_list_until(batch=3), app_writes(), retract(), deals.backfill_list_until(batch=5))
+        docs = await db.submissions.find({"dealership_id": "DA"}, {"_id": 0}).to_list(None)
+        listed = {s["id"] for s in (await api.get("/api/submissions/my", headers=auth(tokens["a"]))).json()["submissions"]}
+        return docs, listed
+
+    from core.deals import compute_bucket, list_until
+    docs, listed = run(monkeypatch, scenario)
+    for d in docs:
+        assert d.get("list_until") in (None, list_until(d)), d
+    assert listed == {d["id"] for d in docs if compute_bucket(d) not in ("archived", "retracted")}
+
+
+def test_backfill_sets_list_until_in_batches_and_is_safe_to_rerun(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import deals
+        restore = _old_writer(monkeypatch)
         await db.submissions.insert_many([{"id": f"b{i}", "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
                                            "created_at": _ago(90 if i % 2 else 2)} for i in range(5)])
         refused = None
@@ -195,18 +310,17 @@ def test_backfill_sets_list_until_in_batches_and_is_safe_to_rerun(monkeypatch):
             await deals.backfill_list_until()
         except RuntimeError:
             refused = True  # never runs where writes don't work it out
-        monkeypatch.setitem(docstore.DERIVED, "submissions", deals._derive_list_until)
+        restore()
         first = await deals.backfill_list_until(batch=2)
         again = await deals.backfill_list_until(batch=2)
         stored = {s["id"]: s.get("list_until") for s in await db.submissions.find(
-            {}, {"_id": 0, "id": 1, "list_until": 1, "status": 1, "created_at": 1}).to_list(None)}
+            {}, {"_id": 0, "id": 1, "list_until": 1}).to_list(None)}
         expected = {s["id"]: deals.list_until(s) for s in await db.submissions.find({}, {"_id": 0}).to_list(None)}
         return refused, first, again, stored, expected
 
     refused, first, again, stored, expected = run(monkeypatch, scenario)
     assert refused and first == 5 and again == 0  # the five cars (the fixture's own car has one); none left the second time
     assert stored == expected
-
 
 def test_history_since_reads_from_then_on_keeps_unreadable_dates_and_says_when_the_first_car_was(monkeypatch):
     """A car is read in full when its date is from `since` (a day early) on, or when its date is missing or can't be
