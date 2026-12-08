@@ -3,7 +3,7 @@
  * behaviour, so each change is exercised here. Report purchase and confirmation, licence-disc scan attachment, the
  * CarTrust PDF, the home hero video and the cover tabs at phone width.
  */
-import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
 import { useState } from "react";
 import { Alert } from "react-native";
@@ -32,10 +32,11 @@ const refocus = async () => {
   });
 };
 const mockUser = { id: "adm" };
+const mockActing = { id: null as string | null }; // the acting dealership (api.ts getActingDealership)
 
 jest.mock("@/src/api", () => ({
   TOKEN_KEY: "app.auth.token",
-  getActingDealership: () => null,
+  getActingDealership: () => mockActing.id,
   subscribeActingDealership: () => () => {},
   withSession: async (init: object = {}) => init,
   setUnauthorizedHandler: jest.fn(),
@@ -92,6 +93,7 @@ const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 const { toast } = require("@/src/components/feedback/toast");
 const toastSuccess = jest.spyOn(toast, "success");
 const toastWarning = jest.spyOn(toast, "warning");
+const toastError = jest.spyOn(toast, "error");
 const calls = (method: string) => mockApiFetch.mock.calls.filter(([, init]) => (init?.method || "GET") === method);
 
 beforeEach(async () => {
@@ -235,10 +237,10 @@ describe("the focus refresh and the licence-disc attach on the screen (#540 revi
     useVehicleActions({ ...s, ...useVehicleData(s as never) } as never);
     return sub;
   }
-  type Held = { path: string; method: string; signal?: AbortSignal; resolve: (v: unknown) => void };
+  type Held = { path: string; method: string; signal?: AbortSignal; resolve: (v: unknown) => void; reject: (e: unknown) => void };
   let held: Held[] = [];
   const hold: Route = (path, init) =>
-    new Promise((resolve) => { held.push({ path, method: init?.method || "GET", signal: init?.signal, resolve }); });
+    new Promise((resolve, reject) => { held.push({ path, method: init?.method || "GET", signal: init?.signal, resolve, reject }); });
   const take = async (match: (h: Held) => boolean) => {
     await waitFor(() => expect(held.some(match)).toBe(true));
     const h = held.find(match)!;
@@ -253,10 +255,89 @@ describe("the focus refresh and the licence-disc attach on the screen (#540 revi
   const after = { submission: { id: "sub-1", vin: "AHTBB3HE300012345", license_disk_photo: "disc-new" }, vin: "AHTBB3HE300012345" };
   const stash = () => stashScan({ raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: "data:image/jpeg;base64,AAAA" }, { owner: "adm", target: "attach:sub-1" });
 
+  // The stashed scan, read only when the test answers (its storage read is otherwise too quick to come between).
+  const discScan = require("@/src/features/scan/discScan");
+  let scans: ((v: unknown) => void)[] = [];
+  let scanSpy: { mockRestore: () => void } | null = null;
+  const holdScans = () => (scanSpy =
+    jest.spyOn(discScan, "takeScan").mockImplementation(() => new Promise((resolve) => { scans.push(resolve); })));
+  const scanned = { raw: "%MVL1CC%0154%4025T0AB%1%", parsed: null, photo: "data:image/jpeg;base64,AAAA" };
+  const giveScan = async (i: number) => { await act(async () => { scans[i](scanned); }); };
+  /** Nothing the cancelled run could do: no record, toast, refresh or param change. */
+  const quiet = (screenHook: { result: { current: unknown } }, shown: unknown) => {
+    expect(screenHook.result.current).toEqual(shown);
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(toastWarning).not.toHaveBeenCalled();
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
+  };
+
   beforeEach(() => {
     held = [];
+    scans = [];
     mockUser.id = "adm";
+    mockActing.id = "DA";
     mockRoute = hold;
+    toastSuccess.mockClear();
+    toastError.mockClear();
+    toastWarning.mockClear();
+  });
+  afterEach(() => {
+    scanSpy?.mockRestore();
+    scanSpy = null;
+    mockActing.id = null;
+  });
+
+  test("a switch of acting dealership while the scan is read: nothing is sent or shown for the old one", async () => {
+    holdScans();
+    const screenHook = await renderHook(useScreen, { initialProps: { id: "sub-1", attach: "1" } as { id: string; attach?: string } });
+    await waitFor(() => expect(scans).toHaveLength(1));
+    const opened = await take(light("sub-1"));
+    mockActing.id = "DB";
+    await screenHook.rerender({ id: "sub-1", attach: "1" });
+    expect(opened.signal?.aborted).toBe(true);                     // the switch reads the car again (useVehicleData)
+    await waitFor(() => expect(scans).toHaveLength(2));          // the new scope's own run
+    const fresh = { submission: { id: "sub-1", vin: "TBC" } };
+    await reply(await take(light("sub-1")), fresh);
+    await giveScan(0);                                           // the old run's scan answers late
+    expect(calls("PATCH")).toHaveLength(0);
+    quiet(screenHook, fresh.submission);
+  });
+
+  test.each([
+    ["succeeds", (h: Held) => h.resolve(after)],
+    ["fails", (h: Held) => h.reject(Object.assign(new Error("HTTP 500"), { status: 500 }))],
+  ])("a switch of acting dealership while the PATCH is out, and it %s: the old run does nothing", async (_how, answer) => {
+    holdScans();
+    const screenHook = await renderHook(useScreen, { initialProps: { id: "sub-1", attach: "1" } as { id: string; attach?: string } });
+    await waitFor(() => expect(scans).toHaveLength(1));
+    await take(light("sub-1"));                                    // the open's read, left unanswered
+    await giveScan(0);
+    const patch = await take((h) => h.method === "PATCH");
+    mockApiFetch.mockClear();
+    mockActing.id = "DB";
+    await screenHook.rerender({ id: "sub-1", attach: "1" });
+    const fresh = { submission: { id: "sub-1", vin: "TBC" } };
+    await reply(await take(light("sub-1")), fresh);
+    await act(async () => { answer(patch); });
+    quiet(screenHook, fresh.submission);
+    expect(lightReads("sub-1")).toHaveLength(1);                  // the new scope's read only: no refresh from the old run
+  });
+
+  test("another car opened while the PATCH is out: the old car's answer is never shown there", async () => {
+    holdScans();
+    const screenHook = await renderHook(useScreen, { initialProps: { id: "sub-1", attach: "1" } as { id: string; attach?: string } });
+    await waitFor(() => expect(scans).toHaveLength(1));
+    await giveScan(0);
+    const patch = await take((h) => h.method === "PATCH");
+    mockApiFetch.mockClear();
+    await screenHook.rerender({ id: "sub-2" });
+    const other = { submission: { id: "sub-2", vin: "TBC" } };
+    await reply(await take(light("sub-2")), other);
+    await reply(patch, after);
+    quiet(screenHook, other.submission);
+    expect(lightReads("sub-1")).toHaveLength(0);
+    expect(lightReads("sub-2")).toHaveLength(1);
   });
 
   test("back from the scanner (attach=1): an older read answering after the PATCH can't put the old car back", async () => {
