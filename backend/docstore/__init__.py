@@ -299,6 +299,56 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 # so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
 # another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
 _RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
+# The same check in Python, worked out once per write and stored in the row's `raw_only` column (#549), so a read no
+# longer scans every row's whole text. A row written before the column existed has NULL there and reads fall back to
+# _RAW_ONLY until backfill_raw_only() fills it. `\s` matches at least what [[:space:]] does: never a missed row.
+_EXPONENT = re.compile(r"[,:\[]\s*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]")
+
+
+def _raw_only(raw: str) -> bool:
+    return "\\u0000" in raw or _EXPONENT.search(raw) is not None
+
+
+async def _add_raw_only(conn, tbl: str) -> None:
+    """Give a table created before #549 its `raw_only` column: nullable, no default, so Postgres only changes the
+    catalogue (no table rewrite). Looked up first, because ALTER TABLE takes an exclusive lock even when it does
+    nothing."""
+    if not await conn.fetchval("SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
+                               "AND NOT attisdropped", tbl):
+        await conn.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS raw_only boolean")
+
+
+async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
+    """Set `raw_only` on the rows written before the column existed (#549), `batch` rows per statement so no lock or
+    statement runs long; returns the rows set. Each table is marked done (a comment on the column) so later start-ups
+    skip it. Speed only: until a row is set, reads work it out from `raw` as before."""
+    pool = await db.client._pool.get()
+    await db._ensure_schema(pool)
+    done = 0
+    async with _pooled(pool) as conn:
+        tables = [r["relname"] for r in await conn.fetch(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'raw' AND NOT a.attisdropped "
+            "LEFT JOIN pg_attribute f ON f.attrelid = c.oid AND f.attname = 'raw_only' AND NOT f.attisdropped "
+            "WHERE n.nspname = $1 AND c.relkind = 'r' "
+            "AND (f.attnum IS NULL OR col_description(c.oid, f.attnum) IS DISTINCT FROM 'backfilled') ORDER BY 1",
+            db._schema)]
+        for name in tables:
+            tbl = f"{_ident(db._schema)}.{_ident(name)}"
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", tbl)  # as _conn_pool
+                await _add_raw_only(conn, tbl)
+            last = 0
+            while True:
+                seqs = [r["seq"] for r in await conn.fetch(
+                    f"UPDATE {tbl} SET raw_only = ({_RAW_ONLY}) WHERE seq IN (SELECT seq FROM {tbl} "
+                    f"WHERE seq > $1 AND raw_only IS NULL ORDER BY seq LIMIT $2) RETURNING seq", last, batch)]
+                done += len(seqs)
+                if len(seqs) < batch:
+                    break
+                last = max(seqs)
+            await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS 'backfilled'")
+    return done
 
 
 def _filter_roots(flt) -> set:
@@ -316,8 +366,9 @@ def _filter_roots(flt) -> set:
 
 def _read_col(proj, flt, sort, args: list) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
-    so excluded top-level fields (photos, stored PDFs) never leave the database. Fields the filter or sort read are
-    always kept, and _project still runs on the result, so callers get the same values (key order follows jsonb)."""
+    so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
+    the database. Fields the filter or sort read are always kept, and _project still runs on the result, so callers
+    get the same values (key order follows jsonb)."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
@@ -328,12 +379,24 @@ def _read_col(proj, flt, sort, args: list) -> str:
         trimmed = (f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
                    f"WHERE e.key = ANY(${len(args)}::text[]))")
     else:
-        drop = sorted(k for k in fields if "." not in k and k not in keep)  # dotted exclusions stay with _project
-        if not drop:
+        drop = sorted(k for k in fields if k.split(".")[0] not in keep)
+        # A nested path is deleted with #- only when every part is a plain name (#- reads a number as an array index,
+        # Mongo a field name) and, row by row, only where every step above it is an object: through an array #-
+        # fails, so that row keeps the field and _project removes it in Python.
+        paths = [k.split(".") for k in drop if "." in k and all(plain_field(p) for p in k.split("."))]
+        drop = [k for k in drop if "." not in k]
+        if not drop and not paths:
             return "raw"
-        args.append(drop)
-        trimmed = f"(doc - ${len(args)}::text[])"
-    return f"CASE WHEN {_RAW_ONLY} THEN raw ELSE {trimmed}::text END AS raw"
+        trimmed = "doc"
+        if drop:
+            args.append(drop)
+            trimmed = f"({trimmed} - ${len(args)}::text[])"
+        for p in paths:
+            args.append(p)
+            n = f"${len(args)}::text[]"
+            objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
+            trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
+    return f"CASE WHEN coalesce(raw_only, {_RAW_ONLY}) THEN raw ELSE {trimmed}::text END AS raw"
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -456,8 +519,9 @@ class Collection:
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", self._tbl)
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
-                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL)"
+                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
                     )
+                    await _add_raw_only(conn, self._tbl)
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
@@ -636,8 +700,8 @@ class Collection:
         raw = _dump(doc)
         try:
             await conn.execute(
-                f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
-                _key(doc["_id"]), raw, _jsonb_text(raw),
+                f"INSERT INTO {self._tbl} (_id, raw, doc, raw_only) VALUES ($1, $2, $3::jsonb, $4)",
+                _key(doc["_id"]), raw, _jsonb_text(raw), _raw_only(raw),
             )
         except asyncpg.exceptions.UniqueViolationError as e:
             raise _to_raise(e) from None
@@ -672,11 +736,11 @@ class Collection:
             rows = []
             for d in documents:
                 raw = _dump(d)
-                rows.append((_key(d["_id"]), raw, _jsonb_text(raw)))
+                rows.append((_key(d["_id"]), raw, _jsonb_text(raw), _raw_only(raw)))
             async with conn.transaction():
                 try:
                     async with conn.transaction():  # savepoint: a duplicate falls back to one-by-one
-                        await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)", rows)
+                        await conn.executemany(f"INSERT INTO {self._tbl} (_id, raw, doc, raw_only) VALUES ($1, $2, $3::jsonb, $4)", rows)
                     inserted = documents
                 except asyncpg.exceptions.UniqueViolationError:
                     # Mongo semantics: ordered keeps the docs before the first duplicate and stops;
@@ -699,7 +763,8 @@ class Collection:
     async def _write(self, conn, key: str, doc: dict):
         raw = _dump(doc)
         try:
-            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb WHERE _id = $1", key, raw, _jsonb_text(raw))
+            await conn.execute(f"UPDATE {self._tbl} SET raw = $2, doc = $3::jsonb, raw_only = $4 WHERE _id = $1",
+                               key, raw, _jsonb_text(raw), _raw_only(raw))
         except asyncpg.exceptions.UniqueViolationError as e:
             raise _to_raise(e) from None
 
