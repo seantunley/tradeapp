@@ -7,6 +7,8 @@ import { formatIsoMonthYear } from "@/src/components/MonthYearPicker";
 import { formatMoneyInput } from "@/src/utils/format";
 import { PHOTO_ORDER, PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, ratingLabelFor } from "@/src/features/submit/options";
 import { webDesktopStyles } from "@/src/features/submit/webDesktopStyles";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
+import { galleryCorner } from "@/src/features/submit/sections/SubmitCondition";
 
 // ─────────────────────────────────────────────────────────────────────
 // Rev C (Feb 2026) — Web desktop Submit screen
@@ -96,6 +98,7 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
   const s = state;
   const sx = setters;
   const ax = actions;
+  const touch = isTouchScreen();
   const [activeAnchor, setActiveAnchor] = useState<string>("sec-01");
   // Section offsets, measured on layout and read only in scroll handlers: a ref, not render state.
   const sectionYsRef = useRef<Record<string, number>>({});
@@ -492,13 +495,22 @@ export function WebDesktopSubmit({ state, setters, actions }: WebDesktopProps) {
               {PHOTO_ORDER.map((p) => {
                 const uri = s.photos[p.key] || "";
                 return (
-                  <TouchableOpacity key={p.key} testID={`web-submit-photo-${p.key}`} onPress={() => ax.pickPhoto(p.key)} activeOpacity={0.9} style={webDesktopStyles.photoTile}>
-                    {uri ? <Image source={{ uri }} style={webDesktopStyles.photoImg} /> : <View style={webDesktopStyles.photoEmpty}><Ionicons name="camera-outline" size={28} color="#B5B5B5" /></View>}
-                    <View style={webDesktopStyles.photoLabelBar}>
-                      <Text style={webDesktopStyles.photoLabel}>{p.label}</Text>
-                      {uri ? <TouchableOpacity testID={`web-submit-photo-${p.key}-remove`} onPress={(e: any) => { try { e.stopPropagation(); } catch (e) { console.warn("Ignored error:", e); } ax.removePhoto(p.key); }} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={14} color="#E5E5E5" /></TouchableOpacity> : null}
-                    </View>
-                  </TouchableOpacity>
+                  <View key={p.key} style={webDesktopStyles.photoCell}>
+                    <TouchableOpacity testID={`web-submit-photo-${p.key}`} onPress={() => ax.pickPhoto(p.key)} activeOpacity={0.9} style={webDesktopStyles.photoTile}>
+                      {uri ? <Image source={{ uri }} style={webDesktopStyles.photoImg} /> : <View style={webDesktopStyles.photoEmpty}><Ionicons name="camera-outline" size={28} color="#B5B5B5" /></View>}
+                      <View style={webDesktopStyles.photoLabelBar}>
+                        <Text style={webDesktopStyles.photoLabel}>{p.label}</Text>
+                        {uri ? <TouchableOpacity testID={`web-submit-photo-${p.key}-remove`} onPress={(e: any) => { try { e.stopPropagation(); } catch (e) { console.warn("Ignored error:", e); } ax.removePhoto(p.key); }} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={14} color="#E5E5E5" /></TouchableOpacity> : null}
+                      </View>
+                    </TouchableOpacity>
+                    {/* A wide tablet: the tap opens the camera, so the gallery sits in the corner (#619). */}
+                    {touch ? (
+                      <TouchableOpacity onPress={() => ax.pickPhoto(p.key, "gallery")} testID={`web-submit-photo-gallery-${p.key}`} hitSlop={8}
+                        accessibilityRole="button" accessibilityLabel={`Choose the ${p.label} photo from your gallery`} style={galleryCorner}>
+                        <Ionicons name="images-outline" size={14} color="#fff" />
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
                 );
               })}
             </View>
