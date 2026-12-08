@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { formatMoneyInput } from "@/src/utils/format";
 import { PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import { type WheelField } from "@/src/features/submit/fields";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 
 /** Reconditioning items with photos and costs (skipped for unseen vehicles). */
@@ -32,6 +33,7 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
     handleSubmit,
     colors,
   } = view;
+  const touch = isTouchScreen();
   return (
     <>
       {!unseen ? (
@@ -170,18 +172,27 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
                   </TouchableOpacity>
                 ))}
                 {(item.photos?.length ?? 0) < MAX_RECON_PHOTOS ? (
-                  <TouchableOpacity
-                    style={styles.reconPhotoAddBtn}
-                    onPress={() => addReconPhoto(i)}
-                    testID={`recon-photo-add-${i}`}
-                  >
-                    <Ionicons name="camera-outline" size={18} color={colors.text} />
-                    <Text style={styles.reconPhotoAddText}>
-                      {(item.photos?.length ?? 0) === 0
-                        ? "Add photo"
-                        : `${(item.photos?.length ?? 0)}/${MAX_RECON_PHOTOS}`}
-                    </Text>
-                  </TouchableOpacity>
+                  <>
+                    {/* The camera on a phone, the file picker on a computer; a phone also gets the gallery (#619). */}
+                    <TouchableOpacity
+                      style={styles.reconPhotoAddBtn}
+                      onPress={() => addReconPhoto(i)}
+                      testID={`recon-photo-add-${i}`}
+                    >
+                      <Ionicons name="camera-outline" size={18} color={colors.text} />
+                      <Text style={styles.reconPhotoAddText}>
+                        {(item.photos?.length ?? 0) === 0
+                          ? "Add photo"
+                          : `${(item.photos?.length ?? 0)}/${MAX_RECON_PHOTOS}`}
+                      </Text>
+                    </TouchableOpacity>
+                    {touch ? (
+                      <TouchableOpacity style={styles.reconPhotoAddBtn} onPress={() => addReconPhoto(i, "gallery")}
+                        testID={`recon-gallery-add-${i}`} accessibilityRole="button" accessibilityLabel="Choose a photo from your gallery">
+                        <Ionicons name="images-outline" size={18} color={colors.text} />
+                      </TouchableOpacity>
+                    ) : null}
+                  </>
                 ) : (
                   <Text style={styles.reconPhotoMaxText}>
                     Max {MAX_RECON_PHOTOS} photos

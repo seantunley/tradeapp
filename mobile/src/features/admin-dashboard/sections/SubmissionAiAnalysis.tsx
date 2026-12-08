@@ -16,6 +16,10 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
     handleTyreEstimate,
   } = screen;
   if (!selected) return null; // rendered only once a submission is selected
+  // Over 30 days old: still shown, with a note to refresh (owner, 8 Dec 2026; never re-run on its own). The server
+  // decides (routes/submission_ai.mark_aged, with `age_days`), so the cockpit, the car page and the PDF agree.
+  const aged = !!selected.market_analysis?.analysis && !!selected.market_analysis?.aged;
+  const ageDays = selected.market_analysis?.age_days;
   return (
     <>
       {/* Market analysis */}
@@ -41,6 +45,12 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                   </TouchableOpacity>
                 </View>
 
+                {aged ? (
+                  <Text style={styles.disclaimer} testID="admin-analysis-aged">
+                    {`Made ${ageDays ?? "over 30"} days ago. Over 30 days, the adverts and TransUnion values it rests on ` +
+                      "may have moved: click REFRESH for a current estimate (one paid AI call; it is never re-run on its own)."}
+                  </Text>
+                ) : null}
                 {selected.market_analysis?.analysis ? (
                   <>
                     {selected.market_analysis.analysis.estimated_market_range_zar ? (
@@ -61,7 +71,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                               ]}
                             >
                               R{" "}
-                              {selected.market_analysis!.analysis.estimated_market_range_zar![
+                              {selected.market_analysis!.analysis!.estimated_market_range_zar![
                                 k
                               ].toLocaleString()}
                             </Text>
@@ -113,8 +123,9 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                   </>
                 ) : (
                   <Text style={styles.analysisEmpty}>
-                    Click ANALYSE for a GPT-5.2 market overview comparing typical listings on
-                    autotrader.co.za and cars.co.za.
+                    {selected.market_analysis?.outdated
+                      ? "This estimate is out of date (made by an older method) and is no longer shown. Click REFRESH to get a current estimate."
+                      : "Click ANALYSE for a market estimate from the vehicle's details, TransUnion values and live adverts on AutoTrader and WeBuyCars."}
                   </Text>
                 )}
               </View>

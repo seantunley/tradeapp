@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { tuFigures } from "@/src/features/vehicle/tuAnswer";
 import { km, parseRand, rand } from "../format";
 import {
   conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps,
@@ -70,6 +71,8 @@ export function useVehicleScreen(view: VehicleDetailView) {
     reference: sub?.reference ?? "",
     meta: metaLine(sub),
     marketLine: marketLine(sub),
+    // TransUnion values to show as current; after a no-price answer, its note and the older price labelled (#571)
+    tu: tuFigures(sub, rand),
     track: steps(sub, covers, stage),
     validLine: validLine(sub),
     committed: recordedOutcome(sub, covers),

@@ -1,0 +1,320 @@
+"""Paid supplier calls a car page makes by itself (#553, #551). The supplier is a fake that counts its calls: no live
+or paid call is made.
+
+TransUnion (a paid lookup per call): an answer without a price ("not in the catalogue") is stored and opening the car
+again doesn't pay for it again; two opens at once pay once; a lookup that finishes (or fails) between another
+request's read and its claim isn't paid for again; a retry can't pay twice (after an answer it gets that answer, after
+a failure it waits for the back-off); an answer is reused only for the same inputs, so an edited plate is looked up
+once and two lookups for different inputs each get their own. Market values: the "Fetching" card's poll reads only
+the market values, never the whole record, and never calls the supplier."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+
+RECENT = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+VIN = "WVWZZZ1KZAW000001"
+MSG039 = {"code": 0, "data": {"VehicleValueInfo": [], "VehicleCodeAndDescptionInfo": {"VehicleCodeAndDescription": {
+    "ResultCode": "MSG039", "ResultCodeDescription": "No vehicle code linked to the input provided"}}}}
+PRICED = {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+    "TradePrice": "250000", "RetailPrice": "290000", "VehicleCode": "12345678", "ResultCode": "MSG000"}}}}
+
+
+def ago(**kw):
+    return (datetime.now(timezone.utc) - timedelta(**kw)).isoformat()
+
+
+def supplier(monkeypatch, replies, delay=0.0, plates=None):
+    """The TransUnion lookup, faked: each call takes the next reply (the last one repeats); an exception is raised."""
+    from routes import market_values
+    calls = []
+
+    class Supplier:
+        async def tu_values(self, **kw):
+            calls.append(kw["vin_number"])
+            if plates is not None:
+                plates.append(kw["reg_number"])
+            await asyncio.sleep(delay)
+            reply = replies.pop(0) if len(replies) > 1 else replies[0]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+    monkeypatch.setattr(market_values, "get_kredo_client", Supplier)
+    return calls
+
+
+async def car(db, sub_id, **extra):
+    await db.submissions.insert_one({"id": sub_id, "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
+                                     "vin": VIN, "make_name": "VW", "license_plate": "CA123456", "mileage": 1000,
+                                     "year": 2020, "created_at": RECENT, **extra})
+
+
+def lookup(api, tokens, sub_id):
+    return lambda **kw: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={"submission_id": sub_id, **kw})
+
+
+def test_an_unpriceable_car_is_not_looked_up_again_on_the_next_open(monkeypatch):
+    calls = supplier(monkeypatch, [MSG039])
+
+    async def scenario(api, tokens, db):
+        await car(db, "tu1")
+        tu = lookup(api, tokens, "tu1")
+        first = (await tu(auto=True)).json()
+        again = (await tu(auto=True)).json()        # opened again at once
+        refresh = (await tu()).json()               # a Refresh within 10 minutes: the same answer
+        stored = await db.submissions.find_one({"id": "tu1"})
+        await db.submissions.update_one({"id": "tu1"}, {"$set": {"tu_values_attempt.at": ago(days=3)}})
+        later_open = (await tu(auto=True)).json()   # opened days later: still the stored answer
+        n_before_refresh = len(calls)
+        later_refresh = (await tu()).status_code    # the dealer's Refresh after 10 minutes does ask again
+        return first, again, refresh, stored, later_open, n_before_refresh, later_refresh
+
+    first, again, refresh, stored, later_open, n_before_refresh, later_refresh = run(monkeypatch, scenario)
+    assert first["result_code"] == "MSG039" and first["trade"] is None and not first.get("reused")
+    assert stored["tu_values_result_code"] == "MSG039" and stored["tu_values_last_attempt_at"]
+    assert "tu_values_claim" not in stored  # the claim is let go
+    for reply in (again, refresh, later_open):
+        assert reply["reused"] is True and reply["result_code"] == "MSG039" and reply["trade"] is None
+    assert n_before_refresh == 1                   # one paid lookup for three opens and a Refresh
+    assert later_refresh == 200 and calls == [VIN, VIN]
+
+
+def test_two_opens_at_once_make_one_supplier_call(monkeypatch):
+    calls = supplier(monkeypatch, [PRICED], delay=1.5)
+
+    async def scenario(api, tokens, db):
+        await car(db, "tu2")
+        await car(db, "tu3")
+        opens = await asyncio.gather(lookup(api, tokens, "tu2")(auto=True), lookup(api, tokens, "tu2")(auto=True))
+        taps = await asyncio.gather(lookup(api, tokens, "tu3")(), lookup(api, tokens, "tu3")())  # two Refresh taps
+        return [r.status_code for r in opens + taps], [r.json()["trade"] for r in opens + taps]
+
+    codes, trades = run(monkeypatch, scenario)
+    assert codes == [200] * 4 and trades == [250000.0] * 4
+    assert calls == [VIN, VIN]  # one per car
+
+
+def test_a_retry_cannot_pay_twice(monkeypatch):
+    from services.kredo_client import KredoAPIError
+    down = KredoAPIError("down", upstream_status=503)
+    calls = supplier(monkeypatch, [PRICED])
+
+    async def scenario(api, tokens, db):
+        r = {}
+        # The reply was lost on the way (the edge's 502) and the request is sent again: the answer, not a new lookup.
+        await car(db, "ok")
+        tu = lookup(api, tokens, "ok")
+        r["answered"] = [(await tu(auto=True)).json()["trade"], (await tu(auto=True)).json()["reused"],
+                         (await tu()).json()["reused"], len(calls)]
+
+        # The lookup failed: sending it again at once doesn't call; after the back-off it does.
+        paid = supplier(monkeypatch, [down, down, PRICED])
+        await car(db, "flaky")
+        tu = lookup(api, tokens, "flaky")
+        r["failed"] = (await tu(auto=True)).status_code
+        r["retry at once"] = ((await tu(auto=True)).status_code, len(paid))
+        await db.submissions.update_one({"id": "flaky"}, {"$set": {"tu_values_failure.at": ago(minutes=6)}})
+        r["after 5 min"] = ((await tu(auto=True)).status_code, len(paid))   # 2nd failure: now waits 1 h
+        r["failure"] = (await db.submissions.find_one({"id": "flaky"}))["tu_values_failure"]["count"]
+        await db.submissions.update_one({"id": "flaky"}, {"$set": {"tu_values_failure.at": ago(minutes=30)}})
+        r["30 min later"] = ((await tu(auto=True)).status_code, len(paid))
+        r["refresh"] = ((await tu()).status_code, len(paid))                # the dealer's tap does ask
+        r["after"] = await db.submissions.find_one({"id": "flaky"})
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["answered"] == [250000.0, True, True, 1]
+    assert r["failed"] == 502
+    assert r["retry at once"] == (502, 1)
+    assert r["after 5 min"] == (502, 2) and r["failure"] == 2
+    assert r["30 min later"] == (502, 2)
+    assert r["refresh"] == (200, 3)
+    assert "tu_values_failure" not in r["after"] and r["after"]["tu_values_trade"] == 250000.0
+
+
+KEY = f"{VIN}|CA123456|1000|2020|G|None|None"  # the car's lookup inputs, as routes/market_values keys them
+
+
+def racing(monkeypatch, finish, coll="submissions", who=None):
+    """The lookup guard's first read of the car, then something changing (`finish` written to `coll`, on the car or on
+    `who`) before it goes on: another lookup finishing, the car edited or moved, the user's access changed (#571 review)."""
+    from routes import market_values
+    real = market_values.db
+    raced = []
+
+    class Subs:
+        async def find_one(self, flt, projection=None, *a, **k):
+            doc = await real.submissions.find_one(flt, projection, *a, **k)
+            if projection is market_values._TU_STATE and not raced:
+                raced.append(1)
+                await getattr(real, coll).update_one({"id": who or flt["id"]}, {"$set": finish})
+            return doc
+
+        def __getattr__(self, name):
+            return getattr(real.submissions, name)
+
+    class Db:
+        submissions = Subs()
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(market_values, "db", Db())
+    return raced
+
+
+def test_a_lookup_that_finishes_between_the_read_and_the_claim_is_not_paid_for_again(monkeypatch):
+    calls = supplier(monkeypatch, [PRICED])
+
+    async def scenario(api, tokens, db):
+        await car(db, "race-ok")
+        await car(db, "race-fail")
+        racing(monkeypatch, {"tu_values_attempt": {"key": KEY, "at": ago(seconds=1), "trade": 1.0}})
+        ok = await lookup(api, tokens, "race-ok")()
+        racing(monkeypatch, {"tu_values_failure": {"at": ago(seconds=1), "key": KEY, "count": 1}})
+        failed = await lookup(api, tokens, "race-fail")()  # a Refresh: the lookup it raced failed, so no second call
+        return ok.status_code, ok.json(), failed.status_code, [await db.submissions.find_one({"id": i})
+                                                               for i in ("race-ok", "race-fail")]
+
+    ok_code, ok, failed_code, docs = run(monkeypatch, scenario)
+    assert ok_code == 200 and ok["reused"] is True and ok["trade"] == 1.0
+    assert failed_code == 502
+    assert calls == []
+    assert all("tu_values_claim" not in d for d in docs)
+
+
+def test_an_edited_plate_is_looked_up_once_and_simultaneous_inputs_each_get_their_own_answer(monkeypatch):
+    plates = []
+    calls = supplier(monkeypatch, [PRICED], delay=1.5, plates=plates)
+
+    async def scenario(api, tokens, db):
+        r = {}
+        # The plate is corrected after an answer: the old answer isn't reused for the new plate, the new one is.
+        await car(db, "edit")
+        tu = lookup(api, tokens, "edit")
+        await tu(auto=True)
+        r["first"] = len(calls)
+        await db.submissions.update_one({"id": "edit"}, {"$set": {"license_plate": "CA999999"}})
+        r["edited"] = [(await tu(auto=True)).json().get("reused"), (await tu(auto=True)).json().get("reused")]
+        r["edited calls"] = len(calls)
+
+        # Two lookups at once for different inputs: the plate changes while the first is with the supplier. The second
+        # waits, then pays for its own plate rather than taking the first one's answer.
+        await car(db, "both")
+        tu = lookup(api, tokens, "both")
+        first = asyncio.create_task(tu(auto=True))
+        await asyncio.sleep(0.3)
+        await db.submissions.update_one({"id": "both"}, {"$set": {"license_plate": "CA777777"}})
+        second = await tu(auto=True)
+        first = await first
+        r["both"] = [first.status_code, first.json().get("reused"), second.status_code, second.json().get("reused")]
+        r["both key"] = (await db.submissions.find_one({"id": "both"}))["tu_values_attempt"]["key"]
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["first"] == 1
+    assert r["edited"] == [None, True] and r["edited calls"] == 2
+    assert r["both"] == [200, None, 200, None]
+    assert plates == ["CA123456", "CA999999", "CA123456", "CA777777"]
+    assert r["both key"] == KEY.replace("CA123456", "CA777777")
+
+
+def test_a_no_price_answer_for_new_inputs_is_replayed_as_it_came_not_with_the_old_prices(monkeypatch):
+    """Priced for plate A, plate changed to B, B has no price: asking for B again replays B's answer (no prices, B's
+    time), with no second charge, and the car keeps A's valuation as its last good one (#571 review)."""
+    calls = supplier(monkeypatch, [PRICED, MSG039])
+
+    async def scenario(api, tokens, db):
+        await car(db, "ab")
+        tu = lookup(api, tokens, "ab")
+        a = (await tu(auto=True)).json()
+        await db.submissions.update_one({"id": "ab"}, {"$set": {"license_plate": "CA999999"}})
+        b = (await tu(auto=True)).json()
+        n = len(calls)
+        replays = [(await tu(auto=True)).json(), (await tu()).json()]  # opened again, and a Refresh within 10 min
+        return a, b, n, replays, len(calls), await db.submissions.find_one({"id": "ab"})
+
+    a, b, n, replays, n_after, doc = run(monkeypatch, scenario)
+    assert a["trade"] == 250000.0 and b["trade"] is None and b["result_code"] == "MSG039" and n == 2
+    for r in replays:
+        assert r["reused"] is True
+        assert {k: r[k] for k in ("trade", "retail", "list_price", "result_code", "fetched_at", "last_attempt_at")} == \
+            {k: b[k] for k in ("trade", "retail", "list_price", "result_code", "fetched_at", "last_attempt_at")}
+    assert n_after == 2                                   # no extra charge
+    assert doc["tu_values_trade"] == 250000.0             # the last good valuation is kept, separately
+    assert doc["tu_values_valued_key"] == KEY            # with the details it was for (the page labels it, #571)
+    assert b["key"] == KEY.replace("CA123456", "CA999999") and all(r["key"] == b["key"] for r in replays)
+    assert doc["tu_values_attempt"]["key"] == KEY.replace("CA123456", "CA999999")
+
+
+def test_the_car_is_checked_again_once_claimed(monkeypatch):
+    """The car changes or moves while a lookup waits for its claim: nothing is sent and the claim is let go."""
+    calls = supplier(monkeypatch, [PRICED])
+
+    async def scenario(api, tokens, db):
+        await car(db, "moved")
+        await car(db, "edited")
+        racing(monkeypatch, {"license_plate": "CA555555"})
+        edited = await lookup(api, tokens, "edited")()
+        racing(monkeypatch, {"dealership_id": "DB"})
+        moved = await lookup(api, tokens, "moved")()
+        docs = [await db.submissions.find_one({"id": i}) for i in ("edited", "moved")]
+        return edited.status_code, edited.json()["detail"], moved.status_code, docs
+
+    edited, detail, moved, docs = run(monkeypatch, scenario)
+    assert edited == 409 and "Kredo" not in detail
+    assert moved == 403
+    assert calls == []
+    assert all("tu_values_claim" not in d for d in docs)
+
+
+def test_a_stored_answer_is_refused_when_access_or_the_details_change_during_the_wait(monkeypatch):
+    """A reused answer gets the same fresh checks as a new lookup: the car moved to another dealership, its plate
+    changed, or the user moved to another dealership while the request waited: 403 or 409, the stored answer is not
+    handed out, and nothing is sent to the supplier (#571 review)."""
+    calls = supplier(monkeypatch, [PRICED])
+    stored = {"key": KEY, "at": ago(seconds=30), "trade": 250000.0, "retail": 290000.0, "list_price": None,
+              "mm_code": "12345678", "result_code": "MSG000", "result_description": None}
+
+    async def scenario(api, tokens, db):
+        r = {}
+        for sub_id, change in (("moved", {"dealership_id": "DB"}), ("replated", {"license_plate": "CA555555"})):
+            await car(db, sub_id, tu_values_attempt=stored)
+            racing(monkeypatch, change)
+            reply = await lookup(api, tokens, sub_id)(auto=True)
+            r[sub_id] = (reply.status_code, "250000" in reply.text)
+        await car(db, "user-moved", tu_values_attempt=stored)
+        racing(monkeypatch, {"dealership_id": "DB"}, coll="users", who="ua")
+        reply = await lookup(api, tokens, "user-moved")(auto=True)
+        r["user-moved"] = (reply.status_code, "250000" in reply.text)
+        r["claims"] = [d for d in await db.submissions.find({"tu_values_claim": {"$exists": True}}).to_list(None)]
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["moved"] == (403, False)
+    assert r["replated"] == (409, False)
+    assert r["user-moved"] == (403, False)
+    assert calls == [] and r["claims"] == []
+
+
+def test_the_fetching_poll_reads_only_the_market_values(monkeypatch):
+    from routes import kredo
+
+    def never():
+        raise AssertionError("the poll never calls the supplier")
+
+    monkeypatch.setattr(kredo, "get_kredo_client", never)
+    loading = {"status": "loading", "fetched_at": datetime.now(timezone.utc).isoformat()}
+
+    async def scenario(api, tokens, db):
+        # a heavy record (wherever its photos live, #546): the poll carries none of it
+        await car(db, "mv1", market_values=loading, notes="A" * 400_000, tu_values_raw={"big": "B" * 100_000})
+        small = await api.get("/api/submissions/mv1/market-values", headers=auth(tokens["a"]))
+        other = await api.get("/api/submissions/mv1/market-values", headers=auth(tokens["b"]))
+        return small, other
+
+    small, other = run(monkeypatch, scenario)
+    assert small.status_code == 200 and small.json() == {"market_values": loading}
+    assert len(small.content) < 200
+    assert other.status_code == 403

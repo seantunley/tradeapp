@@ -218,12 +218,17 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
               onRefresh={() => fetchTuValues()}
               state={tuValues.kind as any}
               error={tuValues.kind === "error" ? tuValues.message : null}
+              /* The latest answer had no price: its note, and the older price only as a labelled line (#571). */
+              note={"note" in tuValues ? tuValues.note ?? null : null}
+              previous={"previous" in tuValues ? tuValues.previous ?? null : null}
               snapshot={{
                 mmCode:
                   tuValues.kind === "ok"
                     ? tuValues.mmCode ?? null
                     : tuValues.kind === "catalogued_no_values"
                     ? tuValues.mmCode
+                    : "note" in tuValues && tuValues.note
+                    ? null
                     : (sub?.tu_values_mm_code ?? null) ||
                       (sub?.mm_code && String(sub.mm_code).toUpperCase() !== "FREETEXT"
                         ? String(sub.mm_code)
@@ -231,18 +236,24 @@ export function VehicleDetailDesktop({ view }: { view: VehicleDetailView }) {
                 newListPriceZar:
                   tuValues.kind === "catalogued_no_values"
                     ? tuValues.listPrice
+                    : "note" in tuValues && tuValues.note
+                    ? null
                     : typeof sub?.tu_values_list_price === "number"
                     ? sub.tu_values_list_price
                     : null,
                 tradeZar:
                   tuValues.kind === "ok"
                     ? tuValues.trade
+                    : "note" in tuValues && tuValues.note
+                    ? null
                     : typeof sub?.tu_values_trade === "number"
                     ? sub.tu_values_trade
                     : null,
                 retailZar:
                   tuValues.kind === "ok"
                     ? tuValues.retail
+                    : "note" in tuValues && tuValues.note
+                    ? null
                     : typeof sub?.tu_values_retail === "number"
                     ? sub.tu_values_retail
                     : null,

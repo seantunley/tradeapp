@@ -2,6 +2,7 @@ import Activity from "lucide-react-native/icons/activity";
 import Bot from "lucide-react-native/icons/bot";
 import Building2 from "lucide-react-native/icons/building-2";
 import Car from "lucide-react-native/icons/car";
+import Gauge from "lucide-react-native/icons/gauge";
 import Gift from "lucide-react-native/icons/gift";
 import Inbox from "lucide-react-native/icons/inbox";
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
@@ -37,6 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "home", label: "Overview", icon: LayoutDashboard, testID: "cockpit-view-home" },
       { key: "submissions", label: "Submissions", icon: Inbox, testID: "cockpit-view-submissions" },
       { key: "dealers", label: "Dealers", icon: Building2, testID: "cockpit-view-dealers" },
+      { key: "rating", label: "Dealer rating (trial)", icon: Gauge, testID: "cockpit-view-rating" },
     ],
   },
   {

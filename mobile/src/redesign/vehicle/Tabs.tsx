@@ -53,8 +53,10 @@ export function SiteButtons({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (
   );
 }
 
-export function MarketTab({ trade, retail, sites, onOpen }: {
+export function MarketTab({ trade, retail, note, previous, sites, onOpen }: {
   trade: number | null; retail?: number | null; sites: SiteSummary[]; onOpen: (s: SiteSummary) => void;
+  // TransUnion's latest answer had no price: its note, and the older price labelled as such (#571)
+  note?: string | null; previous?: string | null;
 }) {
   return (
     <View>
@@ -62,6 +64,8 @@ export function MarketTab({ trade, retail, sites, onOpen }: {
         <Row label="TransUnion trade" value={<Text testID="market-tu-trade" style={s.fig}>{rand(trade)}</Text>} />
         <Row label="TransUnion retail" value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
       </Rows>
+      {note ? <Text style={[sand, { marginTop: 8 }]} testID="market-tu-note">{note}</Text> : null}
+      {previous ? <Text style={[sand, { marginTop: 4 }]} testID="market-tu-previous">{previous}</Text> : null}
       <Text style={[sand, { marginTop: 16, marginBottom: 8 }]}>Live listings</Text>
       <SiteButtons sites={sites} onOpen={onOpen} />
     </View>

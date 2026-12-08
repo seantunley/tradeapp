@@ -30,7 +30,7 @@ export const STAGE_TONE = { await: "dim", decide: "amber", done: "green", nodeal
 export const photoList = (sub: any) => PHOTO_ORDER.map((p) => resolvePhoto(sub?.photos, p.key, p.fallback)).filter(Boolean) as string[];
 
 export function TabBody({ x }: { x: VehicleScreen }) {
-  if (x.tab === "market") return <MarketTab trade={x.sub?.tu_values_trade ?? null} retail={x.sub?.tu_values_retail ?? null} sites={x.market} onOpen={(m) => x.openListings(m.site)} />;
+  if (x.tab === "market") return <MarketTab trade={x.tu.trade} retail={x.tu.retail} note={x.tu.note} previous={x.tu.previous} sites={x.market} onOpen={(m) => x.openListings(m.site)} />;
   if (x.tab === "recon") return <ReconTab items={x.sub?.reconditioning_items || []} condition={x.condition} service={x.specs.find((sp) => sp.k === "Service history")?.v ?? null} />;
   if (x.tab === "reports") return <ReportsTab rows={x.reportRows} />;
   if (x.tab === "history") return <HistoryTab history={x.sub?.price_history || []} />;
@@ -49,7 +49,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const photos = photoList(x.sub);
   const openN = x.covers.filter(isOpen).length;
   const range = coverRange(x.covers);
-  const trade = x.sub?.tu_values_trade, retail = x.sub?.tu_values_retail;
+  const trade = x.tu.trade, retail = x.tu.retail;  // never an older price as current (#571)
   const plate = x.sub?.license_number;
 
   const columns: Col<Cover>[] = [
@@ -124,6 +124,15 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
             <TransUnionLogo height={18} color={C.white} />
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>Trade value</Text><Text style={s.fig}>{rand(trade)}</Text></View>
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>Retail value</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View>
+          </View>
+        ) : x.tu.note ? (
+          // TransUnion's latest answer had no price: said so, with the older price labelled as such (#571)
+          <View style={s.tu} testID="spec-tu-latest">
+            <TransUnionLogo height={18} color={C.white} />
+            <View style={{ flexShrink: 1 }}>
+              <Text style={[TYPE.textSm, { color: C.white, fontFamily: TYPE.textXs.fontFamily }]}>{x.tu.note}</Text>
+              {x.tu.previous ? <Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{x.tu.previous}</Text> : null}
+            </View>
           </View>
         ) : null}
         <Btn small icon="download" label={x.v.downloadingPdf ? "Preparing…" : "Trust Report PDF"} onPress={x.v.handleDownloadPdf} disabled={!!x.v.downloadingPdf} testID="download-pdf" />
