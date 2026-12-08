@@ -12,6 +12,7 @@ from core import business_events, notify_outbox
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
 from core.cover_view import without_vendor_report
+from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
@@ -55,7 +56,7 @@ async def update_submission_deal(
             "Only managers on this dealership can update the deal tracking. Please ask your admin to enable manager access.",
         )
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields())  # the access check only (#555)
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -79,7 +80,7 @@ def cover_state_lock(sub_id: str) -> str:
 
 async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     """The deal update itself: read under the lock, check, write."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Submission not found")
     prev = sub.get("deal") or {}
@@ -347,7 +348,8 @@ async def patch_submission_identity(
     payload: PatchIdentityPayload,
     current: dict = Depends(get_current_user),
 ):
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(  # what the checks below read (#555)
+        "vin", "engine_number", "license_number", "license_disk_info"))
     if not sub:
         raise HTTPException(404, "Submission not found")
 
