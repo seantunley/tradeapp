@@ -42,6 +42,11 @@ def _report_configuration() -> None:
         missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]
         if missing:
             logger.warning("%s is switched off: %s not set", name, ", ".join(missing))
+    from core import storage
+    if why := storage.configuration_problem():
+        logger.error("File storage: %s (#148)", why)
+    else:
+        logger.info("File storage: %s (#148)", "private R2 bucket" if storage.MEDIA_STORE == "r2" else "Postgres")
     if os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN"):
         logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
@@ -191,6 +196,24 @@ def _start_photo_move() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
+def _start_r2_sweep() -> None:
+    """Stored PDFs in R2 that no row names (pruned versions, cars purged from the trash) are deleted, in the
+    background, when R2 is configured (#148). Photos are swept by the photo move above."""
+    from core.config import APP_ENV
+    from core import storage, stored_documents
+    if APP_ENV == "test" or storage.documents() is None:  # tests call sweep_r2 themselves
+        return
+
+    async def run():
+        try:
+            await stored_documents.sweep_r2()
+        except Exception:
+            logger.exception("Stored PDF sweep in R2 stopped; it runs again on the next start (#148)")
+    task = asyncio.create_task(run(), name="r2-sweep")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
@@ -235,6 +258,7 @@ async def _seed_and_migrate():
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
+    _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
