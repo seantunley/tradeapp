@@ -627,6 +627,8 @@ async def _live_wanted() -> set:
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
             wanted |= _keys(doc)
+    from services import cartrust_files
+    wanted |= await cartrust_files.live_keys()  # the supplier's ownership PDFs a car's record names (#588)
     return wanted
 
 
@@ -637,6 +639,8 @@ def _bundle_keys(entry: dict) -> set:
         if part.get("collection") in (MEDIA, USER_MEDIA):
             for doc in part.get("documents") or []:
                 wanted |= _keys(doc)
+    from services import cartrust_files
+    wanted |= cartrust_files.bundle_keys(entry)  # a trashed car's supplier PDFs (#588)
     return wanted
 
 
@@ -667,6 +671,8 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
+    from services import cartrust_files
+    await cartrust_files.move_existing(batch)  # #588: only for the holders the cutover was recorded with
     swept = await sweep()
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
@@ -776,4 +782,7 @@ async def restore_inline(batch: int = MOVE_BATCH) -> dict:
                 failed.append(sub_id)
         last = ids[-1]
     trash, trash_failed = await _restore_trashed()
-    return {"restored": restored, "trash": trash, "failed": failed + trash_failed, "uncovered": await uncovered()}
+    from services import cartrust_files
+    ct = await cartrust_files.restore_inline(batch)  # #588: the supplier's ownership PDFs back on their records too
+    return {"restored": restored, "trash": trash, "cartrust": ct["restored"] + ct["trash"],
+            "failed": failed + trash_failed + ct["failed"], "uncovered": await uncovered() + ct["uncovered"]}

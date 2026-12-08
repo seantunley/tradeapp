@@ -14,6 +14,7 @@ from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VER
                                          ownership_fields)
 
 from core import field_crypto
+from services import cartrust_files
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
@@ -90,7 +91,12 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     report = _at(doc, prefix.rstrip(".")) or {}
     stamp = report.get("ownership_derivation") or {}
     known = stamp.get("source") if stamp.get("v") == OWNERSHIP_DERIVATION_VERSION else None
-    out = await derive_bounded(f"{prefix}{doc.get('id')}", lambda: _sources(report), known)
+    try:  # the PDF on the record, or its file in the store (#588); opened in the worker either way
+        pdf = await cartrust_files.value(report, "pdf_b64")
+    except cartrust_files.Unavailable as e:  # not "unreadable": never derived from a store that didn't answer
+        logger.warning("cartrust: the stored PDF of %s couldn't be read just now (%s); derived later", doc.get("id"), e)
+        return None
+    out = await derive_bounded(f"{prefix}{doc.get('id')}", lambda: _sources({**report, "pdf_b64": pdf}), known)
     if out is None:
         return None
     status, summary, source = out
@@ -98,7 +104,7 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
         return {}
     fields = ownership_fields(status, summary, report.get("ownership_status"), source)
     paths = (*version_fields, *(prefix + k for k in (
-        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64")))
+        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "pdf_key")))
     match = {p: _at(doc, p) for p in paths}
     # The stored callback exactly (sealed, or plain from before #472), compared key by key: a projected read returns
     # its keys in jsonb order and the docstore compares objects in key order, so the whole object never matches.
@@ -210,7 +216,9 @@ REPORT_EMPTY = "This ownership report holds no readable information, so it can't
 def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]:
     """A stored vendor PDF (sealed at rest, #466, or plain from before): None when none is stored; b"" when it is over
     MAX_PDF_B64, corrupt or can't be opened (never decoded unbounded; a report then says its document could not be
-    read)."""
+    read). Bytes are a sealed file from the store (#588, cartrust_files.value): opened under the same kind."""
+    if isinstance(b64, bytes):
+        return cartrust_files.open_file(b64, field)
     if not isinstance(b64, str) or not b64:
         return None
     if b64.startswith(field_crypto.PREFIX + ":"):
@@ -264,10 +272,20 @@ async def _opened_in_slot(b64: Any, field: str) -> Optional[bytes]:
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
 
 
+async def _stored(report: dict, name: str):
+    """A supplier document as stored: the record's own value, or its sealed file from the store (#588). 503 when the
+    store can't be read just now."""
+    try:
+        return await cartrust_files.value(report, name)
+    except cartrust_files.Unavailable as e:
+        logger.warning("cartrust: a stored %s couldn't be read just now (%s)", name, e)
+        raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
+
+
 async def certificate_pdf(report: dict) -> bytes:
     """The supplier's certificate (#471), stored sealed beside the report: admins only (checked by the caller). 404
     when none is stored, or it can't be opened (corrupt, or sealed under a key no longer listed)."""
-    cert = await _opened_in_slot(report.get("certificate_b64"), field_crypto.CARTRUST_CERT)
+    cert = await _opened_in_slot(await _stored(report, "certificate_b64"), field_crypto.CARTRUST_CERT)
     if not cert:
         raise HTTPException(404, "No certificate is stored for this report, or it can't be opened.", headers=NO_STORE)
     return cert
@@ -279,7 +297,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
     returns the vendor's own PDF instead, within the same size limit. 404 when neither is stored; 422 when neither
     holds a fact (fail closed); 503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are
     generic: the cause is logged."""
-    b64 = report.get("pdf_b64")
+    b64 = await _stored(report, "pdf_b64")  # on the record, or a sealed file from the store (#588)
     if original:
         vendor_pdf = await _opened_in_slot(b64, field_crypto.CARTRUST_PDF)
         if not vendor_pdf:
@@ -287,7 +305,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
                                 headers=NO_STORE)
         return vendor_pdf
     ct_raw = payload_content(report.get("callback_payload")).get("cartrust_json")  # stored sealed (#466)
-    if not (isinstance(b64, str) and b64) and not ct_raw:
+    if not (isinstance(b64, (str, bytes)) and b64) and not ct_raw:
         raise HTTPException(404, "This ownership report has no stored data. Please contact TradeAPP.", headers=NO_STORE)
     if not _render_slots.acquire(blocking=False):
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)

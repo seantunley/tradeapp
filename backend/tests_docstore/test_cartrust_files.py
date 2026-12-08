@@ -1,0 +1,225 @@
+"""#588: the supplier's ownership PDF and certificate on a car, kept in the photo store (sealed; R2 with MEDIA_STORE=r2)
+with only a key on the record, once the cutover is recorded by a build whose sweep knows them. Before that every write
+is as before (sealed in place), so an older server never loses a PDF. Served only through the permission-checked
+routes: the dealer gets TradeAPP's own report, admins alone the original and the certificate, a cover agent neither.
+The one sweep keeps what a live or trashed car names; the move and the way back go both ways, exactly."""
+import asyncio
+import base64
+import hashlib
+import json
+
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_cartrust_at_rest import (CERT_PDF, REPORT_PDF, _fake_downloads, _keyed, _order, _sign, leaks,
+                                   supplier_callback)
+from test_r2_storage import fake  # noqa: F401  (the fake R2 fixture)
+
+PDF_URL = "/api/kredo/cartrust/pdf/sub-b"
+
+def _fresh(monkeypatch):
+    from services import cartrust_files
+    monkeypatch.setattr(cartrust_files, "_RECORDED", [None])  # nothing recorded; restored after the test
+
+
+async def _callback(api, guid="g-1", **more):
+    body = json.dumps(supplier_callback(guid=guid, **more)).encode()
+    return await api.post("/api/kredo/cartrust/callback", content=body, headers=_sign(body))
+
+
+async def _report(db):
+    return (await db.submissions.find_one({"id": "sub-b"}))["reports"]["kredo_cartrust"]
+
+
+def test_before_the_cutover_a_callback_writes_as_before_and_after_it_only_a_key(monkeypatch):
+    import test_cartrust_at_rest
+    from test_ownership_report import VENDOR  # a report with owners in it, so the dealer's own render has facts
+    monkeypatch.setattr(test_cartrust_at_rest, "REPORT_PDF", VENDOR)  # what the fake download returns
+    _keyed(monkeypatch)
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from core.storage import PostgresBlobs
+        from services import cartrust_files
+        _fake_downloads(monkeypatch, {}, [])
+        await _order(db)
+        await _callback(api)
+        before = await _report(db)
+        before_files = await PostgresBlobs().keys()
+        await cartrust_files.confirm_cutover("test")
+        await _order(db, guid="g-2")
+        await _callback(api, guid="g-2", request_id="r-2")
+        after = await _report(db)
+        files = {k: (await PostgresBlobs().get(k))[0] for k in await PostgresBlobs().keys()}
+        h = {who: auth(tokens[who]) for who in ("admin", "a", "b")}
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})  # dealer A covers cars
+        served = {
+            "admin": ((await api.get(f"{PDF_URL}?original=1", headers=h["admin"])).content,
+                      (await api.get(f"{PDF_URL}?certificate=1", headers=h["admin"])).content),
+            "owner": [(r.status_code, r.content) for r in (
+                await api.get(PDF_URL, headers=h["b"]), await api.get(f"{PDF_URL}?original=1", headers=h["b"]),
+                await api.get(f"{PDF_URL}?certificate=1", headers=h["b"]))],
+            "agent": [(await api.get(f"{PDF_URL}{q}", headers=h["a"])).status_code
+                      for q in ("", "?original=1", "?certificate=1")],
+        }
+        views = {who: (await api.get("/api/submissions/sub-b", headers=h[who])).json()["submission"]
+                 for who in ("admin", "a", "b")}
+        status = {who: (await api.get("/api/kredo/cartrust/status/sub-b", headers=h[who])).json() for who in ("b",)}
+        return before, before_files, after, files, served, views, status
+
+    before, before_files, after, files, served, views, status = run(monkeypatch, scenario)
+    # Before: sealed in place, exactly as an older server writes and reads it; nothing in the store.
+    assert before["pdf_b64"].startswith("fe1:") and before["certificate_b64"].startswith("fe1:")
+    assert not before.get("pdf_key") and not before.get("certificate_key") and before_files == set()
+    # After: only keys on the record; each file sealed in the store, under its hash, never the PDF itself.
+    assert after.get("pdf_b64") is None and after.get("certificate_b64") is None
+    pdf_key, cert_key = after["pdf_key"], after["certificate_key"]
+    assert pdf_key.startswith("cartrust/pdf/") and cert_key.startswith("cartrust/certificate/")
+    assert set(files) == {pdf_key, cert_key}
+    for key, data in files.items():
+        assert data.startswith(b"fe1:") and b"%PDF" not in data
+        assert hashlib.sha256(data).hexdigest()[:40] == key.rsplit("/", 1)[-1]
+    # Served through the routes: the admin the originals; the owner TradeAPP's own report only; an agent nothing.
+    assert served["admin"] == (VENDOR, CERT_PDF)
+    (code, body), original, certificate = served["owner"]
+    assert code == 200 and body.startswith(b"%PDF") and body != VENDOR
+    assert original[1] != VENDOR and certificate[0] == 403  # ?original=1 is ignored for a dealer
+    assert served["agent"] == [403, 403, 403]
+    admin = views["admin"]["reports"]["kredo_cartrust"]
+    assert (admin["has_original_pdf"], admin["has_certificate"]) == (True, True)
+    for who in ("a", "b"):  # the owner and a cover agent: no key, no flag, no bytes
+        kct = views[who].get("reports", {}).get("kredo_cartrust") or {}
+        assert not {"pdf_key", "certificate_key", "has_original_pdf", "has_certificate"} & set(kct)
+        assert not leaks(views[who]), who
+    assert not {"pdf_key", "certificate_key"} & set(status["b"]["report"] or {})
+
+
+def test_the_sweep_keeps_what_live_and_trashed_cars_name_and_waits_for_a_restore(monkeypatch):
+    """The one sweep (core/photo_store) keeps a file a live car names and one a trashed car names; deletes one nobody
+    names. A car restored from the trash (even with no photo manifest) holds the sweep lock, so a sweep started
+    mid-restore waits and keeps its file."""
+    async def scenario(api, tokens, db):
+        import docstore
+        import trash
+        from core import photo_store
+        from services import cartrust_files
+        k = {}
+        for n in ("live", "trashed", "unused"):
+            k[n], blob = cartrust_files._sealed_file(f"%PDF {n}".encode(), "pdf_b64")
+            await photo_store.BLOBS.put(k[n], blob, "application/pdf")
+        await db.submissions.insert_one({"id": "car-t", "dealership_id": "DB",
+                                         "reports": {"kredo_cartrust": {"status": "completed", "pdf_key": k["trashed"]}}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": {
+            "status": "completed", "pdf_key": k["live"]}}})
+        entry = await trash.move_to_trash(db, "submissions", {"id": "car-t"}, label="t", reason="test")
+        swept = await photo_store.sweep()
+        left = await photo_store.BLOBS.keys()
+        reached, release = asyncio.Event(), asyncio.Event()
+        real = docstore.Collection.insert_many
+
+        async def paused(self, *a, **kw):
+            if self.name == "submissions":
+                reached.set()
+                await release.wait()
+            return await real(self, *a, **kw)
+        monkeypatch.setattr(docstore.Collection, "insert_many", paused)
+        restoring = asyncio.ensure_future(trash.restore(db, entry["id"]))
+        await reached.wait()
+        sweeping = asyncio.ensure_future(photo_store.sweep())
+        await asyncio.sleep(0.5)
+        waited = not sweeping.done()
+        release.set()
+        await restoring
+        return k, swept, left, waited, await sweeping, await photo_store.BLOBS.keys()
+
+    k, swept, left, waited, swept_again, after = run(monkeypatch, scenario)
+    assert swept == 1 and left == {k["live"], k["trashed"]}
+    assert waited and swept_again == 0 and after == {k["live"], k["trashed"]}
+
+
+def test_the_move_and_the_way_back_are_exact_and_fail_closed(monkeypatch):
+    """The cutover move takes a car's sealed-in-place PDF and certificate into the store (AI results still current stay
+    current); the way back puts them back on the record and into a trash entry, sealed in place, exactly; an older
+    server's own value on the record wins over a key; a key whose file is gone fails the way back closed."""
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        import trash
+        from core import field_crypto, photo_store
+        from routes import cartrust_reports, submission_ai as ai
+        from services import cartrust_files
+        from services.cartrust_store import seal_pdf
+        sealed = {"pdf_b64": seal_pdf(base64.b64encode(REPORT_PDF).decode(), field_crypto.CARTRUST_PDF),
+                  "certificate_b64": seal_pdf(base64.b64encode(CERT_PDF).decode(), field_crypto.CARTRUST_CERT)}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": {
+            "status": "completed", **sealed}}})
+        await db.submissions.insert_one({"id": "car-t", "dealership_id": "DB", "reports": {"kredo_cartrust": {
+            "status": "completed", **sealed}}})
+        rec = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        fp = ai._input_fp(rec, await ai._reports(rec))
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"ad_blurb": {"text": "x", "input_fp": fp}}})
+        await photo_store.move_existing()  # not recorded: nothing moves
+        untouched = bool((await _report(db)).get("pdf_b64"))
+        await cartrust_files.confirm_cutover("test")
+        await photo_store.move_existing()
+        moved = await _report(db)
+        rec = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        current = rec["ad_blurb"]["input_fp"] == ai._input_fp(rec, await ai._reports(rec))
+        served = (await api.get(f"{PDF_URL}?original=1", headers=auth(tokens["admin"]))).content
+        entry = await trash.move_to_trash(db, "submissions", {"id": "car-t"}, label="t", reason="test")
+        back = await photo_store.restore_inline()
+        restored = await _report(db)
+        rec = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        still_current = rec["ad_blurb"]["input_fp"] == ai._input_fp(rec, await ai._reports(rec))
+        bundle = (await db.trash.find_one({"id": entry["id"]}))["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]
+        # An older server writes a new PDF on the record: its own value wins over the key.
+        newer = seal_pdf(base64.b64encode(b"%PDF newer").decode(), field_crypto.CARTRUST_PDF)
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.pdf_b64": newer}})
+        wins = cartrust_reports._decode(await cartrust_files.value(await _report(db), "pdf_b64"))
+        # A key whose file is gone: never put back, and the way back says it is not safe.
+        await db.submissions.insert_one({"id": "car-l", "reports": {"kredo_cartrust": {"pdf_key": "cartrust/pdf/" + "0" * 40}}})
+        lost = await photo_store.restore_inline()
+        return untouched, moved, current, served, back, restored, still_current, bundle, wins, lost
+
+    untouched, moved, current, served, back, restored, still_current, bundle, wins, lost = run(monkeypatch, scenario)
+    assert untouched
+    assert "pdf_b64" not in moved and "certificate_b64" not in moved and moved["pdf_key"] and moved["certificate_key"]
+    assert current and served == REPORT_PDF
+    assert back["failed"] == [] and back["uncovered"] == [] and back["cartrust"] == 2  # the car, and the trash entry
+    from routes.cartrust_reports import _decode
+    from core import field_crypto
+    for report in (restored, bundle):  # sealed in place again, as an older server reads it; the key kept
+        assert report["pdf_b64"].startswith("fe1:") and _decode(report["pdf_b64"]) == REPORT_PDF
+        assert _decode(report["certificate_b64"], field_crypto.CARTRUST_CERT) == CERT_PDF and report["pdf_key"]
+    assert still_current and wins == b"%PDF newer"
+    assert lost["failed"] == ["car-l"] and lost["uncovered"] == ["car-l"]
+
+
+def test_in_r2_the_file_is_sealed_twice_and_the_way_back_brings_it_home(fake, monkeypatch):  # noqa: F811
+    """MEDIA_STORE=r2: a new car's PDF goes to R2 (sealed under its kind, then under its object name), is served from
+    there, is named by the references R2's copy, drop and way back certify, and comes back into Postgres, certified."""
+    _keyed(monkeypatch)
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from core import photo_store, r2, storage
+        from services import cartrust_files
+        monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+        monkeypatch.setattr(photo_store, "BLOBS", storage._photo_store())
+        _fake_downloads(monkeypatch, {}, [])
+        await cartrust_files.confirm_cutover("test")
+        await _order(db)
+        await _callback(api)
+        key = (await _report(db))["pdf_key"]
+        in_r2 = fake.objects.get("photos/" + key, (b"",))[0]
+        in_pg = await storage.PostgresBlobs().keys()
+        served = (await api.get(f"{PDF_URL}?original=1", headers=auth(tokens["admin"]))).content
+        named = key in (await r2.references())[0]
+        monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
+        back = await r2.back_to_postgres(drained=True)
+        home = await storage.PostgresBlobs().get(key)
+        return key, in_r2, in_pg, served, named, back, home
+
+    key, in_r2, in_pg, served, named, back, home = run(monkeypatch, scenario)
+    assert in_r2.startswith(b"fe1:") and b"%PDF" not in in_r2 and in_pg == set()
+    assert served == REPORT_PDF and named
+    assert back["certified"] is True and home is not None
+    assert hashlib.sha256(home[0]).hexdigest()[:40] == key.rsplit("/", 1)[-1]

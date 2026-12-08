@@ -107,8 +107,10 @@ async def restore(db, trash_id: str) -> Optional[dict]:
         if not found:
             return None
         entry = found[0]
-        if any(p["collection"] in _MEDIA_OF.values() for p in entry["bundle"]):
-            await _hold_photo_sweep()  # a photo manifest moves from the trash to live: never mid-sweep
+        # A photo manifest, or a car's record naming its supplier PDFs (#588), moves from the trash to live: never
+        # mid-sweep (moving a car to the trash takes the same lock).
+        if any(p["collection"] in {*_MEDIA_OF, *_MEDIA_OF.values()} for p in entry["bundle"]):
+            await _hold_photo_sweep()
         for part in entry["bundle"]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):
