@@ -14,6 +14,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 import { CarUnavailable } from "@/src/redesign/vehicle/CarUnavailable";
+import { useScopeKey } from "@/src/redesign/useScopeKey";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
@@ -35,14 +36,21 @@ function downloadSnapshot(id: string, isCurrent: () => boolean) {
 /**
  * A car. Dealers get the Car Feed pages only (#621, #622): the owning dealership its car (VehicleRedesign), any other
  * dealer the covering dealer's car page at /cover/{id}. The classic page below is the admins' alone.
- * A cover link (?cover=1) goes to the cover page without any owner-side read; when the car turns out to be the
- * dealer's own, the cover endpoint says so and that page opens it here as theirs, without the flag (#626 review).
+ * A cover link (?cover=1) takes a cover agent to the cover page without any owner-side read; when the car turns out to
+ * be their own, the cover endpoint says so and that page opens it here as theirs, without the flag. Someone who isn't
+ * a cover agent can't use a cover page, so the link opens here: their own car as theirs, anyone else's is refused by
+ * the server (#626 review).
  */
 export default function VehicleDetail() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const { id, cover } = useLocalSearchParams<{ id: string; cover?: string }>();
-  if (user && user.role !== "admin" && (cover === "1" || cover === "true")) return <Redirect href={`/cover/${id}` as never} />;
-  return <VehicleDetailScreen />;
+  const scope = useScopeKey();
+  if (loading && !user) return null; // a cold link waits for the account: nothing is read or redirected before it
+  // Only a cover agent can use a cover page: anyone else on a cover link is, if anything, the car's owner (#626 review).
+  const coverAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
+  if (user && user.role !== "admin" && coverAgent && (cover === "1" || cover === "true")) return <Redirect href={`/cover/${id}` as never} />;
+  // One screen per user, acting dealership and car: a download or late answer for one car never lands on another.
+  return <VehicleDetailScreen key={`${scope}|${id}`} />;
 }
 
 function VehicleDetailScreen() {
