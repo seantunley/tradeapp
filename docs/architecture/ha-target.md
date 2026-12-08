@@ -9,11 +9,9 @@ changed. Objectives and runbooks moved to [ha-slo-and-operations.md](ha-slo-and-
 
 ## 1. Hosted development (4 December 2026)
 
-See the [current edge architecture and verification register](hosted-development-2026-12-04.md) for the active Cloudflare configuration, routing, rate limiting and deferred production tasks. The earlier pre-hosting snapshot is retained in Git history.
+See the [dated hosted-development record](hosted-development-2026-12-04.md) for the Cloudflare configuration, routing, rate limiting and deferred production tasks as set up and tested on 4 December 2026. Its dashboard settings have not been re-read since; its code-side claims were re-checked against `main` on 8 December. The earlier pre-hosting snapshot is retained in Git history.
 
-
-
- ```mermaid
+```mermaid
 flowchart TD
   U["External testers / installed PWA"] -->|HTTPS| E["Cloudflare Worker: tradeapp-test<br/>DDoS baseline, screening, rate limits"]
   E -->|non-API; bypass credential| W["Vercel static web<br/>deployment protection"]
@@ -30,6 +28,12 @@ flowchart TD
 Provider regions and storage reflect the recorded development baseline. Integration migration and general/sensitive limit thresholds remain to be independently verified. Direct Railway remains network reachable. Production DNS, managed WAF, HA and DR are deferred.
 
 ## 2. Target for this stack
+
+A target, not built. On `main` today there is one backend server; e-mail is the only outbox, and the only fenced lease
+is the one-off CarTrust seal migration's. What is built and what is open is in the gap matrix and the plan (being
+refreshed in #374, in review). Per the owner's design principle (8 December 2026: fast, efficient and cost-effective,
+in balance; speed first, never eating the profit), each part of this target is added when the business needs it, with
+its running cost stated next to what it buys.
 
 ```mermaid
 flowchart TD
@@ -65,8 +69,11 @@ How this differs from the brief's generic diagram, and why:
 
 ## 3. Threat and failure model
 
-**Effect today** describes one backend process (the current layout). Where it differs, **N>1** describes running two
-or more instances without the HA PRs.
+**Effect today** describes one backend process as the code stood at `edf391a` (30 November 2026); it is dated, not
+current. Since then billing has been removed (3 December, so F4's wallet deadlock no longer exists), the operations
+console and `/api/operations/live` and `/ready` have been added (F18), and edge rate limits have been added in the
+development Cloudflare Worker (the app keeps its own per-route limits). For each row's status on `main`, read the gap matrix (refreshed in #374, in review). Where it
+differs, **N>1** describes running two or more instances without the HA PRs.
 
 | # | Failure mode | Effect today | Mitigation (PR) | Residual risk / client input |
 |---|---|---|---|---|

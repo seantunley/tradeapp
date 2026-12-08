@@ -13,7 +13,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { popupBackdrop } from "@/src/theme/popup";
 import { body, heading } from "../fonts";
 import { useTokens } from "../tokens";
-import { Btn, Field } from "../ui";
+import { Btn, PasswordField } from "../ui";
 import { passwordProblem } from "./model";
 
 const EMPTY = { current: "", next: "", confirm: "" };
@@ -61,7 +61,7 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
   const field = (k: keyof typeof EMPTY, label: string, auto: "current-password" | "new-password") => (
     <View style={{ gap: 6 }}>
       <Text style={[body(500), s.label, { color: t.muted }]}>{label}</Text>
-      <Field value={form[k]} onChangeText={set(k)} secureTextEntry autoCapitalize="none" autoComplete={auto}
+      <PasswordField value={form[k]} onChangeText={set(k)} autoComplete={auto}
         textContentType={auto === "current-password" ? "password" : "newPassword"} editable={!busy}
         onSubmitEditing={() => { void save(); }} accessibilityLabel={label} testID={`password-${k}`} />
     </View>
@@ -81,7 +81,7 @@ export function PasswordChange({ visible, onClose }: { visible: boolean; onClose
             {field("confirm", "New password again", "new-password")}
             {error ? <Text style={[body(400), s.note, { color: t.danger }]} testID="password-error">{error}</Text> : null}
             <View style={s.row}>
-              <Btn label="Cancel" kind="ghost" onPress={close} disabled={busy} testID="password-cancel" />
+              <Btn label="Cancel" kind="link" onPress={close} disabled={busy} testID="password-cancel" />
               <Btn label={busy ? "Changing…" : "Change password"} kind="primary" onPress={() => { void save(); }} disabled={busy}
                 accessibilityLabel="Change your password" testID="password-save" />
             </View>

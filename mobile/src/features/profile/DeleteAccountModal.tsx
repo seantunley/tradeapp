@@ -52,7 +52,7 @@ export function DeleteAccountModal({
           <Text style={styles.deleteModalBody}>
             Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes.
             {"\n\n"}
-            The dealership itself is not deleted (only your user account). Any monthly invoices already generated remain on record.
+            The dealership itself is not deleted (only your user account).
             {"\n\n"}
             Please re-enter your password to confirm.
           </Text>

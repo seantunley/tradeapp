@@ -44,14 +44,18 @@ jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
 });
-jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
+jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
 const mockReader = jest.fn<() => Promise<void>>();
 jest.mock("@/src/redesign/scan/zxingWasm", () => ({ prepareBarcodeReader: () => mockReader(), barcodeReaders: () => [] }));
+const mockRecord = jest.fn<(e: any, o?: any) => void>();
+jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any, o: any) => mockRecord(e, o) }));
 
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
 // eslint-disable-next-line import/first
-import { discCrop, WebDiscCamera } from "@/src/redesign/scan/WebDiscCamera.web";
+import { WebDiscCamera } from "@/src/redesign/scan/WebDiscCamera.web";
+// eslint-disable-next-line import/first
+import { discCrop } from "@/src/redesign/scan/discCrop";
 // eslint-disable-next-line import/first
 import { zxingOverrides } from "@/src/redesign/scan/zxingWasm.web";
 
@@ -214,6 +218,58 @@ describe("scan screen on the web", () => {
     delete g.navigator.vibrate;
   });
 
+  test("a barcode read whose frame arrives after the screen was left, or after another account signed in, sends nothing", async () => {
+    for (const leave of [() => { mockFocused = false; }, () => { mockUser = { id: "u2", role: "dealer" }; }]) {
+      const frame = deferred();
+      mockShot.mockReturnValueOnce(frame.promise);
+      const view = await open();
+      await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+      leave();
+      await view.rerender(<ScanRedesign />);
+      await act(async () => { frame.resolve({ base64: "data:image/jpeg;base64,QUJD" }); });
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("disc-sheet")).toBeNull();
+      await view.unmount();
+      mockFocused = true;
+      mockUser = { id: "u1", role: "dealer" }; // no restoreAllMocks here: it would undo Platform.OS = "web"
+    }
+  });
+
+  test("zoom shows once the camera says how far it goes, and steps through what it offers (#268)", async () => {
+    await open();
+    expect(screen.queryByTestId("scan-zoom")).toBeNull();
+    await act(async () => { mockCamera.onZoomMax(2); mockCamera.onCameraReady(); }); // no camera zoom: 2x by hand
+    expect(mockCamera.zoom).toBe(1);
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-zoom")); });
+    expect(mockCamera.zoom).toBe(2);
+    expect(screen.getByTestId("scan-zoom").props.accessibilityLabel).toBe("Zoom 2x. Tap for 1x");
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-zoom")); });
+    expect(mockCamera.zoom).toBe(1);
+    await act(async () => { mockCamera.onZoomMax(5); });
+    for (const z of [2, 3, 1]) {
+      await act(async () => { await fireEvent.press(screen.getByTestId("scan-zoom")); });
+      expect(mockCamera.zoom).toBe(z);
+    }
+  });
+
+  test("leaving without a disc is measured once as cancelled, with the camera's stream size; back is a new visit (#261)", async () => {
+    await new Promise((r) => setTimeout(r, 0)); // the last test's screen, unmounted after it, is measured a tick later
+    mockRecord.mockReset();
+    const view = await open();
+    await act(async () => { mockCamera.onStream("1920x1080"); mockCamera.onCameraReady(); });
+    mockFocused = false;
+    await view.rerender(<ScanRedesign />);
+    expect(mockRecord).toHaveBeenCalledTimes(1);
+    expect(mockRecord.mock.calls[0][0]).toEqual(expect.objectContaining({ result: "cancelled", stream: "1920x1080" }));
+    mockFocused = true;
+    await view.rerender(<ScanRedesign />);
+    mockFetch.mockResolvedValue(GOOD);
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5000); // past the settle window again
+    await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+    await view.unmount();
+    expect(mockRecord.mock.calls.map(([e]) => e.result)).toEqual(["cancelled", "live"]);
+  });
+
   test("losing focus removes the camera and drops a decode still in flight; scanning starts afresh on return", async () => {
     const decode = deferred();
     mockShot.mockResolvedValue({ base64: "data:image/jpeg;base64,QUJD" });
@@ -304,6 +360,32 @@ describe("the web disc camera", () => {
     expect(stream.tracks[0].stop).not.toHaveBeenCalled();
     await view.unmount();
     expect(stream.tracks[0].stop).toHaveBeenCalled();
+  });
+
+  test("zooms with the camera's own zoom where it has one (keeping the torch), else enlarges the preview around the circle", async () => {
+    const stream = fakeStream();
+    (stream.tracks[0] as any).getCapabilities = () => ({ torch: true, zoom: { min: 1, max: 5, step: 0.1 } });
+    (stream.tracks[0] as any).getSettings = () => ({ width: 1920, height: 1080 });
+    g.navigator.mediaDevices.getUserMedia = jest.fn(async () => stream);
+    const max = jest.fn();
+    const size = jest.fn();
+    const view = await render(<WebDiscCamera circle={circle} torch zoom={1} onZoomMax={max} onStream={size} />);
+    await act(async () => {});
+    expect(max).toHaveBeenCalledWith(5);
+    expect(size).toHaveBeenCalledWith("1920x1080"); // the stream the browser gave, for the scan measurement
+    await view.rerender(<WebDiscCamera circle={circle} torch zoom={3} onZoomMax={max} />);
+    expect(stream.tracks[0].applyConstraints).toHaveBeenLastCalledWith(expect.objectContaining({ width: { ideal: 2560 }, advanced: [{ torch: true }, { zoom: 3 }] }));
+    expect((view.toJSON() as any).props.style.transform).toBeUndefined();
+    await view.unmount();
+
+    const plain = fakeStream(); // a torch, no zoom
+    g.navigator.mediaDevices.getUserMedia = jest.fn(async () => plain);
+    const digital = await render(<WebDiscCamera circle={circle} torch={false} zoom={1} onZoomMax={max} />);
+    await act(async () => {});
+    expect(max).toHaveBeenLastCalledWith(2);
+    await digital.rerender(<WebDiscCamera circle={circle} torch={false} zoom={2} onZoomMax={max} />);
+    expect(plain.tracks[0].applyConstraints).not.toHaveBeenCalled();
+    expect((digital.toJSON() as any).props.style).toEqual(expect.objectContaining({ transform: "scale(2)", transformOrigin: "200px 273px" }));
   });
 
   test("a camera that can't start is reported, and never said to be ready", async () => {

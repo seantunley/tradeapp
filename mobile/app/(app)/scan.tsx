@@ -3,7 +3,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, ActivityIndicator, Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useIsFocused, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
@@ -12,9 +12,10 @@ import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { apiFetch } from "@/src/api";
 
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { clearScan, scanReturnTarget, scanTarget, stashScan } from "@/src/features/scan/discScan";
 import { REDESIGN } from "@/src/redesign/tokens";
-import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
+import { ScanRedesign, sendable, useCameraRelease } from "@/src/redesign/scan/ScanRedesign";
 
 /** Dealer portal redesign (#211): the circle scan (#5b) while the flag is on. */
 export default function ScanEntry() {
@@ -47,6 +48,18 @@ function ScanScreen() {
   const [uploading, setUploading] = useState(false);
   const cameraRef = useRef<any>(null);
   const mountedAtRef = useRef<number>(0); // set by the mount effect below (no clock read during render)
+  // Take / Upload photo (#334): one at a time (set before the first await), the live camera let go while the
+  // phone's camera is open, and a read started before leaving, losing focus or another session lands nowhere.
+  const focused = useIsFocused();
+  const photoBusy = useRef(false);
+  const visit = useRef(0); // bumped on losing focus and on leaving
+  const [picking, setPicking] = useState(false);
+  const cameraReleased = useCameraRelease(!!permission?.granted && Platform.OS !== "web" && !picking);
+  useEffect(() => { if (!focused) visit.current += 1; }, [focused]);
+  useEffect(() => {
+    const v = visit;
+    return () => { v.current += 1; };
+  }, []);
 
   useEffect(() => {
     // On every fresh mount, wipe any stale scan artefacts from a previous
@@ -81,6 +94,7 @@ function ScanScreen() {
     raw: string,
     imageDataUrl?: string | null,
     parsedOverride?: any,
+    current?: () => boolean, // a photo read: written, and returned from, only while still current
   ) => {
     let parsed: any = null;
     // Prefer a parsed object supplied by the caller (used when the backend
@@ -96,8 +110,10 @@ function ScanScreen() {
     }
     // One hand-over entry for this user and the screen that asked (#240), read once there.
     try {
-      await stashScan({ raw, parsed, photo: imageDataUrl || null }, { owner, target: scanTarget(params) });
+      const kept = await stashScan({ raw, parsed, photo: imageDataUrl || null }, { owner, target: scanTarget(params), current });
+      if (current && !(kept && current())) return;
     } catch (e: any) {
+      if (current && !current()) return;
       toast.error("Couldn't keep the scan", e, "Scan the disc again.");
       return;
     }
@@ -112,7 +128,7 @@ function ScanScreen() {
     // back to this screen after a Reset.
     if (Date.now() - mountedAtRef.current < MOUNT_SETTLE_MS) return;
     // Guard 2: only accept the first genuine scan per screen visit.
-    if (scanned) return;
+    if (scanned || photoBusy.current) return; // a photo is being taken or read (#334)
     if (!data || !String(data).trim()) return;
     setScanned(data);
     // Best-effort still capture from the live camera view. On web (Expo
@@ -130,13 +146,9 @@ function ScanScreen() {
     } catch (err) {
       console.log("scan still-capture failed", err);
     }
-    // Route the raw PDF-417 string through the backend `/decode` endpoint
-    // so the parsed field names match the photo-upload path exactly
-    // (`licenseNumber`, `registerNumber`, etc. — the backend's canonical
-    // schema). This fixes the native-camera path showing the plate under
-    // the "License Number" label because the client-side parser labels
-    // the plate as `licenceNo` (semantically different from the backend).
-    // Fallback behaviour: if the backend call fails (offline, 5xx, auth
+    // Route the raw PDF-417 string through the backend `/decode` endpoint,
+    // the authority (`licenseNumber`, `registerNumber`, etc.; the offline
+    // decoder returns the same names, #264). Fallback behaviour: if the backend call fails (offline, 5xx, auth
     // expired) we pass `null` to `persistAndReturn`, which then uses the
     // local `decodeLicenseDisk()` so the dealer isn't blocked.
     let backendParsed: any = null;
@@ -162,52 +174,74 @@ function ScanScreen() {
     mountedAtRef.current = Date.now(); // re-open the settle window
   };
 
-  // ------- Upload photo (server-side decode) handler -------
-  const handleUploadPhoto = async () => {
-    if (uploading) return;
+  // ------- Take / upload photo (server-side decode) handler -------
+  // "camera": the phone's own camera, a photo taken there and then (#334); "library": one already on the phone.
+  // Either is brought down to what the server reads (sendable: at most 2400 px, JPEG): a full-size phone photo sent
+  // as it was could be over the server's size cap.
+  // The library needs no photos permission: the system picker (iOS PHPicker, Android's photo picker) shows only what
+  // the dealer chooses.
+  const handlePhoto = async (source: "camera" | "library") => {
+    if (photoBusy.current) return; // a second tap while one is under way
+    photoBusy.current = true;
+    const gen = visit.current, auth = authGeneration();
+    const current = () => gen === visit.current && auth === authGeneration();
+    const camera = source === "camera";
+    setUploading(true);
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        toast.warning("Photo access needed", "Please allow access to your photo library to upload a photo of the license disc.");
-        return;
+      if (camera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!current()) return;
+        if (!perm.granted) {
+          toast.warning("Camera access needed", "Allow camera access in Settings to take a photo of the licence disc, or upload one instead.");
+          return;
+        }
+        setPicking(true); // the live barcode camera is let go: the phone's camera needs it
+        await cameraReleased();
+        if (!current()) return;
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const open = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+      const result = await open({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         base64: true,
-        quality: 0.8,
+        quality: 0.9,
         allowsEditing: false,
       });
-      if (result.canceled || !result.assets?.[0]) return;
-      const asset = result.assets[0];
-      const b64 = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null;
+      setPicking(false);
+      if (!current() || result.canceled || !result.assets?.[0]) return;
+      const photo = await sendable(result.assets[0]);
+      if (!current()) return;
+      const b64 = photo ? `data:image/jpeg;base64,${photo}` : null;
       if (!b64) {
-        toast.error("Couldn't read the photo", "The selected photo couldn't be opened. Choose another photo.");
+        toast.error("Couldn't read the photo", undefined, "That photo couldn't be opened. Take or choose another photo of the disc.");
         return;
       }
-      setUploading(true);
-      // `apiFetch` returns the parsed JSON directly (or throws on non-2xx).
+      // `apiFetch` returns the parsed JSON directly (or throws on non-2xx); refused if the session changed (`generation`).
       let json: any;
       try {
         json = await apiFetch("/api/vehicles/license-disk/decode", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ image_base64: b64 }),
+          generation: auth,
         });
       } catch (apiErr: any) {
-        setUploading(false);
-        toast.error("Couldn't read the barcode", apiErr, "Could not read the barcode on that photo. Please try a clearer, close-up shot of the license disc.");
+        if (current()) toast.error("Couldn't read the barcode", apiErr, "Could not read the barcode on that photo. Please try a clearer, close-up shot of the license disc.");
         return;
       }
+      if (!current()) return;
       setUploading(false);
       setScanned(json?.raw || "uploaded");
       // Persist BOTH the raw string (may be empty for OCR-only decodes)
       // AND the structured `parsed` object the backend already produced,
       // so submit.tsx picks up VIN/engine/etc. even when the barcode
       // itself couldn't be read and OCR did the extracting.
-      await persistAndReturn(json?.raw || "", b64, json?.parsed || {});
+      await persistAndReturn(json?.raw || "", b64, json?.parsed || {}, current);
     } catch (err: any) {
+      if (current()) toast.error("Couldn't read the photo", err);
+    } finally {
+      photoBusy.current = false;
+      setPicking(false);
       setUploading(false);
-      toast.error("Couldn't read the photo", err);
     }
   };
 
@@ -263,10 +297,16 @@ function ScanScreen() {
               <Text style={styles.permBtnText}>Grant Access</Text>
             </TouchableOpacity>
           )}
+          {forceWebFallback ? null : (
+            <TouchableOpacity testID="take-photo-fallback" style={styles.uploadBtnAlt} onPress={() => handlePhoto("camera")} disabled={uploading}>
+              <Ionicons name="camera-outline" size={20} color={colors.primary} />
+              <Text style={styles.uploadBtnAltText}>Take photo of disc</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             testID="upload-photo-fallback"
             style={forceWebFallback ? styles.permBtn : styles.uploadBtnAlt}
-            onPress={handleUploadPhoto}
+            onPress={() => handlePhoto("library")}
             disabled={uploading}
           >
             {uploading ? (
@@ -287,15 +327,17 @@ function ScanScreen() {
 
   return (
     <View style={styles.container}>
-      <CameraView
-        ref={(r) => { cameraRef.current = r; }}
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        barcodeScannerSettings={{
-          barcodeTypes: ["pdf417", "qr", "code128", "code39", "ean13", "ean8"],
-        }}
-        onBarcodeScanned={scanned ? undefined : handleScanned}
-      />
+      {picking ? null : (
+        <CameraView
+          ref={(r) => { cameraRef.current = r; }}
+          style={StyleSheet.absoluteFill}
+          facing="back"
+          barcodeScannerSettings={{
+            barcodeTypes: ["pdf417", "qr", "code128", "code39", "ean13", "ean8"],
+          }}
+          onBarcodeScanned={scanned ? undefined : handleScanned}
+        />
+      )}
       <SafeAreaView style={styles.overlay} edges={["top", "bottom"]}>
         <View style={styles.topBar}>
           <TouchableOpacity testID="scan-close-button" onPress={returnToCaller} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Close">
@@ -331,10 +373,14 @@ function ScanScreen() {
           <Text style={styles.bottomHint}>
             Supports PDF417 (SA license disk) and standard barcodes
           </Text>
+          <TouchableOpacity testID="take-photo-btn" style={styles.uploadBtn} onPress={() => handlePhoto("camera")} disabled={uploading}>
+            <Ionicons name="camera-outline" size={20} color="#fff" />
+            <Text style={styles.uploadBtnText}>Take photo of disc</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             testID="upload-photo-btn"
             style={styles.uploadBtn}
-            onPress={handleUploadPhoto}
+            onPress={() => handlePhoto("library")}
             disabled={uploading}
           >
             {uploading ? (

@@ -33,6 +33,12 @@ describe("Give cover browse", () => {
     expect(browse(cars, NO_FILTERS, "km", null).fresh).toEqual([]); // first visit: nothing marked new
   });
 
+  it("lists a car whose owner declined your cover first, under either sort (#460)", () => {
+    const redo = cars.map((c) => (c.id === "c" ? { ...c, my_cover: { price_zar: 300000, status: "declined" } } : c));
+    expect(browse(redo, NO_FILTERS, "new", last).res.map((c) => c.id)).toEqual(["c", "b", "a"]);
+    expect(browse(redo, NO_FILTERS, "km", last).res.map((c) => c.id)).toEqual(["c", "b", "a"]);
+  });
+
   it("filters and counts makes under the other filters", () => {
     const f = { ...NO_FILTERS, body: "SUV", make: ["Toyota"] };
     expect(browse(cars, f, "new", last).res.map((c) => c.id)).toEqual(["c"]);

@@ -77,6 +77,11 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
     )
 
 
+# One answer for an unknown e-mail, a wrong password and a deleted account (owner, 4 December 2026): saying which
+# was wrong would let anyone test which addresses have a TradeAPP account.
+WRONG_DETAILS = "That email and password don't match. Check both, or reset your password."
+
+
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request):
     import governance
@@ -94,7 +99,7 @@ async def login(payload: LoginRequest, request: Request):
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user, attempt)
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, WRONG_DETAILS)
     await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
         try:
@@ -118,7 +123,7 @@ async def check_can_sign_in(user: dict) -> None:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, WRONG_DETAILS)
     # Suspended or archived dealers cannot log in. Admins are always allowed.
     if user.get("role") == "dealer":
         if user.get("archived_at"):
@@ -370,7 +375,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
         "email": email, "created_at": {"$gte": cutoff.isoformat()},
     })
     if recent_count >= PASSWORD_RESET_MAX_PER_HOUR:
-        logger.info("Password-reset rate-limited for %s (%d in last hour)", email, recent_count)
+        logger.info("Password-reset rate-limited (%d in last hour)", recent_count)
         return generic
 
     user = await db.users.find_one(

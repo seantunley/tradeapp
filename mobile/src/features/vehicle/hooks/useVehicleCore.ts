@@ -85,20 +85,13 @@ export function useVehicleCore() {
   // silently, dealer wonders why. Now we intercept client-side and show
   // a clear "contact your manager" alert BEFORE firing the API call.
   const canOrderReports = isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent);
-  // Cross-platform alert — `Alert.alert` doesn't render on RN Web, so
-  // fall back to the browser's native `window.alert` there. Native
-  // iOS/Android use the normal RN Alert with the single OK button.
+  // Shown as a warning toast on every platform.
   const showNoManagerAlert = useCallback(() => {
     const title = "Access restricted";
     const message = "You don't have permission to order this report. Please contact your dealership manager.";
     toast.warning(title, message);
   }, []);
   const [loading, setLoading] = useState(true);
-  const [priceModal, setPriceModal] = useState(false);
-  const [priceInput, setPriceInput] = useState("");
-  const [notesInput, setNotesInput] = useState("");
-  const [changeCommentInput, setChangeCommentInput] = useState("");
-  const [submittingPrice, setSubmittingPrice] = useState(false);
   const [carouselIdx, setCarouselIdx] = useState<number | null>(null);
   // Desktop web gallery stage cursor. `carouselIdx` opens the full-screen
   // modal (any non-null index); the stage cursor is a separate index so
@@ -366,16 +359,6 @@ export function useVehicleCore() {
     showNoManagerAlert,
     loading,
     setLoading,
-    priceModal,
-    setPriceModal,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    changeCommentInput,
-    setChangeCommentInput,
-    submittingPrice,
-    setSubmittingPrice,
     carouselIdx,
     setCarouselIdx,
     carouselStageIdx,

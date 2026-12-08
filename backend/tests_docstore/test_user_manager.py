@@ -116,6 +116,7 @@ def test_delete_dealer_ends_access(monkeypatch):
 def test_user_manager_is_admin_only(monkeypatch):
     """Every /api/admin route refuses a dealer, a cover agent and a manager."""
     from test_tenancy import all_routes, fill
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module's admin routes are checked too, not just absent (#440)
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "is_manager": True}})
@@ -181,6 +182,54 @@ def test_download_grants_and_reset_links(monkeypatch):
 
     downloaded, reset_as_session = run(monkeypatch, scenario)
     assert downloaded != 401 and reset_as_session == 401
+
+
+def test_password_reset_for_another_admin_is_refused_unchanged(monkeypatch):
+    """#252: a reset the app sent for one admin, arriving on another admin's session, changes nothing."""
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        url = "/api/admin/dealers/ua/password"
+        other = await api.post(url, json={"new_password": NEW, "expected_actor_id": "someone-else"}, headers=adm)
+        unchanged = (await me(api, tokens["a"]), await login(api, "a@example.com", GOOD))
+        own = await api.post(url, json={"new_password": None, "expected_actor_id": "adm"}, headers=adm)
+        audited = await db.audit_events.count_documents({"event": "admin.dealer_password_reset", "entity_id": "ua"})
+        return other.status_code, unchanged, own.status_code, own.json(), audited
+
+    other, unchanged, own, body, audited = run(monkeypatch, scenario)
+    assert audited == 1                                   # the reset is audited with the change
+    assert other == 409 and unchanged == (200, 200)      # nothing changed: the session and the password still work
+    assert own == 200 and len(body["password"]) >= 16   # the right admin: generated and returned once
+
+
+def test_password_reset_rechecks_admin_and_dealer_before_writing(monkeypatch):
+    """#252 re-review: the reset's slow checks (breach lookup, hashing) run before the write. An admin signed out or
+    demoted meanwhile, or a dealer changed meanwhile, is caught under the rows' locks: refused, nothing written."""
+    import routes.admin_dealers as admin_dealers
+    from core.auth import end_sessions
+
+    async def scenario(api, tokens, db):
+        adm, out = auth(tokens["admin"]), {}
+        cases = {  # signed out last: it ends the admin's session for good
+            "admin demoted": ("adm", {"$set": {"role": "dealer"}}),
+            "dealer promoted": ("ua", {"$set": {"role": "admin"}}),
+            "admin signed out": ("adm", end_sessions()),
+        }
+        for name, (who, change) in cases.items():
+            async def meanwhile(_pw, who=who, change=change):
+                await db.users.update_one({"id": who}, change)
+            monkeypatch.setattr(admin_dealers, "validate_new_password", meanwhile)
+            before = (await db.users.find_one({"id": "ua"}))["password_hash"]
+            r = await api.post("/api/admin/dealers/ua/password", json={"new_password": NEW}, headers=adm)
+            after = await db.users.find_one({"id": "ua"})
+            audited = await db.audit_events.count_documents({"event": "admin.dealer_password_reset"})
+            out[name] = (r.status_code, after["password_hash"] == before, audited)
+            await db.users.update_one({"id": who}, {"$set": {"role": "admin" if who == "adm" else "dealer"}})
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out["admin signed out"][0] == 401 and out["admin signed out"][1:] == (True, 0)
+    assert out["admin demoted"][0] == 403 and out["admin demoted"][1:] == (True, 0)
+    assert out["dealer promoted"][0] == 409 and out["dealer promoted"][1:] == (True, 0)
 
 
 def test_a_suspended_dealership_blocks_members_whatever_their_own_flag(monkeypatch):

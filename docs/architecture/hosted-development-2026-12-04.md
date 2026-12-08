@@ -1,6 +1,12 @@
 # Hosted development architecture — 4 December 2026
 
-Status: development/testing only. This dated operational snapshot supersedes older "current" diagrams in the HA foundation and 2 December living architecture record; future HA designs remain proposals. No DNS migration, Cloudflare Access login, production rollout or DR provisioning is authorized here.
+Status: development/testing only. This is a dated record of the hosted development setup as configured and tested on 4 December 2026. It replaces the older pre-hosting diagrams in the HA foundation and the 2 December architecture record; future HA designs remain proposals. No DNS migration, Cloudflare Access login, production rollout or DR provisioning is authorized here.
+
+**Re-checked 8 December 2026:** the code-side claims (the Railway origin gate, its health exceptions and visitor-IP handling in `backend/core/origin_guard.py`) still match `main`. The Cloudflare, Vercel and Railway dashboard settings (Worker code, bindings, limits, secrets, regions) were **not** re-read since 4 December: they are the setup record, not a current live verification. The Worker's source is not in this repository.
+
+**Design principle (owner, 8 December 2026):** fast, efficient and cost-effective, in balance; speed first, but never eating the profit. Every edge and production choice below is weighed for its speed and its running cost together.
+
+The HA plan, gap matrix and decisions are being refreshed separately (#374, in review); its gap row 38 tracks the open edge work (#361).
 
 ## 1. Runtime and trust boundaries
 
@@ -47,7 +53,7 @@ flowchart TD
   O --> P["Railway origin guard + normal app auth"]
 ```
 
-No caching of proxied responses, no automatic redirect following, private headers removed from incoming requests and ordinary responses. Both classes of strict POST requests also consume general API allowance. Counters are approximate, per IP and Cloudflare location; shared-IP effects need review. Frontend assets are not rate-limited by these bindings. Health routes are exempt from rate limits, not exempt from Worker origin credential injection. Screening covers obvious .env, .git, WordPress and phpMyAdmin path segments, TRACE/CONNECT/TRACK and malformed path encoding; not a general SQL injection/XSS WAF.
+No caching of proxied responses (this includes the web bundle's content-hashed files, served `no-store`; restoring their caching is open in #360, a speed and transfer-cost item), no automatic redirect following, private headers removed from incoming requests and ordinary responses. Both classes of strict POST requests also consume general API allowance. Counters are approximate, per IP and Cloudflare location; shared-IP effects need review. Frontend assets are not rate-limited by these bindings. Health routes are exempt from rate limits, not exempt from Worker origin credential injection. Screening covers obvious .env, .git, WordPress and phpMyAdmin path segments, TRACE/CONNECT/TRACK and malformed path encoding; not a general SQL injection/XSS WAF.
 
 | Binding | Namespace ID | Limit | Period |
 | --- | --- | --- | --- |
@@ -81,7 +87,7 @@ Cloudflare Worker changes were made in the dashboard, not automatically released
 - Owner confirmed four scan paths returned the expected EDGE_REQUEST_BLOCKED response, normal functionality remained intact and security logs were visible. Method and encoding variants were not individually live-tested.
 - No production DNS migration, managed zone WAF, load balancing, HA failover, bot product, backup or restoration drill is claimed.
 - Production saved queries [#275](https://github.com/seantunley/tradeapp/issues/275); production alerts [#276](https://github.com/seantunley/tradeapp/issues/276); DR and restore [#277](https://github.com/seantunley/tradeapp/issues/277). DR intentionally deferred while only testing; before accepting valuable production data, backup/restore and recovery objectives must be verified.
-- Confirm all integrations and webhook URLs, health probes, forwarded visitor IP attribution and Vercel public API build value before production. Do not weaken access controls just to test.
+- Confirm all integrations and webhook URLs, health probes, forwarded visitor IP attribution and Vercel public API build value before production. Do not weaken access controls just to test. Since 4 December the operations console has a "Visitor IPs from the Worker" reading (`origin_visitor_ip`, #259) that warns when visitor-IP claims arrive without a valid origin secret; it reports what one server has seen since it started, and is not proof on its own.
 - Rollback Worker to previous known-good deployment version first for edge-only regression; preserve bindings and origin credentials. If the origin gate itself fails, temporarily setting Railway mode off restores direct API access and is a security downgrade requiring explicit approval and retesting. No rollback performed.
 
 ## 5. Production concept (not deployed)
@@ -98,4 +104,4 @@ flowchart TD
   HA -.-> D
 ```
 
-No DNS movement in development. The HA proposal in [ha-target.md](ha-target.md) is a future extension, conditional on explicit approval, tested fencing, recovery evidence and commercial need.
+No DNS movement in development. The HA proposal in [ha-target.md](ha-target.md) is a future extension, conditional on explicit approval, tested fencing, recovery evidence and commercial need. In line with the design principle, each production step (a paid Cloudflare plan or managed WAF, a second backend, separate production services) is taken when the business needs it, with its cost stated next to what it buys.

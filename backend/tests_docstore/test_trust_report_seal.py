@@ -1,0 +1,293 @@
+"""#489 and the review of #492: the TradeAPP Trust Report is sealed when it is built, and it fails closed.
+
+A sealed PDF verifies; change one character of it and it no longer does. A certificate that is configured but cannot
+be used (wrong passphrase, not a PKCS#12 file, not base64, expired) fails the build: the report never says "sealed"
+without being sealed, and a stored unsealed copy is never served in its place. A server that must seal never builds an
+unsealed report. With no certificate, where that is allowed, the report is unsealed and says nothing of a seal."""
+import asyncio
+import base64
+import io
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from test_api_core import URL, auth, run
+
+SUB = {"reference": "TA-000321", "year": 2021, "make_name": "Suzuki", "model_name": "Jimny", "mileage": 88000,
+       "photos": {}}
+VAL = "/api/submissions/sub-b/valuation.pdf"
+needs_db = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+
+def _env():
+    for key, value in (("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only"), ("DB_NAME", "unused"),
+                       ("DATABASE_URL", "postgresql://unused")):
+        os.environ.setdefault(key, value)
+
+
+def _build(sub=SUB, **kw):
+    _env()
+    from pdf_valuation import build_valuation_pdf
+    return build_valuation_pdf(dict(sub), reports=kw.pop("reports", []), **kw)
+
+
+def _text(pdf: bytes) -> str:
+    import pdfplumber
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        return "\n".join(p.extract_text() or "" for p in doc.pages)
+
+
+def _signatures(pdf: bytes) -> list:
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    return PdfFileReader(io.BytesIO(pdf)).embedded_signatures
+
+
+@pytest.fixture
+def certificate(monkeypatch):
+    _env()
+    from scripts.make_pdf_seal import make
+    p12, password = make()
+    monkeypatch.setenv("PDF_SEAL_P12_BASE64", p12)
+    monkeypatch.setenv("PDF_SEAL_PASSWORD", password)
+    return p12, password
+
+
+@pytest.fixture
+def no_certificate(monkeypatch):
+    _env()
+    monkeypatch.delenv("PDF_SEAL_P12_BASE64", raising=False)
+    monkeypatch.delenv("PDF_SEAL_ALLOW_UNSIGNED", raising=False)
+
+
+def _stage(monkeypatch, env: str, stage: str):
+    from core import pdf_seal
+    monkeypatch.setattr(pdf_seal, "APP_ENV", env)
+    monkeypatch.setattr(pdf_seal, "APP_STAGE", stage)
+
+
+# ---------------------------------------------------------------- the seal
+
+def test_a_sealed_report_verifies_and_any_change_breaks_the_seal(certificate):
+    from core import pdf_seal
+
+    async def scenario():
+        pdf = await _build()
+        changed = pdf.replace(b"TA-000321", b"TA-000329", 1)  # one character of the reference, same length
+        appended = pdf + b"\n% added after sealing\n"
+        return pdf, changed, await pdf_seal.check(pdf), await pdf_seal.check(changed), await pdf_seal.check(appended)
+
+    pdf, changed, sealed, after_change, after_append = asyncio.run(scenario())
+    assert changed != pdf
+    assert sealed is True
+    assert after_change is False and after_append is False
+    text = _text(pdf)
+    assert "TRADEAPP TRUST REPORT" in text and "DIGITALLY SEALED BY TRADEAPP" in text
+
+
+def test_the_seal_certifies_the_document_with_no_changes_allowed(certificate):
+    from pyhanko.sign.fields import MDPPerm
+    sig = _signatures(asyncio.run(_build()))[0]
+    assert sig.field_name == "TradeAPPSeal" and sig.docmdp_level == MDPPerm.NO_CHANGES
+
+
+def test_another_certificate_is_not_our_seal(certificate, monkeypatch):
+    from core import pdf_seal
+    from scripts.make_pdf_seal import make
+
+    async def scenario():
+        pdf = await _build()
+        other, password = make()
+        monkeypatch.setenv("PDF_SEAL_P12_BASE64", other)
+        monkeypatch.setenv("PDF_SEAL_PASSWORD", password)
+        return await pdf_seal.check(pdf)
+
+    assert asyncio.run(scenario()) is False
+
+
+def test_without_a_certificate_the_report_is_unsealed_and_does_not_say_otherwise(no_certificate):
+    from core import pdf_seal
+    pdf = asyncio.run(_build())
+    assert pdf_seal.configured() is False and pdf_seal.identity() == "" and pdf_seal.required() is False
+    assert _signatures(pdf) == []
+    text = _text(pdf)
+    assert "sealed" not in text.lower()
+    # #491: every report carries the terms, in TradeAPP's name and never the source service's.
+    assert "TERMS AND CONDITIONS" in text and "11. This agreement shall be governed" in text
+    assert "kredo" not in text.lower() and "cartrust" not in text.lower()
+
+
+def test_the_seal_is_part_of_a_stored_copys_fingerprint(certificate, monkeypatch):
+    from core.pdf_support import _compute_valuation_pdf_etag
+    sealed = _compute_valuation_pdf_etag(SUB, [], [], expired=False)
+    monkeypatch.delenv("PDF_SEAL_P12_BASE64")
+    assert _compute_valuation_pdf_etag(SUB, [], [], expired=False) != sealed  # switched off or on: rebuilt
+
+
+# ---------------------------------------------------------------- failing closed (review of #492)
+
+def _garbage_p12() -> str:
+    return base64.b64encode(b"this is not a PKCS#12 file" * 8).decode()
+
+
+@pytest.mark.parametrize("broken", ["wrong passphrase", "not a PKCS#12 file", "not base64", "expired"])
+def test_a_certificate_that_cannot_be_used_fails_the_build(certificate, monkeypatch, broken):
+    """Never "no seal": pyHanko returns None for a file it cannot open, and that used to read as unconfigured, so the
+    pages said "digitally sealed" over an unsigned PDF."""
+    from core import pdf_seal
+    from core.pdf_support import _compute_valuation_pdf_etag
+    from scripts.make_pdf_seal import make
+    if broken == "wrong passphrase":
+        monkeypatch.setenv("PDF_SEAL_PASSWORD", "not-the-passphrase")
+    elif broken == "not a PKCS#12 file":
+        monkeypatch.setenv("PDF_SEAL_P12_BASE64", _garbage_p12())
+    elif broken == "not base64":
+        monkeypatch.setenv("PDF_SEAL_P12_BASE64", "@@@ not base64 @@@")
+    else:
+        p12, password = make(years=1, starts=datetime.now(timezone.utc) - timedelta(days=800))
+        monkeypatch.setenv("PDF_SEAL_P12_BASE64", p12)
+        monkeypatch.setenv("PDF_SEAL_PASSWORD", password)
+
+    assert pdf_seal.configured() is True
+    with pytest.raises(pdf_seal.SealError):
+        asyncio.run(_build())
+    with pytest.raises(pdf_seal.SealError):
+        pdf_seal.signer()
+    with pytest.raises(pdf_seal.SealError):
+        pdf_seal.identity()  # so the fingerprint, and with it any stored unsealed copy, is never reached
+    with pytest.raises(pdf_seal.SealError):
+        _compute_valuation_pdf_etag(SUB, [], [], expired=False)
+    with pytest.raises(pdf_seal.SealError):
+        asyncio.run(pdf_seal.seal(b"%PDF-1.4"))
+    with pytest.raises(pdf_seal.SealError):
+        asyncio.run(pdf_seal.check(b"%PDF-1.4"))
+
+
+def test_a_seal_that_does_not_verify_is_not_returned(certificate, monkeypatch):
+    from core import pdf_seal
+
+    async def never(pdf):
+        return False
+
+    monkeypatch.setattr(pdf_seal, "check", never)
+    with pytest.raises(pdf_seal.SealError, match="did not verify"):
+        asyncio.run(_build())
+
+
+def test_signing_that_fails_is_not_served_unsigned(certificate, monkeypatch):
+    from core import pdf_seal
+    from pyhanko.sign import signers
+
+    async def boom(self, *a, **k):
+        raise RuntimeError("the signer broke")
+
+    monkeypatch.setattr(signers.PdfSigner, "async_sign_pdf", boom)
+    with pytest.raises(pdf_seal.SealError):
+        asyncio.run(_build())
+
+
+def test_seal_refuses_when_nothing_is_configured(no_certificate):
+    from core import pdf_seal
+    with pytest.raises(pdf_seal.SealError):
+        asyncio.run(pdf_seal.seal(b"%PDF-1.4"))  # never hands back its input as if it were sealed
+
+
+@pytest.mark.parametrize("env,stage,flag,allowed", [
+    ("development", "production", "", True),    # a local run
+    ("test", "production", "", True),           # the tests
+    ("production", "production", "", False),    # the commercial service
+    ("production", "production", "true", False),  # the commercial service: the flag is ignored
+    ("production", "development", "", False),   # the hosted development server: not by accident
+    ("production", "development", "true", True),  # the hosted development server: by an explicit choice
+])
+def test_an_unsealed_report_is_built_only_where_that_is_allowed(no_certificate, monkeypatch, env, stage, flag, allowed):
+    from core import pdf_seal
+    _stage(monkeypatch, env, stage)
+    if flag:
+        monkeypatch.setenv("PDF_SEAL_ALLOW_UNSIGNED", flag)
+    assert pdf_seal.unsigned_allowed() is allowed and pdf_seal.required() is (not allowed)
+    if allowed:
+        assert _signatures(asyncio.run(_build())) == []
+    else:
+        with pytest.raises(pdf_seal.SealError, match="must seal"):
+            asyncio.run(_build())
+
+
+def test_a_server_that_must_seal_seals(certificate, monkeypatch):
+    from core import pdf_seal
+    _stage(monkeypatch, "production", "production")
+    assert pdf_seal.required() is False  # it has its certificate
+    assert asyncio.run(pdf_seal.check(asyncio.run(_build()))) is True
+
+
+# ---------------------------------------------------------------- the routes and the stored copy
+
+@needs_db
+def test_the_download_fails_and_stores_nothing_when_the_certificate_breaks(certificate, monkeypatch):
+    """A good certificate: sealed, stored, served. Then it breaks: 500, and the sealed copy stored earlier is not
+    served on the strength of a fingerprint that can no longer be worked out."""
+    from core import pdf_seal
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+
+    async def scenario(api, tokens, db):
+        good = await api.get(VAL, headers=auth(tokens["b"]))
+        sealed = await pdf_seal.check(good.content)
+        stored = await db.stored_documents.count_documents({})
+        monkeypatch.setenv("PDF_SEAL_PASSWORD", "not-the-passphrase")
+        bad = await api.get(VAL, headers=auth(tokens["b"]))
+        return good.status_code, sealed, stored, bad.status_code, bad.content[:5], \
+            await db.stored_documents.count_documents({})
+
+    good, sealed, stored, bad, body, stored_after = run(monkeypatch, scenario)
+    assert (good, sealed, stored) == (200, True, 1)
+    assert bad == 500 and body != b"%PDF-" and stored_after == 1
+
+
+@needs_db
+def test_a_broken_certificate_never_stores_or_serves_a_first_copy(certificate, monkeypatch):
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+    monkeypatch.setenv("PDF_SEAL_P12_BASE64", _garbage_p12())
+
+    async def scenario(api, tokens, db):
+        r = await api.get(VAL, headers=auth(tokens["b"]))
+        return r.status_code, r.content[:5], await db.stored_documents.count_documents({})
+
+    status, body, stored = run(monkeypatch, scenario)
+    assert status == 500 and body != b"%PDF-" and stored == 0
+
+
+def test_the_public_link_builds_under_the_shared_admission(no_certificate, monkeypatch):
+    """The public report link signs and lays out a PDF like any other build, so it takes a build slot like any other
+    (review of #492): a full queue answers 503 and builds nothing."""
+    import inspect
+    from core import stored_documents
+    from routes import public_valuation
+    source = inspect.getsource(public_valuation.public_valuation_pdf)
+    assert "admitted_build(" in source and "await _build_valuation_pdf(" not in source
+
+    async def scenario():
+        built = []
+
+        async def build():
+            built.append(1)
+            return b"%PDF-"
+
+        monkeypatch.setattr(stored_documents, "MAX_WAITING", 0)
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as refused:
+            await stored_documents._build(build)
+        return refused.value.status_code, built
+
+    assert asyncio.run(scenario()) == (503, [])
+
+
+# ---------------------------------------------------------------- what the report never prints
+
+def test_the_report_prints_no_offer_and_no_covers(no_certificate):
+    """Owner, 7 December 2026: the valuation comes first and drives the covers, so it never shows them."""
+    sub = {**SUB, "deal": {"dealer_offer_zar": 123456}}
+    covers = [{"id": "c1", "price_zar": 654321, "agent_label": "Bob · B Motors",
+               "created_at": "2026-12-01T00:00:00+00:00"}]
+    text = _text(asyncio.run(_build(sub, cover_offers=covers))).upper()
+    assert "COVER" not in text.replace("TRADE COVER", "") and "OFFER PRICES" in text  # only the closing note's wording
+    assert "MY OFFER" not in text and "123,456" not in text and "654,321" not in text and "B MOTORS" not in text

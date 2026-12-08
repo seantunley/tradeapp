@@ -36,7 +36,7 @@ HASHING_WAIT = 5  # seconds an attempt waits for a hashing turn before it is ref
 MAX_ADMISSIONS = 200  # attempts admitted per process per minute, all keys together
 MAX_NOTICES = 50  # lock e-mails waiting to be sent; beyond that they are logged and dropped
 LOCKED = "Too many sign-in attempts. Try again in 15 minutes, or reset your password."
-BUSY = "Busy, try again"
+BUSY = "TradeAPP is busy checking sign-ins. Try again in a few seconds."
 
 _indexed_for = None  # the database the indexes were created in (once per process and database)
 _per_loop: dict = {}  # the event loop's semaphore, admissions and index lock (one loop per process in production)
@@ -131,7 +131,7 @@ async def failed(key: str, ip: str, user: dict | None, attempt: str | None = Non
     await governance.record("auth.locked", "Sign-in locked after repeated failures", entity_type="users",
                             entity_id=user.get("id"), details={"email": email, "ip": ip})
     if len(_notices) >= MAX_NOTICES:
-        logger.warning("login_guard: lock notice for %s not sent (queue full)", email)
+        logger.warning("login_guard: lock notice for user %s not sent (queue full)", user.get("id"))
         return
     task = asyncio.ensure_future(_tell_owner(email))  # never makes the sign-in response wait on e-mail
     _notices.add(task)

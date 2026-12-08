@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import ConditionSection from "@/src/components/vehicle/ConditionSection";
@@ -35,7 +36,7 @@ export function DesktopVehicleDetails({ view }: { view: VehicleDetailView }) {
                         String(sub.year_registered ?? sub.year ?? "—"),
                       ],
                       ["Make", sub.make_name || "—"],
-                      ["Model", sub.model_name || "—"],
+                      ["Model", modelLabel(sub.model_name) || "—"],
                       ["Derivative", sub.derivative_name || "—"],
                       [
                         "Mileage",

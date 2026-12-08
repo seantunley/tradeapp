@@ -1,6 +1,6 @@
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Alert, LogBox, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
@@ -13,12 +13,15 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { rootRedirect } from "@/src/navigation/returnTo";
 import { apiFetch } from "@/src/api";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { WebTooltips } from "@/src/components/feedback/WebTooltips";
+import { DialogHost } from "@/src/components/feedback/DialogHost";
+import { webAlert } from "@/src/components/feedback/dialog";
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
@@ -79,24 +82,11 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
 
 // -----------------------------------------------------------------------------
 // Web: react-native-web's Alert.alert does nothing, so every error, success and
-// confirmation shown with it was invisible in the browser (179 call sites). Map it
-// to the browser's own dialogs once, here: one button -> window.alert, two or more ->
-// window.confirm, running the chosen button's onPress. With 3+ buttons the last
-// non-cancel button is the "OK" choice.
+// confirmation shown with it was invisible in the browser (179 call sites). Show
+// it in the themed dialog instead (never the browser's own boxes, #252).
 // -----------------------------------------------------------------------------
 if (Platform.OS === "web" && typeof window !== "undefined") {
-  Alert.alert = (title, message, buttons) => {
-    const text = [title, message].filter(Boolean).join("\n\n");
-    const list = buttons ?? [];
-    if (list.length < 2) {
-      window.alert(text);
-      list[0]?.onPress?.();
-      return;
-    }
-    const cancel = list.find((b) => b.style === "cancel") ?? list[0];
-    const ok = [...list].reverse().find((b) => b !== cancel) ?? list[list.length - 1];
-    (window.confirm(text) ? ok : cancel).onPress?.();
-  };
+  Alert.alert = webAlert;
 }
 
 // Debug logging stays out of production builds (APP-14); warnings and errors are kept.
@@ -130,23 +120,27 @@ function RootNavigation() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const segments = useSegments();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
   const { colors } = useTheme();
+  const wasSignedIn = useRef(false); // losing the session after this is a sign-out, not a link opened signed out
 
   useEffect(() => {
     if (loading) return;
-    const inAuthGroup = segments[0] === "(auth)";
-    const inAppGroup = segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin");
-    // Public, unauthenticated routes that are always accessible.
+    // Public, unauthenticated routes that are always accessible: never bounce a public visitor.
     const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
-    const inPublic = PUBLIC_ROUTES.has(segments[0] || "");
-    if (inPublic) return; // never bounce a public visitor
-    if (!user && !inAuthGroup) {
-      router.replace("/(auth)/login");
-    } else if (user && !inAppGroup) {
-      // Covers both /(auth)/* AND the bare root "/" splash landing
-      router.replace("/(app)");
-    }
-  }, [user, loading, segments, router]);
+    // The one navigation owner around signing in (#337, navigation/returnTo): to log in, then back to a texted scan
+    // link opened while signed out (cold or warm), or home; the sign-in screens don't navigate themselves.
+    const to = rootRedirect({
+      signedIn: !!user, wasSignedIn: wasSignedIn.current,
+      inAuth: segments[0] === "(auth)",
+      inApp: segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin"),
+      inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
+      pathname, params: params as Record<string, string>,
+    });
+    wasSignedIn.current = !!user;
+    if (to) router.replace(to as never);
+  }, [user, loading, segments, router, pathname, params]);
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
@@ -270,6 +264,7 @@ export default function RootLayout() {
             <AuthProvider>
               <RootNavigation />
               <PwaBanners />
+              <DialogHost />
             </AuthProvider>
             <ToastHost />
             <WebTooltips />

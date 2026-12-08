@@ -5,6 +5,7 @@ Run: `npm run test:backend` (starts a local Postgres and points DATABASE_URL at 
 Each expected value below is MongoDB's documented behaviour, not whatever docstore happens to do.
 """
 import asyncio
+import docstore
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -32,6 +33,7 @@ def run(coro_fn):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
     asyncio.run(wrapper())
 
 
@@ -280,6 +282,7 @@ def test_pool_is_per_loop_object():
             n = await c.fetchval(f'SELECT count(*) FROM "{db._schema}"."r"')
             await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
         await client._pool.close()
+        await docstore.close_loop_pools()  # the app's shared clients too
         return n
     assert asyncio.run(cleanup()) == 3
 

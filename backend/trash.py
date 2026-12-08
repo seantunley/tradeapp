@@ -18,6 +18,8 @@ bundled file. Those writes are still on the audit trail.
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import logging
 import os
 import uuid
@@ -97,6 +99,17 @@ async def restore(db, trash_id: str) -> Optional[dict]:
                 await db[part["collection"]].insert_many(part["documents"])
         except DuplicateKeyError as e:  # rolled back with the transaction
             raise RestoreConflict(f"Restoring would duplicate a unique value ({e}).") from None
+        for part in entry["bundle"]:  # stored PDFs come back within their bounds, never more (core/stored_documents)
+            if part["collection"] == "stored_documents":
+                from core import stored_documents as sd
+                await docstore.lock(sd.TOTAL_LOCK)  # counted with every store, never raced
+                for sub_id in {d.get("submission_id") for d in part["documents"]}:
+                    await sd.prune(sub_id)
+                total = await sd.total_footprint()
+                if total > sd.MAX_TOTAL_BYTES:  # a restore is never refused for this; new copies are, until room
+                    logger.error("trash: CAPACITY: restoring %s takes stored PDFs to %d bytes, over the %d limit; new "
+                                 "PDFs are served without storing until there is room", trash_id, total,
+                                 sd.MAX_TOTAL_BYTES)
         await db[TRASH].delete_one({"id": trash_id})
         await governance.record("trash.restored", f"{entry['label']} restored from trash", entity_type=entry["collection"],
                                 entity_id=entry["entity_id"], dealership_id=entry.get("dealership_id"),
@@ -137,5 +150,6 @@ async def retention_loop(db) -> None:
         except Exception as exc:
             error = type(exc).__name__
             logger.exception("Trash retention sweep failed; entries were left in place and are retried tomorrow")
-        ops_jobs.finish('trash_retention', 24 * 3600, error=error, backlog=backlog)
-        await asyncio.sleep(24 * 3600)
+        wait = economy.interval(24 * 3600)  # the real next run, so the cockpit's next_run and overdue mark hold
+        ops_jobs.finish('trash_retention', wait, error=error, backlog=backlog)
+        await asyncio.sleep(wait)

@@ -6,6 +6,8 @@ import ComparableListingsCard from "@/src/components/ComparableListingsCard";
 import WeBuyCarsListingsCard from "@/src/components/WeBuyCarsListingsCard";
 import { fmtZar, formatReportName } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
+import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
+import { Button } from "@/src/features/admin-shell/ui";
 
 /** BMW spec, ordered reports, Kredo history and the licence disc. */
 export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardVM }) {
@@ -14,6 +16,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
     colors,
     selected,
   } = screen;
+  const { opening, open } = useAdminPdfOpener(selected?.id);  // a delivered report's PDF, as the dealer opens it (#487)
   if (!selected) return null; // rendered only once a submission is selected
   return (
     <>
@@ -130,6 +133,14 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                       >
                         <Text style={styles.reportStatusText}>{(r.status || "pending").toUpperCase()}</Text>
                       </View>
+                      {r.status === "delivered" && r.type ? (
+                        <View style={{ marginLeft: 8 }}>
+                          <Button label="Open" size="small" testID={`admin-report-open-${r.type}`}
+                            loading={opening === r.type} disabled={!!opening}
+                            onPress={() => open(r.type, `/api/submissions/${encodeURIComponent(selected.id)}/reports/${encodeURIComponent(r.type)}.pdf?t=${Date.now()}`,
+                              `Couldn't open ${r.name || formatReportName(r.type)}`)} />
+                        </View>
+                      ) : null}
                     </View>
                   ))}
                 </View>
@@ -166,17 +177,17 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   {(() => {
                     const info = decodeLicenseDisk(selected.license_disk_data!);
                     const rows: [string, string | undefined][] = [
-                      ["Licence No", info.licenceNo],
-                      ["Register No", info.vehicleRegisterNo],
+                      ["Licence No", info.licenseNumber],
+                      ["Register No", info.registerNumber],
                       ["Make", info.make],
                       ["Model", info.model],
                       ["Colour", info.colour],
-                      ["Description", info.vehicleDescription],
+                      ["Description", info.description],
                       ["VIN", info.vin],
                       ["Engine No", info.engineNo],
                       ["Date of Test", info.dateOfTest],
                       ["Expires", info.expiryDate],
-                      ["Disc No", info.licenceDiscNo],
+                      ["Disc No", info.discNumber],
                     ];
                     const visible = rows.filter(([, v]) => !!v);
                     if (visible.length === 0) {

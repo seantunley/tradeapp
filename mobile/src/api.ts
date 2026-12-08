@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -26,11 +27,13 @@ export async function withSession(init: RequestInit = {}): Promise<RequestInit> 
 /** Keeps the session token an answer carried (sign-in, step-up, factor changes). In cookie mode there is none:
  *  the server already set the cookie. */
 export async function keepSession(token?: string | null) {
+  bumpAuthGeneration(); // a new session: whatever the last one left open is stale
   if (token) await storage.secureSet(TOKEN_KEY, token);
 }
 
 /** Ends this device's session: forgets the token, and in cookie mode asks the server to expire the cookie. */
 export async function endSession() {
+  bumpAuthGeneration();
   await storage.secureRemove(TOKEN_KEY);
   if (COOKIE_SESSION) {
     await fetch(`${BASE_URL}/api/auth/logout`, await withSession({ method: "POST" })).catch(() => undefined);
@@ -54,6 +57,7 @@ export function getActingDealership() {
 }
 export function setActingDealership(id: string | null) {
   if (id === actingDealership) return;
+  bumpAuthGeneration(); // requests now act for another dealership
   actingDealership = id;
   actingListeners.forEach((l) => l());
 }
@@ -70,7 +74,24 @@ export function subscribeActingDealership(listener: () => void) {
   };
 }
 
-export async function apiFetch(path: string, options: RequestInit = {}) {
+/** A request not sent because the session changed after it was asked for (#252). Quiet: toast.error skips it. */
+export class SessionChanged extends Error {
+  status = 0;
+  cancelled = true;
+  constructor() {
+    super("The session changed, so this wasn't sent.");
+    this.name = "SessionChanged";
+  }
+}
+
+/** `generation`: the session generation (src/context/authGeneration.ts) the action was decided under, e.g. when a
+ * confirmation opened; the request is refused if the session has changed since. Without it, the generation at the
+ * call is used. Either way the request goes out with the session and dealership it was asked for, or not at all. */
+export async function apiFetch(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
+  const asked = generation ?? authGeneration();
+  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
+  if (asked !== authGeneration()) throw new SessionChanged();
   const init = await withSession({
     ...options,
     headers: {
@@ -79,10 +100,9 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
       ...((options.headers as Record<string, string>) || {}),
     },
   });
+  if (asked !== authGeneration()) throw new SessionChanged(); // signed in, out or switched while the token was read
   const headers = init.headers as Record<string, string>;
   const signedIn = !!headers["Authorization"] || COOKIE_SESSION;
-  const writing = (options.method || "GET").toUpperCase() !== "GET";
-  const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
   if (forRequest && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = forRequest;
   const res = await fetch(`${BASE_URL}${path}`, init);
   const text = await res.text();
@@ -93,10 +113,17 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
     data = { raw: text };
   }
   if (!res.ok) {
-    if (res.status === 401 && signedIn && !path.startsWith("/api/auth/login")) onUnauthorized?.(data?.detail);
+    // Only the session this request was sent under can be ended by its 401: a late 401 from an old session must
+    // never sign out whoever is signed in now.
+    if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login")) {
+      onUnauthorized?.(data?.detail);
+    }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).data = data;
+    // Asked with no session: signed out, or a screen reloading as its user signs out. The sign-in screen is already
+    // the answer, so the error is quiet (toast.error skips it). Sign-in steps themselves (/api/auth/...) still report.
+    if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
     throw err;
   }
   return data;
