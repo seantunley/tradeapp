@@ -424,12 +424,14 @@ def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
             f"WHERE {e}.key = ANY({keys}))")
 
 
-def _read_col(proj, flt, sort, args: list) -> str:
+def _read_col(proj, flt, sort, args: list, has_raw_only: bool = True) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
     so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
     the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
     read are always kept, and _project still runs on the result, so callers get the same values (key order follows
-    jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole."""
+    jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole; on a table whose
+    raw_only column and trigger couldn't be added yet (`has_raw_only` False, #594) the check is worked out from `raw`
+    alone, as before #549."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
@@ -456,7 +458,8 @@ def _read_col(proj, flt, sort, args: list) -> str:
             n = f"${len(args)}::text[]"
             objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
             trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
-    return f"CASE WHEN coalesce(raw_only, {_RAW_ONLY}) THEN raw ELSE {trimmed}::text END AS raw"
+    whole = f"coalesce(raw_only, {_RAW_ONLY})" if has_raw_only else f"({_RAW_ONLY})"
+    return f"CASE WHEN {whole} THEN raw ELSE {trimmed}::text END AS raw"
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -583,6 +586,7 @@ class Collection:
         self._pool = database.client._pool
         self._tbl = f"{_ident(database._schema)}.{_ident(_table_name(name))}"
         self._ready = False
+        self._has_raw_only = False  # until first use finds raw_only's column and trigger (#594)
         self._ttl: list[tuple[str, int]] = database._ttl.setdefault(name, [])
         self._last_purge = float("-inf")  # monotonic() counts from boot: 0 would skip purges on a fresh machine
 
@@ -617,7 +621,7 @@ class Collection:
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
                         "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
                     )
-                    await _add_raw_only(conn, self._tbl)
+                    self._has_raw_only = await self._add_raw_only_bounded(conn)
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
@@ -656,7 +660,7 @@ class Collection:
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
         w = _Where()
         where = w.filter(flt)
-        col = _read_col(proj, flt, sort, w.args)
+        col = _read_col(proj, flt, sort, w.args, self._has_raw_only)
         sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
@@ -677,7 +681,7 @@ class Collection:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
         w = _Where()
         where = w.filter(flt)
-        col = _read_col(proj, flt, None, w.args)
+        col = _read_col(proj, flt, None, w.args, self._has_raw_only)
         n = len(w.args)
         batch = max(need * 2, 200)
         sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
@@ -730,17 +734,19 @@ class Collection:
         async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
                                                   else c.transaction(isolation="repeatable_read", readonly=True)):
             if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
-                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need, proj, spec)
+                return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need, proj, spec,
+                                             self._has_raw_only)
             if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
                 return None
-            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec)
+            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec, self._has_raw_only)
 
     @staticmethod
-    async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None) -> list[dict]:
+    async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
+                           has_raw_only: bool = True) -> list[dict]:
         """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
         batch = max(need * 2, 200)
         args = list(args)
-        col = _read_col(proj, flt, spec, args)
+        col = _read_col(proj, flt, spec, args, has_raw_only)
         sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
         out: list[dict] = []
         offset = 0
@@ -756,6 +762,29 @@ class Collection:
 
     def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
         return Cursor(self, filter, projection, sort=sort, skip=skip, limit=limit)
+
+    async def _add_raw_only_bounded(self, conn) -> bool:
+        """The raw_only column and trigger (#549) added at first use, as _add_commit_order adds txid (#594): in a
+        savepoint, under COMMIT_ORDER_LOCK_TIMEOUT_MS, so a long transaction on an existing table never holds first
+        use (and every query queued behind the ALTER TABLE) up. If it can't, the failure is logged, the table is used
+        without them and reads work the check out from `raw` (_read_col); the next start, or backfill_raw_only, adds
+        them. Returns whether the table has both now."""
+        try:
+            async with conn.transaction():  # a savepoint
+                await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
+                await _add_raw_only(conn, self._tbl)
+            await conn.execute(UNBOUNDED)  # the rest of first use as before
+            return True
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "docstore: could not add the raw_only column to %s (it needs a moment with no long transaction on the "
+                "table). Reads work it out from each row's text until it is added; the next start tries again.",
+                self.name)
+        # Used only with its trigger: a column without it could hold a stale flag for a row changed since.
+        return bool(await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
+            "AND NOT attisdropped) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+            "AND tgname = 'docstore_raw_only' AND tgenabled IN ('O', 'A'))", self._tbl))
 
     async def _add_commit_order(self, conn, base: str) -> None:
         """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
