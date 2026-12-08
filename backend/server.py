@@ -260,6 +260,8 @@ from routes.access_requests import router as access_requests_router  # noqa: E40
 api_router.include_router(access_requests_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
+from routes.client_errors import router as client_errors_router  # noqa: E402  (#290)
+api_router.include_router(client_errors_router)
 from routes.scan_events import router as scan_events_router  # noqa: E402  (#261)
 api_router.include_router(scan_events_router)
 api_router.include_router(auth_router)
@@ -450,6 +452,14 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
+        register_job(_task.get_name().replace("-", "_"), _task)
+    from core import audit_integrity
+    audit_integrity.start(db, _BACKGROUND_TASKS)  # seals every minute, verifies daily (#284)
+    from core import log_scans
+    log_scans.start(db, _BACKGROUND_TASKS)  # scans the trail and the system log every five minutes (#293)
+    from core import audit_reports
+    audit_reports.start(db, _BACKGROUND_TASKS)  # Monday's summary of the week to the admins (#292)
     trash_task = asyncio.create_task(trash.retention_loop(db), name="trash-retention")
     _BACKGROUND_TASKS.add(trash_task)
     register_job("trash_retention", trash_task)
@@ -488,6 +498,16 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
+
+    async def _raw_only_backfill():  # #549: once per table, rows written before raw_only existed; speed only
+        try:
+            from docstore import backfill_raw_only
+            n = await backfill_raw_only(db)
+            if n:
+                logger.info("raw_only set on %d existing rows", n)
+        except Exception:
+            logger.exception("raw_only backfill stopped (reads unchanged, only slower); resumed next start")
+    _BACKGROUND_TASKS.add(asyncio.create_task(_raw_only_backfill(), name="raw-only-backfill"))
     # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
     from core import notify_outbox
     outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")

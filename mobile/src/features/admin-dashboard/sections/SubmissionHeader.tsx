@@ -1,6 +1,7 @@
 import { carName } from "@/src/utils/carName";
 import { Image, Platform, Text, View } from "react-native";
-import { GitCompare, MessageCircle, Trash2, User } from "lucide-react-native";
+import { useRouter } from "expo-router";
+import { GitCompare, History, MessageCircle, Trash2, User } from "lucide-react-native";
 import { buildDealerMessage, buildWhatsappUrl } from "@/src/utils/whatsapp";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, Button, ICON_STROKE, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
@@ -12,6 +13,7 @@ export function SubmissionHeader({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
   const { selected, handleDelete, deleting, vinMatches, setVinCompareOpen } = screen;
   const nowMs = useNow();
+  const router = useRouter();
   if (!selected) return null;
   const car =
     carName(selected.year, selected.make_name, selected.model_name) || "Vehicle details missing";
@@ -72,6 +74,13 @@ export function SubmissionHeader({ screen }: { screen: WebAdminDashboardVM }) {
               onPress={() => setVinCompareOpen(true)}
             />
           ) : null}
+          <Button
+            testID="admin-history-button"
+            icon={History}
+            label="History"
+            accessibilityLabel="Audit history of this submission"
+            onPress={() => router.push({ pathname: "/(app)/governance", params: { tab: "audit", collection: "submissions", entity_id: selected.id } })}
+          />
           <Button
             testID="admin-delete-button"
             icon={Trash2}

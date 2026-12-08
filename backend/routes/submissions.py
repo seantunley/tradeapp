@@ -14,7 +14,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import photo_store, user_photos
+from core import business_events, photo_store, user_photos
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -88,6 +88,8 @@ async def create_submission(
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
             await photo_store.put(sub_id, media)
+            await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
+                                       dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
             await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
@@ -239,6 +241,9 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
         await photo_store.put(new_id, media)
+        await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
+                                   "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
+                                   version=doc.get("version"))
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole
@@ -577,9 +582,11 @@ async def _agent_view(current: dict, sub: dict) -> bool:
 
 
 @router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: bool = True):
-    # Always light now (#546; `light` is accepted from older apps): the photos come from /media.
-    sub = await _readable(sub_id, current, _STORED_MEDIA)
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
+    # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
+    # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
+    # before; once the photos are off the records it is light whatever is asked.
+    sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -602,6 +609,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
+    if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)
+        sub.update((await _submitter_pictures(sub, _photo_signer(current), False))[1])  # on the record: checked below
     # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
     if sub.get("dealership_id"):
         dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})

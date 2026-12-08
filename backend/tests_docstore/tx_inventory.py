@@ -13,7 +13,10 @@ def _is_transaction(item: ast.withitem) -> bool:
     return isinstance(call, ast.Call) and (
         (isinstance(call.func, ast.Attribute) and call.func.attr == "transaction"
          and isinstance(call.func.value, ast.Name) and call.func.value.id == "docstore")
-        or (isinstance(call.func, ast.Name) and call.func.id == "transaction"))
+        or (isinstance(call.func, ast.Name) and call.func.id == "transaction")
+        # business_events.change(): the audit table opened, then a transaction (core/business_events.py)
+        or (isinstance(call.func, ast.Attribute) and call.func.attr == "change"
+            and isinstance(call.func.value, ast.Name) and call.func.value.id == "business_events"))
 
 
 def _constants(tree: ast.Module) -> dict:

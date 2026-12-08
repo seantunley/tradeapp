@@ -41,7 +41,7 @@ def _iso(value: Any) -> Optional[str]:
     if hasattr(value, "isoformat"):
         try:
             return value.isoformat()
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             return str(value)
     return str(value)
 
