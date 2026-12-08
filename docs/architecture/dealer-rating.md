@@ -61,7 +61,9 @@ produced. A retry of the same run starts again from the same state, so it never 
 downgrade; a run older than one already written writes nothing. The job reads one 365-day window of events
 (indexed on `at`) and only the `run` record of each snapshot.
 
-How long events and outcomes are kept after they leave the 365-day window is not decided yet (#575).
+**Retention** (owner, 8 December 2026, #575): all data is kept. Rating events, outcomes and rulings are
+never deleted by age; scoring reads only the 365-day window, through the index on `at`, both ends
+bounded, so the table's growth doesn't slow the scoring job.
 
 ## Scoring
 

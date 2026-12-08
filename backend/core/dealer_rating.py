@@ -18,6 +18,10 @@ sits near the average until it has a record of its own.
 
 The weights, thresholds and tier boundaries are starting values, to be tuned while the scores run unseen
 (shadow mode) against what the team already knows about its dealers.
+
+Retention (owner, 8 December 2026, #575): all data is kept. Rating events, outcomes and rulings are never deleted
+by age (a wrong event is voided, never deleted); scoring reads only the 365-day window (WINDOW_DAYS), through the
+B-tree on `at` (query_indexes.py), so the table's growth doesn't slow the job.
 """
 from __future__ import annotations
 
@@ -376,6 +380,7 @@ async def recompute_scores(db, now: Optional[datetime] = None, run_id: Optional[
     now = now or datetime.now(timezone.utc)
     run_id = run_id or now.date().isoformat()
     cutoff = (now - timedelta(days=WINDOW_DAYS + 1)).isoformat()
+    ahead = (now + timedelta(days=1)).isoformat()  # recency_weight gives a later date no weight: not read either
     stamp = now.isoformat()
     written = 0
     async with docstore.transaction(db):
@@ -383,9 +388,11 @@ async def recompute_scores(db, now: Optional[datetime] = None, run_id: Optional[
         if await db.dealer_scores.find_one({"run.id": {"$gt": run_id}}, {"_id": 0, "dealership_id": 1}):
             logger.warning("Dealer rating: run %s skipped, a newer run has already written", run_id)
             return 0
-        # ponytail: one read of the 365-day window (indexed on `at`); page it by dealership if events outgrow memory.
+        # Only the window, both ends bounded: a range on `at` the B-tree answers (docstore's string range on a plain
+        # field), so events kept for ever (#575) are never scanned. Only the five fields scoring needs.
+        # ponytail: one read of the window; page it by dealership if a year's events outgrow memory.
         events = await db.dealer_rating_events.find(
-            {"at": {"$gte": cutoff}, "voided": {"$ne": True}},
+            {"at": {"$gte": cutoff, "$lte": ahead}, "voided": {"$ne": True}},
             {"_id": 0, "dealership_id": 1, "side": 1, "component": 1, "value": 1, "at": 1}).to_list(None)
         per_dealer, network = _tally(events, now)
         priors = {side: {name: (network[(side, name)][0] / network[(side, name)][1]

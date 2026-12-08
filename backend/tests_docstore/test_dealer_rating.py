@@ -229,6 +229,30 @@ def test_a_dealership_with_no_recent_events_keeps_a_stale_snapshot():
     assert written == 0 and later["stale"] is True and later["give"] == fresh["give"]
 
 
+def test_nothing_in_the_rating_module_deletes_data():
+    """Owner, 8 December 2026 (#575): all rating data is kept; only scoring is limited to the 365-day window."""
+    import ast
+    import pathlib
+    tree = ast.parse(pathlib.Path(dr.__file__).read_text(encoding="utf-8"))
+    calls = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    assert not calls & {"delete_one", "delete_many", "drop", "find_one_and_delete", "replace_one"}
+
+
+@needs_db
+def test_scoring_reads_only_the_window_and_keeps_every_event():
+    async def scenario(db):
+        await _events(db, "d", "honour", [1] * 5)
+        await _events(db, "d", "honour", [0] * 5, days_ago=400)   # older than the window: kept, not scored
+        await _events(db, "d", "honour", [0] * 5, days_ago=-30)   # dated a month ahead: kept, not scored
+        await dr.recompute_scores(db, NOW)
+        await dr.recompute_scores(db, NOW + timedelta(days=1), run_id="later")
+        snap = await db.dealer_scores.find_one({"dealership_id": "d"}, {"_id": 0, "give": 1})
+        return snap["give"]["components"]["honour"], await db.dealer_rating_events.count_documents({})
+
+    honour, kept = _with_db(scenario)
+    assert honour["events"] == 5 and honour["raw_rate"] == 1.0 and kept == 15
+
+
 @needs_db
 def test_a_retried_or_doubled_run_counts_once_towards_a_downgrade():
     async def scenario(db):
