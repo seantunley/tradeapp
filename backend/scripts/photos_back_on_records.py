@@ -13,7 +13,7 @@ import sys
 
 async def main() -> int:
     from core import photo_store
-    if photo_store.off_record():
+    if photo_store.flag_set():
         print("PHOTOS_OFF_RECORD is set: unset it and redeploy first (new writes would keep photos off records)")
         return 1
     await photo_store.withdraw_cutover()  # no server moves or sweeps again until a new confirmation
