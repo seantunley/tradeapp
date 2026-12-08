@@ -1,5 +1,6 @@
-"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: verified adverts
-for the car's trim and generation within 3 years of its year on AutoTrader and WeBuyCars go into the dossier as figures
+"""#122: the market estimate can't browse, so its prompt never says it saw adverts. The owner's Option A: exact adverts
+for the car's trim (fuel and gearbox stated; an unstated generation, drive or body counted apart, #519) within 3 years
+of its year on AutoTrader and WeBuyCars go into the dossier as figures
 with their site and time, from a recent search or read now through the dealer's own live-listings rules; Cars.co.za is
 never read. What the model writes is held to the evidence the server read, which is stored with the estimate; an
 estimate from an older prompt is never reused or shown."""
@@ -97,8 +98,9 @@ def test_with_no_cache_each_site_is_read_once_and_only_verified_adverts_of_this_
     assert first[0]["summary"]["price"]["min"] == 150000 and again == first  # the unverified R99 000 isn't priced
     prompt = _context(first)
     assert "Live listings read from AutoTrader at" in prompt
-    assert ("3 adverts (stating this car's trim, fuel, gearbox, generation, drive and body; within 3 years of its "
-            "year)") in prompt
+    assert ("3 adverts (stating this car's trim, fuel and gearbox, and no generation, drive or body that differs; "
+            "within 3 years of its year)") in prompt
+    assert "unconfirmed" not in prompt  # every one of them states the generation, drive and body
     assert "min R150 000, median R190 000, max R210 000" in prompt
     assert "TransUnion values" in prompt and "trade R180 000, retail R215 000" in prompt
 
@@ -121,19 +123,38 @@ def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
     assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in _context(live)
 
 
-def test_same_trim_adverts_with_unconfirmed_details_are_never_priced(sites):
-    """Adverts of this trim that don't state the generation, drive or body (#380's wider set): no figure from adverts,
-    and the estimate says so in the server's words."""
+def test_same_trim_adverts_with_unconfirmed_details_are_used_but_said_to_be_unconfirmed(sites):
+    """#519 (owner, 7 December 2026, #518): an advert of this trim, fuel and gearbox that doesn't state the generation,
+    drive or body is an exact match. The estimate uses it, but counts it apart in the dossier, the stored evidence and
+    the server's summary, never as confirmed."""
     import asyncio
     _, state = sites
-    state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
+    state["adverts"] = lambda site: [_advert(POLO, 2020, 200000, 50000, 9, site)] + [
+        _advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-wider"))
-    assert live == []
+    assert [(r["summary"]["count"], r["summary"]["unconfirmed"]) for r in live] == [(4, 3), (4, 3)]
+    assert "3 of them don't state the generation, drive or body, so those are unconfirmed" in _context(live)
     out, ev = _enforced(SUB, live)
-    assert ev["adverts"] == []
-    assert out["listings_summary"] == "No live adverts for this trim were available, so no asking prices were used."
-    assert out["disclaimer"] == ("Estimate from the vehicle's details and TransUnion values, not based on advertised "
-                                 "prices.")
+    assert [a["unconfirmed"] for a in ev["adverts"]] == [3, 3]
+    assert ("4 adverts for this trim within 3 years (3 not stating the generation, drive or body)"
+            in out["listings_summary"])
+    # Fuel or gearbox unstated is still never an exact match (the wider set): nothing priced from it.
+    state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site, fuel=None)
+                                     for n in range(3)]
+    ll._cache.clear()
+    assert asyncio.run(ll.estimate_comparables(SUB, user_id="u-wider-2")) == []
+
+
+def test_the_catalogue_drive_keeps_a_4x4_advert_out_of_a_4x2_estimate(sites):
+    """#519 review: the estimate passes the catalogue's drive for the car (resolved from the submission, never the
+    request), so an advert stating the other drive is not this car, even when the derivative doesn't say."""
+    import asyncio
+    _, state = sites
+    no_drive_words = {**SUB, "derivative_name": "1.0 TSI COMFORTLINE GEN 6 HATCH"}
+    state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline Gen 6 4x4 Hatch", 2020, 190000, 50000, 1, site)]
+    assert [r["summary"]["count"] for r in asyncio.run(ll.estimate_comparables(no_drive_words, user_id="u-d1"))] \
+        == [1, 1]  # drive unknown: the stated 4x4 doesn't differ from anything
+    assert asyncio.run(ll.estimate_comparables(no_drive_words, user_id="u-d2", drive_code="F")) == []  # 4x2
 
 
 def test_a_failed_read_leaves_the_estimate_without_adverts(sites):
@@ -186,7 +207,7 @@ def test_a_fabricated_claim_is_never_stated_as_fact_and_no_evidence_means_low_co
 def test_the_adverts_figures_come_from_the_server_as_asking_prices_with_their_age():
     out, ev = _enforced(SUB, [_live("AutoTrader"), _live("WeBuyCars", 2, (160000, 170000, 180000))])
     assert ev["transunion"] == {"trade": 180000, "retail": 215000, "fetched_at": None}
-    assert ev["adverts"][0] == {"site": "AutoTrader", "fetched_at": READ_AT, "count": 3, "priced": 3,
+    assert ev["adverts"][0] == {"site": "AutoTrader", "fetched_at": READ_AT, "count": 3, "unconfirmed": 0, "priced": 3,
                                 "price": {"min": 150000, "median": 190000, "max": 210000},
                                 "mileage_km": {"min": 50000, "avg": 70000, "max": 90000}}
     assert out["confidence"] == "high"  # there is price evidence: the model's own confidence stands
@@ -251,7 +272,7 @@ def test_each_sites_status_is_said_when_no_adverts_were_used(sites):
     assert failed == {"AutoTrader": "couldn't be read", "WeBuyCars": "couldn't be read"}
     state["fail"] = False
     ll._failed.clear()  # the failed-search pause would otherwise hold both sites back (it is "couldn't be read" too)
-    state["adverts"] = lambda site: [_advert("1.0 TSI Comfortline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
+    state["adverts"] = lambda site: [_advert("1.0 TSI Highline", 2020, 190000 + n, 50000, n, site) for n in range(3)]
     unconfirmed: dict = {}
     asyncio.run(ll.estimate_comparables(SUB, user_id="u-status-2", sources=unconfirmed))
     assert unconfirmed == {"AutoTrader": "no adverts stating this car's exact trim",
@@ -264,15 +285,19 @@ def test_each_sites_status_is_said_when_no_adverts_were_used(sites):
 
 
 def test_the_cover_view_itself_never_shows_an_older_market_estimate():
-    """#371 review: whatever the caller did first, a market estimate from before vehicle-only-7 (or unstamped) reaches
-    a cover agent only as out of date: no figures, no text."""
+    """#371 review: whatever the caller did first, a market estimate from before vehicle-only-8 (main's vehicle-only-7
+    still told the model it had searched AutoTrader), or unstamped, reaches a cover agent only as out of date: no
+    figures, no text."""
     _env()
-    from core.cover_view import for_cover_agent
-    old = {"generated_at": "2026-12-01T00:00:00+00:00", "model": "gpt-5.2", "prompt_version": "vehicle-only-6",
-           "analysis": {**FABRICATED, "confidence": "high"}}
-    assert for_cover_agent({"market_analysis": old})["market_analysis"] == {"outdated": True}
+    from core.cover_view import AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS, VERIFIED_PROMPTS, for_cover_agent
+    assert AI_PROMPT_VERSION == "vehicle-only-8" and MARKET_ESTIMATE_PROMPTS == {"vehicle-only-8"}
+    assert {f"vehicle-only-{n}" for n in range(1, 9)} <= VERIFIED_PROMPTS  # every earlier stamp stays verified
+    for stamp in ("vehicle-only-6", "vehicle-only-7"):
+        old = {"generated_at": "2026-12-01T00:00:00+00:00", "model": "gpt-5.2", "prompt_version": stamp,
+               "analysis": {**FABRICATED, "confidence": "high"}}
+        assert for_cover_agent({"market_analysis": old})["market_analysis"] == {"outdated": True}, stamp
     assert for_cover_agent({"market_analysis": {"outdated": True}})["market_analysis"] == {"outdated": True}
-    new = for_cover_agent({"market_analysis": {**old, "prompt_version": "vehicle-only-7"}})["market_analysis"]
+    new = for_cover_agent({"market_analysis": {**old, "prompt_version": "vehicle-only-8"}})["market_analysis"]
     assert new["analysis"]["retail_price_estimate_zar"] == 200000
 
 
@@ -284,8 +309,57 @@ def test_an_estimate_from_an_older_prompt_is_never_reused():
     dealer = {"role": "dealer"}
     current = {"input_fp": "f", "generated_at": now, "prompt_version": AI_PROMPT_VERSION}
     assert _recent_ai_result(current, dealer, "f")["cached"] is True
-    for old in ("vehicle-only-6", None):
+    for old in ("vehicle-only-6", "vehicle-only-7", None):
         assert _recent_ai_result({**current, "prompt_version": old}, dealer, "f") is None, old
+
+
+class _Logged(dict):
+    """A submission that records every field read from it."""
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.read = set()
+
+    def get(self, k, default=None):
+        self.read.add(k)
+        return super().get(k, default)
+
+    def __getitem__(self, k):
+        self.read.add(k)
+        return super().__getitem__(k)
+
+
+def test_the_estimate_reads_only_its_listed_fields_and_stays_current_when_others_change():
+    """Owner, 8 December 2026 (fast, efficient, cost-effective): the market estimate reads only the fields it needs.
+    Its dossier, adverts and evidence read nothing outside _PROMPT_INPUTS["market_analysis"] (the report orders are
+    attached by the endpoint), the endpoint's read is projected to them, and an unrelated change (a deal outcome,
+    seller details) doesn't make a paid estimate stale, while a change to a listed field does."""
+    _env()
+    from routes.submission_ai import _MARKET_READ, _PROMPT_INPUTS, _result_fp
+    from services.market_analysis_context import _market_analysis_context, market_evidence
+    fields = set(_PROMPT_INPUTS["market_analysis"])
+    full = {**SUB, "year_registered": 2021, "colour": "White", "mechanical_condition": 8, "service_history": "Full",
+            "paint_evidence": True, "accident_damage": True, "accident_damage_types": ["minor"], "mm_code": "60012345",
+            "reconditioning_items": [{"category": "Tyres", "amount_zar": 4000}], "reconditioning_total_zar": 4000,
+            "tu_values_fetched_at": "2026-12-01", "market_values": {"status": "ok", "retail_price_zar": 210000},
+            "reports": {"kredo_cartrust": {"callback_payload": {"cartrust_json": {"claim_count": 1}}}},
+            "bimmer_spec": {"options": ["Sunroof"]}, "mb_spec": {"status": "ok", "options": []},
+            "outvin_spec": {"status": "ok", "model": "Polo"}, "landrover_osh": {"services": [{"service_date": "x"}]},
+            "seller_name": "Thandi", "seller_id_number": "8001015009087", "deal_outcome": "sold"}
+    logged = _Logged(full)
+    _market_analysis_context(logged, [_live()])
+    ll.criteria_for(logged)
+    ll.site_names(logged, "autotrader", CRITERIA)
+    market_evidence(logged, [])
+    assert logged.read - {"report_orders_snapshot"} <= fields, logged.read - fields
+    projected = {k: v for k, v in full.items() if k in _MARKET_READ}
+    assert "seller_name" not in projected and "photos" not in _MARKET_READ
+    assert _market_analysis_context(projected, [_live()]) == _market_analysis_context(full, [_live()])
+    reports = {"report_orders": [], "oem": None}
+    fp = _result_fp("market_analysis", full, reports)
+    assert _result_fp("market_analysis", projected, reports) == fp
+    assert _result_fp("market_analysis", {**full, "deal_outcome": "lost", "seller_name": "Bea"}, reports) == fp
+    assert _result_fp("market_analysis", {**full, "mileage": 61000}, reports) != fp
+    assert _result_fp("market_analysis", full, {"report_orders": [{"id": "r1"}], "oem": None}) != fp
 
 
 BROWSING = ("opened", "scan the entire", "scanned", "search url", "autotrader.co.za", "result set")
@@ -320,7 +394,7 @@ def test_the_endpoint_never_claims_to_browse_and_stores_its_evidence(monkeypatch
         assert claim not in system, claim
     assert "cannot browse" in system
     body, user = res.json(), json.dumps(sent[0])
-    assert stored["market_analysis"]["evidence"] == body["evidence"] and body["prompt_version"] == "vehicle-only-7"
+    assert stored["market_analysis"]["evidence"] == body["evidence"] and body["prompt_version"] == "vehicle-only-8"
     assert body["evidence"]["transunion"]["retail"] == 215000
     if not fail:
         assert "Live listings read from AutoTrader at" in user and "Live listings read from WeBuyCars at" in user
@@ -335,17 +409,19 @@ def test_the_endpoint_never_claims_to_browse_and_stores_its_evidence(monkeypatch
 
 
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
-def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a_new_one(monkeypatch, fake):
-    """A vehicle-only-6 estimate (it told the model it had searched AutoTrader) with matching inputs, made a minute
-    ago: no screen, cover view or PDF shows its figures or text, and the dealer's refresh is not answered from it."""
+@pytest.mark.parametrize("stamp", ["vehicle-only-6", "vehicle-only-7"])
+def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a_new_one(monkeypatch, fake, stamp):
+    """A vehicle-only-6 or main's vehicle-only-7 estimate (both told the model it had searched AutoTrader) with
+    matching inputs, made a minute ago: no screen, cover view or PDF shows its figures or text, and the dealer's
+    refresh is not answered from it."""
     from routes import submission_ai
 
     async def scenario(api, tokens, db):
         # Market values already fetched: opening the car would otherwise fetch them, an input change hiding it anyway.
         await db.submissions.insert_one({**NO_TU, "market_values": {"status": "ok", "retail": 210000}})
         stored = await db.submissions.find_one({"id": "sub-h"}, {"_id": 0, "photos": 0})
-        fp = submission_ai._input_fp(stored, await submission_ai._reports(stored))  # as every reader computes it
-        old = {"prompt_version": "vehicle-only-6", "input_fp": fp, "generated_at": datetime.now(timezone.utc).isoformat(),
+        fp = submission_ai._result_fp("market_analysis", stored, await submission_ai._reports(stored))  # matching
+        old = {"prompt_version": stamp, "input_fp": fp, "generated_at": datetime.now(timezone.utc).isoformat(),
                "analysis": dict(FABRICATED)}
         await db.submissions.update_one({"id": "sub-h"}, {"$set": {"market_analysis": old,
                                                                     "market_analysis_at": old["generated_at"]}})
@@ -362,5 +438,5 @@ def test_an_old_stored_estimate_is_shown_only_as_out_of_date_and_refresh_makes_a
     for view in (shown, printed):
         assert view["market_analysis"] == {"outdated": True} and "market_analysis_at" not in view
     assert made.status_code == 200 and len(used) == 1 and not made.json().get("cached")
-    assert made.json()["prompt_version"] == "vehicle-only-7"
+    assert made.json()["prompt_version"] == "vehicle-only-8"
     assert made.json()["analysis"]["confidence"] == "low"  # no TransUnion values, no adverts (switched off here)

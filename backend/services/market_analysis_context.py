@@ -46,9 +46,10 @@ def _read_at(epoch) -> str:
 
 
 def live_listings_lines(live: Optional[list]) -> list[str]:
-    """The adverts read for exactly this car (services.live_listings.estimate_comparables: same trim, generation and
-    year), as observed figures with their site and the time they were read; or a plain statement that there are none
-    (#122: the AI can't browse, so it is never told it has seen adverts it hasn't)."""
+    """The adverts read for this car (services.live_listings.estimate_comparables: same trim, fuel and gearbox, nothing
+    stated that differs, within 3 years; how many leave the generation, drive or body unstated), as observed figures
+    with their site and the time they were read; or a plain statement that there are none (#122: the AI can't browse,
+    so it is never told it has seen adverts it hasn't)."""
     if not live:
         return ["- Live listings: none read for this vehicle, so there are no observed adverts. "
                 "Estimate from the facts above only."]
@@ -56,8 +57,11 @@ def live_listings_lines(live: Optional[list]) -> list[str]:
     for r in live:
         s = r["summary"]
         p, km = s.get("price") or {}, s.get("mileage_km") or {}
-        bits = [f"{s['count']} adverts (stating this car's trim, fuel, gearbox, generation, drive and body; within 3 "
-                "years of its year)"]
+        bits = [f"{s['count']} adverts (stating this car's trim, fuel and gearbox, and no generation, drive or body "
+                "that differs; within 3 years of its year)"]
+        if s.get("unconfirmed"):  # #518/#519: an exact advert may leave these unstated
+            bits.append(f"{s['unconfirmed']} of them don't state the generation, drive or body, so those are "
+                        "unconfirmed")
         if p:
             bits.append(f"asking price min {_zar(p.get('min'))}, median {_zar(p.get('median'))}, "
                         f"max {_zar(p.get('max'))} ({s.get('priced')} priced)")
@@ -99,6 +103,7 @@ def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = N
         tu = {"trade": sub.get("tu_values_trade") if trade else None, "retail": sub.get("tu_values_retail") if retail else None,
               "fetched_at": str(sub["tu_values_fetched_at"]) if sub.get("tu_values_fetched_at") else None}
     adverts = [{"site": r["site"], "fetched_at": r.get("fetched_at"), "count": r["summary"]["count"],
+                "unconfirmed": r["summary"].get("unconfirmed") or 0,
                 "priced": r["summary"].get("priced") or 0, "price": _price(r["summary"].get("price")),
                 "mileage_km": r["summary"].get("mileage_km")} for r in live or []]
     for a in adverts:
@@ -120,6 +125,8 @@ def adverts_summary(ev: dict) -> str:
     parts = []
     for a in ev["adverts"]:
         bit = f"{a['site']}, read {_read_at(a['fetched_at'])}: {_adverts(a['count'])} for this trim within 3 years"
+        if a.get("unconfirmed"):  # stated apart, never read as confirmed (#519 review)
+            bit += f" ({a['unconfirmed']} not stating the generation, drive or body)"
         if a["price"]:
             p = a["price"]
             bit += (f", asking {_zar(p['min'])} to {_zar(p['max'])} (median {_zar(p['median'])}, "

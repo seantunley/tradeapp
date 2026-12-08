@@ -555,14 +555,16 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
 
 
 async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None,
-                               sources: Optional[dict] = None) -> list[dict]:
+                               sources: Optional[dict] = None, drive_code: Optional[str] = None) -> list[dict]:
     """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A), per site,
-    AutoTrader and WeBuyCars only: comparables()' verified exact set and nothing else (never its wider set, whose
-    fuel, gearbox, generation, drive or body is unconfirmed). A recent search is reused from the cache; otherwise
-    the site is read now, through search(), so the dealer's own Live Listings rules apply (cache, failed-search
-    pause, budgets, per-site limits). A site that can't be read, or has no such advert, is left out: the estimate
-    then goes ahead without it. `sources`, when given, is filled with each site's status in words: adverts used,
-    no exact matches, no asking prices, switched off or couldn't be read (#371 review)."""
+    AutoTrader and WeBuyCars only: comparables()' exact set and nothing else (never its wider set, whose fuel or
+    gearbox is unconfirmed). An exact advert may leave the generation, drive or body unstated (#518): its summary
+    counts those as `unconfirmed`, and the estimate says so. `drive_code`: the catalogue's drive for the car, resolved
+    from the submission itself (routes.live_listings._catalogue_drive, #519). A recent search is reused from the
+    cache; otherwise the site is read now, through search(), so the dealer's own Live Listings rules apply (cache,
+    failed-search pause, budgets, per-site limits). A site that can't be read, or has no such advert, is left out:
+    the estimate then goes ahead without it. `sources`, when given, is filled with each site's status in words:
+    adverts used, no exact matches, no asking prices, switched off or couldn't be read (#371 review)."""
     c = criteria_for(sub)
     year = _year(sub.get("year_of_production") or sub.get("year"))
     if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
@@ -572,7 +574,8 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
         make, model = site_names(sub, source, c)
         # Adverts within ±3 years of the car's own year (owner's decision, #371).
         return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
-                                 user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "")
+                                 user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "",
+                                 drive_code=drive_code)
 
     out = []
     status = sources if sources is not None else {}

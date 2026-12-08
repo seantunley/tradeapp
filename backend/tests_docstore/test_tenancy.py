@@ -38,7 +38,7 @@ def jpeg_with_exif(text):
 AI_AT = {"generated_at": "2026-12-01T10:00:00.123456+00:00", "model": "gpt-5.2", "prompt_version": "vehicle-only-1",
          "requested_by_email": MARK}
 # A current market estimate (an older one is only "out of date": test_ai_market_honest).
-MARKET_ANALYSIS = {**AI_AT, "prompt_version": "vehicle-only-7", "analysis": {  # routes/submission_ai.py market_analysis
+MARKET_ANALYSIS = {**AI_AT, "prompt_version": "vehicle-only-8", "analysis": {  # routes/submission_ai.py market_analysis
     "estimated_market_range_zar": {"low": 180000, "high": 260000, "typical": 215000},
     "retail_price_estimate_zar": 215000, "trade_price_estimate_zar": 183000, "margin_pct": 15, "confidence": "medium",
     "recon_impact_zar": 8001015009087,          # an ID number under a known numeric key
@@ -488,12 +488,13 @@ def test_the_prompt_version_names_the_prompt_code_that_was_checked():
     import inspect
     from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, VERIFIED_PROMPTS
     from routes import submission_ai
-    from services.market_analysis_context import _market_analysis_context
-    # The tyre estimate's and recall check's prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field
-    # lists (#537): both are part of the checked prompt code, so a field added to a list fails this too.
+    from services.market_analysis_context import _market_analysis_context, live_listings_lines
+    # The prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field lists (#537; the market estimate's
+    # too, #371): both are part of the checked prompt code, so a field added to a list fails this too. So is the
+    # helper that writes the market dossier's advert lines (live_listings_lines).
     src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
                                                    submission_ai.tyre_estimate, submission_ai.vehicle_insights,
-                                                   submission_ai._prompt_inputs))
+                                                   submission_ai._prompt_inputs, live_listings_lines))
     src += repr(sorted(submission_ai._PROMPT_INPUTS.items()))
     now = hashlib.sha256(src.replace("\r\n", "\n").encode()).hexdigest()[:16]
     assert now == AI_PROMPT_SOURCE, (

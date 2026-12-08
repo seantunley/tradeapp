@@ -19,6 +19,7 @@ from core.config import logger
 from core.db import db
 from core.tenancy import require_owner
 from core.util import now_utc
+from routes.live_listings import _catalogue_drive
 from services import live_listings
 from services.market_analysis_context import _market_analysis_context, enforce_evidence, market_evidence
 from core.vin import clean_vin
@@ -135,7 +136,24 @@ def _input_fp(sub: dict, reports: dict) -> str:
 _PROMPT_INPUTS = {
     "tyre_estimate": ("make_name", "model_name", "derivative_name", "year_of_production", "year", "tyre_condition"),
     "vehicle_insights": ("make_name", "model_name", "derivative_name", "year_of_production", "year", "mileage"),
+    # The market estimate (#371, owner 8 Dec 2026: read only the fields it needs): its dossier
+    # (_market_analysis_context), its adverts (live_listings.estimate_comparables: criteria, site names, and the
+    # catalogue drive by mm_code) and its evidence (TransUnion values), plus the delivered report orders (_result_fp).
+    "market_analysis": (
+        "make_name", "model_name", "derivative_name", "year_of_production", "year", "year_registered", "mileage",
+        "colour", "variant_manufacture_range", "fuel_type", "transmission", "mm_code", "mechanical_condition",
+        "cosmetic_condition", "interior_condition", "history_condition", "condition", "factory_warranty_status",
+        "factory_warranty", "maintenance_plan_status", "service_plan_status", "service_history", "last_service_date",
+        "last_service_mileage", "paint_evidence", "paint_quality", "accident_damage", "accident_damage_types",
+        "reconditioning_items", "reconditioning_total_zar", "tu_values_trade", "tu_values_retail",
+        "tu_values_fetched_at", "market_values", "reports", "bimmer_spec", "mb_spec", "outvin_spec", "landrover_osh"),
 }
+# The results built from the delivered report orders as well as their fields.
+_WITH_REPORTS = ("market_analysis",)
+# What the market estimate reads from the submission: its fields, who owns the car (the access check) and the stored
+# estimate (reuse, and the save's "nothing newer" check). Nothing else: no seller details, photos or other results.
+_MARKET_READ = {"_id": 0, **dict.fromkeys(("id", "dealership_id", "dealer_id", "market_analysis",
+                                          "market_analysis_at", *_PROMPT_INPUTS["market_analysis"]), 1)}
 
 
 def _prompt_inputs(key: str, sub: dict) -> dict:
@@ -143,11 +161,14 @@ def _prompt_inputs(key: str, sub: dict) -> dict:
 
 
 def _result_fp(key: str, sub: dict, reports: Optional[dict] = None) -> str:
-    """What a stored result of `key` was made from: its prompt's fields, or (any other result) the whole submission
-    and its reports."""
+    """What a stored result of `key` was made from: its prompt's fields (and, for the market estimate, the delivered
+    report orders), or (any other result) the whole submission and its reports."""
     if key not in _PROMPT_INPUTS:
         return _input_fp(sub, reports)
-    blob = json.dumps({"result": key, **_prompt_inputs(key, sub)}, sort_keys=True, default=str)
+    data = {"result": key, **_prompt_inputs(key, sub)}
+    if key in _WITH_REPORTS:
+        data["report_orders"] = reports["report_orders"]
+    blob = json.dumps(data, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
@@ -165,14 +186,17 @@ async def current_ai_results(view: dict) -> dict:
         return view  # nothing to check: no reads
     stored = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "photos": 0})
     try:
-        fp = _input_fp(stored, await _reports(stored)) if stored else None
+        reports = await _reports(stored) if stored else None
     except HTTPException:
-        fp = None
+        reports = None
+    fp = _input_fp(stored, reports) if reports is not None else None
     for key in keys:
         result = view[key]
-        # A tyre estimate or recall check is current while its prompt's fields are unchanged (#537); one stored
-        # before that also while the whole record is (the fingerprint it was saved with).
-        current = {fp} | ({_result_fp(key, stored)} if stored and key in _PROMPT_INPUTS else set())
+        # A tyre estimate, recall check or market estimate is current while its own fields (and, for the estimate,
+        # the report orders) are unchanged (#537, #371); one stored before that also while the whole record is (the
+        # fingerprint it was saved with).
+        own = stored and key in _PROMPT_INPUTS and (key not in _WITH_REPORTS or reports is not None)
+        current = {fp} | ({_result_fp(key, stored, reports)} if own else set())
         current.discard(None)
         if fp is not None and "input_fp" not in result:
             view[key] = {**result, "inputs_unverified": True}
@@ -190,7 +214,7 @@ async def current_ai_results(view: dict) -> dict:
 
 async def _fp_now(key: str, sub: dict) -> str:
     """`key`'s fingerprint for the submission as it is now (reports read only for a result built from them)."""
-    return _result_fp(key, sub, None if key in _PROMPT_INPUTS else await _reports(sub))
+    return _result_fp(key, sub, None if key in _PROMPT_INPUTS and key not in _WITH_REPORTS else await _reports(sub))
 
 
 async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
@@ -235,14 +259,18 @@ def _provenance(chat: LlmChat) -> dict:
 
 @router.post("/submissions/{sub_id}/market-analysis")
 async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)):
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+    """On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in
+    the last 10 minutes from the same fields is returned instead (_recent_ai_result), and the stored one is what every
+    page shows. Reads only the fields it needs (_MARKET_READ)."""
+    sub = await db.submissions.find_one({"id": sub_id}, _MARKET_READ)
     if not sub:
         raise HTTPException(404, "Submission not found")
     # Only the owning dealership or an admin: a cover agent from another dealership could otherwise run it
     # and overwrite the owner's stored analysis (DEAL-7).
     await _require_ai_access(sub, current)
-    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
-    fp = _input_fp(sub, ai_reports)
+    # One snapshot: the prompt uses it, the fingerprint hashes it. No VIN is read, so no OEM report is looked up.
+    ai_reports = await _reports(sub)
+    fp = _result_fp("market_analysis", sub, ai_reports)
     cached = _recent_ai_result(sub.get("market_analysis"), current, fp)
     if cached:
         return cached
@@ -255,8 +283,10 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     # Adverts that are exactly this car on AutoTrader and WeBuyCars: a recent search from the cache, else read now
     # under the dealer's own live-listings rules (owner's Option A, #122). None readable: the estimate goes ahead.
     sources: dict = {}  # each site's status, said in the estimate when it used no adverts
+    # The car's drive from the catalogue, by its own identity (#519), so a 4x4 and a 4x2 are never one car.
     live = await live_listings.estimate_comparables(sub, user_id=current.get("id") or "",
-                                                    dealership_id=current.get("dealership_id"), sources=sources)
+                                                    dealership_id=current.get("dealership_id"), sources=sources,
+                                                    drive_code=await _catalogue_drive(sub))
     system_prompt = (
         "You are a South African used-car market analyst giving an ESTIMATE. You cannot browse the web, open "
         "links or see adverts. Your only facts are the ones in the dossier: the vehicle (make, model, "
