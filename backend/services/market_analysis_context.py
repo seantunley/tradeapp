@@ -165,7 +165,8 @@ _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 def enforce_evidence(analysis: dict, ev: dict) -> dict:
     """The model's answer held to the evidence (#122), whatever it wrote: no narrative sentence or key factor about
     adverts or sources (nor TransUnion when there were no TransUnion values); the adverts' summary, the asking-price
-    range and the disclaimer from the server's figures; and low confidence without any price evidence."""
+    range and the disclaimer from the server's figures; low confidence without any price evidence, and at most medium
+    when every advert used leaves the generation, drive or body unconfirmed."""
     talk = _ADVERT_TALK if ev["transunion"] else re.compile(f"{_ADVERT_TALK.pattern}|transunion", re.I)
     for k in ("year_positioning", "mileage_positioning"):
         if isinstance(analysis.get(k), str):
@@ -193,6 +194,10 @@ def enforce_evidence(analysis: dict, ev: dict) -> dict:
     # Thin evidence is low confidence: no TransUnion values and fewer than three priced adverts.
     if not ev["transunion"] and sum(a["priced"] for a in ev["adverts"] if a["price"]) < 3:
         analysis["confidence"] = "low"
+    # Every advert used leaves the generation, drive or body unconfirmed: at most medium (owner, 8 Dec 2026).
+    used = [a for a in ev["adverts"] if a["price"]]
+    if used and all(a.get("unconfirmed", 0) >= a["count"] for a in used) and analysis.get("confidence") == "high":
+        analysis["confidence"] = "medium"
     analysis["listings_summary"] = adverts_summary(ev)
     analysis["disclaimer"] = market_disclaimer(ev)
     return analysis

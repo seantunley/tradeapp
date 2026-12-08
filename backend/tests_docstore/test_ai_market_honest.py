@@ -268,6 +268,21 @@ def test_thin_evidence_is_low_confidence():
     assert out["confidence"] == "high"  # three priced adverts across the sites
 
 
+def test_adverts_that_are_all_unconfirmed_cap_confidence_at_medium():
+    """Owner, 8 Dec 2026 ("Yes, cap at medium"): when every advert used leaves the generation, drive or body
+    unconfirmed, confidence is at most medium, whatever the model said; one confirmed advert lifts the cap."""
+    def unconfirmed(live, n):
+        return {**live, "summary": {**live["summary"], "unconfirmed": n}}
+    capped, _ = _enforced(SUB, [unconfirmed(_live(), 3), unconfirmed(_live("WeBuyCars", 2), 2)])
+    assert capped["confidence"] == "medium"  # the model said high (FABRICATED)
+    one_confirmed, _ = _enforced(SUB, [unconfirmed(_live(), 2)])
+    assert one_confirmed["confidence"] == "high"
+    tu_only, _ = _enforced(SUB, [])
+    assert tu_only["confidence"] == "high"  # no adverts used: the cap doesn't apply
+    thin, _ = _enforced(NO_TU, [unconfirmed(_live(count=2), 2)])
+    assert thin["confidence"] == "low"  # low stays low
+
+
 def test_each_sites_status_is_said_when_no_adverts_were_used(sites):
     """#371 review: a site that couldn't be read, one switched off, and one with no advert stating this exact car
     are told apart, in the server's words."""
