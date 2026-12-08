@@ -4,7 +4,7 @@
  * per user and acting dealership; an error is told apart from an empty list); "now" is taken with each load so the
  * timeframes follow the date. The screen is keyed by scope (useScopeKey), so filters reset on a change.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -48,17 +48,16 @@ export function useHistory() {
   const [q, setQ] = useState("");
   const [custom, setCustom] = useState<[number, number]>([monthOf(mounted) - 3, monthOf(mounted)]);
   // Only the cars from the timeframe's first month on are read (#556); a wider timeframe reads again, a narrower one
-  // doesn't. `oldest` (the first car of all) keeps every month choosable. `wanted`: the month a load asks from.
-  const wanted = useRef(range(tf, mounted, custom).span?.[0] ?? null);
+  // doesn't. `oldest` (the first car of all) keeps every month choosable. A load asks from `need`, the month this
+  // render's timeframe starts (null: all time); that is also the question the reload gate keys on.
   const load = useScopedLoad(async (signal) => {
-    const from = wanted.current;
+    const from: number | null = need;
     const since = from === null ? "" : `?since=${encodeURIComponent(new Date(Math.floor(from / 12), from % 12, 1).toISOString())}`;
     const r: any = await apiFetch(`/api/history${since}`, { signal });
     return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from, oldest: (r?.oldest ?? null) as string | null };
-  }, { skipUnchanged: true });
-  const now = load.data?.now ?? mounted;
-  const need = range(tf, now, custom).span?.[0] ?? null;
-  useEffect(() => { wanted.current = need; });
+  }, { skipUnchanged: true, key: (): string => String(need) });
+  const now: Date = load.data?.now ?? mounted;
+  const need: number | null = range(tf, now, custom).span?.[0] ?? null;
   const short = !!load.data && !covers(load.data.from, need); // loaded for a narrower timeframe: read again
   const { reload } = load;
   useEffect(() => { if (short) reload(); }, [short, need, reload]);

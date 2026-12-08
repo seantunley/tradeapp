@@ -72,6 +72,16 @@ def test_my_submissions_skips_archived_cars_and_lists_the_same_cars(monkeypatch)
             ("priced, submitted long ago", {"status": "priced", "submitted_at": _ago(90)}),
             ("priced, recent submitted only", {"status": "priced", "submitted_at": _ago(2)}),
             ("retracted", {"status": "priced", "created_at": _ago(2), "retracted": True}),
+            # Legacy dates (#574 review): empty or a number falls back to submitted_at; a date in another form can't
+            # be read, so compute_bucket never archives it; an ISO date with Z or without a time archives as usual.
+            ("empty date, old submitted", {"status": "priced", "created_at": "", "submitted_at": _ago(90)}),
+            ("empty date, recent submitted", {"status": "declined", "created_at": "", "submitted_at": _ago(2)}),
+            ("number date", {"status": "priced", "created_at": 1733650000}),
+            ("day first", {"status": "priced", "created_at": "20/08/2025"}),
+            ("slashes", {"status": "declined", "created_at": "2025/08/20"}),
+            ("words", {"status": "priced", "created_at": "Aug 2025"}),
+            ("old Z", {"status": "priced", "created_at": _ago(90).replace("+00:00", "Z")}),
+            ("old date only", {"status": "declined", "created_at": _ago(90)[:10]}),
         ]
         await db.submissions.insert_many([{**car, "id": name, **extra} for name, extra in rows])
         got = (await api.get("/api/submissions/my", headers=auth(tokens["a"]))).json()["submissions"]
@@ -79,7 +89,8 @@ def test_my_submissions_skips_archived_cars_and_lists_the_same_cars(monkeypatch)
 
     assert run(monkeypatch, scenario) == {
         "recent priced", "old pending", "old no status", "old empty status", "old odd status", "priced 29 days",
-        "priced, no dates", "priced, recent submitted only"}
+        "priced, no dates", "priced, recent submitted only", "empty date, recent submitted", "number date",
+        "day first", "slashes", "words"}
 
 
 def test_history_since_reads_from_then_on_and_says_when_the_first_car_was(monkeypatch):

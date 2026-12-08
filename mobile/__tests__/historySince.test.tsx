@@ -28,7 +28,7 @@ jest.mock("expo-router", () => {
 const { useHistory } = require("@/src/redesign/history/useHistory");
 const historyCalls = () => mockApiFetch.mock.calls.map(([p]) => p).filter((p) => p.startsWith("/api/history"));
 
-beforeEach(() => mockApiFetch.mockClear());
+beforeEach(() => { mockApiFetch.mockClear(); });
 
 describe("History reads by timeframe", () => {
   it("this month first; all time reads everything once; going back reads nothing", async () => {

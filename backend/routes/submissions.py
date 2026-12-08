@@ -286,12 +286,18 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
 
 
 def _maybe_open(now: datetime) -> dict:
-    """Every car compute_bucket might not call archived (#556): a priced or declined car whose `created_at` is a string
-    more than ARCHIVE_AFTER_DAYS (and a day, for any time zone) old is archived, so it isn't read. Every other car is,
-    and compute_bucket decides. Each clause is one SQL can narrow on (status ranges are "any other string")."""
+    """Every car compute_bucket might not call archived (#556). Only a priced or declined car whose `created_at` is an
+    ISO date ("YYYY-..." from 1990 on) more than ARCHIVE_AFTER_DAYS and a day (any time zone) old is left out: that one
+    is archived. Every other car is read and compute_bucket decides: a recent one, any other status, a missing, empty or
+    non-string `created_at` (the submitted_at, priced_at or declined_at fallback), and a date in another form, which
+    compute_bucket can't read and never archives ("20/08/2025", "2025/08/20", "Aug 2025"). The other strings are kept
+    by ranges: below "1990-", between one year's "YYYY-" dates and the next, and from `recent` on. Each clause is one SQL
+    can narrow on (status ranges are "any other string")."""
     recent = (now - timedelta(days=ARCHIVE_AFTER_DAYS + 1)).isoformat()
-    return {"$or": [{"created_at": {"$gte": recent}}, {"created_at": {"$not": {"$type": "string"}}},
-                    {"created_at": ""}, {"status": {"$not": {"$type": "string"}}}, {"status": {"$lt": "declined"}},
+    other_forms = [{"created_at": {"$lt": "1990-"}}] + [
+        {"created_at": {"$gte": f"{y}.", "$lt": f"{y + 1}-"}} for y in range(1990, int(recent[:4]))]  # "." follows "-"
+    return {"$or": [{"created_at": {"$gte": recent}}, *other_forms, {"created_at": {"$not": {"$type": "string"}}},
+                    {"status": {"$not": {"$type": "string"}}}, {"status": {"$lt": "declined"}},
                     {"status": {"$gt": "declined", "$lt": "priced"}}, {"status": {"$gt": "priced"}}]}
 
 

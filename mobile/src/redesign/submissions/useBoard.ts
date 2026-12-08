@@ -25,23 +25,25 @@ export function useBoard() {
   const [gate] = useState(reloadGate);
   /** `auto` (on focus): skipped while nothing changed since the last good load (#556). */
   const load = useCallback((auto = false) => {
-    const n = ++loads.current;
     const at = ctxRef.current;
-    gate.check(at)
-      .then(async (g) => (auto && g.fresh ? null : { r: (await apiFetch("/api/submissions/my")) as any, v: g.v }))
-      .then((got) => {
-        if (got && n === loads.current && at === ctxRef.current) {
-          const { r, v } = got;
-          gate.loaded(at, v);
-          setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
-        }
-      })
-      .catch((e: any) => {
-        if (n !== loads.current || at !== ctxRef.current) return;
-        gate.loaded(at, null);
-        setHeld((h) => (h && h.ctx === at ? h : { ctx: at, rows: [] }));
-        toast.error("Couldn't load your submissions", e);
-      });
+    void gate.check(at).then((g) => {
+      // Skipped before it takes a turn, so a skipped focus load never cancels a load under way (#574 review).
+      if (auto && g.fresh) return;
+      const n = ++loads.current;
+      apiFetch("/api/submissions/my")
+        .then((r: any) => {
+          if (n === loads.current && at === ctxRef.current) {
+            gate.loaded(at, g.v);
+            setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
+          }
+        })
+        .catch((e: any) => {
+          if (n !== loads.current || at !== ctxRef.current) return;
+          gate.loaded(at, null);
+          setHeld((h) => (h && h.ctx === at ? h : { ctx: at, rows: [] }));
+          toast.error("Couldn't load your submissions", e);
+        });
+    });
   }, [gate]);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
   useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; }; }, [load]));

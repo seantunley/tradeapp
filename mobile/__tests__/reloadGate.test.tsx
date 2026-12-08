@@ -71,4 +71,37 @@ describe("useScopedLoad with skipUnchanged", () => {
     await act(async () => { result.current.reload(); }); // the person's reload: always read
     expect(loader).toHaveBeenCalledTimes(3);
   });
+
+  it("never cancels a load under way, and a new question is never answered by the old one (#574 review)", async () => {
+    let onState: ((s: string) => void) | undefined;
+    jest.spyOn(AppState, "addEventListener").mockImplementation(((_t: string, fn: (s: string) => void) => {
+      onState = fn;
+      return { remove: () => {} };
+    }) as any);
+    const pending: { q: string; signal: AbortSignal; done: (v: string) => void }[] = [];
+    const { result, rerender } = await renderHook(({ q }: { q: string }) => useScopedLoad(
+      (signal) => new Promise<string>((done) => { pending.push({ q, signal, done }); }),
+      { skipUnchanged: true, key: () => q }), { initialProps: { q: "this month" } });
+    await act(async () => {});
+    await act(async () => { pending[0].done("this month's cars"); });
+    expect(result.current.data).toBe("this month's cars");
+
+    // A wider question, asked by the person; the app comes back meanwhile: the wider load is left to finish.
+    await rerender({ q: "all time" });
+    await act(async () => { result.current.reload(); });
+    expect(pending.map((p) => p.q)).toEqual(["this month", "all time"]);
+    await act(async () => { onState?.("active"); });
+    expect(pending).toHaveLength(2);
+    expect(pending[1].signal.aborted).toBe(false);
+    await act(async () => { pending[1].done("every car"); });
+    expect(result.current.data).toBe("every car");
+
+    // Back to a question asked before, nothing changed: not read again. Another question: read, never skipped.
+    await rerender({ q: "this month" });
+    await act(async () => { onState?.("active"); });
+    expect(pending).toHaveLength(3); // "this month" was last loaded under another key: the gate keys on the question
+    await act(async () => { pending[2].done("this month's cars"); });
+    await act(async () => { onState?.("active"); });
+    expect(pending).toHaveLength(3); // now it is the last good load, unchanged: skipped
+  });
 });
