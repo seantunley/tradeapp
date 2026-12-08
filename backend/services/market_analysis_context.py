@@ -92,11 +92,16 @@ def _price(p) -> Optional[dict]:
     return {k: p[k] for k in ("min", "median", "max")}
 
 
-def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = None) -> dict:
+def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = None,
+                    drive: Optional[str] = None) -> dict:
     """What a market estimate rests on, as the server read it (#122), stored with the estimate: the TransUnion values
     when the submission has valid ones, per site the verified adverts' figures (estimate_comparables) and when the site
-    was read, and each site's status (estimate_comparables' `sources`: no exact matches, no asking prices, switched
-    off, couldn't be read)."""
+    was read, each site's status (estimate_comparables' `sources`: no exact matches, no asking prices, switched
+    off, couldn't be read), and the catalogue drive the adverts were matched with (None: unknown).
+
+    Refresh semantics (#371 review): an estimate is as of these reads. It is never re-run on its own (a paid call,
+    owner's rule): it goes out of date when one of its own fields or the delivered reports change, and otherwise
+    stays, with each site's read time and the TransUnion look-up date said with it; the dealer's Refresh reads again."""
     tu = None
     trade, retail = _pos(sub.get("tu_values_trade")), _pos(sub.get("tu_values_retail"))
     if trade or retail:
@@ -109,7 +114,7 @@ def market_evidence(sub: dict, live: Optional[list], sources: Optional[dict] = N
     for a in adverts:
         if a["price"] is None:
             a["priced"] = 0
-    return {"transunion": tu, "adverts": adverts, "sources": dict(sources or {})}
+    return {"transunion": tu, "adverts": adverts, "sources": dict(sources or {}), "drive": drive}
 
 
 def _adverts(n: int) -> str:

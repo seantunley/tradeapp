@@ -222,6 +222,11 @@ async def _fp_now(key: str, sub: dict) -> str:
 # previous version stored"). The replaced estimate (result, prompt version and source, input fingerprint and summary,
 # when it was made) goes to its own small table, the last ESTIMATE_HISTORY_KEEP per car; no list or car read carries it,
 # only the admin's history read below.
+# Retention (#371 review): a kept estimate lives as long as its car, never longer. It holds no personal data (vehicle
+# facts, prices, counts, read times). Deleting the car moves its history to the trash with it (restored with it, purged
+# with that trash entry: TRASH_RETENTION_DAYS); a dealer account with cars can't be deleted, and a user deleting their
+# own account leaves the dealership's cars, so their history stays with them; the test-dealer purge script deletes it
+# with the cars.
 ESTIMATE_HISTORY = "market_estimate_history"
 ESTIMATE_HISTORY_KEEP = 10
 
@@ -313,10 +318,13 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     # Adverts that are exactly this car on AutoTrader and WeBuyCars: a recent search from the cache, else read now
     # under the dealer's own live-listings rules (owner's Option A, #122). None readable: the estimate goes ahead.
     sources: dict = {}  # each site's status, said in the estimate when it used no adverts
-    # The car's drive from the catalogue, by its own identity (#519), so a 4x4 and a 4x2 are never one car.
+    # The car's drive from the catalogue, by its own identity (#519), so a 4x4 and a 4x2 are never one car. Read once
+    # per estimate and stored with its evidence: the estimate is as of that drive (a later catalogue change doesn't
+    # re-run it; the dealer's Refresh does).
+    drive = await _catalogue_drive(sub)
     live = await live_listings.estimate_comparables(sub, user_id=current.get("id") or "",
                                                     dealership_id=current.get("dealership_id"), sources=sources,
-                                                    drive_code=await _catalogue_drive(sub))
+                                                    drive_code=drive)
     system_prompt = (
         "You are a South African used-car market analyst giving an ESTIMATE. You cannot browse the web, open "
         "links or see adverts. Your only facts are the ones in the dossier: the vehicle (make, model, "
@@ -398,7 +406,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
 
     # Held to what the server read, not what the model says (#122): the adverts' figures, the disclaimer and the
     # confidence come from the evidence, which is stored with the estimate.
-    evidence = market_evidence(sub, live, sources)
+    evidence = market_evidence(sub, live, sources, drive=drive)
     payload = {
         "analysis": enforce_evidence(analysis, evidence),
         "generated_at": now_utc(),

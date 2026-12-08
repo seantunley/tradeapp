@@ -257,9 +257,9 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # 7d91c5ec9ff7abfa: #379 rewords only the error messages inside these functions (no AI wording for dealers); the
 # prompts and the vehicle data they carry are unchanged, so vehicle-only-6 still describes them.
 # 82b364f9c21e38ee: vehicle-only-7 (#537); the hash now also covers _prompt_inputs and the _PROMPT_INPUTS lists.
-# dd40673cadcf5c12: vehicle-only-8 (#122, #371) on main's vehicle-only-7 (#537): the market estimate's honest prompt,
+# 4e1d8c79abd5b449: vehicle-only-8 (#122, #371) on main's vehicle-only-7 (#537): the market estimate's honest prompt,
 # its field list in _PROMPT_INPUTS, and its advert lines (live_listings_lines, now in the hash too).
-AI_PROMPT_SOURCE = "dd40673cadcf5c12"
+AI_PROMPT_SOURCE = "4e1d8c79abd5b449"
 # Market estimates made before vehicle-only-8 (including main's vehicle-only-7, whose market prompt still said it had
 # searched AutoTrader) may describe adverts nobody read (#122): they are never reused or shown as an estimate
 # (routes/submission_ai.py current_ai_results says they are out of date until the dealer refreshes).

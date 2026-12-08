@@ -158,6 +158,10 @@ def test_the_catalogue_drive_keeps_a_4x4_advert_out_of_a_4x2_estimate(sites):
     assert [r["summary"]["count"] for r in asyncio.run(ll.estimate_comparables(no_drive_words, user_id="u-d1"))] \
         == [1, 1]  # drive unknown: the stated 4x4 doesn't differ from anything
     assert asyncio.run(ll.estimate_comparables(no_drive_words, user_id="u-d2", drive_code="F")) == []  # 4x2
+    # The drive the adverts were matched with is stored with the evidence: the estimate is as of it (#371 review).
+    _env()
+    from services.market_analysis_context import market_evidence
+    assert market_evidence(no_drive_words, [], drive="4x2")["drive"] == "4x2"
 
 
 def test_a_failed_read_leaves_the_estimate_without_adverts(sites):
@@ -195,7 +199,7 @@ def test_a_fabricated_claim_is_never_stated_as_fact_and_no_evidence_means_low_co
     """No TransUnion values and no adverts: every advert, search, source and TransUnion claim the model made is gone,
     the adverts' summary and disclaimer say so in the server's words, and confidence is low whatever the model said."""
     out, ev = _enforced(NO_TU, [])
-    assert ev == {"transunion": None, "adverts": [], "sources": {}}
+    assert ev == {"transunion": None, "adverts": [], "sources": {}, "drive": None}
     assert out["confidence"] == "low"
     assert out["year_positioning"] == "A 2020 car holds its value well."
     assert out["mileage_positioning"] == "60 000 km is about average for its age."
@@ -399,6 +403,7 @@ def test_the_endpoint_never_claims_to_browse_and_stores_its_evidence(monkeypatch
     body, user = res.json(), json.dumps(sent[0])
     assert stored["market_analysis"]["evidence"] == body["evidence"] and body["prompt_version"] == "vehicle-only-8"
     assert body["evidence"]["transunion"]["retail"] == 215000
+    assert body["evidence"]["drive"] is None  # no catalogue row for this car: the drive the adverts used, stored
     if not fail:
         assert "Live listings read from AutoTrader at" in user and "Live listings read from WeBuyCars at" in user
         assert [(a["site"], a["count"]) for a in body["evidence"]["adverts"]] == [("AutoTrader", 3), ("WeBuyCars", 3)]
@@ -470,6 +475,30 @@ def test_a_second_estimate_keeps_the_first_for_the_admin_only(monkeypatch, fake)
     for k in ("generated_at", "prompt_version", "prompt_source", "input_fp", "inputs", "analysis", "evidence"):
         assert kept[k] == first[k], k
     assert kept["submission_id"] == "sub-h" and kept["replaced_at"] and kept["inputs"]["mileage"] == 60000
+
+
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+def test_the_estimate_history_goes_to_the_trash_with_the_car_and_comes_back_with_it(monkeypatch, fake):
+    """#371 review: deleting the car moves its kept estimates to the trash with it; restoring brings back exactly
+    them, with no copy left behind. The car's catalogue drive is stored with the new estimate's evidence."""
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({**SUB, "mm_code": "60012345", "market_values": {"status": "ok", "retail": 1}})
+        await db.vehicle_specs.insert_one({"mm_code": "60012345", "drive": "F"})
+        fake_api(monkeypatch, [])
+        admin = auth(tokens["admin"])
+        await api.post("/api/submissions/sub-h/market-analysis", headers=admin)
+        made = (await api.post("/api/submissions/sub-h/market-analysis", headers=admin)).json()
+        before = await db.market_estimate_history.find({"submission_id": "sub-h"}, {"_id": 0}).to_list(None)
+        gone = await api.delete("/api/admin/submissions/sub-h", headers=admin)
+        trashed = await db.market_estimate_history.count_documents({"submission_id": "sub-h"})
+        back = await api.post(f"/api/admin/trash/{gone.json()['trash_id']}/restore", headers=admin)
+        after = await db.market_estimate_history.find({"submission_id": "sub-h"}, {"_id": 0}).to_list(None)
+        return made, before, gone.status_code, trashed, back.status_code, after, await db.trash.count_documents({})
+
+    made, before, gone, trashed, back, after, in_trash = run(monkeypatch, scenario)
+    assert made["evidence"]["drive"] == "4x2"
+    assert len(before) == 1 and gone == 200 and trashed == 0
+    assert back == 200 and after == before and in_trash == 0
 
 
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
