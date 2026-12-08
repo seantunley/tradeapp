@@ -12,7 +12,7 @@ import sys
 
 
 async def main() -> int:
-    from core import photo_store
+    from core import photo_store, user_photos
     if photo_store.flag_set():
         print("PHOTOS_OFF_RECORD is set: unset it and redeploy first (new writes would keep photos off records)")
         return 1
@@ -22,6 +22,9 @@ async def main() -> int:
     result = await photo_store.restore_inline()
     print(f"photos restored on {result['restored']} records, {result['trash']} trash entries and {result['drafts']} "
           f"drafts; supplier PDFs on {result['cartrust']}")
+    people = await user_photos.restore_inline()  # people's profile and cover pictures (#585)
+    print(f"pictures restored on {people['restored']} user records and {people['trash']} trash entries")
+    result = {k: result[k] + people[k] for k in ("failed", "uncovered")}
     if result["failed"] or result["uncovered"]:
         print(f"NOT SAFE to deploy an older build: {len(result['failed'])} failed, "
               f"{len(result['uncovered'])} without all their photos on the record; run again or investigate")

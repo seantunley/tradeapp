@@ -202,8 +202,10 @@ async def seed_b(db):
     await db.users.update_one({"id": "ub"}, {"$set": {"dealer_info": {"first_name": MARK},
                                                       "profile_pic": f"{CLOUD}/profile_pic.jpg?token={MARK}",
                                                       "cover_photo": "https://evil.example/cover.jpg"}})
-    from core import photo_store
+    from core import photo_store, user_photos
     assert await photo_store.move_existing() == 1  # the photos move off the record as on every server (#546)
+    assert await user_photos.move_existing() >= 1  # and the people's pictures off theirs (#585)
+    assert not {"profile_pic", "cover_photo"} & set(await db.users.find_one({"id": "ub"}, {"_id": 0}))
 
 
 def snapshot_b(db):
@@ -255,6 +257,8 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              ("GET", "/api/submissions/{sub_id}/media"),
              # one of those photos, by its link (#546): only an allowlisted photo's display copy, never the disc
              ("GET", "/api/submissions/{sub_id}/photos/{digest}"),
+             # the submitter's pictures by their links (#585): the real images the record's allowlist gives
+             ("GET", "/api/submissions/{sub_id}/people/{user_id}/photos/{digest}"),
              # its market values, through the same allowlist, for the "Fetching" card's poll (#551)
              ("GET", "/api/submissions/{sub_id}/market-values")}
 

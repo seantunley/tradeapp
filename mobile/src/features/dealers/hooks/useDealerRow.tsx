@@ -195,7 +195,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
                 onPress={() => setPhotoTarget(item)}
               >
                 <Ionicons
-                  name={item.profile_pic || item.cover_photo ? "images" : "images-outline"}
+                  name={item.has_photos || item.profile_pic || item.cover_photo ? "images" : "images-outline"}
                   size={16}
                   color={colors.text}
                 />
