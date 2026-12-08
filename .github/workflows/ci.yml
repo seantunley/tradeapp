@@ -74,8 +74,22 @@ jobs:
         working-directory: backend
         timeout-minutes: 20
         # A test still running after 5 minutes prints every thread's stack (built-in faulthandler), so a hang names
-        # itself in the log; the slowest tests are listed at the end.
-        run: .venv/bin/python -m pytest -q -o faulthandler_timeout=300 --durations=10 tests_docstore
+        # itself in the log; the slowest tests are listed at the end. Four workers (the runner's 4 vCPUs, #649), each
+        # test file whole on one worker (--dist loadfile): most tests work in their own database schema. The files in
+        # SERIAL share state across the whole database (AI provider settings, log scans that read every audit event,
+        # schema setup), so they run after the rest, one at a time. Both parts always run; either failing fails the step.
+        # Every test_ai_* file is serial (#660): they all share the AI provider settings, and test_ai_hardening failed
+        # 21 tests when it ran beside another of them. A new test_ai_* file is serial without anyone remembering to list it.
+        run: |
+          SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
+            test_ops_alerts_hardening.py"
+          ignore=""; serial=""
+          for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }
+            ignore="$ignore --ignore=tests_docstore/$f"; serial="$serial tests_docstore/$f"; done
+          rc=0
+          .venv/bin/python -m pytest -q -n 4 --dist loadfile -o faulthandler_timeout=300 --durations=10 $ignore tests_docstore || rc=1
+          .venv/bin/python -m pytest -q -o faulthandler_timeout=300 --durations=5 $serial || rc=1
+          exit $rc
 
   mobile:
     runs-on: ubuntu-latest

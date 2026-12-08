@@ -252,7 +252,7 @@ _TTL_SET = [False]
 async def tables() -> None:
     """Create the tables before a transaction uses them (docstore.prepare)."""
     import docstore
-    await docstore.prepare(db, [MEDIA, BLOBS.COLL, UPLOADS])
+    await docstore.prepare(db, [MEDIA, USER_MEDIA, BLOBS.COLL, UPLOADS])
     if not _TTL_SET[0]:  # an upload no car used is deleted after UPLOAD_HOURS (its bytes by the next sweep)
         await db[UPLOADS].create_index("created_at", expireAfterSeconds=UPLOAD_HOURS * 3600)
         _TTL_SET[0] = True
@@ -968,10 +968,11 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
-    if await stage2_recorded():  # stage 2: only once every running sweep knows recon lines and drafts
-        from core import draft_photos
+    if await stage2_recorded():  # stage 2: only once every running sweep knows recon lines, drafts and ads
+        from core import ad_images, draft_photos
         await _move_recon_existing(batch)  # #591
         await draft_photos.move_existing(batch)  # #590
+        await ad_images.move_existing()  # #592
     from services import cartrust_files
     await cartrust_files.move_existing(batch)  # #588: only for the holders the cutover was recorded with
     swept = await sweep()
@@ -1090,10 +1091,12 @@ async def restore_inline(batch: int = MOVE_BATCH) -> dict:
                 failed.append(sub_id)
         last = ids[-1]
     trash, trash_failed = await _restore_trashed()
-    from core import draft_photos
+    from core import ad_images, draft_photos
     drafts = await draft_photos.restore_inline(batch)  # #590: drafts' photos back in their data too
+    ads = await ad_images.restore_inline()  # #592: advertising images back on their slots too
     from services import cartrust_files
     ct = await cartrust_files.restore_inline(batch)  # #588: the supplier's ownership PDFs back on their records too
     return {"restored": restored, "recon": recon, "trash": trash, "drafts": drafts["restored"] + drafts["trash"],
-            "cartrust": ct["restored"] + ct["trash"], "failed": failed + trash_failed + drafts["failed"] + ct["failed"],
-            "uncovered": await uncovered() + drafts["uncovered"] + ct["uncovered"]}
+            "ads": ads["restored"] + ads["trash"], "cartrust": ct["restored"] + ct["trash"],
+            "failed": failed + trash_failed + drafts["failed"] + ads["failed"] + ct["failed"],
+            "uncovered": await uncovered() + drafts["uncovered"] + ads["uncovered"] + ct["uncovered"]}

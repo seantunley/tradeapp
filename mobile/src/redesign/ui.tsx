@@ -196,6 +196,9 @@ export function nextTab(keys: string[], current: string, key: string): string | 
  * stop (the selected tab), Left/Right/Home/End move to and select the next tab (web), screen readers hear tab and
  * selected. `label` names the tab list.
  */
+/** `.tabsbar{overflow-x:auto;scrollbar-width:none}`: tabs wider than a phone scroll in their own row, never clipped. */
+const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
+
 export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string }) {
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
@@ -208,7 +211,7 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
   return (
-    <View style={s.tabsbar} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
+    <View style={[s.tabsbar, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
         return (
@@ -480,7 +483,7 @@ const s = StyleSheet.create({
   toggle: { width: 52, height: 30, borderRadius: radius.pill, padding: 4 },
   knob: { width: 22, height: 22, borderRadius: 11 },
   tabsbar: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
-  tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, marginBottom: -1 },
+  tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, flexShrink: 0 }, // no -1 overlap: the row clips (as the prototype's)
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },
   tagLine: { borderWidth: 1.5, borderColor: C.mist },
   plate: { alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 9, borderWidth: 1.5, borderColor: C.white, borderRadius: radius.plate },

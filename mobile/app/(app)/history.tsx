@@ -12,14 +12,13 @@ import { useAuth } from "@/src/context/AuthContext";
 import { formatZAR } from "@/src/utils/format";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import BrandLogo from "@/src/components/BrandLogo";
-import { REDESIGN } from "@/src/redesign/tokens";
 import { HistoryRedesign } from "@/src/redesign/history/HistoryRedesign";
 import { CoversGiven } from "@/src/redesign/history/CoversGiven";
 
-/** Dealer portal redesign (#211): the dealer's History (#2a) while the flag is on; admins keep today's screen. */
+/** Dealers get the Car Feed History (#2a; #622: the only dealer UI); admins on a phone or narrow web keep theirs. */
 export default function HistoryEntry() {
   const { user } = useAuth();
-  return REDESIGN && user?.role === "dealer" ? <HistoryRedesign /> : <HistoryScreen />;
+  return user?.role === "dealer" ? <HistoryRedesign /> : <HistoryScreen />;
 }
 
 /**

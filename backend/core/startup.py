@@ -229,6 +229,8 @@ def _start_photo_move() -> None:
             if not await photo_store.cutover_confirmed():  # drained, backed up, rehearsed: scripts/photos_cutover.py
                 logger.warning("Photo move waiting: PHOTOS_OFF_RECORD is set but the cutover isn't confirmed (#552)")
                 return
+            from core import user_photos
+            await user_photos.move_existing()  # people's pictures first (#585); the car move then sweeps
             await photo_store.move_existing()
         except Exception:
             logger.exception("Photo move stopped; it resumes on the next start (#546)")

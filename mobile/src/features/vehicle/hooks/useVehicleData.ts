@@ -93,16 +93,12 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const failSub = useCallback((e: any) => {
     // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
     // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
-    // the flag so the UI can render the "file expired" notice + Alert popup.
+    // the flag so the UI can render the "file expired" page, which says it all (no toast on top, #621).
     const msg: string = (e?.message || "").toLowerCase();
     const is404 = msg.includes("not found") || msg.includes("404") || msg.includes("submission not found");
     if (is404) {
       setSub(null);
       setExpired(true);
-      toast.warning(
-        "Submission expired",
-        "This submission is no longer available — its retention window has elapsed or it was archived. Please re-submit the vehicle to generate a fresh valuation.",
-      );
     } else {
       if (e?.status === 401 || e?.status === 403) setSub(null); // no access any more: nothing of the car stays
       setLoadError(e?.message || "Could not load this vehicle.");

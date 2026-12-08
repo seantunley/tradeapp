@@ -38,6 +38,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stored, setStored] = useState<{ profile_pic: string | null; cover_photo: string | null } | null>(null);
 
   // Sync local state whenever a new dealer is opened.
   const [seenDealer, setSeenDealer] = useState<typeof dealer | undefined>(undefined);
@@ -46,10 +47,30 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
     if (dealer) {
       setProfilePic(dealer.profile_pic ?? null);
       setCoverPhoto(dealer.cover_photo ?? null);
+      setStored(null);
       setDirty(false);
       setError(null);
     }
   }
+  // The dealer list no longer carries the pictures (#585: they live in the photo store); the editor reads them as
+  // uploaded from the dealer's record, and shows them unless the admin has already picked a new one.
+  useEffect(() => {
+    if (!dealer?.id) return;
+    let live = true;
+    apiFetch(`/api/admin/dealers/${dealer.id}`).then(
+      (r: any) => {
+        if (!live || !r?.dealer) return;
+        const s = { profile_pic: r.dealer.profile_pic ?? null, cover_photo: r.dealer.cover_photo ?? null };
+        setStored(s);
+        setProfilePic((p) => (p === (dealer.profile_pic ?? null) ? s.profile_pic : p));
+        setCoverPhoto((c) => (c === (dealer.cover_photo ?? null) ? s.cover_photo : c));
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [dealer]);
 
   const pick = async (kind: "profile" | "cover") => {
     try {
@@ -130,10 +151,11 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
     try {
       const body: any = {};
       // Only send fields the admin actually changed.
-      if (profilePic !== undefined && profilePic !== (dealer.profile_pic ?? null)) {
+      const base = stored ?? { profile_pic: dealer.profile_pic ?? null, cover_photo: dealer.cover_photo ?? null };
+      if (profilePic !== undefined && profilePic !== base.profile_pic) {
         body.profile_pic = profilePic ?? "";
       }
-      if (coverPhoto !== undefined && coverPhoto !== (dealer.cover_photo ?? null)) {
+      if (coverPhoto !== undefined && coverPhoto !== base.cover_photo) {
         body.cover_photo = coverPhoto ?? "";
       }
       if (Object.keys(body).length === 0) {

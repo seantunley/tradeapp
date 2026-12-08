@@ -207,7 +207,7 @@ from routes.drafts import router as drafts_router
 from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
 from routes.account import router as account_router
 from routes.app_info import router as app_info_router
-from routes.ads import router as ads_router
+from routes.ads import AD_CACHE_CONTROL, AD_IMAGE_PATH, router as ads_router
 from routes.rewards import router as rewards_router
 from routes.cartrust_reports import router as cartrust_reports_router
 from routes.cartrust import router as cartrust_router
@@ -340,18 +340,22 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5,
 # the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
 # PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
 # cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
-_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
+# A car's photo, or a person's shown with the car (#585).
+_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/(people/[^/]+/)?photos/[0-9a-f]{16,64}")
 
 
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    # The one reviewed exception (#546, #561 review): a car photo at its content-hashed path may be kept by the viewer's
-    # own browser (`private`, never a shared cache) and is revalidated on every view (`no-cache`: the server checks
-    # access each time and answers 304 without the bytes). The licence disc photo is not excepted (the route sets none).
-    if path.startswith("/api/") and not (response.status_code in (200, 304) and _PHOTO_PATH.fullmatch(path)
-                                         and response.headers.get("Cache-Control") == PHOTO_CACHE_CONTROL):
+    # The reviewed exceptions: a car photo (#546, #561 review) or an advertising image (#592) at its content-hashed path
+    # may be kept by the viewer's own browser (`private`, never a shared cache) and is revalidated on every view
+    # (`no-cache`: the server checks access, and for an ad that it still runs, each time and answers 304 without the
+    # bytes). The licence disc photo is not excepted (the route sets none).
+    kept = response.status_code in (200, 304) and (
+        (_PHOTO_PATH.fullmatch(path) and response.headers.get("Cache-Control") == PHOTO_CACHE_CONTROL)
+        or (AD_IMAGE_PATH.fullmatch(path) and response.headers.get("Cache-Control") == AD_CACHE_CONTROL))
+    if path.startswith("/api/") and not kept:
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.

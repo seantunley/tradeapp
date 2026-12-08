@@ -429,24 +429,12 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
             "error": "Market values are unavailable for this vehicle right now.",
             "fetched_at": now_utc(),
         }
-    # Feb 2026 — mirror successful writes into the legacy `tu_values_*`
-    # fields so the web-desktop Vehicle Detail (which reads from those
-    # persisted fields when /api/kredo/tu-values 400s on plate-less
-    # submissions) can surface the same trade/retail the native app
-    # sees. We only ever stamp on `status == "ok"` so an error path
-    # cannot wipe a previously-good cache. Smart PDF cache ETag will
-    # flip on first write, triggering a one-shot regenerate per sub.
+    # Only `market_values`. This guide is not TransUnion: it never writes the car's TransUnion fields (`tu_values_*`),
+    # which only the TransUnion lookup sets (#652: the Feb 2026 copy into them let this guide's figures show as the
+    # car's TransUnion trade and retail, whichever lookup was written last).
     if mv.get("status") == "error":  # failures in a row, for the back-off in _ensure_market_values (#551)
         mv["failures"] = failures + 1
     update_set: dict = {"market_values": mv}
-    if mv.get("status") == "ok":
-        update_set.update({
-            "tu_values_trade": mv.get("trade_price_zar"),
-            "tu_values_retail": mv.get("retail_price_zar"),
-            "tu_values_mm_code": mv.get("mm_code"),
-            "tu_values_list_price": mv.get("new_list_price_zar"),
-            "tu_values_fetched_at": mv.get("fetched_at"),
-        })
     # Written only while this fetch's placeholder is still the one on record: a fetch taken over (an orphan restarted, a
     # Refresh) never overwrites the newer one.
     await db.submissions.update_one({"id": sub_id, **({"market_values.fetched_at": claimed_at} if claimed_at else {})},

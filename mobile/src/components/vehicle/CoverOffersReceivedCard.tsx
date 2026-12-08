@@ -18,6 +18,7 @@ import { View, Text, Image } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import type { Submission } from "@/src/types/vehicle";
+import { photoUri } from "@/src/utils/vehicle-detail";
 
 // Format ZAR amount with space thousand-separators per the Feb 2027
 // Vehicle Detail styleguide (e.g. "180 000" not "180,000").
@@ -123,7 +124,7 @@ export function CoverOffersReceivedCard({
               >
                 {c.agent_profile_pic ? (
                   <Image
-                    source={{ uri: c.agent_profile_pic }}
+                    source={{ uri: photoUri(c.agent_profile_pic) }}
                     style={styles.coverOfferAvatar}
                     resizeMode="cover"
                   />

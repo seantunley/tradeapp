@@ -1,7 +1,8 @@
 /**
  * Give cover, desktop (Car Feed #478, app.js giveDesk, desktop.css `.give-desk`): Waiting · Given · Declined tabs, All
  * cars / New since your last visit, search, the province, body type and mileage-for-its-age filters, saved searches,
- * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in). A row
+ * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in), sorted
+ * by pressing a column head as the prototype's (`gsort`; leaving the feed soonest first). A row
  * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
  * Narrower tables (review #618) fold the province into the car's line and slim the figures, then drop the photo.
  */
@@ -17,7 +18,7 @@ import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Callout, Chip, Chips, Empty, Field, Tag, TabsBar } from "../ui";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, BODY_TYPES, timeLeft, type GiveCar } from "./filters";
+import { BAND_LABELS, BODY_TYPES, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -102,8 +103,6 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map((b) => ({ value: b, label: b }))} onChange={(body) => g.set({ body })} testID="give-body" />
         <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
           onChange={(v) => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
-        <SelectBox label="Newest first" value={g.sort === "km" ? "km" : null} options={[{ value: "km", label: "Lowest mileage first" }]}
-          onChange={(v) => g.setSort(v === "km" ? "km" : "new")} testID="give-sort" />
         {g.on ? <Btn kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" /> : null}
         <SaveSearch g={g} onPing={onPing} />
       </View>
@@ -113,7 +112,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         </Callout>
       ) : null}
       <ListStatus g={g} />
-      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
+      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
+        rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
+        sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
         expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
     </Page>
   );

@@ -10,7 +10,7 @@ import { useEvent } from "expo";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
-import { apiFetch } from "@/src/api";
+import { apiFetch, listImageUri } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
 import { type RewardsSummary } from "@/src/features/home/RewardsTile";
@@ -25,7 +25,7 @@ export type DealOutcomes = {
     gross_profit_zar: number;
   };
 
-export type ActiveAd = { slot_number: number; image_base64: string; dealership_name?: string | null };
+export type ActiveAd = { slot_number: number; image_url?: string | null; image_base64?: string | null; dealership_name?: string | null };
 
 export type QuickAction = {
     key: string;
@@ -288,7 +288,7 @@ export function useHomeScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await apiFetch("/api/ads/active");
+        const r = await apiFetch("/api/ads/active?light=1"); // images by link, not in the list (#592)
         if (!cancelled && Array.isArray(r?.ads)) setActiveAds(r.ads);
       } catch { /* ignore — falls back to bundled sample ads */ }
     })();
@@ -303,7 +303,7 @@ export function useHomeScreen() {
         return {
           ...t,
           ads: activeAds.map((a) => ({
-            image: { uri: a.image_base64 },
+            image: { uri: listImageUri(a) ?? "" },
             label: a.dealership_name || undefined,
           })),
         };
@@ -418,57 +418,6 @@ export function useHomeScreen() {
   const tradeTile = tiles.find((t) => t.key === "trade") || null;
   const otherTiles = tiles.filter((t) => t.key !== "ads" && t.key !== "trade");
   const tilesForGrid = isWide ? otherTiles : tiles;
-  // =====================================================================
-  // Web-only dealer Home redesign (Feb 2027)
-  //
-  // Rendered ONLY when Platform.OS === "web" AND viewport >= 1024px AND
-  // the user is a non-admin dealer. Native (iOS / Android) short-circuits
-  // via Platform.OS and falls through to the <SafeAreaView> tree below.
-  //
-  // Everything is inline in this file by design — no new primitives, no
-  // new context providers, no new theme files. All data sources are
-  // already-declared state above (coversTotal30d, dealOutcomes, rewards,
-  // coversAvailable, activeAds, firstName, dealershipName); all nav
-  // targets reuse the same router paths the native tree uses.
-  //
-  // Styles are defined in `webHomeStyles` at the bottom of this file
-  // (StyleSheet.create) so the JSX stays readable here.
-  // =====================================================================
-  const isWebDealerWide =
-    Platform.OS === "web" && width >= 1024 && !isAdmin;
-  // Used by the web layout.
-  const giveCoverBadge =
-    typeof coversAvailable === "number" && coversAvailable > 0
-      ? coversAvailable
-      : null;
-  const rewardsBadge = rewards?.can_redeem ? 1 : null;
-  const dealPending = dealOutcomes?.pending ?? 0;
-
-  // Nav items + footer live in (app)/_layout.tsx now (lifted Feb 2027
-  // so they wrap every dealer page on web+wide, not just Home).
-
-  // ---- shortcut tile grid data -------------------------------------
-  // `iconLib` picks between Ionicons and MaterialCommunityIcons so we
-  // can use MCI's exact-match "clipboard-text-outline" and
-  // "handshake-outline" glyphs for Evaluations and Suppliers, while
-  // keeping Ionicons for the two tiles where its outline variants are
-  // already a clean fit (Rewards, VIN Reports).
-  const allShortcutTiles: Array<{
-    key: string;
-    label: string;
-    iconLib: "ion" | "mci";
-    icon: string;
-    to: string;
-    badge?: number | null;
-    testID: string;
-  }> = [
-    { key: "evaluations", label: "My Evaluations", iconLib: "mci", icon: "clipboard-text-outline", to: "/(app)/submissions", badge: dealPending || null, testID: "web-tile-evaluations" },
-    { key: "rewards",     label: "Rewards",        iconLib: "ion", icon: "medal-outline",          to: "/(app)/rewards",     badge: rewardsBadge,         testID: "web-tile-rewards" },
-    { key: "suppliers",   label: "Suppliers",      iconLib: "mci", icon: "handshake-outline",      to: "/(app)/suppliers",   testID: "web-tile-suppliers" },
-    { key: "vin-reports", label: "VIN Reports",    iconLib: "ion", icon: "document-text-outline",  to: "/(app)/vin-reports", testID: "web-tile-vin-reports" },
-  ];
-  const shortcutTiles = allShortcutTiles.filter((t) => rewardsOn || t.key !== "rewards"); // no Rewards while off (#440)
-
 
   return {
     colors,
@@ -519,11 +468,6 @@ export function useHomeScreen() {
     tradeTile,
     otherTiles,
     tilesForGrid,
-    isWebDealerWide,
-    giveCoverBadge,
-    rewardsBadge,
-    dealPending,
-    shortcutTiles,
   };
 }
 

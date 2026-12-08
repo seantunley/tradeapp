@@ -1,4 +1,3 @@
-import { REDESIGN } from "@/src/redesign/tokens";
 import { RewardsRedesign } from "@/src/redesign/rewards/RewardsRedesign";
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -66,11 +65,12 @@ type RewardsSummary = {
   referred_dealers?: ReferredDealer[];
 };
 
-/** Dealer portal redesign (#211): the design's Rewards (#2d) while the flag is on. */
+/** Dealers get the Car Feed Rewards (#2d; #622: the only dealer UI); an admin on a phone or narrow web keeps this one. */
 export default function RewardsEntry() {
   const { rewards, loaded } = useFeatures(); // a module switched on later (#440): off, its address goes home
+  const { user } = useAuth();
   if (!rewards) return loaded ? <Redirect href="/" /> : null;
-  return REDESIGN ? <RewardsRedesign /> : <RewardsScreen />;
+  return user?.role === "dealer" ? <RewardsRedesign /> : <RewardsScreen />;
 }
 
 function RewardsScreen() {
