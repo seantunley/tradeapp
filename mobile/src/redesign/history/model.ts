@@ -8,11 +8,11 @@ import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
 export type Status = "Ready to sell" | "Awaiting valuation" | "Deal done" | "No deal" | "No valuation";
-export type Timeframe = "this" | "last" | "3m" | "year" | "all" | "custom";
+export type Timeframe = "this" | "last" | "3m" | "year" | "all";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: "this", label: "This month" }, { key: "last", label: "Last month" }, { key: "3m", label: "Last 3 months" },
-  { key: "year", label: "This year" }, { key: "all", label: "All time" }, { key: "custom", label: "Custom" },
+  { key: "year", label: "This year" }, { key: "all", label: "All time" },
 ];
 
 export const CHIPS = ["All", "Ready to sell", "Awaiting valuation", "Deal done", "No deal", "No valuation"] as const;
@@ -24,7 +24,6 @@ export const TONE: Record<Status, "green" | "amber" | "dim" | "line"> = {
 };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function statusOf(s: Row): Status {
   if (s?.deal?.done === true) return "Deal done";
@@ -38,23 +37,21 @@ const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;
 export const monthOf = (d: Date) => d.getFullYear() * 12 + d.getMonth();
 export const monthLabel = (m: number) => `${MONTHS[m % 12]} ${Math.floor(m / 12)}`;
 
-/** The months a timeframe covers, inclusive (null: all time), and how the summary names it. */
-export function range(tf: Timeframe, now: Date, custom: [number, number]): { span: [number, number] | null; label: string } {
+/** The months a timeframe covers, inclusive (null: all time), and how the summary names it: as its chip does. */
+export function range(tf: Timeframe, now: Date): { span: [number, number] | null; label: string } {
   const m = monthOf(now);
   const y = now.getFullYear();
-  if (tf === "all") return { span: null, label: "All time" };
-  if (tf === "year") return { span: [y * 12, y * 12 + 11], label: String(y) };
+  const label = TIMEFRAMES.find((t) => t.key === tf)?.label ?? "";
+  if (tf === "all") return { span: null, label };
+  if (tf === "year") return { span: [y * 12, y * 12 + 11], label };
   if (tf === "this" || tf === "last") {
     const k = tf === "this" ? m : m - 1;
-    return { span: [k, k], label: `${LONG[k % 12]} ${Math.floor(k / 12)}` };
+    return { span: [k, k], label };
   }
-  const [a, b] = tf === "3m" ? [m - 2, m] : [Math.min(...custom), Math.max(...custom)];
-  const label = tf === "3m" && Math.floor(a / 12) === Math.floor(b / 12)
-    ? `${MONTHS[a % 12]} – ${monthLabel(b)}` : `${monthLabel(a)} – ${monthLabel(b)}`;
-  return { span: [a, b], label };
+  return { span: [m - 2, m], label };
 }
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Is a date inside the timeframe's months (null: all time)? */
 export const inSpan = (iso: unknown, span: [number, number] | null) => {
@@ -64,8 +61,8 @@ export const inSpan = (iso: unknown, span: [number, number] | null) => {
 };
 
 /** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
-export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, custom: [number, number]) {
-  const { span, label } = range(tf, now, custom);
+export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date) {
+  const { span, label } = range(tf, now);
   const inTime = rows
     .filter((s) => !s.retracted)
     .filter((s) => inSpan(s.created_at, span))

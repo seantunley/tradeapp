@@ -4,10 +4,9 @@ import { Platform, useWindowDimensions } from "react-native";
 import { Redirect } from "expo-router";
 
 import { GetCoverDesktop } from "@/src/redesign/getcover/GetCoverDesktop";
-import { COLUMN, REDESIGN } from "@/src/redesign/tokens";
+import { COLUMN } from "@/src/redesign/tokens";
 
 export default function GetCover() {
   const { width } = useWindowDimensions();
-  if (!REDESIGN) return <Redirect href={"/submit" as never} />;
   return Platform.OS === "web" && width >= COLUMN.wideFrom ? <GetCoverDesktop /> : <Redirect href={"/scan" as never} />;
 }

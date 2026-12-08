@@ -18,10 +18,11 @@ import { C, LAYOUT, useDesk } from "./tokens";
 /**
  * The Option 1 logo, sized as the prototype's <img>: the SVG's box is 355 units high around a 259-unit mark, so a
  * 28px image (desktop bar) draws the mark 20.4 high and a 26px one (phone bar) 19 high, with the same padding.
- * `height`: 26 for the desktop bar, 22 for the phone bar (old values, kept for callers).
+ * `height`: 26 for the desktop bar, 22 for the phone bar (old values, kept for callers), 40 for the sign-in photo
+ * (`.brand .logo img`, 40px).
  */
-export function Logo({ height }: { height: 26 | 22 }) {
-  const k = (height === 26 ? 28 : 26) / 355;
+export function Logo({ height }: { height: 26 | 22 | 40 }) {
+  const k = (height === 26 ? 28 : height === 40 ? 40 : 26) / 355;
   return (
     <View style={{ paddingLeft: 55 * k, paddingRight: 30 * k, paddingVertical: 48 * k }} accessibilityLabel="TradeApp">
       <Wordmark height={259 * k} tone="onDark" />

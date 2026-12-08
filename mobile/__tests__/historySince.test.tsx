@@ -36,7 +36,6 @@ describe("History reads by timeframe", () => {
     await act(async () => {});
     expect(historyCalls()).toEqual([`/api/history?since=${encodeURIComponent(thisMonth.toISOString())}`]);
     expect(result.current.shown.map((r: any) => r.raw.id)).toEqual(["new"]);
-    expect(result.current.months[0].label).toBe("Jan 2024"); // the first car's year stays choosable
 
     await act(async () => { result.current.setTf("all"); });
     await act(async () => {});

@@ -8,7 +8,6 @@ import { spacing, radius } from "@/src/theme";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import BrandLogo from "@/src/components/BrandLogo";
 import { useVehicleDetail, deriveVehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
-import { VehicleDetailDesktop } from "@/src/features/vehicle/VehicleDetailDesktop";
 import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
@@ -69,7 +68,6 @@ function VehicleDetailScreen() {
     loadError,
     setLoading,
     loadSub,
-    _winWidth,
   } = vm;
   if (loading || !sub) {
     // Dealers: the Car Feed versions (#621); the snapshot download is the same one.
@@ -191,7 +189,7 @@ function VehicleDetailScreen() {
   const view = deriveVehicleDetailView({ ...vm, sub });
   // Dealers: their own car in the Car Feed page; another dealership's car is the covering dealer's page (#621).
   if (!vm.isAdmin) return vm.isOwningDealer ? <VehicleRedesign view={view} /> : <Redirect href={`/cover/${id}` as never} />;
-  if (Platform.OS === "web" && _winWidth >= 1024) return <VehicleDetailDesktop view={view} />;
+  // Admins on a phone or narrow web (#622): a wide web admin always gets the cockpit (AdminShell), never this route.
   return <VehicleDetailMobile view={view} />;
 }
 

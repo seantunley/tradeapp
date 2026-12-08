@@ -1,4 +1,4 @@
-/** The scan screen without the redesign (#334): Take photo of disc opens the phone's camera only once the live barcode
+/** The classic scan screen, an admin's since dealers only get the Car Feed scan (#334, #622): Take photo of disc opens the phone's camera only once the live barcode
  * camera is gone, Upload asks for no photos permission, both photos are brought down to 2400 px, one at a time however
  * often tapped, and a read started before a session switch or losing focus sends and keeps nothing. */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
@@ -7,11 +7,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockFetch(path, init) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer", dealership_id: "D1" } }) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "admin", dealership_id: "D1" } }) }));
 const mockRouter = { replace: jest.fn(), back: jest.fn(), canGoBack: () => true };
 let mockFocused = true;
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({}), useIsFocused: () => mockFocused }));
-jest.mock("@/src/redesign/tokens", () => ({ ...(jest.requireActual("@/src/redesign/tokens") as object), REDESIGN: false }));
 let mockCameraMounted = false;
 jest.mock("expo-camera", () => {
   const { useEffect } = require("react");

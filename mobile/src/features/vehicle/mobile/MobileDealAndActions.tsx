@@ -2,7 +2,6 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
-import EditResubmitCard from "@/src/components/vehicle/EditResubmitCard";
 import { DealOutcomeCard } from "@/src/components/vehicle/DealOutcomeCard";
 import AdBlurbCard from "@/src/components/vehicle/AdBlurbCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
@@ -15,8 +14,6 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
     colors,
     sub,
     isAdmin,
-    isOwningDealer,
-    user,
     dealSaving,
     effectiveDealDone,
     setDealOutcomeOptimistic,
@@ -27,7 +24,6 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
     handleFetchAdBlurb,
     adBlurbCollapsed,
     setAdBlurbCollapsed,
-    handleEditResubmit,
     downloadingPdf,
     handleDownloadPdf,
   } = view;
@@ -42,9 +38,9 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
             previous "Transfer to Stock" affordance was retired with
             the Stock module in Feb 2027 — the backend `/api/stock/*`
             routes are untouched but no longer called from the app. */}
-        {!isCoverMode && (isAdmin || isOwningDealer) ? (
+        {!isCoverMode && isAdmin ? (
           (() => {
-            const canEdit = isAdmin || (isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent));
+            const canEdit = true; // an admin; this page is the admins' alone (#622)
             return (
               <DealOutcomeCard
                 dealDone={effectiveDealDone}
@@ -74,7 +70,7 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
             card in and out in the same render cycle. Any server-side
             blurb previously generated is preserved; this only toggles
             visibility client-side. */}
-        {effectiveDealDone === true && (isAdmin || isOwningDealer) && !isCoverMode ? (
+        {effectiveDealDone === true && isAdmin && !isCoverMode ? (
           <AdBlurbCard
             blurb={(sub as any).ad_blurb}
             loading={loadingAdBlurb}
@@ -84,17 +80,6 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
             collapsed={adBlurbCollapsed}
             onToggleCollapsed={() => setAdBlurbCollapsed(v => !v)}
           />
-        ) : null}
-
-        {/* ==================== EDIT & RE-SUBMIT ====================
-            Dealers can retract a priced valuation within RESUBMIT_WINDOW_DAYS
-            of `priced_at` and re-submit with edited details. Lives inside
-            the vehicle detail screen (not the submissions list) so it
-            doesn't cramp the card grid, and so we can render a
-            state-aware warning when the vehicle has a deal outcome
-            already set. */}
-        {!isCoverMode && isOwningDealer && !isAdmin && sub ? (
-          <EditResubmitCard sub={sub} onResubmit={handleEditResubmit} />
         ) : null}
 
         {/* Download Valuation PDF — moved to the very bottom of the

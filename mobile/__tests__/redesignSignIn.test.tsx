@@ -1,7 +1,7 @@
 /**
  * Redesigned sign-in (#211, review #241): one sign-in at a time, password or passkey, however it is started (a double
  * press, Enter in the password field while signing in); the code step still follows a password that needs one.
- * The flag-off screen (app/(auth)/login) is unchanged and covered by signIn.test.tsx.
+ * The route (app/(auth)/login, this screen for everyone since #622) is covered by signIn.test.tsx.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";

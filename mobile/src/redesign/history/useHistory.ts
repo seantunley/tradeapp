@@ -13,7 +13,7 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useScopedLoad } from "../useScopedLoad";
-import { inSpan, monthLabel, monthOf, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
+import { inSpan, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
 
 /** /api/history reads at most this many newest cars (routes/submissions.py); a list this long may be cut. */
 export const HISTORY_CAP = 4000;
@@ -46,35 +46,26 @@ export function useHistory() {
   const [tf, setTf] = useState<Timeframe>("this");
   const [chip, setChip] = useState<Chip>("All");
   const [q, setQ] = useState("");
-  const [custom, setCustom] = useState<[number, number]>([monthOf(mounted) - 3, monthOf(mounted)]);
   // Only the cars from the timeframe's first month on are read (#556); a wider timeframe reads again, a narrower one
-  // doesn't. `oldest` (the first car of all) keeps every month choosable. A load asks from `need`, the month this
-  // render's timeframe starts (null: all time); that is also the question the reload gate keys on.
+  // doesn't. A load asks from `need`, the month this render's timeframe starts (null: all time); that is also the
+  // question the reload gate keys on. (#632: the timeframes are the prototype's chips; there is no Custom.) It is
+  // taken from the day the screen opened, not the last load's: never later than the timeframe's start on any later
+  // day, so what is read always covers what is shown, and it is known before the load that uses it.
+  const need: number | null = range(tf, mounted).span?.[0] ?? null;
   const load = useScopedLoad(async (signal) => {
     const from: number | null = need;
     const since = from === null ? "" : `?since=${encodeURIComponent(new Date(Math.floor(from / 12), from % 12, 1).toISOString())}`;
     const r: any = await apiFetch(`/api/history${since}`, { signal });
-    return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from, oldest: (r?.oldest ?? null) as string | null };
+    return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from };
   }, { skipUnchanged: true, key: (): string => String(need) });
   const now: Date = load.data?.now ?? mounted;
-  const need: number | null = range(tf, now, custom).span?.[0] ?? null;
   const short = !!load.data && !covers(load.data.from, need); // loaded for a narrower timeframe: read again
   const { reload } = load;
   useEffect(() => { if (short) reload(); }, [short, need, reload]);
   const rows = short ? undefined : load.data?.rows;
 
   const [tab, setTab] = useState<"mine" | "given">("mine");
-  const v = useMemo(() => view(rows ?? [], tf, chip, q, now, custom), [rows, tf, chip, q, now, custom]);
-
-  /** Custom from / to: every month from the oldest car (at least a year back) to this month, newest last. */
-  const loaded = load.data;
-  const months = useMemo(() => {
-    // From January of the oldest year on record (at least last year), so every historical year can be chosen.
-    const dates = [...(loaded?.rows ?? []).map((s) => s.created_at), loaded?.oldest];
-    const oldest = Math.min(monthOf(now) - 12, ...dates.map((d) => monthOf(new Date(d ?? ""))).filter(Number.isFinite));
-    const first = oldest - (oldest % 12);
-    return Array.from({ length: monthOf(now) - first + 1 }, (_, i) => first + i).map((m) => ({ m, label: monthLabel(m) }));
-  }, [loaded, now]);
+  const v = useMemo(() => view(rows ?? [], tf, chip, q, now), [rows, tf, chip, q, now]);
 
   const exportCsv = () => {
     if (!rows) return;
@@ -86,7 +77,7 @@ export function useHistory() {
     /** The list may be cut at the server's limit: older cars are then missing, and the screen says so. */
     partial: (rows?.length ?? 0) >= HISTORY_CAP,
     /** Is a date in the chosen timeframe (for Covers given, whose pages load separately)? */
-    inTimeframe: (iso: unknown) => inSpan(iso, range(tf, now, custom).span), tf, setTf, chip, setChip, q, setQ, custom, setCustom, months, exportCsv };
+    inTimeframe: (iso: unknown) => inSpan(iso, range(tf, now).span), tf, setTf, chip, setChip, q, setQ, exportCsv };
 }
 
 export type History = ReturnType<typeof useHistory>;

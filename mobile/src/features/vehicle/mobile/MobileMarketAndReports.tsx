@@ -8,7 +8,6 @@ import CoverOffersReceivedCard from "@/src/components/vehicle/CoverOffersReceive
 import DealerOfferCard from "@/src/components/vehicle/DealerOfferCard";
 import CheckLiveListingsCard from "@/src/components/vehicle/CheckLiveListingsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
-import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 import { withoutSource } from "@/src/utils/dataSources";
 
 /** Market analysis, live listings, covers received, market values and VIN reports (phone). */
@@ -24,7 +23,6 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
     toggleSection,
     analysing,
     handleMarketAnalysis,
-    isOwningDealer,
     estimatingTyres,
     handleTyreEstimate,
     tyreCollapsed,
@@ -35,12 +33,6 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
     setInsightsCollapsed,
     setLiveListingsBrand,
     setLiveListingsOpen,
-    user,
-    dealOfferInput,
-    setDealOfferInput,
-    dealSaving,
-    patchDeal,
-    parseMoneyInput,
     fmtZar,
     dealerOfferHistoryOpen,
     setDealerOfferHistoryOpen,
@@ -88,10 +80,8 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
             inside LiveListingsModal and are triggered from that card. */}
 
         {/* Tyre Replacement Estimate + Vehicle Insights.
-            Aug 2026: opened to owning dealers too (previously admin-only).
-            Cover-mode dealers see them; other dealers viewing a
-            broadcast (pricing-agent workspace) don't. */}
-        {(isAdmin || isOwningDealer) && !isCoverMode ? (
+            Admins, outside cover mode (this page is the admins' alone, #622). */}
+        {isAdmin && !isCoverMode ? (
           <>
             <TyreEstimateCard
               tyreEstimate={sub.tyre_estimate}
@@ -144,22 +134,12 @@ export function MobileMarketAndReports({ view }: { view: VehicleDetailView }) {
         />
 
         {/* ---------- 1. My Offer ---------- */}
-        {!isCoverMode && (isAdmin || isOwningDealer) ? (
+        {!isCoverMode && isAdmin ? (
           (() => {
             const deal = sub.deal as DealInfo | null | undefined;
-            const canEditOffer =
-              !isAdmin && isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent);
             return (
               <DealerOfferCard
                 deal={deal}
-                isAdmin={isAdmin}
-                canEditOffer={canEditOffer}
-                dealOfferInput={dealOfferInput}
-                onOfferInputChange={setDealOfferInput}
-                dealSaving={dealSaving}
-                onSaveOffer={(parsed) => patchDeal({ dealer_offer_zar: parsed })}
-                parseMoneyInput={parseMoneyInput}
-                formatMoneyString={formatMoneyString}
                 fmtZar={fmtZar}
                 dealerOfferHistoryOpen={dealerOfferHistoryOpen}
                 onToggleHistory={() => setDealerOfferHistoryOpen((v) => !v)}

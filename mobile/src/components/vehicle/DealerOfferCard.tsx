@@ -1,15 +1,12 @@
 // -----------------------------------------------------------------------------
-// DealerOfferCard — the owning dealer's "My Offer" panel.
-//
-// Standalone card visible to every user on the owning dealership (and
-// admins). Only managerial (`is_pricing_agent`) users can enter/update.
-// Once an offer is captured, the parent unlocks Deal Tracking below.
+// DealerOfferCard — the dealership's recorded offer to the seller, on the admin's classic car page (read-only).
+// Dealers record their offer on the Car Feed car page (#622: the classic dealer editor is retired).
 //
 // Extracted from `/app/frontend/app/(app)/vehicle/[id].tsx` during the
 // P3 modularization pass — Round C (Aug 2026).
 // -----------------------------------------------------------------------------
 import React from "react";
-import { View, Text, TextInput, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import type { DealInfo } from "@/src/types/vehicle";
@@ -22,14 +19,6 @@ export type DealerOfferHistoryEntry = {
 
 export type DealerOfferCardProps = {
   deal: DealInfo | null | undefined;
-  isAdmin: boolean;
-  canEditOffer: boolean;
-  dealOfferInput: string;
-  onOfferInputChange: (raw: string) => void;
-  dealSaving: boolean;
-  onSaveOffer: (parsed: number | null) => void;
-  parseMoneyInput: (raw: string) => number | null;
-  formatMoneyString: (raw: string) => string;
   fmtZar: (v: number | null | undefined) => string;
   dealerOfferHistoryOpen: boolean;
   onToggleHistory: () => void;
@@ -39,14 +28,6 @@ export type DealerOfferCardProps = {
 
 export function DealerOfferCard({
   deal,
-  isAdmin,
-  canEditOffer,
-  dealOfferInput,
-  onOfferInputChange,
-  dealSaving,
-  onSaveOffer,
-  parseMoneyInput,
-  formatMoneyString,
   fmtZar,
   dealerOfferHistoryOpen,
   onToggleHistory,
@@ -54,8 +35,6 @@ export function DealerOfferCard({
   styles,
 }: DealerOfferCardProps) {
   const savedOffer = deal?.dealer_offer_zar ?? null;
-  const parsed = parseMoneyInput(dealOfferInput);
-  const isDirty = parsed !== savedOffer && parsed != null;
   const offerHistory = ((deal as any)?.dealer_offer_history || [] as DealerOfferHistoryEntry[])
     .slice()
     .reverse() as DealerOfferHistoryEntry[]; // newest first
@@ -64,7 +43,7 @@ export function DealerOfferCard({
     <View style={styles.dealerOfferCard} testID="dealer-offer-card">
       <View style={styles.dealerOfferHeader}>
         <Ionicons name="cash-outline" size={16} color={colors.text} />
-        <Text style={styles.dealerOfferTitle}>{isAdmin ? "Dealer Offer" : "My Offer"}</Text>
+        <Text style={styles.dealerOfferTitle}>Dealer Offer</Text>
         {savedOffer != null ? (
           <View style={styles.dealerOfferPill} testID="dealer-offer-set-pill">
             <Ionicons name="checkmark-circle" size={11} color="#fff" />
@@ -87,47 +66,10 @@ export function DealerOfferCard({
         </Text>
       ) : null}
       <Text style={styles.dealerOfferHelp}>
-        {canEditOffer
-          ? "Your dealership's own offer to the seller. Save this to unlock the Deal section below."
-          : savedOffer != null
-            ? (isAdmin
-                ? "This is the offer the dealership's manager has recorded for the seller."
-                : "This is the offer your dealership's manager has recorded for the seller.")
-            : (isAdmin
-                ? "Waiting on the dealership's manager to record the offer."
-                : "Waiting on your dealership's manager to record the offer.")}
+        {savedOffer != null
+          ? "This is the offer the dealership's manager has recorded for the seller."
+          : "Waiting on the dealership's manager to record the offer."}
       </Text>
-      {canEditOffer ? (
-        <View style={styles.dealerOfferInputStack}>
-          <TextInput
-            testID="dealer-offer-input"
-            value={dealOfferInput}
-            onChangeText={(v) => onOfferInputChange(formatMoneyString(v))}
-            placeholder="e.g. 380 000"
-            placeholderTextColor={colors.textDisabled}
-            keyboardType="numeric"
-            editable={!dealSaving}
-            style={styles.dealerOfferInput}
-          />
-          <TouchableOpacity
-            testID="dealer-offer-save"
-            disabled={dealSaving || !isDirty}
-            style={[
-              styles.dealerOfferSaveBtn,
-              (!isDirty || dealSaving) && { opacity: 0.5 },
-            ]}
-            onPress={() => onSaveOffer(parsed)}
-          >
-            {dealSaving ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} />
-            ) : (
-              <Text style={styles.dealerOfferSaveBtnText}>
-                {savedOffer != null ? "Update offer" : "Save offer"}
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      ) : null}
 
       {/* Collapsible offer history — shown when there are 2+ recorded amounts */}
       {offerHistory.length >= 2 ? (

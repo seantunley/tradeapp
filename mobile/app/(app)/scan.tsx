@@ -14,12 +14,12 @@ import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { clearScan, scanReturnTarget, scanTarget, stashScan } from "@/src/features/scan/discScan";
-import { REDESIGN } from "@/src/redesign/tokens";
 import { ScanRedesign, sendable, useCameraRelease } from "@/src/redesign/scan/ScanRedesign";
 
-/** Dealer portal redesign (#211): the circle scan (#5b) while the flag is on. */
+/** Dealers get the Car Feed circle scan (#5b; #622: the only dealer UI); an admin (VIN report order) keeps this scan. */
 export default function ScanEntry() {
-  return REDESIGN ? <ScanRedesign /> : <ScanScreen />;
+  const { user } = useAuth();
+  return user?.role === "dealer" ? <ScanRedesign /> : <ScanScreen />;
 }
 
 // Ignore any barcode detection fired within this window after mount —
