@@ -237,12 +237,14 @@ VERIFY_SWEEP_S = 7 * 24 * 3600
 _VERIFY_JOBS = (
     ("submissions", {"reports.kredo_cartrust.status": "completed"}, "reports.kredo_cartrust"),
     ("vin_report_orders", {"report_type": "kredo_cartrust", "status": "completed"}, "result_data"))
-_VERIFY_FIELDS = ("pdf_b64", "callback_payload", "certificate_b64", "ownership_derivation")
+# The PDF and certificate on the record, or by key in the store (#588: cartrust_files.resolved reads either).
+_VERIFY_FIELDS = ("pdf_b64", "pdf_key", "callback_payload", "certificate_b64", "certificate_key", "ownership_derivation")
 
 
 def _damage(report: dict) -> Optional[str]:
     """Why a stamped report is damaged, or None: its PDF, callback or certificate can't be opened, or what it holds
-    opened is no longer what its ownership was derived from (the stamp's fingerprint). Runs in a worker thread."""
+    opened is no longer what its ownership was derived from (the stamp's fingerprint). Runs in a worker thread, on the
+    report as cartrust_files.resolved gives it (a document kept by key: its sealed file, b"" when missing or damaged)."""
     content, pdf = _sources(report)
     if pdf == b"":
         return "its PDF can't be opened"
@@ -251,7 +253,8 @@ def _damage(report: dict) -> Optional[str]:
         return "its callback can't be opened"
     if source_fingerprint(content, pdf) != (report.get("ownership_derivation") or {}).get("source"):
         return "its content no longer matches the fingerprint its ownership was derived from"
-    if report.get("certificate_b64") and _decode(report["certificate_b64"], field_crypto.CARTRUST_CERT) == b"":
+    if cartrust_files.stored(report, "certificate_b64") and \
+            _decode(report.get("certificate_b64"), field_crypto.CARTRUST_CERT) in (b"", None):
         return "its certificate can't be opened"
     return None
 
@@ -296,6 +299,12 @@ async def verify_stored_reports(now: Optional[float] = None) -> dict:
                 doc = await db[name].find_one({**query, "id": last, stamp: OWNERSHIP_DERIVATION_VERSION},
                                               {"_id": 0, **{f"{path}.{k}": 1 for k in _VERIFY_FIELDS}})
                 report = _at(doc or {}, path) or {}
+                try:  # each document from the record, or its file from the store (#588)
+                    report = await cartrust_files.resolved(report) if report else report
+                except cartrust_files.Unavailable as e:  # the store didn't answer: not checked this sweep, not damaged
+                    logger.warning("cartrust: the stored report on %s %s couldn't be read just now (%s); checked next "
+                                   "sweep", name, last, e)
+                    continue
                 why = await asyncio.to_thread(_damage, report) if report else None
                 if why:
                     damaged.append((name, last, why))
