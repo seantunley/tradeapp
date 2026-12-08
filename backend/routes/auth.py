@@ -215,6 +215,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             "archived_at": user.get("archived_at"),
             "dealer_info": user.get("dealer_info"),
             "company_info": user.get("company_info"),
+            "profile_pic": None, "cover_photo": None,  # sign-in always names both, as it did (null: none)
             **await _own_pictures(user),  # the Profile screen's, from the photo store (#585)
             "dealership_id": dealership_id,
             "referral_code": referral_code,
@@ -555,7 +556,7 @@ async def _own_pictures(user: dict) -> dict:
     from core import user_photos
     on_record = await db.users.find_one({"id": user["id"]}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {}
     pics = await user_photos.with_originals({"id": user["id"], **on_record})
-    return {f: pics.get(f) for f in user_photos.FIELDS}
+    return {f: pics[f] for f in user_photos.FIELDS if pics.get(f)}  # only those set: no keys, not nulls (#548)
 
 
 @router.get("/auth/me")
