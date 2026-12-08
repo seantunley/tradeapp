@@ -175,6 +175,7 @@ function ThemedStatusBar() {
 
 export default function RootLayout() {
   const [loaded, error] = useIconFonts();
+  const router = useRouter(); // the crash screen's "Go home" (main); dropped by the merge
 
   useEffect(() => {
     if (loaded || error) {
