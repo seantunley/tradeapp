@@ -18,7 +18,7 @@ async def main() -> int:
         return 1
     await photo_store.withdraw_cutover()  # no server moves or sweeps again until a new confirmation
     result = await photo_store.restore_inline()
-    print(f"photos restored on {result['restored']} records and {result['trash']} trash entries")
+    print(f"photos restored on {result['restored']} records, {result['trash']} trash entries and {result['drafts']} drafts")
     if result["failed"] or result["uncovered"]:
         print(f"NOT SAFE to deploy an older build: {len(result['failed'])} failed, "
               f"{len(result['uncovered'])} without all their photos on the record; run again or investigate")
