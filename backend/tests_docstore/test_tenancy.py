@@ -251,7 +251,9 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
              ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),
              # the same record's photos, through the same allowlist, loaded after the car opens (#513)
-             ("GET", "/api/submissions/{sub_id}/media")}
+             ("GET", "/api/submissions/{sub_id}/media"),
+             # one of those photos, by its link (#546): only an allowlisted photo's display copy, never the disc
+             ("GET", "/api/submissions/{sub_id}/photos/{digest}")}
 
 # Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
@@ -330,17 +332,27 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
         reports = (await api.get(f"/api/submissions/{SUB_B}/reports", headers=h)).json()["reports"]
         pdf = await api.get(f"/api/submissions/{SUB_B}/reports/landrover_osh.pdf", headers=h)
         media = (await api.get(f"/api/submissions/{SUB_B}/media", headers=h)).json()["media"]
-        return detail, cover, listed, reports, pdf.status_code, media
+        interior = await api.get(media["photos"]["interior"])  # the photo link, as an <img> loads it
+        return detail, cover, listed, reports, pdf.status_code, media, interior
 
-    detail, cover, listed, reports, pdf_status, media = run_as_dealer_a(monkeypatch, scenario)
+    detail, cover, listed, reports, pdf_status, media, interior = run_as_dealer_a(monkeypatch, scenario)
     card = next(s for s in listed if s["id"] == SUB_B)
-    # The record carries no photos (#546); /media gives the display copies through the same allowlist, no
-    # licence disc, and the cover view the same photos
+    # The record carries no photos (#546); /media links the display copies of the allowlisted photos, no licence disc,
+    # and the cover view the same photos
     assert not {"photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"} & set(detail)
-    assert set(media) == {"photos", "submitter_profile_pic"} and cover["submission"]["photos"] == media["photos"]
-    assert "license_disk_photo" not in cover["submission"]
+    assert set(media) == {"photos", "submitter_profile_pic", "photo_details"}
+    assert cover["submission"]["photos"] == media["photos"] and "license_disk_photo" not in cover["submission"]
+    own_link = f"/api/submissions/{SUB_B}/photos/"
+
+    def without_own_links(view):  # our photo links carry their grant after "?"; every other "?" is a leak
+        if isinstance(view, dict):
+            return {k: without_own_links(v) for k, v in view.items()}
+        if isinstance(view, list):
+            return [without_own_links(v) for v in view]
+        return "own photo link" if isinstance(view, str) and view.startswith(own_link) else view
+
     for view in (detail, cover, card, reports, media):
-        text = json.dumps(view)
+        text = json.dumps(without_own_links(view))
         for secret in (MARK, "777777", "ordered_by", "8001015009087", "62123456789", "R250 000", "Oak Street",
                        "evil.example", "?", "#", "data:text", "javascript:"):
             assert secret not in text, secret
@@ -361,12 +373,10 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     # and plain http refused), the six slots; inline photos are display copies, without metadata
     assert set(media["photos"]) == {"front", "interior"} and media["photos"]["front"] == f"{CLOUD}/front.jpg"
     assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
-    import base64
     import io
     from PIL import Image
-    assert media["photos"]["interior"].startswith("data:image/webp;base64,")
-    interior = base64.b64decode(media["photos"]["interior"].split(",", 1)[1])
-    assert MARK.encode() not in interior and not dict(Image.open(io.BytesIO(interior)).getexif())
+    assert media["photos"]["interior"].startswith(own_link) and interior.headers["content-type"] == "image/webp"
+    assert MARK.encode() not in interior.content and not dict(Image.open(io.BytesIO(interior.content)).getexif())
 
     # TradeAPP's AI write-ups: typed numbers and classified narrative only
     ma = detail["market_analysis"]

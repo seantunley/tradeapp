@@ -379,9 +379,12 @@ async def admin_submission_vin_history(
     # card can render "Dealer Offer" without walking the deal object,
     # matching the enrichment other list endpoints do.
     from core import photo_store
+    from core.auth import sign_photo_grant
     for m in matches:
-        if "photos" not in m:  # the display copies (core/photo_store); a record not moved yet has its own
-            m["photos"] = (await photo_store.display(m["id"], ("photos",)) or {}).get("photos")
+        if "photos" not in m:  # links to the display copies (core/photo_store, #546); a record not moved yet has its own
+            m["photos"] = (await photo_store.links(
+                m["id"], lambda p: sign_photo_grant(p, current.get("_session") or {}, current), ("photos",)) or {}
+            ).get("photos")
         deal = (m.get("deal") or {}) if isinstance(m.get("deal"), dict) else {}
         if m.get("dealer_offer_zar") is None and deal.get("dealer_offer_zar") is not None:
             m["dealer_offer_zar"] = deal.get("dealer_offer_zar")

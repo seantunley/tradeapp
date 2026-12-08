@@ -13,6 +13,7 @@ import os
 import asyncio
 import json
 import logging
+import re
 from pathlib import Path
 from pydantic import BaseModel
 from typing import Optional, Literal
@@ -202,7 +203,7 @@ from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.submission_edits import router as submission_edits_router
 from routes.drafts import router as drafts_router
-from routes.submissions import router as submissions_router
+from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
 from routes.account import router as account_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
@@ -324,11 +325,17 @@ app.add_middleware(
 # the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
 # PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
 # cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
+_PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
+
+
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/api/"):
+    # The one reviewed exception (#546): a photo served whole at its content-hashed path may be kept by the viewer's
+    # own browser (`private`, never a shared cache), so reopening a car downloads no photo again.
+    if path.startswith("/api/") and not (response.status_code == 200 and _PHOTO_PATH.fullmatch(path)
+                                         and response.headers.get("Cache-Control") == PHOTO_CACHE_CONTROL):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.

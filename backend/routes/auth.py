@@ -532,6 +532,8 @@ async def logout():
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
     current["active"] = current.get("active", True)
+    # The Profile screen's pictures: read here only, never on every request's sign-in check (#546).
+    current.update(await db.users.find_one({"id": current["id"]}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {})
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

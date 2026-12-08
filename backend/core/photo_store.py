@@ -25,6 +25,7 @@ import io
 import logging
 import os
 import re
+from collections import OrderedDict
 from typing import Optional
 
 from PIL import Image, ImageOps
@@ -186,27 +187,91 @@ async def with_originals(sub: dict) -> dict:
     return {**sub, **await originals(sub["id"])}
 
 
-async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
-    """The display copies of `fields` as data URLs ({"photos": {slot: ...}, "license_disk_photo": ...}), or None when
-    nothing is stored for the submission. A link stays a link; an empty slot is left out."""
+def _slots(doc: dict, fields) -> list:
+    """(field, slot, entry) for every photo of `fields` the manifest holds (slot None for the disc)."""
+    out = []
+    for f in fields:
+        v = (doc or {}).get(f)
+        if _photos_field(v):
+            out += [(f, s, e) for s, e in v["slots"].items() if isinstance(e, dict)]
+        elif isinstance(v, dict) and f != "photos":
+            out.append((f, None, v))
+    return out
+
+
+def photo_path(sub_id: str, digest: str) -> str:
+    return f"/api/submissions/{sub_id}/photos/{digest}"
+
+
+async def links(sub_id: str, sign, fields=FIELDS, agent: bool = False) -> Optional[dict]:
+    """How the app shows each photo of `fields` (#546): a link to its display copy, a file of its own the browser
+    caches, signed by `sign(path)` (a photo grant), plus `photo_details` (slot, url, width, height, hash). None when
+    nothing is stored for the submission. An older https link stays a link; a value that isn't an image is given
+    as it was, except to a cover agent (`agent`), who gets only the six slots' real images, never the disc."""
+    from core.cover_view import PHOTO_SLOTS, _image
     doc = await _manifest(sub_id, fields)
     if doc is None:
         return None
-    blobs = await BLOBS.get_many(e["display"]["key"] for e in _entries(doc) if "display" in e)
-
-    def url(e):
-        if not isinstance(e, dict):
-            return None
-        if "display" in e and (got := blobs.get(e["display"]["key"])):
-            return f"data:{got[1]};base64,{base64.b64encode(got[0]).decode('ascii')}"
-        return e.get("url") or (e.get("text") or None)
-
-    out: dict = {}
-    for f in fields:
-        if f in doc:
-            v = doc[f]
-            out[f] = {s: u for s, e in v["slots"].items() if (u := url(e))} if _photos_field(v) else url(v)
+    out: dict = {"photo_details": []}
+    for f, slot, e in _slots(doc, ("photos",) if agent else fields):
+        if agent and (slot not in PHOTO_SLOTS or e.get("display", {}).get("type", "image/webp") != "image/webp"):
+            continue
+        if "display" in e:
+            digest = e["display"]["key"].split("/", 1)[1]
+            path = photo_path(sub_id, digest)
+            url = f"{path}?access_token={sign(path)}"
+            out["photo_details"].append({"field": f, "slot": slot, "url": url, "w": e["display"]["w"],
+                                         "h": e["display"]["h"], "hash": digest})
+        elif "url" in e and (url := _image(e["url"]) if agent else e["url"]):
+            pass  # an older image-host link; for an agent, only as the allowlist cleans it (cover_view)
+        elif not agent and e.get("text"):
+            url = e["text"]
+        else:
+            continue
+        if slot is None:
+            out[f] = url
+        else:
+            out.setdefault(f, {})[slot] = url
+    if "photos" in doc and "photos" in fields:
+        out.setdefault("photos", {})
     return out
+
+
+async def display_file(sub_id: str, digest: str, agent: bool = False) -> Optional[tuple]:
+    """(bytes, content type) of the display copy `digest` if this submission's manifest names it (for a cover agent:
+    one of the six slots' WebP copies, never the disc), else None. Served from a bounded in-memory cache, so repeat
+    views of a photo don't read the database."""
+    from core.cover_view import PHOTO_SLOTS
+    key = f"display/{digest}"
+    for f, slot, e in _slots(await _manifest(sub_id), ("photos",) if agent else FIELDS):
+        if e.get("display", {}).get("key") != key:
+            continue
+        if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):
+            continue
+        return await _cached(key)
+    return None
+
+
+# Recently served display copies, keyed by content hash (a key always holds the same bytes, so nothing goes stale).
+# Railway memory costs far less than Neon's data transfer. ponytail: one process's cache; shared or CDN if replicas grow.
+CACHE_BYTES = int(os.environ.get("PHOTO_CACHE_MB", "64")) * 1024 * 1024
+_CACHE: "OrderedDict[str, tuple]" = OrderedDict()
+_CACHED = [0]
+
+
+async def _cached(key: str) -> Optional[tuple]:
+    if key in _CACHE:
+        _CACHE.move_to_end(key)
+        return _CACHE[key]
+    got = await BLOBS.get(key)
+    if got is None or len(got[0]) > CACHE_BYTES:
+        return got
+    _CACHE[key] = got
+    _CACHED[0] += len(got[0])
+    while _CACHED[0] > CACHE_BYTES:
+        _, (old, _t) = _CACHE.popitem(last=False)
+        _CACHED[0] -= len(old)
+    return got
 
 
 # ----------------------------------------------------------------------------- moving photos off existing records

@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import trash
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
 from core import photo_store
-from core.auth import get_current_user, is_cover_agent
+from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
@@ -636,11 +638,34 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
                                             **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
+    pictures = await _submitter_pictures(sub)
     if original and not agent:
-        stored = await photo_store.originals(sub_id)
-    else:
-        stored = await photo_store.display(sub_id, ("photos",) if agent else photo_store.FIELDS) or {}
-    media = {**stored, **inline} | await _submitter_pictures(sub)
-    if agent:
-        media = _sanitise_sub_for_pricing_agent(media, current.get("id"))
-    return {"media": media}
+        return {"media": {**await photo_store.originals(sub_id), **inline, **pictures}}
+    # Photo links (#546): each display copy is its own file at a hashed URL, cached by the viewer's browser; a cover
+    # agent's links are made for the allowlisted photos only (photo_store.links), and serve only those.
+    stored = await photo_store.links(sub_id, _photo_signer(current), ("photos",) if agent else photo_store.FIELDS,
+                                     agent=agent) or {}
+    if agent:  # the rest (a record not moved yet, the submitter's pictures) through the record's allowlist
+        return {"media": {**_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")), **stored}}
+    return {"media": {**stored, **inline, **pictures}}
+
+
+def _photo_signer(current: dict):
+    from core.auth import sign_photo_grant
+    return lambda path: sign_photo_grant(path, current.get("_session") or {}, current)
+
+
+@router.get("/submissions/{sub_id}/photos/{digest}")
+async def get_submission_photo(sub_id: str, digest: str, current: dict = Depends(get_user_flexible)):
+    """One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the
+    record; a cover agent from another dealership gets only an allowlisted photo, never the disc. Cached by the
+    viewer's browser only (server.py keeps `private`): the hash in the path changes when the photo does."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1})
+    got = re.fullmatch(r"[0-9a-f]{16,64}", digest) and await photo_store.display_file(
+        sub_id, digest, agent=await _agent_view(current, sub))
+    if not got:
+        raise HTTPException(404, "Photo not found")
+    return Response(content=got[0], media_type=got[1], headers={"Cache-Control": PHOTO_CACHE_CONTROL})
+
+
+PHOTO_CACHE_CONTROL = "private, max-age=86400, immutable"

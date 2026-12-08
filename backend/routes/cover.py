@@ -380,11 +380,15 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         raise HTTPException(404, "This vehicle is no longer in the live feed.")
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
-    # The display copies of its photos (core/photo_store), never the disc; the allowlist below checks each one.
+    # Its photos as links to their display copies, made for the allowlisted photos only (core/photo_store, #546); a
+    # record not moved yet keeps its own, which the allowlist below checks. Never the disc.
     from core import photo_store
+    from core.auth import sign_photo_grant
     sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
-    if "photos" not in sub:  # a record whose photos have moved (all of them, once the start-up move has run)
-        sub.update(await photo_store.display(sub_id, ("photos",)) or {})
+    links = None
+    if "photos" not in sub:
+        links = await photo_store.links(sub_id, lambda p: sign_photo_grant(p, current.get("_session") or {}, current),
+                                        ("photos",), agent=True)
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(
@@ -392,7 +396,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     ).to_list(50)
     from core.deals import feed_until
     return {
-        "submission": _sanitise_sub_for_pricing_agent(sub, current["id"]),
+        "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
