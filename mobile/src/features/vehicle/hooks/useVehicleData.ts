@@ -12,6 +12,9 @@ import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal
 /** The parts of a car's record that arrive after it opens (#513; backend routes/submissions.py _MEDIA). */
 export const MEDIA_KEYS = ["photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"] as const;
 export const keepMedia = (s: any) => Object.fromEntries(MEDIA_KEYS.filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]]));
+/** No record the server sends carries the media (#546): one for the same car keeps the media already here,
+ *  unless it names them itself (a /media snapshot does, to clear one). Another car's record replaces everything. */
+export const sameCar = (prev: any, s: any) => (s && prev && prev.id === s.id ? { ...keepMedia(prev), ...s } : s);
 /** A /media answer is the whole snapshot: a key it leaves out is cleared, so a removed image goes (#513 review). */
 const mediaSnapshot = (m: any) => Object.fromEntries(MEDIA_KEYS.map((k) => [k, m?.[k]]));
 
@@ -67,7 +70,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [mediaLoad, setMediaLoad] = useState(0); // one per applied record: each fetches its car's media afresh
   const applySub = useCallback((s: any) => {
     if (s === undefined) return;
-    setSub((prev: any) => (s && prev && prev.id === s.id ? { ...keepMedia(prev), ...s } : s));
+    setSub((prev: any) => sameCar(prev, s));
     setLoading(false);
     if (s?.id) setMediaLoad((n) => n + 1);
   }, []);

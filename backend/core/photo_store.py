@@ -1,0 +1,306 @@
+"""A submission's photos (#546): kept beside the record, never inside it. The one module routes, PDFs, the
+disc reader and the start-up move call for photos; it alone uses the blob store (core.storage.BLOBS).
+
+A car's record used to hold its photos as base64 (about 4 MB), so every read of the record moved them all. Now:
+
+* the photo bytes are blobs keyed by content hash (core.storage: the database today, private R2 later, #148):
+  `original/<hash>` is the photo as uploaded, `display/<hash>` a WebP about DISPLAY_EDGE px on the long edge,
+  re-encoded from pixels, so it carries no metadata;
+* `submission_media` holds one small manifest per submission (`id` = the submission's id) naming them, under the
+  record's old field names, only for the fields the record had:
+  `photos`: {slot: entry}, `license_disk_photo`: entry or None, where an entry is
+  {"original": {"key", "prefix"}, "display": {"key", "type", "w", "h"}}, or {"url": link} for an older https link,
+  or {"text": value} for anything else (an empty slot, text that isn't plain base64): kept exactly as it was.
+
+The app is shown display copies (`display`); PDFs and the disc reader the originals (`originals`,
+`with_originals`), rebuilt exactly as they were stored, so a PDF's fingerprint doesn't change.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import hashlib
+import io
+import logging
+import os
+import re
+from typing import Optional
+
+from PIL import Image, ImageOps
+
+from core.db import db
+from core.storage import BLOBS, thumbnail
+
+logger = logging.getLogger(__name__)
+
+MEDIA = "submission_media"
+FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
+DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
+DISPLAY_QUALITY = int(os.environ.get("PHOTO_DISPLAY_QUALITY", "80"))  # WebP: looks the same as the JPEG on screen
+MAX_PIXELS = 40_000_000  # a stored photo declaring more is not a photo: kept as it is, never decoded
+_PREFIX = re.compile(r"data:image/[a-z+.-]+;base64,", re.I)
+_SHOWN_TYPES = {"image/jpeg", "image/png", "image/webp"}
+SWEEP_LOCK = "photo-blobs"  # taken by every put and by the sweep, so the sweep never deletes a blob being named
+
+
+def _key(kind: str, data: bytes) -> str:
+    return f"{kind}/{hashlib.sha256(data).hexdigest()[:40]}"
+
+
+# ----------------------------------------------------------------------------- display copies (pure, run in a thread)
+
+def display_copy(raw: bytes, declared: str = "image/jpeg") -> tuple[bytes, str, Optional[int], Optional[int]]:
+    """(bytes, type, width, height) of the display copy of one photo's bytes. One that can't be decoded is shown as
+    it is (as JPEG, PNG or WebP only), so a photo is never lost to a failed conversion."""
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.width * im.height > MAX_PIXELS:
+                raise ValueError("too many pixels")
+            im.draft("RGB", (DISPLAY_EDGE, DISPLAY_EDGE))  # JPEGs decode straight at a reduced size
+            img = ImageOps.exif_transpose(im).convert("RGB")
+        img.thumbnail((DISPLAY_EDGE, DISPLAY_EDGE), Image.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, "WEBP", quality=DISPLAY_QUALITY, method=4)  # no exif=, no icc_profile=: nothing but pixels
+        return out.getvalue(), "image/webp", img.width, img.height
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return raw, declared if declared in _SHOWN_TYPES else "image/jpeg", None, None
+
+
+def _entry(value, blobs: dict):
+    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)})."""
+    if isinstance(value, str) and value.startswith("https://"):
+        return {"url": value}
+    m = _PREFIX.match(value) if isinstance(value, str) else None
+    prefix = m.group(0) if m else ""
+    try:
+        raw = base64.b64decode(value[len(prefix):], validate=True) if isinstance(value, str) and len(value) > 64 else None
+    except (binascii.Error, ValueError):
+        raw = None
+    if raw is None or prefix + base64.b64encode(raw).decode("ascii") != value:
+        return {"text": value}  # not plain base64 (or too short to be a photo): kept exactly, inline
+    declared = prefix[5:-8].lower() if prefix else "image/jpeg"
+    shown, typ, w, h = display_copy(raw, declared)
+    original, display = _key("original", raw), _key("display", shown)
+    blobs[original] = (raw, declared)
+    blobs[display] = (shown, typ)
+    return {"original": {"key": original, "prefix": prefix}, "display": {"key": display, "type": typ, "w": w, "h": h}}
+
+
+def _prepare(media: dict) -> dict:
+    sets, blobs = {}, {}
+    for field, value in media.items():
+        if field == "photos":  # {"slots": {slot: entry}}, or {"text": value} for a value that isn't a dict
+            sets[field] = ({"slots": {slot: _entry(v, blobs) for slot, v in value.items()}} if isinstance(value, dict)
+                           else {"text": value})
+        else:
+            sets[field] = None if value is None else _entry(value, blobs)
+    return {"set": sets, "blobs": blobs}
+
+
+def _entries(doc: dict) -> list:
+    out = []
+    for f in FIELDS:
+        v = (doc or {}).get(f)
+        if f == "photos" and isinstance(v, dict) and "slots" in v:
+            out += [e for e in v["slots"].values() if isinstance(e, dict)]
+        elif isinstance(v, dict):
+            out.append(v)
+    return out
+
+
+def _photos_field(v) -> bool:
+    return isinstance(v, dict) and isinstance(v.get("slots"), dict)
+
+
+# ----------------------------------------------------------------------------- writes
+
+async def prepare(media: dict) -> dict:
+    """Display copies for `media` ({"photos": {...}} and/or {"license_disk_photo": ...}, as the record held them),
+    made off the event loop. Done before a write's transaction; `put` then stores the result inside it."""
+    await tables()
+    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in FIELDS})
+
+
+async def tables() -> None:
+    """Create the tables before a transaction uses them (docstore.prepare)."""
+    import docstore
+    await docstore.prepare(db, [MEDIA, BLOBS.COLL])
+
+
+async def put(sub_id: str, prepared: dict) -> None:
+    """Store prepared media for a submission, inside the caller's transaction if there is one. Only the fields given
+    change. Blobs no manifest names any more are left for `sweep` (another car may share them, or a trashed one)."""
+    if not prepared["set"]:
+        return
+    import docstore
+    from core.util import now_utc
+    async with docstore.transaction(db):  # the caller's, as a savepoint, when it has one
+        await docstore.lock(SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
+        for key, (data, typ) in prepared["blobs"].items():
+            await BLOBS.put(key, data, typ)
+        await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
+
+
+async def save(sub_id: str, **media) -> None:
+    """prepare + put, for one write outside any transaction of the caller's."""
+    await put(sub_id, await prepare(media))
+
+
+# ----------------------------------------------------------------------------- reads
+
+async def _manifest(sub_id: str, fields=FIELDS) -> Optional[dict]:
+    return await db[MEDIA].find_one({"id": sub_id}, {"_id": 0, **{f: 1 for f in fields}})
+
+
+def _rebuilt(entry, blobs: dict):
+    if not isinstance(entry, dict):
+        return entry
+    if "text" in entry:
+        return entry["text"]
+    if "url" in entry:
+        return entry["url"]
+    got = blobs.get(entry["original"]["key"])
+    return got and entry["original"]["prefix"] + base64.b64encode(got[0]).decode("ascii")
+
+
+async def originals(sub_id: str, fields=FIELDS) -> dict:
+    """The originals of `fields` ({"photos": ..., "license_disk_photo": ...}, only those stored), exactly as the
+    record held them, for PDFs and the disc reader."""
+    doc = await _manifest(sub_id, fields)
+    if not doc:
+        return {}
+    blobs = await BLOBS.get_many(e["original"]["key"] for e in _entries(doc) if "original" in e)
+    out = {}
+    for f in FIELDS:
+        if f in doc:
+            v = doc[f]
+            out[f] = ({s: _rebuilt(e, blobs) for s, e in v["slots"].items()} if _photos_field(v)
+                      else _rebuilt(v, blobs))
+    return out
+
+
+async def with_originals(sub: dict) -> dict:
+    """`sub` with its original photos under their old names (a record not moved yet keeps its own): what a PDF is
+    built and fingerprinted from, exactly as when the photos were on the record."""
+    return {**sub, **await originals(sub["id"])}
+
+
+async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
+    """The display copies of `fields` as data URLs ({"photos": {slot: ...}, "license_disk_photo": ...}), or None when
+    nothing is stored for the submission. A link stays a link; an empty slot is left out."""
+    doc = await _manifest(sub_id, fields)
+    if doc is None:
+        return None
+    blobs = await BLOBS.get_many(e["display"]["key"] for e in _entries(doc) if "display" in e)
+
+    def url(e):
+        if not isinstance(e, dict):
+            return None
+        if "display" in e and (got := blobs.get(e["display"]["key"])):
+            return f"data:{got[1]};base64,{base64.b64encode(got[0]).decode('ascii')}"
+        return e.get("url") or (e.get("text") or None)
+
+    out: dict = {}
+    for f in fields:
+        if f in doc:
+            v = doc[f]
+            out[f] = {s: u for s, e in v["slots"].items() if (u := url(e))} if _photos_field(v) else url(v)
+    return out
+
+
+# ----------------------------------------------------------------------------- moving photos off existing records
+
+MOVE_BATCH = 20
+
+
+async def _move_one(sub_id: str) -> bool:
+    """Move one record's photos here: copy, verify, then remove them from the record, in one transaction on the
+    locked row (a failure anywhere leaves the record as it was). Also gives the record a list thumbnail if it has
+    none (what #160's backfill did) and re-stamps AI results whose only changed input is the disc photo leaving."""
+    import docstore
+    rec = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "thumbnail": 1, **{f: 1 for f in FIELDS}})
+    media = {f: rec[f] for f in FIELDS if rec and f in rec}
+    if not media:
+        return False
+    prepared = await prepare(media)
+    thumb = None if "thumbnail" in rec else await asyncio.to_thread(thumbnail, media.get("photos"))
+    await tables()
+    await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
+    async with docstore.transaction(db):
+        locked = (await db.submissions.find_locked({"id": sub_id}) or [None])[0]
+        if not locked or {f: locked[f] for f in FIELDS if f in locked} != media:
+            return False  # changed meanwhile: the next run moves what is there then
+        await put(sub_id, prepared)
+        stored = await originals(sub_id)
+        if any(stored.get(f) != v for f, v in media.items()):
+            raise RuntimeError(f"photo move: the copy of {sub_id} did not verify")  # rolled back; the record keeps them
+        sets = await _restamped_ai(locked)
+        if thumb is not None:
+            sets["thumbnail"] = thumb
+        await db.submissions.update_one({"id": sub_id}, {"$unset": {f: "" for f in media},
+                                                         **({"$set": sets} if sets else {})})
+    return True
+
+
+async def _restamped_ai(rec: dict) -> dict:
+    """AI results made while the disc photo counted as an input (before #546) and still current: their
+    input fingerprint as it is without it, so moving the photo doesn't make them look stale."""
+    from routes import submission_ai as ai
+    keys = [k for k in ai.AI_RESULTS if isinstance(rec.get(k), dict) and rec[k].get("input_fp")]
+    if not keys or "license_disk_photo" not in rec:
+        return {}
+    try:
+        reports = await ai._reports(rec)
+    except Exception:  # noqa: BLE001  (unreadable reports: results stay as they are; making them again fixes it)
+        return {}
+    before = ai._input_fp(rec, reports, skip=ai._NOT_INPUTS - {"license_disk_photo"})
+    after = ai._input_fp(rec, reports)
+    return {f"{k}.input_fp": after for k in keys if rec[k]["input_fp"] == before}
+
+
+async def sweep() -> int:
+    """Delete blobs that no manifest names, neither a live car's nor one in the trash (it may be restored). Returns
+    how many. ponytail: reads every manifest and trashed car once per start; a reference count when there are many."""
+    import docstore
+    import governance
+    await tables()
+    await docstore.prepare(db, [governance.TRASH_COLLECTION])
+    async with docstore.transaction(db):
+        await docstore.lock(SWEEP_LOCK)  # every put has committed or not started: what is read here is whole
+        wanted = set()
+        for doc in await db[MEDIA].find({}, {"_id": 0, **{f: 1 for f in FIELDS}}).to_list(None):
+            wanted |= _keys(doc)
+        for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
+                                                                {"_id": 0, "bundle": 1}).to_list(None):
+            for part in entry.get("bundle") or []:
+                if part.get("collection") == MEDIA:
+                    for doc in part.get("documents") or []:
+                        wanted |= _keys(doc)
+        gone = await BLOBS.keys() - wanted
+        await BLOBS.delete(gone)
+    return len(gone)
+
+
+def _keys(doc: dict) -> set:
+    return {e[k]["key"] for e in _entries(doc) for k in ("original", "display") if k in e}
+
+
+async def move_existing(batch: int = MOVE_BATCH) -> int:
+    """Move the photos off every record that still holds them, `batch` ids at a time in id order (one record's photos
+    in memory at once), then sweep unused blobs. Idempotent and safe to re-run or to run on two servers at once: a
+    record is only changed under its row lock while it still holds the very photos that were copied."""
+    moved, last = 0, ""
+    holds = {"$or": [{f: {"$exists": True}} for f in FIELDS]}
+    while ids := [r["id"] for r in await db.submissions.find({**holds, "id": {"$gt": last}}, {"_id": 0, "id": 1})
+                  .sort("id", 1).limit(batch).to_list(batch)]:
+        for sub_id in ids:
+            try:
+                moved += await _move_one(sub_id)
+            except Exception:
+                logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
+        last = ids[-1]
+    swept = await sweep()
+    if moved or swept:
+        logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
+    return moved

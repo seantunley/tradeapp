@@ -1,0 +1,41 @@
+"""#546: a display copy is a WebP about 1000 px on the long edge, re-encoded from pixels (no metadata), and an
+original's manifest entry rebuilds it exactly. No database needed."""
+import base64
+import io
+import os
+
+from PIL import Image
+
+for _k in ("JWT_SECRET", "ADMIN_PASSWORD"):  # core.config needs these when this test runs alone
+    os.environ.setdefault(_k, "test-only")
+os.environ.setdefault("DB_NAME", "unused")
+
+
+def _jpeg(size, **kw) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, "red").save(out, "JPEG", quality=95, **kw)
+    return out.getvalue()
+
+
+def test_display_copy_is_small_and_metadata_free():
+    from core.photo_store import display_copy
+    exif = Image.Exif()
+    exif[0x010E] = "secret description"
+    data, typ, w, h = display_copy(_jpeg((1200, 1600), exif=exif.tobytes()))
+    assert typ == "image/webp" and (w, h) == (750, 1000) and b"secret" not in data
+    assert not dict(Image.open(io.BytesIO(data)).getexif())
+    assert display_copy(b"not an image", "image/svg+xml") == (b"not an image", "image/jpeg", None, None)
+
+
+def test_manifest_entries_keep_every_value_exactly():
+    from core.photo_store import _entry, _rebuilt
+    jpeg = "data:image/jpeg;base64," + base64.b64encode(_jpeg((40, 30))).decode()
+    raw_b64 = base64.b64encode(_jpeg((40, 30))).decode()  # older clients sent base64 without the data: prefix
+    for value in (jpeg, raw_b64, "", "javascript:x", "data:text/html;base64,PHNjcmlwdD4=",
+                  "https://res.cloudinary.com/x/image/upload/a.jpg", jpeg + "\n"):
+        blobs: dict = {}
+        entry = _entry(value, blobs)
+        assert _rebuilt(entry, blobs) == value, value
+    blobs = {}
+    entry = _entry(jpeg, blobs)
+    assert entry["display"]["type"] == "image/webp" and set(blobs) == {entry["original"]["key"], entry["display"]["key"]}

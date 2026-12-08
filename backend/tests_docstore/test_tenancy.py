@@ -201,6 +201,8 @@ async def seed_b(db):
     await db.users.update_one({"id": "ub"}, {"$set": {"dealer_info": {"first_name": MARK},
                                                       "profile_pic": f"{CLOUD}/profile_pic.jpg?token={MARK}",
                                                       "cover_photo": "https://evil.example/cover.jpg"}})
+    from core import photo_store
+    assert await photo_store.move_existing() == 1  # the photos move off the record as on every server (#546)
 
 
 def snapshot_b(db):
@@ -332,9 +334,11 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
 
     detail, cover, listed, reports, pdf_status, media = run_as_dealer_a(monkeypatch, scenario)
     card = next(s for s in listed if s["id"] == SUB_B)
-    # /media is the full view's media, no more (#513): the same allowlisted photos, no licence disc
-    assert media == {k: detail[k] for k in ("photos", "license_disk_photo", "submitter_profile_pic",
-                                            "submitter_cover_photo") if k in detail}
+    # The record carries no photos (#546); /media gives the display copies through the same allowlist, no
+    # licence disc, and the cover view the same photos
+    assert not {"photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"} & set(detail)
+    assert set(media) == {"photos", "submitter_profile_pic"} and cover["submission"]["photos"] == media["photos"]
+    assert "license_disk_photo" not in cover["submission"]
     for view in (detail, cover, card, reports, media):
         text = json.dumps(view)
         for secret in (MARK, "777777", "ordered_by", "8001015009087", "62123456789", "R250 000", "Oak Street",
@@ -344,7 +348,7 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
 
     # client decision SD-7: who submitted it, and the vehicle facts
     assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"
-    assert detail["submitter_profile_pic"] == f"{CLOUD}/profile_pic.jpg" and "submitter_cover_photo" not in detail
+    assert media["submitter_profile_pic"] == f"{CLOUD}/profile_pic.jpg" and "submitter_cover_photo" not in media
     assert "future_private_field" not in detail                  # unclassified fields stay private by default
     assert "service_history" not in detail                       # typed text instead of one of the app's choices
     assert detail["accident_damage_types"] == ["Cosmetic"] and detail["paint_quality"] == "Fair"
@@ -354,13 +358,14 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
 
     # images: inline photos, or existing Cloudinary links (imported data; query and fragment removed; look-alike hosts
-    # and plain http refused), the six slots; inline photos lose their metadata
-    assert set(detail["photos"]) == {"front", "interior"} and detail["photos"]["front"] == f"{CLOUD}/front.jpg"
+    # and plain http refused), the six slots; inline photos are display copies, without metadata
+    assert set(media["photos"]) == {"front", "interior"} and media["photos"]["front"] == f"{CLOUD}/front.jpg"
     assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
     import base64
     import io
     from PIL import Image
-    interior = base64.b64decode(detail["photos"]["interior"].split(",", 1)[1])
+    assert media["photos"]["interior"].startswith("data:image/webp;base64,")
+    interior = base64.b64decode(media["photos"]["interior"].split(",", 1)[1])
     assert MARK.encode() not in interior and not dict(Image.open(io.BytesIO(interior)).getexif())
 
     # TradeAPP's AI write-ups: typed numbers and classified narrative only

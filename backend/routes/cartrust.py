@@ -142,11 +142,12 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
     # is stored with the submission and we can re-OCR it on-demand right here
     # to recover the registration. We then persist the recovered plate
     # on the submission so subsequent orders / retries are instant.
-    if not licence_no and sub.get("license_disk_photo"):
+    from core import photo_store
+    disc_photo = None if licence_no else (  # the original (core/photo_store); a record not moved yet has its own
+        sub.get("license_disk_photo") or (await photo_store.originals(sub["id"], ("license_disk_photo",))).get("license_disk_photo"))
+    if not licence_no and disc_photo:
         try:
-            recovered = await _ocr_plate_from_disk_photo(
-                sub["license_disk_photo"]
-            )
+            recovered = await _ocr_plate_from_disk_photo(disc_photo)
         except Exception:
             logger.exception(
                 "cartrust_order: license-disk photo re-OCR threw for %s",
