@@ -57,7 +57,7 @@ export function SubmissionActions({ screen }: { screen: WebAdminDashboardVM }) {
                       </View>
                       <View>
                         <Text style={styles.offerMeta}>
-                          {p.at ? sastLocaleString(new Date(p.at), "en-ZA") : "—"}
+                          {p.at ? sastLocaleString(p.at, "en-ZA") : "—"}
                         </Text>
                         {p.admin_name ? (
                           <Text style={styles.offerMeta}>{p.admin_name}</Text>

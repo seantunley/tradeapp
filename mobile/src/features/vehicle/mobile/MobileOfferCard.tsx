@@ -83,7 +83,7 @@ export function MobileOfferCard({ view }: { view: VehicleDetailView }) {
                                 {h.action === "update" ? "PRICE UPDATED" : "INITIAL OFFER"}
                               </Text>
                               <Text style={styles.priceHistoryDate}>
-                                {sastLocaleString(new Date(h.at))}
+                                {sastLocaleString(h.at)}
                               </Text>
                             </View>
                             <View style={styles.priceHistoryPriceRow}>
@@ -137,7 +137,7 @@ export function MobileOfferCard({ view }: { view: VehicleDetailView }) {
               </Text>
               {sub.declined_at ? (
                 <Text style={styles.declinedMeta}>
-                  {sastLocaleString(new Date(sub.declined_at))}
+                  {sastLocaleString(sub.declined_at)}
                 </Text>
               ) : null}
             </View>

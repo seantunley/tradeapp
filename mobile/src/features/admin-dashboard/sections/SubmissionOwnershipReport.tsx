@@ -15,7 +15,7 @@ export function ownershipState(report: { status?: string } | null | undefined): 
   }
 }
 
-const when = (iso?: string | null) => (iso ? sastLocaleString(new Date(iso), "en-ZA") : null);
+const when = (iso?: string | null) => (iso ? sastLocaleString(iso, "en-ZA") : null);
 
 type Doc = "report" | "original" | "certificate";
 const QUERY: Record<Doc, string> = { report: "", original: "&original=1", certificate: "&certificate=1" };

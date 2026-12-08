@@ -269,7 +269,7 @@ function HistoryScreen() {
 
         <View style={styles.footer}>
           <Text style={styles.dateText}>
-            {sastLocaleDateString(new Date(displayDate), undefined, {
+            {sastLocaleDateString(displayDate, undefined, {
               year: "numeric",
               month: "short",
               day: "numeric",

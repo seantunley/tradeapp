@@ -109,7 +109,7 @@ export function useHome() {
   const now = data?.at ?? mounted;
   const items = data ? todo(data.mine, data.queue, data.covers, since) : [];
   const calls = items.filter((t) => t.k === "call").length;
-  const gives = items.length - calls;
+  const gives = items.filter((t) => t.k === "give").length; // the list also has your other open cars (k "mine")
   const valuing = data ? data.mine.filter((s) => statusOf(s) === "await").length : 0;
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;

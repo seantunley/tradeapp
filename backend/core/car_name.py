@@ -14,9 +14,21 @@ _YEAR_RANGE = re.compile(r"\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|
 _INNER_RANGE = re.compile(r"\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b", re.I)
 
 
-def model_label(model: Optional[str]) -> str:
-    """The model without the catalogue's production years."""
-    return re.sub(r"\s{2,}", " ", _INNER_RANGE.sub("", _YEAR_RANGE.sub("", str(model or "")))).strip()
+def model_label(model: Optional[str], derivative: Optional[str] = None, make: Optional[str] = None) -> str:
+    """The model without the catalogue's production years. A model naming two ("POLO PLAYA / POLO", "500/695") is the
+    one the derivative names ("POLO 2.0 GTI" -> "POLO", the longest when several do; a leading make on the derivative
+    is read past: "ABARTH 595 1.4T"); with no derivative, or one that names neither, both stay: ambiguous, kept whole
+    (#662, #663 review). The same rules as the app (mobile/src/utils/carName.ts), checked on the same cases
+    (tests_docstore/fixtures/car_names.json)."""
+    m = re.sub(r"\s{2,}", " ", _INNER_RANGE.sub("", _YEAR_RANGE.sub("", str(model or "")))).strip()
+    d = str(derivative or "").strip()
+    if make and _starts_with_word(d, str(make).strip()):
+        d = d[len(str(make).strip()):].strip()
+    if "/" in m and d:
+        named = [p.strip() for p in m.split("/") if p.strip() and _starts_with_word(d, p.strip())]
+        if named:
+            return max(named, key=len)
+    return m
 
 
 def _starts_with_word(text: str, word: str) -> bool:
@@ -25,10 +37,29 @@ def _starts_with_word(text: str, word: str) -> bool:
 
 def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] = None,
              derivative: Optional[str] = None) -> str:
-    """Year, make, model and derivative, with the model left out when the derivative already starts with it (and the
-    make left off the derivative when it repeats it too: "ABARTH 124 1.4T SPIDER" under Abarth 124)."""
-    m, d = model_label(model), str(derivative or "").strip()
-    if make and _starts_with_word(d, make) and _starts_with_word(d[len(make):].strip(), m):
-        d = d[len(make):].strip()
-    repeated = bool(m and d) and (d.upper() == m.upper() or d.upper().startswith(m.upper() + " "))
-    return " ".join(str(x) for x in (year, make, "" if repeated else m, d) if x)
+    """Year, make, model and derivative, each said once (#529, #662: general rules, measured on every catalogue car with
+    scripts/catalogue_names_check.py):
+    - the make is never repeated: left off the model and the derivative when they start with it ("ABARTH 595 1.4T");
+    - a model naming two ("500/695", "POLO PLAYA / POLO") is the one the derivative names; when it names neither, it
+      stays whole (ambiguous: kept, never guessed, #663 review);
+    - the model is left out when the derivative starts with it; when the derivative starts with only its end
+      ("BEIJING X55" and "X55 1.5T"), that end isn't said twice."""
+    mk, d = str(make or "").strip(), str(derivative or "").strip()
+    m = model_label(model)
+    if mk:
+        m = "" if m.upper() == mk.upper() else (m[len(mk):].strip() if _starts_with_word(m, mk) else m)
+        if _starts_with_word(d, mk) and d.upper() != mk.upper():
+            d = d[len(mk):].strip()
+    if "/" in m and d:
+        m = model_label(m, d)
+    if m and d:
+        if _starts_with_word(d, m):
+            m = ""
+        else:
+            words = m.split()
+            for k in range(len(words) - 1, 0, -1):  # the longest end of the model the derivative starts with
+                end = " ".join(words[-k:])
+                if _starts_with_word(d, end) and d.upper() != end.upper():
+                    d = d[len(end):].strip()
+                    break
+    return " ".join(str(x) for x in (year, mk, m, d) if x)

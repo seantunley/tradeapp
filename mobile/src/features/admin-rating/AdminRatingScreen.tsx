@@ -40,7 +40,7 @@ const TIER: Record<Row["tier"], [string, Tone]> = {
   A: ["A", "ok"], B: ["B", "info"], C: ["C", "warn"], under_review: ["Under review", "danger"], new: ["New", "neutral"],
 };
 const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-const day = (iso: string) => sastLocaleDateString(new Date(iso), undefined, { day: "numeric", month: "short", year: "numeric" });
+const day = (iso: string) => sastLocaleDateString(iso, undefined, { day: "numeric", month: "short", year: "numeric" });
 const daysBetween = (from: string, to: string) => Math.min(365, Math.max(1, Math.ceil((Date.parse(to) - Date.parse(from)) / 86400000)));
 
 export default function AdminRatingScreen() {

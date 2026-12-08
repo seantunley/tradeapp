@@ -160,7 +160,7 @@ export function CoverOffersReceivedCard({
                       : ""}
                   </Text>
                   <Text style={styles.coverOfferDate}>
-                    {sastLocaleString(new Date(c.created_at))}
+                    {sastLocaleString(c.created_at)}
                   </Text>
                   {c.note ? (
                     <Text style={styles.coverOfferNote}>{c.note}</Text>

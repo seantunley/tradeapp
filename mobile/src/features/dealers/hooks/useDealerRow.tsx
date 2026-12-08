@@ -114,7 +114,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
             <View style={styles.metaItem}>
               <Ionicons name="archive-outline" size={13} color={colors.textSecondary} />
               <Text style={styles.metaText}>
-                Archived {sastLocaleDateString(new Date(item.archived_at))}
+                Archived {sastLocaleDateString(item.archived_at)}
               </Text>
             </View>
           ) : null}

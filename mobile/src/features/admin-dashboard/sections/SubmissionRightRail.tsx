@@ -79,7 +79,7 @@ export function SubmissionRightRail({ screen, layout = "column" }: { screen: Web
                           </View>
                           <View>
                             <Text style={styles.offerMeta}>
-                              {p.at ? sastLocaleString(new Date(p.at), "en-ZA") : "—"}
+                              {p.at ? sastLocaleString(p.at, "en-ZA") : "—"}
                             </Text>
                             {p.admin_name ? (
                               <Text style={styles.offerMeta}>{p.admin_name}</Text>
@@ -118,7 +118,7 @@ export function SubmissionRightRail({ screen, layout = "column" }: { screen: Web
                             </View>
                             <Text style={styles.offerMeta}>
                               {h.at
-                                ? sastLocaleString(new Date(h.at), "en-ZA")
+                                ? sastLocaleString(h.at, "en-ZA")
                                 : "—"}
                             </Text>
                           </View>

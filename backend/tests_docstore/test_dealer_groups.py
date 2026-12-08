@@ -294,25 +294,29 @@ def test_dealer_writes_recheck_reach_in_their_transaction(monkeypatch):
 
         # Any revocation that starts while a purchase is in flight waits for it, and the next purchase is refused:
         # a group removal (admin route), and a sign-out written straight to the user row (any route).
-        order = []
+        # The revocation starts once the purchase holds its guard, not after a fixed sleep (#669: on a busy runner the
+        # guard was taken after 0.1 s, the removal landed first and the purchase was rightly refused).
+        order, held = [], asyncio.Event()
 
         async def slow_purchase():
             async with write_guard("DB", session()):
+                held.set()
                 await asyncio.sleep(0.3)
                 order.append("charged")
 
         async def revoke():
-            await asyncio.sleep(0.1)
+            await held.wait()
             await api.put("/api/admin/users/ua/dealer-group", json={"group_id": None}, headers=adm)
             order.append("removed")
 
         async def sign_out():
-            await asyncio.sleep(0.1)
+            await held.wait()
             await db.users.update_one({"id": "ua"}, {"$set": {"sessions_valid_from": time.time()}})
             order.append("signed out")
 
         stale = session()
         await asyncio.gather(slow_purchase(), revoke())
+        held.clear()
         out["after removal"] = await buy(stale)
         await api.put("/api/admin/users/ua/dealer-group", json={"group_id": g["id"]}, headers=adm)
         stale = session()

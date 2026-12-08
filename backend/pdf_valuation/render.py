@@ -163,7 +163,7 @@ async def render(ctx: PdfContext) -> bytes:
                     from reportlab.lib.utils import ImageReader
                     img = ImageReader(logo_path)
                     iw, ih = img.getSize()
-                    tgt_h = 8.5 * mm
+                    tgt_h = 12.5 * mm  # owner, 8 Dec 2026: bigger (the green logo; the band is 17)
                     self.drawImage(img, left, band_bot + (band_h - tgt_h) / 2, width=(iw / ih) * tgt_h,
                                    height=tgt_h, preserveAspectRatio=True, mask="auto")
                 except Exception:  # silent-ok: a logo that can't be drawn: the wordmark is drawn instead

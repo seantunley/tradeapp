@@ -58,7 +58,7 @@ export function TyreEstimateCard({
   );
 
   const summary = tyreEstimate?.generated_at
-    ? `Updated ${sastLocaleString(new Date(tyreEstimate.generated_at))}`
+    ? `Updated ${sastLocaleString(tyreEstimate.generated_at)}`
     : "Not yet estimated";
 
   return (

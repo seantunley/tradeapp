@@ -112,7 +112,7 @@ export default function VehicleInsightsCard({
   );
 
   const summary = insights?.generated_at
-    ? `Updated ${sastLocaleString(new Date(insights.generated_at))}`
+    ? `Updated ${sastLocaleString(insights.generated_at)}`
     : "Recall and known-issue guidance for this make/model/year";
 
   return (

@@ -75,7 +75,7 @@ export function MarketAnalysisCard({
     >
       {analysis?.generated_at ? (
         <Text style={[styles.analysisTs, { marginBottom: spacing.sm }]}>
-          Updated {sastLocaleString(new Date(analysis.generated_at))}
+          Updated {sastLocaleString(analysis.generated_at)}
         </Text>
       ) : null}
       {analysis?.aged && analysis.analysis ? (

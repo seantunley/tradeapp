@@ -109,7 +109,7 @@ export default function AdBlurbCard({
   const summary = locked
     ? "Available after Deal Done is confirmed."
     : blurb?.generated_at
-      ? `Updated ${sastLocaleString(new Date(blurb.generated_at))}`
+      ? `Updated ${sastLocaleString(blurb.generated_at)}`
       : "Ready-to-post advert copy for Facebook, AutoTrader & WhatsApp";
 
   const handleCopy = async () => {

@@ -5,9 +5,10 @@
  *
  *  - parseTime: a stored time as a Date. ISO text with no zone is UTC, as the server means it (JS alone would read it
  *    as the device's local time). Anything that isn't a valid time is null.
- *  - sastLocaleString / sastLocaleDateString / sastLocaleTimeString: Date#toLocale*String always in SAST (a caller's
- *    own timeZone is overridden: the rule has no exceptions). A runtime that can't format the zone formats the SAST
- *    wall clock as UTC instead: deterministic, never the device's zone.
+ *  - sastLocaleString / sastLocaleDateString / sastLocaleTimeString: a stored time (ISO text, epoch ms or a Date,
+ *    parsed by parseTime) formatted as Date#toLocale*String would, always in SAST (a caller's own timeZone is
+ *    overridden: the rule has no exceptions); "" when it isn't a time. A runtime that can't format the zone formats
+ *    the SAST wall clock as UTC instead: deterministic, never the device's zone.
  *  - sastParts / sastDate / sastDay / sastMonth / sastMonthStart / sastStartOfDay / sastDayStart: for display code
  *    that builds its own text, and calendar filters. */
 
@@ -33,25 +34,30 @@ export function parseTime(v: unknown): Date | null {
 type LocaleFn = "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString";
 let zoneSupported: boolean | null = null;
 
-function inSast(fn: LocaleFn, d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions): string {
-  if (!valid(d)) return d[fn](locales); // "Invalid Date", as before
+function inSast(fn: LocaleFn, v: unknown, locales?: string | string[], options?: Intl.DateTimeFormatOptions): string {
+  const d = parseTime(v); // a stored time: no zone means UTC (#672 re-review); a plain date is that day's 00:00 UTC
+  if (!d) return ""; // not a time: nothing shown rather than "Invalid Date" or a raw value
   if (zoneSupported === null) {
     try { new Date(0).toLocaleString("en-ZA", { timeZone: SAST_ZONE }); zoneSupported = true; } catch { zoneSupported = false; }
   }
-  return zoneSupported
-    ? d[fn](locales, { ...(options ?? {}), timeZone: SAST_ZONE })
-    : new Date(d.getTime() + OFFSET_MS)[fn](locales, { ...(options ?? {}), timeZone: "UTC" }); // UTC always exists
+  if (zoneSupported) return d[fn](locales, { ...(options ?? {}), timeZone: SAST_ZONE });
+  // No zone support: the SAST wall clock formatted as UTC (UTC always exists); a zone name asked for says SAST, not UTC.
+  const { timeZoneName, ...rest } = options ?? {};
+  const text = new Date(d.getTime() + OFFSET_MS)[fn](locales, { ...rest, timeZone: "UTC" });
+  return timeZoneName ? `${text} SAST` : text;
 }
 
-/** Date#toLocaleString in SAST. */
-export const sastLocaleString = (d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
-  inSast("toLocaleString", d, locales, options);
-/** Date#toLocaleDateString in SAST. */
-export const sastLocaleDateString = (d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
-  inSast("toLocaleDateString", d, locales, options);
-/** Date#toLocaleTimeString in SAST. */
-export const sastLocaleTimeString = (d: Date, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
-  inSast("toLocaleTimeString", d, locales, options);
+type Stored = Date | string | number | null | undefined;
+
+/** Date#toLocaleString in SAST, for a stored time (ISO text, epoch ms or a Date). */
+export const sastLocaleString = (v: Stored, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+  inSast("toLocaleString", v, locales, options);
+/** Date#toLocaleDateString in SAST, for a stored time. */
+export const sastLocaleDateString = (v: Stored, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+  inSast("toLocaleDateString", v, locales, options);
+/** Date#toLocaleTimeString in SAST, for a stored time. */
+export const sastLocaleTimeString = (v: Stored, locales?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+  inSast("toLocaleTimeString", v, locales, options);
 
 /** For tests: forget whether the runtime formats time zones. */
 export const resetSastZoneCheck = () => { zoneSupported = null; };

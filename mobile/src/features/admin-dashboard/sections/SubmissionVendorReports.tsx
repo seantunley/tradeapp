@@ -121,7 +121,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                       <View style={{ flex: 1 }}>
                         <Text style={styles.reportName}>{r.name || formatReportName(r.type)}</Text>
                         <Text style={styles.reportMeta}>
-                          {r.ordered_at ? `Ordered ${sastLocaleString(new Date(r.ordered_at), "en-ZA")}` : ""}
+                          {r.ordered_at ? `Ordered ${sastLocaleString(r.ordered_at, "en-ZA")}` : ""}
                           {r.cost_zar != null ? `  ·  ${fmtZar(r.cost_zar)}` : ""}
                         </Text>
                       </View>
@@ -162,7 +162,7 @@ export function SubmissionVendorReports({ screen }: { screen: WebAdminDashboardV
                   </Text>
                   {selected.kredo_vin_history?.fetched_at ? (
                     <Text style={styles.disclaimer}>
-                      Fetched {sastLocaleString(new Date(selected.kredo_vin_history.fetched_at), "en-ZA")}
+                      Fetched {sastLocaleString(selected.kredo_vin_history.fetched_at, "en-ZA")}
                     </Text>
                   ) : null}
                 </View>

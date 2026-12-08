@@ -325,7 +325,7 @@ export default function AdminRewardsScreen() {
                   </Text>
                   <Text style={styles.userEmail}>Login: {r.user_email}</Text>
                   <Text style={styles.userEmail}>Send to: <Text style={styles.mono}>{r.requested_email}</Text></Text>
-                  <Text style={styles.userEmail}>Requested: {r.requested_at ? sastLocaleString(new Date(r.requested_at), "en-ZA") : "date not recorded"}</Text>
+                  <Text style={styles.userEmail}>Requested: {r.requested_at ? sastLocaleString(r.requested_at, "en-ZA") : "date not recorded"}</Text>
                 </View>
                 <View style={styles.rightCol}>
                   <Text style={styles.amount}>R{r.voucher_value_zar}</Text>

@@ -301,7 +301,7 @@ function VinReportsNewScreen() {
                 <View style={styles.kvRow}>
                   <Text style={styles.kvLabel}>Ordered</Text>
                   <Text style={styles.kvValue}>
-                    {viewOrder.ordered_at ? sastLocaleString(new Date(viewOrder.ordered_at), "en-ZA", { dateStyle: "medium", timeStyle: "short" } as any) : "—"}
+                    {viewOrder.ordered_at ? sastLocaleString(viewOrder.ordered_at, "en-ZA", { dateStyle: "medium", timeStyle: "short" } as any) : "—"}
                   </Text>
                 </View>
               </View>

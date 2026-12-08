@@ -77,7 +77,7 @@ export function SubmitVehicleIdentity({ view }: { view: SubmitVehicleVM }) {
                         {d.label || "Untitled draft"}
                       </Text>
                       <Text style={styles.inlineDraftMeta}>
-                        Updated {d.updated_at ? sastLocaleString(new Date(d.updated_at)) : "recently"}
+                        Updated {d.updated_at ? sastLocaleString(d.updated_at) : "recently"}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity

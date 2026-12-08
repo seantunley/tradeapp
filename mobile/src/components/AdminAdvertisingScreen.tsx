@@ -88,7 +88,7 @@ const pills = (colors: CockpitPalette) => ({
 const fmtDate = (iso?: string | null) => {
   if (!iso) return "—";
   try {
-    return sastLocaleDateString(new Date(iso), "en-ZA", { day: "2-digit", month: "short", year: "numeric" });
+    return sastLocaleDateString(iso, "en-ZA", { day: "2-digit", month: "short", year: "numeric" });
   } catch { return iso; }
 };
 

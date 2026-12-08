@@ -188,7 +188,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
                     >
                       <Text style={styles.draftLabel}>{d.label}</Text>
                       <Text style={styles.draftMeta}>
-                        Updated {sastLocaleString(new Date(d.updated_at))}
+                        Updated {sastLocaleString(d.updated_at)}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity

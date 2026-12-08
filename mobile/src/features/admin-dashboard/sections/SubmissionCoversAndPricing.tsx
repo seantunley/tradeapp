@@ -50,7 +50,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                         </View>
                         <View style={{ alignItems: "flex-end", gap: 6 }}>
                           <Text style={styles.offerMeta}>
-                            {sastLocaleString(new Date(c.created_at), "en-ZA")}
+                            {sastLocaleString(c.created_at, "en-ZA")}
                           </Text>
                           {waUrl ? (
                             <TouchableOpacity
@@ -165,7 +165,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                           </View>
                           {d.purchased_at ? (
                             <Text style={styles.dealAdminMeta}>
-                              Bought on {sastLocaleDateString(new Date(d.purchased_at), "en-ZA")}
+                              Bought on {sastLocaleDateString(d.purchased_at, "en-ZA")}
                             </Text>
                           ) : null}
                           <View style={styles.dealAdminRow}>
@@ -186,7 +186,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                               </View>
                               {d.sold_at ? (
                                 <Text style={styles.dealAdminMeta}>
-                                  Sold on {sastLocaleDateString(new Date(d.sold_at), "en-ZA")}
+                                  Sold on {sastLocaleDateString(d.sold_at, "en-ZA")}
                                 </Text>
                               ) : null}
                             </>

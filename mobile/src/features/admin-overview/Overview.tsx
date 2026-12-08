@@ -157,7 +157,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           title="This month"
           description={
             mtd?.period?.month
-              ? "Since 1 " + sastLocaleDateString(new Date(mtd.period.start), "en-ZA", { month: "long" })
+              ? "Since 1 " + sastLocaleDateString(mtd.period.start, "en-ZA", { month: "long" })
               : undefined
           }
           flush

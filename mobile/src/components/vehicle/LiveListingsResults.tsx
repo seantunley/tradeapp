@@ -125,7 +125,7 @@ const openSafe = (url: unknown, site: ListingsSite) => {
   const safe = safeListingUrl(url, site);  // never open a link that isn't the site's own HTTPS page
   if (safe) (Platform.OS === "web" ? Linking.openURL(safe) : WebBrowser.openBrowserAsync(safe));
 };
-const asAt = (t?: number) => (t ? sastLocaleTimeString(new Date(t * 1000), "en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
+const asAt = (t?: number) => (t ? sastLocaleTimeString(t * 1000, "en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
   site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, colors, wide, skin,
@@ -339,7 +339,7 @@ function ListingCard({ l, title, site, styles, colors }: {
         </Text>
         {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
         {l.match && l.unconfirmed?.length ? (
-          <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.join(", ").replace("_", " ")}`}</Text>
+          <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.map((u) => (u === "engine" ? "engine size" : u.replace("_", " "))).join(", ")}`}</Text>
         ) : null}
       </View>
       <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />

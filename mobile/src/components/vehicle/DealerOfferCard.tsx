@@ -63,7 +63,7 @@ export function DealerOfferCard({
       ) : null}
       {savedOffer != null && deal?.dealer_offer_at ? (
         <Text style={styles.dealerOfferMeta}>
-          Recorded {sastLocaleDateString(new Date(deal.dealer_offer_at))}
+          Recorded {sastLocaleDateString(deal.dealer_offer_at)}
         </Text>
       ) : null}
       <Text style={styles.dealerOfferHelp}>
@@ -110,7 +110,7 @@ export function DealerOfferCard({
                     ) : null}
                   </Text>
                   <Text style={styles.dealerOfferHistoryMeta}>
-                    {sastLocaleString(new Date(h.at))} · {h.by_name || "—"}
+                    {sastLocaleString(h.at)} · {h.by_name || "—"}
                   </Text>
                 </View>
               </View>

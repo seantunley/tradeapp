@@ -21,7 +21,8 @@ describe("SAST", () => {
     expect(sastLocaleString(d, "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })).toContain("00:30");
     expect(sastLocaleTimeString(d, "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })).toBe("00:30"); // the rule wins
     expect(d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })).toBe("22:30"); // not patched
-    expect(sastLocaleDateString(new Date(NaN), "en-GB")).toBe("Invalid Date");
+    expect(sastLocaleDateString(new Date(NaN), "en-GB")).toBe(""); // not a time: nothing shown (#672 re-review)
+    expect(sastLocaleDateString("not a time", "en-GB")).toBe("");
   });
 
   it("a runtime that can't format the zone still shows SAST, deterministically (the wall clock as UTC)", () => {
@@ -35,6 +36,8 @@ describe("SAST", () => {
     resetSastZoneCheck();
     try {
       expect(sastLocaleTimeString(new Date(LATE), "en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");
+      const named = sastLocaleTimeString(LATE, "en-GB", { hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+      expect(named).toBe("00:30 SAST"); // the shifted wall clock is never labelled UTC
     } finally {
       Date.prototype.toLocaleString = real;
       Date.prototype.toLocaleTimeString = realTime;

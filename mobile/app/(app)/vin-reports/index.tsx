@@ -87,7 +87,7 @@ function VinReportsScreen() {
       o.status === "completed" ? colors.success :
       o.status === "failed"    ? colors.danger  :
       colors.warning;
-    const dateStr = o.ordered_at ? sastLocaleString(new Date(o.ordered_at), "en-ZA", {
+    const dateStr = o.ordered_at ? sastLocaleString(o.ordered_at, "en-ZA", {
       dateStyle: "medium", timeStyle: "short",
     } as any) : "";
     return (

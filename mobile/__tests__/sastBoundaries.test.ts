@@ -4,11 +4,11 @@
 
 import { describe, expect, it } from "@jest/globals";
 
-import { rangeBounds } from "@/src/features/governance/data";
+import { rangeBounds, when } from "@/src/features/governance/data";
 import { inSpan, monthOf, range, toCsv } from "@/src/redesign/history/model";
 import { dayMonth, dayMonthTime } from "@/src/redesign/format";
 import { month } from "@/src/redesign/home/model";
-import { parseTime, sastDay, sastMonthStart } from "@/src/utils/sast";
+import { parseTime, sastDay, sastLocaleDateString, sastLocaleTimeString, sastMonthStart } from "@/src/utils/sast";
 
 const EVE = "2026-12-31T22:30:00Z"; // 1 Jan 2027, 00:30 SAST; 31 Dec, 17:30 in New York
 const JAN = 2027 * 12; // January 2027, as monthOf numbers it
@@ -50,6 +50,16 @@ describe("SAST on a device in another zone", () => {
     expect(rangeBounds({ key: "custom", from: "2027-01-01", to: "2027-01-01" })).toEqual({
       since: "2026-12-31T22:00:00.000Z", until: "2027-01-01T22:00:00.000Z" });
     expect(rangeBounds({ key: "today", from: "", to: "" }, new Date("2026-12-31T23:00:00Z")).since).toBe("2026-12-31T22:00:00.000Z");
+    expect(rangeBounds({ key: "custom", from: "2027-02-31", to: "2027-13-01" })).toEqual({ since: "", until: "" }); // no such days
+  });
+
+  it("a stored time without a zone is UTC at the formatting call sites, not the device's local time (#672 re-review)", () => {
+    const NAIVE = "2026-12-31T22:30:00"; // as some older rows hold it: UTC, 00:30 on 1 Jan in SAST
+    expect(sastLocaleTimeString(NAIVE, "en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");
+    expect(sastLocaleDateString(NAIVE, "en-GB")).toBe("01/01/2027");
+    expect(when(NAIVE)).toMatch(/1 Jan 2027.*00:30/); // governance's own formatter
+    expect(when("not a time")).toBe(""); // never the raw value
+    expect(sastLocaleDateString("2026-12-31", "en-GB")).toBe("31/12/2026"); // a calendar date keeps its day
   });
 
   it("shown dates are the SAST day and clock", () => {

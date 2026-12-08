@@ -212,7 +212,7 @@ export function DealTrackingCard({
             </View>
             {deal?.purchased_at ? (
               <Text style={styles.dealMeta}>
-                Recorded {sastLocaleDateString(new Date(deal.purchased_at))}
+                Recorded {sastLocaleDateString(deal.purchased_at)}
               </Text>
             ) : null}
           </View>
@@ -325,7 +325,7 @@ export function DealTrackingCard({
                 </View>
                 {deal?.sold_at ? (
                   <Text style={styles.dealMeta}>
-                    Sold on {sastLocaleDateString(new Date(deal.sold_at))}
+                    Sold on {sastLocaleDateString(deal.sold_at)}
                   </Text>
                 ) : null}
               </View>

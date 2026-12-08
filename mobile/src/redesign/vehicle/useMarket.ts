@@ -11,12 +11,21 @@ export const SITES: { site: ListingsSite; label: string }[] = [
   { site: "webuycars", label: "WeBuyCars" },
 ];
 
-/** `unstated`: how many of the `count` exact matches leave a generation, drive or body unstated (#519 review). */
+/** `unstated`: how many of the `count` exact matches leave a generation, drive or body unstated (#519 review).
+ *  `close`: same trim, this car's year, but its engine size, fuel or gearbox isn't stated (#662). */
 export type SiteSummary = {
   site: ListingsSite; label: string; price: number | null; count: number | null; unstated?: number | null;
-  loading: boolean;
+  close?: number | null; loading: boolean;
 };
-type Found = { price: number | null; count: number | null; unstated: number | null };
+type Found = { price: number | null; count: number | null; unstated: number | null; close: number | null };
+
+/** A site's count as a car card says it: "3 exact matches", or "0 exact · 16 close" when none is exact but some
+ *  are close (#662, owner's choice): never a bare 0 while close adverts exist. */
+export function countText(x: SiteSummary): string {
+  const n = x.count ?? 0;
+  if (!n && x.close) return `0 exact · ${x.close} close`;
+  return `${n} exact match${n === 1 ? "" : "es"}`;
+}
 
 /** Same criteria as the listings popup: the derivative's production years, fuel and gearbox, and the car itself
  *  (`submission_id`), so the server reads its drive from the catalogue for both (#519 review). */
@@ -49,19 +58,21 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
         .then((r: any) => {
           // The listings pop-up's default view: the confirmed exact adverts of this car's year only (#377). Without
           // the car's own reading (an older server), nothing: the broad summary is never shown as this car's figure.
-          const rows = r?.status === "ok" && r.car
-            ? applyFilters(r.listings || [], defaultFilters(sub?.year_of_production ?? sub?.year))
-            : null;
+          const all = r?.status === "ok" && r.car ? r.listings || [] : null;
+          const year = defaultFilters(sub?.year_of_production ?? sub?.year);
+          const rows = all ? applyFilters(all, year) : null;
+          // Close (#662): the same year's "Same trim, not confirmed" view less the exact ones.
+          const close = all ? applyFilters(all, { ...year, match: "wider" }).length - (rows?.length ?? 0) : null;
           const s = rows ? summarise(rows) : null;
           const unstated = rows ? rows.filter((l: any) => l.unconfirmed?.length).length : null;
-          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated });
+          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close });
         })
-        .catch(() => live && put(site, { price: null, count: null, unstated: null }));
+        .catch(() => live && put(site, { price: null, count: null, unstated: null, close: null }));
     }
     return () => { live = false; };
     // the vehicle's identity is folded into subId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, subId]);
   const mine = found.id === subId ? found.sites : {};
-  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null }), loading: !(site in mine) }));
+  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null }), loading: !(site in mine) }));
 }
