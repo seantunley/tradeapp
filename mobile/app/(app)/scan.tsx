@@ -205,6 +205,7 @@ function ScanScreen() {
         base64: true,
         quality: 0.9,
         allowsEditing: false,
+        cameraType: ImagePicker.CameraType.back,
       });
       setPicking(false);
       if (!current() || result.canceled || !result.assets?.[0]) return;

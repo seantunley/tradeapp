@@ -1,5 +1,5 @@
 """Rollback of #546: put every car's photos back on its submission record (live and in the trash), so a server from
-before the photo store shows and prints them. Fails closed: exits 1 unless every stored photo is verified back on its
+before the photo store shows and prints them; and the supplier's ownership PDFs (#588), sealed in place as before. Fails closed: exits 1 unless every stored photo is verified back on its
 record. Cutover and rollback (see PR #552):
 
 1. Pause the move: unset PHOTOS_OFF_RECORD (this build then keeps photos on records for every new write, and the
@@ -17,8 +17,11 @@ async def main() -> int:
         print("PHOTOS_OFF_RECORD is set: unset it and redeploy first (new writes would keep photos off records)")
         return 1
     await photo_store.withdraw_cutover()  # no server moves or sweeps again until a new confirmation
+    from services import cartrust_files
+    await cartrust_files.withdraw_cutover()  # #588: nor writes supplier PDFs off the records
     result = await photo_store.restore_inline()
-    print(f"photos restored on {result['restored']} records and {result['trash']} trash entries")
+    print(f"photos restored on {result['restored']} records and {result['trash']} trash entries; supplier PDFs on "
+          f"{result['cartrust']}")
     people = await user_photos.restore_inline()  # people's profile and cover pictures (#585)
     print(f"pictures restored on {people['restored']} user records and {people['trash']} trash entries")
     result = {k: result[k] + people[k] for k in ("failed", "uncovered")}

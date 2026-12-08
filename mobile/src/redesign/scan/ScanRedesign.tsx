@@ -394,7 +394,8 @@ export function ScanRedesign() {
     // On the web Capture always takes a real photo with the phone's camera (a file picker on a computer): a still
     // from the browser's video is too coarse to decode. Native without camera access falls back to the library.
     const pick = Platform.OS === "web" ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-    const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8 }));
+    const res = await pickPhoto(() => pick({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.8,
+      cameraType: ImagePicker.CameraType.back }));
     return decodeIfCurrent(await photoFrom(res), current, auth);
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
@@ -411,7 +412,8 @@ export function ScanRedesign() {
     if (!perm.granted) throw new Error("Allow camera access in Settings to take a photo, or use Upload photo.");
     // Checked again just before the camera opens: the live camera's release is waited for first.
     const res = await pickPhoto(() => (current()
-      ? ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 })
+      ? ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9,
+        cameraType: ImagePicker.CameraType.back })
       : Promise.resolve<ImagePicker.ImagePickerResult>({ canceled: true, assets: null })), true);
     return decodeIfCurrent(await photoFrom(res), current, auth);
   });
