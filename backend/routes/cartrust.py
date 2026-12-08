@@ -25,9 +25,8 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from core import business_events
-from core import field_crypto
 from services import cartrust_files
-from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
+from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
 from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, logger
@@ -961,10 +960,10 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
         if vin_order_id:
             completed_ok = bool(fetched)
-            order_pdf = seal_pdf((fetched or {}).get("pdf_b64"), field_crypto.CARTRUST_PDF)
+            order_files: dict = {}  # its sealed file, once the cutover puts it in the store (#589)
             result_data = {
                 "callback_payload": kept,
-                "pdf_b64": order_pdf,
+                **cartrust_files.fields("vin_report_orders", "pdf_b64", (fetched or {}).get("pdf_b64"), order_files),
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
                 **ownership,
             }
@@ -978,9 +977,12 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             applied += first.matched_count
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
-                applied += (await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
+                first = await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
                     {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data."),
-                    **order_stamp}})).matched_count
+                    **order_stamp}})
+                applied += first.matched_count
+            if first.matched_count:
+                files |= order_files
         if applied:
             await _write_certificate(certificate_target, signed_at, certificate, certificate_error, files=files)
             if certificate_may_pass:
