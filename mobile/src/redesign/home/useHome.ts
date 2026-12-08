@@ -102,7 +102,7 @@ export function useHome() {
     return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
       unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
-  }, { watch: true }); // new cars and covers show without a refresh (#332)
+  }, { watch: true, skipUnchanged: true }); // new cars and covers show without a refresh (#332); unchanged: not read again (#556)
 
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;

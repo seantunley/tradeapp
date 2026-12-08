@@ -1,0 +1,104 @@
+"""#556: the car lists read only the fields their screens show, never photos, stored reports or supplier payloads; My
+submissions doesn't read archived cars (and lists exactly the cars it listed before); History reads from `since` on."""
+from datetime import datetime, timedelta, timezone
+
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+
+HEAVY = {"photos", "license_disk_photo", "reports", "outvin_spec", "market_values", "market_analysis",
+         "vehicle_insights", "tyre_estimate", "tu_values_raw", "price_history", "license_disk_data", "thumbnail"}
+# What the list screens read of a row (Submissions, Home, Get cover, History, the admin cockpit and history).
+SHOWN = {"id", "reference", "year", "make_name", "model_name", "derivative_name", "mileage", "vin", "colour", "status",
+         "deal", "created_at", "price", "priced_at", "tu_values_trade", "mm_code", "front_photo", "bucket",
+         "cover_count", "highest_cover_zar", "top_cover_zar", "open_cover_count", "feed_until", "submitted_by_name",
+         "company_name", "unseen", "dealer_offer_zar", "license_number"}
+
+
+def _ago(days: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+
+def test_list_rows_carry_what_the_screens_show_and_nothing_heavy(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "photos": {"front": "data:image/jpeg;base64," + "A" * 5000}, "license_disk_photo": "x",
+            "reports": {"kredo_cartrust": {"status": "completed", "pdf_b64": "C" * 99}}, "outvin_spec": {"a": 1},
+            "market_values": {"status": "ok"}, "market_analysis": {"a": 1}, "vehicle_insights": {"a": 1},
+            "tyre_estimate": {"a": 1}, "tu_values_raw": {"a": 1}, "price_history": [{"a": 1}], "license_disk_data": "%x%",
+            "thumbnail": "data:image/jpeg;base64,QQ==", "mileage": 61000, "colour": "White", "price": 150000,
+            "status": "priced", "priced_at": _ago(1), "tu_values_trade": 150000, "mm_code": "04012345",
+            "derivative_name": "1.0 TSI", "submitted_by_name": "Ann", "company_name": "B Motors", "unseen": False,
+            "dealer_offer_zar": 140000, "mechanical_condition": 8, "license_number": "CA123456", "deal": {"done": None},
+            "reconditioning_items": [{"amount_zar": 4000}]}})
+        b, admin = auth(tokens["b"]), auth(tokens["admin"])
+        return {
+            "my": (await api.get("/api/submissions/my", headers=b)).json()["submissions"],
+            "history": (await api.get("/api/history", headers=b)).json()["submissions"],
+            "admin history": (await api.get("/api/history", headers=admin)).json()["submissions"],
+            "admin": (await api.get("/api/admin/submissions", headers=admin)).json()["submissions"],
+        }
+
+    out = run(monkeypatch, scenario)
+    for name, rows in out.items():
+        row = next(r for r in rows if r["id"] == "sub-b")
+        assert SHOWN <= set(row), (name, SHOWN - set(row))
+        assert not HEAVY & set(row), (name, HEAVY & set(row))
+        assert row["front_photo"] == "data:image/jpeg;base64,QQ==" and row["bucket"] == "priced"
+    assert out["my"][0]["recon_total_zar"] == 4000  # worked out from the items when no total is stored
+    assert out["my"][0]["condition_mechanical"] == 8
+    assert {"dealer_email", "dealer_name"} <= set(out["admin history"][0])
+
+
+def test_my_submissions_skips_archived_cars_and_lists_the_same_cars(monkeypatch):
+    from docstore.query import _Where
+    from routes.submissions import _maybe_open
+    flt = _maybe_open(datetime.now(timezone.utc))
+    w = _Where()
+    sql = w.filter(flt)
+    assert sql and sql.count(" OR ") >= 6  # every clause narrows in SQL: archived cars aren't read
+
+    async def scenario(api, tokens, db):
+        car = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
+        rows = [
+            ("recent priced", {"status": "priced", "created_at": _ago(2)}),
+            ("old pending", {"status": "pending", "created_at": _ago(90)}),  # incoming never archives
+            ("old no status", {"created_at": _ago(90)}),
+            ("old empty status", {"status": "", "created_at": _ago(90)}),
+            ("old odd status", {"status": "on hold", "created_at": _ago(90)}),
+            ("old priced", {"status": "priced", "created_at": _ago(90)}),
+            ("old declined", {"status": "declined", "created_at": _ago(90)}),
+            ("priced 30.5 days", {"status": "priced", "created_at": _ago(30.5)}),  # inside the day's margin: Python decides
+            ("priced 29 days", {"status": "priced", "created_at": _ago(29)}),
+            ("priced, no dates", {"status": "priced"}),
+            ("priced, submitted long ago", {"status": "priced", "submitted_at": _ago(90)}),
+            ("priced, recent submitted only", {"status": "priced", "submitted_at": _ago(2)}),
+            ("retracted", {"status": "priced", "created_at": _ago(2), "retracted": True}),
+        ]
+        await db.submissions.insert_many([{**car, "id": name, **extra} for name, extra in rows])
+        got = (await api.get("/api/submissions/my", headers=auth(tokens["a"]))).json()["submissions"]
+        return {s["id"] for s in got}
+
+    assert run(monkeypatch, scenario) == {
+        "recent priced", "old pending", "old no status", "old empty status", "old odd status", "priced 29 days",
+        "priced, no dates", "priced, recent submitted only"}
+
+
+def test_history_since_reads_from_then_on_and_says_when_the_first_car_was(monkeypatch):
+    async def scenario(api, tokens, db):
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "make_name": "VW", "model_name": "Polo"}
+        await db.submissions.insert_many([{**car, "id": "h-2y", "created_at": "2024-12-08T10:00:00+00:00"},
+                                          {**car, "id": "h-60", "created_at": _ago(60)},
+                                          {**car, "id": "h-5", "created_at": _ago(5)},
+                                          {**car, "id": "h-none"}])
+        a = auth(tokens["a"])
+        since = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        some = (await api.get("/api/history", headers=a, params={"since": since})).json()
+        edge = (await api.get("/api/history", headers=a, params={"since": _ago(60.5)})).json()  # a day early
+        every = (await api.get("/api/history", headers=a)).json()
+        bad = (await api.get("/api/history", headers=a, params={"since": "last tuesday"})).status_code
+        return some, edge, every, bad
+
+    some, edge, every, bad = run(monkeypatch, scenario)
+    assert [s["id"] for s in some["submissions"]] == ["h-5"] and some["oldest"] == "2024-12-08T10:00:00+00:00"
+    assert [s["id"] for s in edge["submissions"]] == ["h-5", "h-60"]
+    assert {s["id"] for s in every["submissions"]} == {"h-2y", "h-60", "h-5", "h-none"} and "oldest" not in every
+    assert bad == 422

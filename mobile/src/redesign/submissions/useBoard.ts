@@ -6,6 +6,7 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { reloadGate } from "../reloadGate";
 import { useChangeWatch } from "../useChangeWatch";
 import { card, type Row } from "./board";
 
@@ -21,23 +22,29 @@ export function useBoard() {
   const [q, setQ] = useState("");
   const loads = useRef(0);
 
-  const load = useCallback(() => {
+  const [gate] = useState(reloadGate);
+  /** `auto` (on focus): skipped while nothing changed since the last good load (#556). */
+  const load = useCallback((auto = false) => {
     const n = ++loads.current;
     const at = ctxRef.current;
-    apiFetch("/api/submissions/my")
-      .then((r: any) => {
-        if (n === loads.current && at === ctxRef.current) {
+    gate.check(at)
+      .then(async (g) => (auto && g.fresh ? null : { r: (await apiFetch("/api/submissions/my")) as any, v: g.v }))
+      .then((got) => {
+        if (got && n === loads.current && at === ctxRef.current) {
+          const { r, v } = got;
+          gate.loaded(at, v);
           setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
         }
       })
       .catch((e: any) => {
         if (n !== loads.current || at !== ctxRef.current) return;
+        gate.loaded(at, null);
         setHeld((h) => (h && h.ctx === at ? h : { ctx: at, rows: [] }));
         toast.error("Couldn't load your submissions", e);
       });
-  }, []);
+  }, [gate]);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
-  useFocusEffect(useCallback(() => { load(); return () => { loads.current++; }; }, [load]));
+  useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; }; }, [load]));
   useChangeWatch(load); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {

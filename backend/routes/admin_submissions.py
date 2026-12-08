@@ -192,10 +192,10 @@ async def admin_list_submissions(
     silo. Counts always cover the full dataset so the UI can render badges.
     """
     # List fields only (#470): photos, embedded PDFs, supplier payloads and AI write-ups are left out, as for the
-    # dealers' lists (_LIST_EXCLUDE); the cockpit reads one car's full record from the detail endpoint.
+    # dealers' lists (_LIST_FIELDS); the cockpit reads one car's full record from the detail endpoint.
     from core.cover_view import without_vendor_report
-    from routes.submissions import _LIST_EXCLUDE
-    subs = await db.submissions.find({}, _LIST_EXCLUDE).sort("created_at", -1).to_list(4000)
+    from routes.submissions import _LIST_FIELDS
+    subs = await db.submissions.find({}, _LIST_FIELDS).sort("created_at", -1).to_list(4000)
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
     for s in subs:
         without_vendor_report(s)  # the ownership report's state only: no link or supplier acknowledgement (#470)

@@ -13,7 +13,7 @@ from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
 from core.auth import get_current_user, is_cover_agent
-from core.config import logger
+from core.config import ARCHIVE_AFTER_DAYS, logger
 from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
@@ -269,16 +269,30 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     }
 
 
-# Large fields no list screen shows (photos, embedded PDFs, vendor payloads, AI write-ups): left out of list reads,
-# in SQL, so a list doesn't load megabytes per car (CORE-11, #160). Rows show the small `thumbnail` instead. The
-# detail endpoint still returns everything.
-_LIST_EXCLUDE = {
-    "_id": 0, "photos": 0, "reports.kredo_cartrust.pdf_b64": 0, "reports.kredo_cartrust.callback_payload": 0,
-    "reports.kredo_cartrust.certificate_b64": 0,
-    "market_values.pdf_base64": 0, "license_disk_data": 0, "license_disk_photo": 0,
-    "bimmer_spec": 0, "mb_spec": 0, "outvin_spec": 0, "landrover_osh": 0, "porsche_vin_decode": 0,
-    "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0, "ad_blurb": 0,
-}
+# The fields the list screens show or the lists work out (#556): the dealer's Submissions, Home, Get cover and History,
+# and the admin cockpit and history. Only these are read, trimmed in SQL, so a list never loads photos, stored reports,
+# supplier payloads or write-ups (CORE-11, #160). Rows show the small `thumbnail`. The detail endpoint has the rest.
+_LIST_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name",
+    "mileage", "colour", "vin", "fuel_type", "transmission", "body_type", "mm_code", "tu_values_mm_code",
+    "license_number", "unseen", "license_disk_status", "condition", "overall_condition", "mechanical_condition",
+    "cosmetic_condition", "interior_condition", "exterior_condition", "history_condition", "service_history",
+    "status", "deal", "retracted", "retracted_at", "replaced_by_ref", "replaces_ref", "version", "resubmit_in_progress",
+    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at",
+    "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
+    "tu_values_retail", "reconditioning_total_zar",
+    "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
+    "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail"), 1)}
+
+
+def _maybe_open(now: datetime) -> dict:
+    """Every car compute_bucket might not call archived (#556): a priced or declined car whose `created_at` is a string
+    more than ARCHIVE_AFTER_DAYS (and a day, for any time zone) old is archived, so it isn't read. Every other car is,
+    and compute_bucket decides. Each clause is one SQL can narrow on (status ranges are "any other string")."""
+    recent = (now - timedelta(days=ARCHIVE_AFTER_DAYS + 1)).isoformat()
+    return {"$or": [{"created_at": {"$gte": recent}}, {"created_at": {"$not": {"$type": "string"}}},
+                    {"created_at": ""}, {"status": {"$not": {"$type": "string"}}}, {"status": {"$lt": "declined"}},
+                    {"status": {"$gt": "declined", "$lt": "priced"}}, {"status": {"$gt": "priced"}}]}
 
 
 def _warn_if_capped(rows: list, cap: int, what: str) -> None:
@@ -306,7 +320,10 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(MY_CAP + 1)
+    # Archived cars are never shown here, so they aren't read (#556); the recon items only for the total's fallback.
+    query = {"$and": [query, _maybe_open(datetime.now(timezone.utc))]}
+    subs = await db.submissions.find(query, {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
+        "created_at", -1).to_list(MY_CAP + 1)
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
     _warn_if_capped(subs, MY_CAP, "My Evaluations")
@@ -468,6 +485,7 @@ async def recent_submissions_ticker(
 async def submission_history(
     q: Optional[str] = None,
     status: Optional[Literal["all", "pending", "priced", "declined"]] = "all",
+    since: Optional[datetime] = None,
     current: dict = Depends(get_current_user),
 ):
     """Full submission history including archived records.
@@ -476,6 +494,8 @@ async def submission_history(
     - Admins see submissions from every dealer.
     - `q` searches (case-insensitive contains) across reference, make, model, VIN.
     - `status` filters by workflow status (all|pending|priced|declined).
+    - `since` (#556): only cars loaded from then on (a day earlier, for any time zone), for a screen showing a
+      timeframe; `oldest` then says when the first car of all was loaded, for choosing other months.
     """
     if current["role"] == "admin":
         query: dict = {}
@@ -490,8 +510,15 @@ async def submission_history(
             query = {"dealer_id": current["id"]}
     if status and status != "all":
         query["status"] = status
+    oldest = None
+    if since:
+        first = await db.submissions.find({**query, "created_at": {"$gt": ""}}, {"_id": 0, "created_at": 1}).sort(
+            "created_at", 1).limit(1).to_list(1)
+        oldest = first[0]["created_at"] if first else None
+        at = since if since.tzinfo else since.replace(tzinfo=timezone.utc)
+        query["created_at"] = {"$gte": (at.astimezone(timezone.utc) - timedelta(days=1)).isoformat()}
 
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(4000)
+    subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).to_list(4000)
     _warn_if_capped(subs, 4000, "History")
 
     results = []
@@ -521,7 +548,7 @@ async def submission_history(
             s["company_name"] = co.get("company_name") or ""
 
     await _enrich_submissions_with_covers(results)
-    return {"submissions": results, "total": len(results)}
+    return {"submissions": results, "total": len(results), **({"oldest": oldest} if since else {})}
 
 
 # The heavy parts of a car's record (#513): its photos (base64), licence disc photo and the submitter's pictures, about

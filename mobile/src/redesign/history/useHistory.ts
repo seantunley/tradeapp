@@ -1,10 +1,10 @@
 /**
  * History: the dealer's submissions from /api/history, the filters and Export CSV. (Covers given has its own paged
- * list, CoversGiven.) Loaded by useScopedLoad (on focus,
+ * list, CoversGiven.) Loaded by useScopedLoad (on focus, from the timeframe's first month only, skipped while nothing changed (#556),
  * per user and acting dealership; an error is told apart from an empty list); "now" is taken with each load so the
  * timeframes follow the date. The screen is keyed by scope (useScopeKey), so filters reset on a change.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -36,31 +36,46 @@ async function saveCsv(csv: string, name: string) {
   }
 }
 
+/** Loaded from month `from` on covers month `want` (null: all time). */
+const covers = (from: number | null, want: number | null) => from === null || (want !== null && from <= want);
+
 export function useHistory() {
   const { user } = useAuth();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent); // only a cover agent has the Covers given tab
-  const load = useScopedLoad(async (signal) => {
-    const r: any = await apiFetch("/api/history", { signal });
-    return { rows: (r?.submissions ?? []) as Row[], now: new Date() };
-  });
-  const rows = load.data?.rows;
   const [mounted] = useState(() => new Date());
-  const now = load.data?.now ?? mounted;
   const [tf, setTf] = useState<Timeframe>("this");
   const [chip, setChip] = useState<Chip>("All");
   const [q, setQ] = useState("");
   const [custom, setCustom] = useState<[number, number]>([monthOf(mounted) - 3, monthOf(mounted)]);
+  // Only the cars from the timeframe's first month on are read (#556); a wider timeframe reads again, a narrower one
+  // doesn't. `oldest` (the first car of all) keeps every month choosable. `wanted`: the month a load asks from.
+  const wanted = useRef(range(tf, mounted, custom).span?.[0] ?? null);
+  const load = useScopedLoad(async (signal) => {
+    const from = wanted.current;
+    const since = from === null ? "" : `?since=${encodeURIComponent(new Date(Math.floor(from / 12), from % 12, 1).toISOString())}`;
+    const r: any = await apiFetch(`/api/history${since}`, { signal });
+    return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from, oldest: (r?.oldest ?? null) as string | null };
+  }, { skipUnchanged: true });
+  const now = load.data?.now ?? mounted;
+  const need = range(tf, now, custom).span?.[0] ?? null;
+  useEffect(() => { wanted.current = need; });
+  const short = !!load.data && !covers(load.data.from, need); // loaded for a narrower timeframe: read again
+  const { reload } = load;
+  useEffect(() => { if (short) reload(); }, [short, need, reload]);
+  const rows = short ? undefined : load.data?.rows;
 
   const [tab, setTab] = useState<"mine" | "given">("mine");
   const v = useMemo(() => view(rows ?? [], tf, chip, q, now, custom), [rows, tf, chip, q, now, custom]);
 
   /** Custom from / to: every month from the oldest car (at least a year back) to this month, newest last. */
+  const loaded = load.data;
   const months = useMemo(() => {
     // From January of the oldest year on record (at least last year), so every historical year can be chosen.
-    const oldest = Math.min(monthOf(now) - 12, ...(rows ?? []).map((s) => monthOf(new Date(s.created_at))).filter(Number.isFinite));
+    const dates = [...(loaded?.rows ?? []).map((s) => s.created_at), loaded?.oldest];
+    const oldest = Math.min(monthOf(now) - 12, ...dates.map((d) => monthOf(new Date(d ?? ""))).filter(Number.isFinite));
     const first = oldest - (oldest % 12);
     return Array.from({ length: monthOf(now) - first + 1 }, (_, i) => first + i).map((m) => ({ m, label: monthLabel(m) }));
-  }, [rows, now]);
+  }, [loaded, now]);
 
   const exportCsv = () => {
     if (!rows) return;
