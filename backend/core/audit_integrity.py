@@ -25,8 +25,8 @@ What each layer stops, and what it does not:
    anyone can compute, is accepted only from the sealed history before the key.
    TRUNCATE is refused even in maintenance. The changes themselves go through two narrow functions
    (`tradeapp_audit_remove`, `tradeapp_audit_redact`, SECURITY DEFINER): only inside maintenance, never on the record
-   of maintenance, only the fields in REDACTABLE and only by removing values or replacing them with a marker
-   ("[REDACTED]"), an entry compared as the app reads it (NULs included), and a seal only marked (with this
+   of maintenance, only the fields in REDACTABLE and only by removing values or replacing them with the one marker
+   "[REDACTED]" (never adding a key or value, fail-closed), an entry compared as the app reads it (NULs included), and a seal only marked (with this
    maintenance's reason and a current time) and signed again. Under #325 they are owned by the owner role and the
    app's role may only call them, so it needs no UPDATE or DELETE at all. `check_guard` checks each function's exact
    arguments and result, its body, SECURITY DEFINER, its fixed search_path, that it is owned by the audit table's
@@ -72,7 +72,6 @@ import hmac
 import json
 import logging
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -229,10 +228,9 @@ _FN_ARGS = {_REMOVE_FN: ("ids text[], seal_raws text[]", "integer"),
 _FN_CONFIG = ["search_path=pg_catalog, pg_temp"]
 _FN_BATCH = 1000
 _NUL_SQL = r"'(?<!\\)((?:\\\\)*)\\u0000'"  # docstore.values._NUL_ESCAPE: jsonb can't hold an escaped NUL; raw keeps it
-# A redaction may keep a value, remove it (null or the key left out) or replace it with a marker like "[REDACTED]":
-# never write new text into the trail (#373 review). Python side: _masked.
-MARKER_SQL = r"'^\[[^][]{1,80}\]$'"
-MARKER = re.compile(r"\[[^\[\]]{1,80}\]")
+# A redaction may keep a value, remove it (null, or the key left out) or replace it with the one marker the trail's
+# redaction writes, "[REDACTED]": never write new text into the trail, never add a key (#373 reviews). Python: _masked.
+MARKER = "[REDACTED]"
 
 
 def _parsed(x: str) -> str:
@@ -334,13 +332,17 @@ BEGIN
                                         AND w.ov IS DISTINCT FROM w.nv THEN jsonb_array_length(w.nv) - 1 ELSE -1 END) i
       ) c
     )
-    SELECT 1 FROM w WHERE NOT (
-      w.nv IS NOT DISTINCT FROM w.ov
-      OR jsonb_typeof(w.nv) = 'null'
-      OR (w.ov IS NOT NULL AND jsonb_typeof(w.nv) = 'string' AND (w.nv #>> '{}') ~ %(marker)s)
-      OR (jsonb_typeof(w.nv) = 'object' AND jsonb_typeof(w.ov) = 'object')
-      OR (jsonb_typeof(w.nv) = 'array' AND jsonb_typeof(w.ov) = 'array' AND jsonb_array_length(w.nv) <= jsonb_array_length(w.ov))
-    )
+    -- Fails closed: a value with no old value at its place (a key added, an array grown, a field the entry never had,
+    -- even as null or the marker) is refused, and anything the test can't answer (NULL) counts as refused.
+    SELECT 1 FROM w WHERE (
+      w.ov IS NOT NULL AND (
+        w.nv = w.ov
+        OR jsonb_typeof(w.nv) = 'null'
+        OR (jsonb_typeof(w.nv) = 'string' AND (w.nv #>> '{}') = %(marker)s)
+        OR (jsonb_typeof(w.nv) = 'object' AND jsonb_typeof(w.ov) = 'object')
+        OR (jsonb_typeof(w.nv) = 'array' AND jsonb_typeof(w.ov) = 'array' AND jsonb_array_length(w.nv) <= jsonb_array_length(w.ov))
+      )
+    ) IS NOT TRUE
   ) THEN
     RAISE EXCEPTION 'redaction may only remove values or replace them with a marker such as [REDACTED], never write new ones'
       USING ERRCODE = '42501';
@@ -381,7 +383,7 @@ def _function_plan(db) -> dict:
     schema = docstore._ident(db._schema)
     fill = {"setting": _SETTING, "batch": _FN_BATCH, "audit": db[docstore.AUDIT_COLLECTION]._tbl, "seals": db[SEALS]._tbl,
             "redactable": ", ".join(f"'{f}'" for f in REDACTABLE), "redactable_text": ", ".join(REDACTABLE),
-            "marker": MARKER_SQL, "hex64": _HEX64,
+            "marker": f"'{MARKER}'", "hex64": _HEX64,
             "old_entry": _parsed("old_raw"), "new_entry": _parsed("new_raw"), "entry_doc": _stored_doc("new_raw"),
             "old_seal": _parsed("old_seal_raw"), "new_seal_rm": _parsed("seal_raws[i]"), "seal_doc_rm": _stored_doc("seal_raws[i]"),
             "new_seal_rd": _parsed("seal_raw"), "seal_doc_rd": _stored_doc("seal_raw"),
@@ -605,18 +607,16 @@ async def _door_reason(conn) -> str:
 
 def _masked(old, new):
     """`new` (a redacted value) as the trail accepts it: at every depth each value kept as it was, removed (None, or
-    its key left out) or replaced by a marker such as "[REDACTED]". Where `new` does anything else (an e-mail address
-    partly masked, a JSON text written again, a value cut short with a note), that whole value becomes "[REDACTED]":
-    more is hidden, never less, and nothing new is written in."""
-    if new is None or (type(new) is type(old) and new == old):
-        return new
-    if isinstance(new, str) and MARKER.fullmatch(new):
+    its key left out) or replaced by MARKER ("[REDACTED]"). Where `new` does anything else (an e-mail address partly
+    masked, a JSON text written again, a value cut short with a note, another marker), that whole value becomes
+    MARKER: more is hidden, never less, and nothing new is written in. Keys `old` doesn't have are left out."""
+    if new is None or new == MARKER or (type(new) is type(old) and new == old):
         return new
     if isinstance(new, dict) and isinstance(old, dict):
         return {k: _masked(old[k], v) for k, v in new.items() if k in old}
     if isinstance(new, list) and isinstance(old, list) and len(new) <= len(old):
         return [_masked(o, n) for o, n in zip(old, new)]
-    return "[REDACTED]"
+    return MARKER
 
 
 def _maintenance_conn():

@@ -705,7 +705,7 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
 
     async def scenario(db, governance):
         from core import audit_integrity
-        await db.things.insert_one({"id": "t1"})
+        await db.things.insert_one({"id": "t1", "tags": ["a"], "about": {"colour": "red"}})
         await db.things.insert_one({"id": "t2"})
         await audit_integrity.seal(db, LATER)
         entries = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2"]}}).to_list(None)}
@@ -721,13 +721,15 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                 await admin.execute(f'GRANT SELECT, INSERT ON {t} TO "{role}"')
             for sig in ("tradeapp_audit_remove(text[], text[])", "tradeapp_audit_redact(text, text, text)"):
                 await admin.execute(f'GRANT EXECUTE ON FUNCTION {schema}.{sig} TO "{role}"')
-        door = "test of the functions"  # the maintenance reason the role sets; every mark must carry it
-        removed_seal = audit_integrity._resigned(seals[e2["id"]], {"removed": {"at": LATER.isoformat(), "reason": door}})
-        redacted = {**e1, "summary": "[redacted]"}
+        reason = "test of the functions"  # the maintenance reason the role sets; every mark must carry it
+        removed_seal = audit_integrity._resigned(seals[e2["id"]], {"removed": {"at": LATER.isoformat(), "reason": reason}})
+        doc1 = e1["document"]  # the inserted record as the entry keeps it
+        redacted = {**e1, "document": {**doc1, "about": {"colour": "[REDACTED]"}}}  # blanked, as a redaction does
+        missing = next(f for f in ("changes", "details", "summary") if f not in e1)  # a redactable field e1 never had
 
         def rewritten(entry, mark):
             return audit_integrity._resigned(seals[e1["id"]], {"digest": audit_integrity.digest(entry), "rewritten": mark})
-        good_seal = rewritten(redacted, {"at": LATER.isoformat(), "reason": door})
+        good_seal = rewritten(redacted, {"at": LATER.isoformat(), "reason": reason})
         rechained = audit_integrity._resigned(seals[e1["id"]], {"chain": "0" * 64, "rewritten": {"at": "x", "reason": "x"}})
         import docstore
         raw = docstore.values._dump
@@ -736,13 +738,13 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
             try:
                 async with conn.transaction():
                     if door:
-                        await conn.execute("SELECT set_config('tradeapp.audit_maintenance', $1, true)", door)
+                        await conn.execute("SELECT set_config('tradeapp.audit_maintenance', $1, true)", reason)
                     await conn.fetchval(sql, *args)
                     return "done"
             except Exception as e:
                 return "refused" if ("42501" in repr(getattr(e, "sqlstate", "")) or "permission denied" in str(e)
                                      or "never" in str(e) or "may only" in str(e) or "only inside" in str(e)
-                                     or "may change only" in str(e)) else f"error: {e}"
+                                     or "may change only" in str(e) or "must be owner" in str(e)) else f"error: {e}"
 
         out = {}
         try:
@@ -757,17 +759,40 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                 # #373 review: bypass attempts by a role that can set the door (the setting is not authorization)
                 out["a NUL in what it was about"] = await attempt(
                     conn, rd, e1["id"], raw({**redacted, "collection": e1["collection"] + "\x00"}), good_seal)
-                out["write a new summary"] = await attempt(conn, rd, e1["id"], raw({**e1, "summary": "nothing happened"}), good_seal)
+                out["write a new value"] = await attempt(
+                    conn, rd, e1["id"], raw({**e1, "document": {**doc1, "about": {"colour": "blue"}}}), good_seal)
                 out["add details"] = await attempt(conn, rd, e1["id"], raw({**redacted, "details": {"note": "added"}}), good_seal)
                 out["mark scrubbed with text"] = await attempt(conn, rd, e1["id"], raw({**redacted, "sec03_scrubbed": "yes"}), good_seal)
                 out["seal marked with another reason"] = await attempt(
                     conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": "another"}))
                 out["seal mark with more in it"] = await attempt(
-                    conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": door, "by": "x"}))
+                    conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": reason, "by": "x"}))
                 out["seal marked a year ago"] = await attempt(
                     conn, rd, e1["id"], raw(redacted),
-                    rewritten(redacted, {"at": (LATER - timedelta(days=365)).isoformat(), "reason": door}))
-                out["redact the summary"] = await attempt(conn, rd, e1["id"], raw(redacted), good_seal)
+                    rewritten(redacted, {"at": (LATER - timedelta(days=365)).isoformat(), "reason": reason}))
+                # #373 second review: no value may appear where there was none (fails closed on a missing old value),
+                # and the only marker is [REDACTED]
+                for label, value in (("a string", "x"), ("a number", 5), ("null", None), ("the marker", "[REDACTED]")):
+                    out[f"nested key added as {label}"] = await attempt(
+                        conn, rd, e1["id"], raw({**redacted, "document": {**doc1, "about": {**doc1["about"], "new": value}}}), good_seal)
+                    out[f"array grown by {label}"] = await attempt(
+                        conn, rd, e1["id"], raw({**redacted, "document": {**doc1, "tags": [*doc1["tags"], value]}}), good_seal)
+                    out[f"missing field added as {label}"] = await attempt(
+                        conn, rd, e1["id"], raw({**redacted, missing: value}), good_seal)
+                out["another bracketed marker"] = await attempt(
+                    conn, rd, e1["id"], raw({**redacted, "document": {**doc1, "about": {"colour": "[anything I like]"}}}), good_seal)
+                # the app's role can't change the table, its triggers or the functions themselves
+                for label, ddl in (
+                        ("disable the trigger", f"ALTER TABLE {db.audit_events._tbl} DISABLE TRIGGER USER"),
+                        ("drop the trigger", f"DROP TRIGGER tradeapp_audit_guard ON {db.audit_events._tbl}"),
+                        ("alter the table", f"ALTER TABLE {db.audit_events._tbl} ADD COLUMN x text"),
+                        ("replace a function", f"CREATE OR REPLACE FUNCTION {schema}.tradeapp_audit_redact(entry_id text, "
+                                               "new_raw text, seal_raw text) RETURNS boolean LANGUAGE sql AS 'SELECT true'"),
+                        ("add an overload", f"CREATE FUNCTION {schema}.tradeapp_audit_redact(entry_id text) RETURNS boolean "
+                                            "LANGUAGE sql AS 'SELECT true'"),
+                        ("change a function", f"ALTER FUNCTION {schema}.tradeapp_audit_redact(text, text, text) SECURITY INVOKER")):
+                    out[label] = await attempt(conn, ddl, door=False)
+                out["blank a value"] = await attempt(conn, rd, e1["id"], raw(redacted), good_seal)
                 out["remove an entry"] = await attempt(conn, rm, [e2["id"]], [removed_seal])
                 await conn.execute("RESET ROLE")
         finally:
@@ -786,11 +811,17 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
 
     out, left, seal2 = run(monkeypatch, scenario)
     assert out == {"plain delete": "refused", "remove outside maintenance": "refused", "redact who did it": "refused",
-                   "re-chain a seal": "refused", "a NUL in what it was about": "refused", "write a new summary": "refused",
+                   "re-chain a seal": "refused", "a NUL in what it was about": "refused", "write a new value": "refused",
                    "add details": "refused", "mark scrubbed with text": "refused", "seal marked with another reason": "refused",
                    "seal mark with more in it": "refused", "seal marked a year ago": "refused",
-                   "redact the summary": "done", "remove an entry": "done", "remove maintenance record": "refused"}
-    assert list(left) == ["t1"] and left["t1"]["summary"] == "[redacted]" and left["t1"]["collection"] == "things"
+                   **{f"{what} {label}": "refused" for what in ("nested key added as", "array grown by", "missing field added as")
+                      for label in ("a string", "a number", "null", "the marker")},
+                   "another bracketed marker": "refused",
+                   **{label: "refused" for label in ("disable the trigger", "drop the trigger", "alter the table",
+                                                     "replace a function", "add an overload", "change a function")},
+                   "blank a value": "done", "remove an entry": "done", "remove maintenance record": "refused"}
+    assert list(left) == ["t1"] and left["t1"]["document"]["about"] == {"colour": "[REDACTED]"}
+    assert left["t1"]["collection"] == "things" and left["t1"]["document"]["tags"] == ["a"]
     assert seal2["removed"]["reason"] == "test of the functions"
 
 
@@ -844,4 +875,5 @@ def test_a_redaction_only_removes_or_marks_values_never_writes_new_ones():
     new = {"OwnerID": "[REDACTED]", "name": "J***", "nested": {"a": 1, "b": [1, 2], "c": "added"}, "keep": "x"}
     assert _masked(old, new) == {"OwnerID": "[REDACTED]", "name": "[REDACTED]", "nested": {"a": 1, "b": [1, 2]}, "keep": "x"}
     assert _masked("a long value", "a long… [12 characters]") == "[REDACTED]"   # cut short with a note: hidden whole
+    assert _masked("Jane", "[token]") == "[REDACTED]"  # the one marker the trail accepts
     assert _masked(True, 1) == "[REDACTED]" and _masked("x", None) is None and _masked([1], [1, 2]) == "[REDACTED]"
