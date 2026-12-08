@@ -28,7 +28,8 @@ Rows live as long as their submission, go to the trash with it and come back on 
 routes/admin_submissions.py), pruned to the same bounds on the way back (trash.restore), and are never kept beyond
 that. The audit trail and the trash preview show their metadata only, never the bytes (governance.AUDIT_OMIT_FIELDS).
 
-The bytes go through core.storage.store_pdf/load_pdf, the one seam private storage (#148) replaces.
+The bytes go through core.storage.store_pdf/load_pdf: inline (base64) or, with MEDIA_STORE=r2, sealed in private R2
+(#148); `sweep_r2` deletes R2 copies no row names any more (pruned, purged from the trash) at start-up.
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ import docstore
 from core.auth import reload_user
 from core.config import logger
 from core.db import db
-from core.storage import load_pdf, store_pdf
+from core.storage import load_pdf, pdfs_in_r2, store_pdf
 from core.util import now_utc
 
 MAX_PDF_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_BYTES") or 10 * 1024 * 1024)
@@ -56,7 +57,8 @@ MAX_VERSIONS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_VERSIONS") or 5))
 # Every kind (valuation, profit, reconditioning, five report types) for the owner and one cover agent's view.
 MAX_PER_CAR = max(MAX_VERSIONS, int(os.environ.get("STORED_DOCUMENTS_MAX_PER_CAR") or MAX_VERSIONS * 8 * 2))
 MAX_CAR_BYTES = max(MAX_PDF_BYTES, int(os.environ.get("STORED_DOCUMENTS_MAX_CAR_BYTES") or 50 * 1024 * 1024))
-MAX_TOTAL_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_TOTAL_BYTES") or 2 * 1024 * 1024 * 1024)  # every car
+# Every car's stored PDFs together: 2 GB in the database, 20 GB once they go to R2 (owner, 8 December 2026, #148).
+MAX_TOTAL_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_TOTAL_BYTES") or (20 if pdfs_in_r2() else 2) * 1024 ** 3)
 MAX_BUILDS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_BUILDS") or 4))
 MAX_WAITING = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_WAITING") or MAX_BUILDS * 4))  # queued for a slot
 ADMISSION_WAIT = 30  # seconds a download waits for a build slot, or for its key's build, before 503
@@ -115,7 +117,7 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
     if not latest or latest.get("fingerprint") != fp:
         return latest, None
     try:
-        pdf = load_pdf(latest["stored"])
+        pdf = await load_pdf(latest["stored"])
     except Exception:  # silent-ok: an unreadable copy fails the integrity check, logged as an ERROR just below
         pdf = None
     if pdf is not None and hashlib.sha256(pdf).hexdigest() == latest.get("sha256"):
@@ -266,7 +268,7 @@ async def _store(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dic
             "dealership_id": parent[0].get("dealership_id"), "dealer_id": parent[0].get("dealer_id"),
             "created_at": now_utc(), "requested_by": {"id": requested_by.get("id"), "role": requested_by.get("role")},
             "size_bytes": len(pdf), "sha256": hashlib.sha256(pdf).hexdigest(),
-            "stored": store_pdf(pdf, f"submissions/{where['submission_id']}/{row_id}.pdf"),
+            "stored": await store_pdf(pdf),  # R2: uploaded here, under TOTAL_LOCK, which sweep_r2 takes too
         })
         await prune(where["submission_id"])
         # Checked after the car's own pruning, so a copy that replaces older ones counts only what it adds.
@@ -300,3 +302,32 @@ async def prune(sub_id: str) -> None:
             await db.stored_documents.delete_many({"id": {"$in": drop[i:i + PRUNE_BATCH]}})
         if not drop or len(rows) < MAX_PER_CAR + PRUNE_BATCH:
             return
+
+
+async def sweep_r2() -> int:
+    """Delete stored PDFs in R2 that no row names: not a live car's, not one in the trash (it may be restored), and
+    not an inline row's copied there (scripts/r2_copy.py). Under the photo sweep's lock, which every trash move and
+    restore of a car takes after its rows (trash.py), then TOTAL_LOCK, which every store takes before it uploads and
+    every restore of stored PDFs takes, in that order: so a copy being stored, or a row moving between live and the
+    trash, is never seen unnamed (#593 review). Returns how many. ponytail: reads every row's hash once per start;
+    a reference count when there are hundreds of thousands."""
+    from core import photo_store, r2, storage
+    import governance
+    docs = storage.documents()
+    if docs is None:
+        return 0
+    await docstore.prepare(db, ["stored_documents", governance.TRASH_COLLECTION])
+    async with docstore.transaction(db):
+        await docstore.lock(photo_store.SWEEP_LOCK)
+        await docstore.lock(TOTAL_LOCK)
+        wanted = {r2.pdf_key(r["sha256"]) for r in await db.stored_documents.find({}, {"_id": 0, "sha256": 1}).to_list(None)}
+        for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
+                                                                {"_id": 0, "bundle": 1}).to_list(None):
+            for part in entry.get("bundle") or []:
+                if part.get("collection") == "stored_documents":
+                    wanted |= {r2.pdf_key(d["sha256"]) for d in part.get("documents") or [] if d.get("sha256")}
+        gone = await docs.keys() - wanted
+        await docs.delete(gone)
+    if gone:
+        logger.info("stored_documents: %d stored PDFs no row names deleted from R2 (#148)", len(gone))
+    return len(gone)

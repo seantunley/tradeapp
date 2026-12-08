@@ -28,6 +28,7 @@ pdfplumber==0.11.10
 openpyxl==3.1.5
 zxing-cpp==3.1.0         # licence-disc barcodes
 playwright==1.61.0       # JLR service-history scraper
+botocore==1.44.20        # private file storage on Cloudflare R2 over its S3 API (core/r2.py, #148)
 
 # Security floors for transitive dependencies (pip-audit findings, PR #32 review R32-14).
 certifi>=2026.10.18
