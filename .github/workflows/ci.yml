@@ -22,6 +22,12 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
+    # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
+    # The checks before the tests are cheap and run on each.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     services:
       postgres:
         image: postgres:18
@@ -80,15 +86,28 @@ jobs:
         # schema setup), so they run after the rest, one at a time. Both parts always run; either failing fails the step.
         # Every test_ai_* file is serial (#660): they all share the AI provider settings, and test_ai_hardening failed
         # 21 tests when it ran beside another of them. A new test_ai_* file is serial without anyone remembering to list it.
+        # This runner's share (#665): every 4th test file in name order, from this shard, so each file runs on exactly
+        # one runner; serial files stay serial here (each runner has its own database). A shard with no files of a kind
+        # skips that run (pytest given no files would run them all).
         run: |
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
             test_ops_alerts_hardening.py"
-          ignore=""; serial=""
-          for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }
-            ignore="$ignore --ignore=tests_docstore/$f"; serial="$serial tests_docstore/$f"; done
+          for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }; done
+          par=""; serial=""; i=0
+          for f in $(cd tests_docstore && ls test_*.py | LC_ALL=C sort); do
+            if [ $((i % 4)) -eq ${{ matrix.shard }} ]; then
+              case " $(echo $SERIAL) " in *" $f "*) serial="$serial tests_docstore/$f";; *) par="$par tests_docstore/$f";; esac
+            fi
+            i=$((i + 1))
+          done
+          echo "shard ${{ matrix.shard }} of 4, $i files in all:$par |$serial"
           rc=0
-          .venv/bin/python -m pytest -q -n 4 --dist loadfile -o faulthandler_timeout=300 --durations=10 $ignore tests_docstore || rc=1
-          .venv/bin/python -m pytest -q -o faulthandler_timeout=300 --durations=5 $serial || rc=1
+          if [ -n "$par" ]; then
+            .venv/bin/python -m pytest -q -n 4 --dist loadfile -o faulthandler_timeout=300 --durations=10 $par || rc=1
+          fi
+          if [ -n "$serial" ]; then
+            .venv/bin/python -m pytest -q -o faulthandler_timeout=300 --durations=5 $serial || rc=1
+          fi
           exit $rc
 
   mobile:
