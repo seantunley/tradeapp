@@ -9,7 +9,7 @@ import path from "path";
 
 const pub = (f: string) => path.join(__dirname, "..", "public", f);
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { strategyFor, storable } = require("../public/sw.js");
+const { strategyFor, storable, pushNotice } = require("../public/sw.js");
 const ORIGIN = "https://tradeapp-dev.vercel.app";
 const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
 
@@ -53,6 +53,21 @@ describe("installable", () => {
     expect(manifest.icons.some((i: { purpose?: string }) => i.purpose === "maskable")).toBe(true);
   });
 
+  test("notification icons: the Android status-bar icon and the web badge are white on transparent", () => {
+    // Android paints both as a silhouette: any colour would show as a white square. The full-colour logo goes in the
+    // notification itself (web `icon`, Android push `image`).
+    const app = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "app.json"), "utf8")).expo;
+    const plugin = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-notifications");
+    expect(plugin?.[1]).toEqual({ icon: "./assets/images/notification-icon.png", color: "#B0F800" });
+    const sw = fs.readFileSync(pub("sw.js"), "utf8");
+    expect(sw).toContain('badge: "/icons/badge-96.png"');
+    for (const file of [path.join(__dirname, "..", "assets", "images", "notification-icon.png"), pub("icons/badge-96.png")]) {
+      const buf = fs.readFileSync(file);
+      expect(`${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`).toBe("96x96");
+      expect(buf[25]).toBe(6); // colour type 6: RGBA, so the background is transparent
+    }
+  });
+
   test("the page links the manifest and the Apple icon, and keeps the app root", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
@@ -75,5 +90,40 @@ describe("installable", () => {
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+  });
+});
+
+describe("Android browsers that can only add a badged shortcut (#251)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { androidWithoutInstall } = require("../src/pwa/pwa");
+  const chrome = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+  test("Brave (same user agent as Chrome) and the others are sent to Chrome; Chrome and Samsung Internet install", () => {
+    expect(androidWithoutInstall(chrome, true)).toBe(true);  // Brave: navigator.brave
+    expect(androidWithoutInstall("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0", false)).toBe(true);
+    expect(androidWithoutInstall(chrome + " EdgA/131.0", false)).toBe(true);
+    expect(androidWithoutInstall(chrome, false)).toBe(false);  // Chrome installs a real app
+    expect(androidWithoutInstall(chrome.replace("Chrome/131.0.0.0", "SamsungBrowser/27.0 Chrome/125.0.0.0"), false)).toBe(false);
+    expect(androidWithoutInstall("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1", true)).toBe(false);
+  });
+});
+
+describe("web push notifications (#178)", () => {
+  test("shows the server's generic message with its event id", () => {
+    const n = pushNotice({ title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it.", event_id: "aB3_-x9" });
+    expect(n.title).toBe("TradeAPP");
+    expect(n.options.body).toBe("You have a new update. Open TradeAPP to see it.");
+    expect(n.options.data).toEqual({ event_id: "aB3_-x9" });
+    expect(n.options.tag).toBe("aB3_-x9");
+  });
+
+  test("anything odd falls back to the generic message and drops a malformed id", () => {
+    for (const bad of [null, "text", 42, {}, { event_id: "../../admin" }, { event_id: "<script>" }, { title: 7, body: [] }]) {
+      const n = pushNotice(bad);
+      expect(n.title).toBe("TradeAPP");
+      expect(n.options.body).toMatch(/new update/);
+      expect(n.options.data.event_id).toMatch(/^[\w-]*$/);
+    }
+    expect(pushNotice({ event_id: "../../admin" }).options.data.event_id).toBe("");
+    expect(pushNotice({ body: "x".repeat(500) }).options.body).toHaveLength(200);
   });
 });

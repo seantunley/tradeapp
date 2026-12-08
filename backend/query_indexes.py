@@ -24,9 +24,6 @@ QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
     "dealerships": ["name", "created_at"],
-    "dealer_invoices": ["generated_at"],
-    "dealer_payments": ["recorded_at"],
-    "deposit_refunds": ["recorded_at"],
     "cover_offers": ["created_at"],
     "cover_declines": ["declined_at"],
     "report_orders": ["ordered_at", "delivered_at"],
@@ -39,6 +36,9 @@ QUERY_INDEXES = {
     "partner_api_calls": ["started_at"],
     "password_resets": ["created_at"],
     "push_tokens": ["updated_at"],
+    "scan_events": ["at"],
+    "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
+    "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
 }
 
 

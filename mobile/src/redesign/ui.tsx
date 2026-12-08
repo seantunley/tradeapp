@@ -1,0 +1,492 @@
+/**
+ * The Car Feed design system's controls and surfaces (#476), each built from the prototype's own CSS
+ * (docs/design/prototype-car-feed/styles.css, and desktop.css from 960 wide, where controls are more compact).
+ * The class each one copies is named in its comment. Screens (#477–#485) build from these.
+ */
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+
+import { body, heading, TYPE } from "./fonts";
+import { NavIcon, type IconName } from "./NavIcon";
+import { C, MOTION, radius, useDesk } from "./tokens";
+import { useReduceMotion } from "./useReduceMotion";
+
+const ease = Easing.bezier(...MOTION.ease);
+const web = Platform.OS === "web";
+/** Web-only attributes (aria-*, cursor, key handlers) that React Native's types don't list. */
+const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
+let seq = 0;
+/** The element (of `els`) a DOM event came from, by key: null for anything else (a field, a button, another list). */
+const keyOf = (els: Map<string, unknown>, target: unknown) => {
+  let k: string | null = null;
+  els.forEach((el, key) => { if (el === target) k = key; });
+  return k;
+};
+
+// ---------------------------------------------------------------- buttons
+
+type BtnProps = {
+  /** Text, or several pieces drawn side by side ("Accept cover", the amount). */
+  label: React.ReactNode | string[];
+  onPress?: () => void;
+  /**
+   * `.btn.primary` white fill; `.btn.ghost` white outline; `.btn.danger` red outline; `link` the underlined text link
+   * (`.link`). `secondary` is the old name for ghost.
+   */
+  kind?: "primary" | "ghost" | "danger" | "link" | "secondary";
+  /** `.btn.sm`: 40 high on the phone, 32 on desktop. */
+  small?: boolean;
+  /** `.btn.block`: full width. */
+  block?: boolean;
+  /** A 22px line icon before the label (16 on small buttons). */
+  icon?: IconName;
+  disabled?: boolean;
+  /** Old prop: a font size. The Eight Sizes Rule sets the size now, so it is ignored. */
+  size?: number;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
+  /** A selected ghost button: filled white. */
+  on?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+};
+
+/** `.btn`: a full pill, 52 high on the phone and 40 on desktop. Hover: primary turns sand, ghost takes an 8% wash. */
+export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
+  const desk = useDesk();
+  const link = kind === "link";
+  const filled = kind === "primary" || on;
+  const ink = filled ? C.void : kind === "danger" ? C.red : C.white;
+  const size = small || desk ? 14 : 16;
+  const pieces = typeof label === "string" || Array.isArray(label) ? (Array.isArray(label) ? label : [label]) : null;
+  return (
+    <Pressable
+      onPress={disabled ? undefined : onPress}
+      disabled={disabled}
+      testID={testID}
+      accessibilityRole="button" // an action, even when it looks like a link: Enter and Space press it
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: !!disabled, selected: on }}
+      style={({ hovered, pressed }: any) => [
+        link ? s.link : [s.btn, {
+          minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
+          paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
+          borderColor: kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white,
+          backgroundColor: filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent",
+          transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
+        }],
+        block && { alignSelf: "stretch" },
+        { opacity: disabled ? 0.4 : 1 },
+        webOnly({ cursor: disabled ? "not-allowed" : "pointer" }),
+        style,
+      ]}
+    >
+      {({ hovered }: any) => (
+        <>
+          {icon ? <NavIcon name={icon} size={small || desk ? 16 : 22} color={ink} /> : null}
+          {pieces
+            ? pieces.map((piece, i) => (
+              <Text key={i} style={[body(600), { fontSize: size, lineHeight: size * 1.25, color: ink },
+                link && [s.linkText, { textDecorationColor: hovered ? C.white : C.fog }], textStyle]}>
+                {piece}
+              </Text>
+            ))
+            : label}
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+/** `.link` as inline text: white, underlined in fog with a 4px offset; the underline turns white on hover. */
+export function TextLink({ label, onPress, size: asked = 16, testID, style }: { label: string; onPress: () => void; size?: number; accent?: boolean; testID?: string; style?: StyleProp<TextStyle> }) {
+  const [hover, setHover] = useState(false);
+  const size = [12, 14, 16, 18].reduce((a, b) => (Math.abs(b - asked) < Math.abs(a - asked) ? b : a)); // the nearest text step
+  return (
+    <Text onPress={onPress} testID={testID} accessibilityRole="link"
+      {...webOnly({ onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) })}
+      style={[body(400), s.linkText, { fontSize: size, lineHeight: size * 1.5, color: C.white, textDecorationColor: hover ? C.white : C.fog }, style]}>
+      {label}
+    </Text>
+  );
+}
+
+/** `.back`: a sand "‹ Label" link above a page title; white on hover. */
+export function Back({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+  return (
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" style={s.back}>
+      {({ hovered }: any) => (
+        <>
+          <NavIcon name="back" size={16} color={hovered ? C.white : C.sand} />
+          <Text style={[TYPE.textSm, { color: hovered ? C.white : C.sand }]}>{label}</Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+// ---------------------------------------------------------------- choices
+
+/** `.chip`: one choice. 44 high (32 on desktop), mist stroke, sand text; selected (aria-pressed) fills white. */
+export function Chip({ label, on, onPress, icon, style, testID }: { label: string; on?: boolean; onPress?: () => void; icon?: IconName; style?: StyleProp<ViewStyle>; testID?: string }) {
+  const desk = useDesk();
+  return (
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityState={{ selected: !!on }}
+      {...webOnly({ "aria-pressed": !!on })}
+      style={[s.chip, { minHeight: desk ? 32 : 44, paddingHorizontal: desk ? 14 : 18 }, on && s.chipOn, style]}>
+      {icon ? <NavIcon name={icon} size={16} color={on ? C.void : C.sand} /> : null}
+      <Text numberOfLines={1} style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.void : C.sand }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** `.chips`: a row of chips, 8 apart, wrapping; `scroll` keeps one line and scrolls sideways (`.chips.scroll`). */
+export function Chips({ children, scroll, style }: { children: React.ReactNode; scroll?: boolean; style?: StyleProp<ViewStyle> }) {
+  if (scroll) return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={style} contentContainerStyle={s.chips}>{children}</ScrollView>;
+  return <View style={[s.chips, { flexWrap: "wrap" }, style]}>{children}</View>;
+}
+
+/** `.seg2` / `.seg3`: a choice as equal chips side by side. */
+export function Seg({ options, value, onChange, testID }: {
+  options: { key: string; label: string }[]; value: string | null; onChange: (k: string) => void; size?: number; testID?: string;
+}) {
+  return (
+    <View style={s.seg} testID={testID}>
+      {options.map((o) => (
+        <Chip key={o.key} label={o.label} on={o.key === value} onPress={() => onChange(o.key)} style={s.segOpt}
+          testID={testID ? `${testID}-${o.key}` : undefined} />
+      ))}
+    </View>
+  );
+}
+
+/** `.toggle`: a 52 by 30 switch; mist with a sand knob, white with a void knob when on. */
+export function Toggle({ value, onChange, label, testID }: { value: boolean; onChange: (v: boolean) => void; label: string; testID?: string }) {
+  const reduce = useReduceMotion();
+  const [x] = useState(() => new Animated.Value(value ? 1 : 0));
+  useEffect(() => {
+    Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
+  }, [value, reduce, x]);
+  return (
+    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value}
+      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }]}>
+      <Animated.View style={[s.knob, { backgroundColor: value ? C.void : C.sand, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
+    </Pressable>
+  );
+}
+
+/** The tab an arrow key, Home or End moves to (wrapping), or null for any other key. */
+export function nextTab(keys: string[], current: string, key: string): string | null {
+  const i = keys.indexOf(current);
+  if (i < 0 || !keys.length) return null;
+  if (key === "ArrowRight") return keys[(i + 1) % keys.length];
+  if (key === "ArrowLeft") return keys[(i - 1 + keys.length) % keys.length];
+  if (key === "Home") return keys[0];
+  if (key === "End") return keys[keys.length - 1];
+  return null;
+}
+
+/**
+ * `.tabsbar`: in-page tabs on a mist hairline; the selected tab is white with a 2px white underline. Real tabs: one Tab
+ * stop (the selected tab), Left/Right/Home/End move to and select the next tab (web), screen readers hear tab and
+ * selected. `label` names the tab list.
+ */
+export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string }) {
+  const els = useRef(new Map<string, unknown>());
+  const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const from = keyOf(els.current, e.target);
+    const to = from == null ? null : nextTab(tabs.map((t) => t.key), from, e.key);
+    if (to == null) return;
+    e.preventDefault();
+    onChange(to);
+    (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
+  };
+  return (
+    <View style={s.tabsbar} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
+      {tabs.map((tb) => {
+        const on = tb.key === value;
+        return (
+          <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
+            onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
+            {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
+            style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
+            <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- tags, plate, callouts
+
+type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
+
+/** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
+export function Tag({ label, tone = "white", style }: { label: string; tone?: TagTone; style?: StyleProp<ViewStyle> }) {
+  const desk = useDesk();
+  const tn = tone === "accent" ? "white" : tone === "neutral" ? "dim" : tone;
+  const bg = { white: C.white, dim: C.mist, amber: C.amber, green: C.green, red: C.red, line: "transparent" }[tn];
+  return (
+    <View style={[s.tag, { height: desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, style]}>
+      <Text numberOfLines={1} style={[TYPE.textXs, { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
+    </View>
+  );
+}
+
+/** `.plate`: the licence plate, outlined in white like a real one: Antonio 600, tracked 0.08em; `small` is 22 high. */
+export function Plate({ text, small, style }: { text: string; small?: boolean; style?: StyleProp<ViewStyle> }) {
+  const size = small ? 14 : 16;
+  return (
+    <View style={[s.plate, { height: small ? 22 : 26 }, style]}>
+      <Text numberOfLines={1} style={[heading(600), { fontSize: size, lineHeight: size * 1.2, letterSpacing: size * 0.08, color: C.white }]}>{text}</Text>
+    </View>
+  );
+}
+
+/**
+ * `.callout`: a status message tinted at 12% amber (default), green (`ok`) or ink (`dim`), with a bold lead line in
+ * the status colour and sand body text. No icon, no border (The Tint, Not the Box Rule).
+ */
+export function Callout({ lead, children, tone = "amber", style, testID }: { lead?: string; children?: React.ReactNode; tone?: "amber" | "ok" | "dim"; style?: StyleProp<ViewStyle>; testID?: string }) {
+  const desk = useDesk();
+  const bg = tone === "ok" ? C.greenTint : tone === "dim" ? C.ink : C.amberTint;
+  const leadColor = tone === "ok" ? C.green : tone === "dim" ? C.white : C.amber;
+  return (
+    <View testID={testID} style={[{ backgroundColor: bg, borderRadius: desk ? 10 : radius.field, paddingVertical: desk ? 12 : 14, paddingHorizontal: desk ? 14 : 16 }, style]}>
+      {lead ? <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: leadColor }]}>{lead}</Text> : null}
+      {typeof children === "string" ? <Text style={[TYPE.textSm, { color: C.sand }]}>{children}</Text> : children}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- fields
+
+/** What a Labelled gives the Field inside it: its label, and the hint or error that describes it. */
+const FieldInfo = createContext<{ label: string; labelId: string; noteId?: string; error?: string } | null>(null);
+
+/**
+ * `.field` label (and hint): 14 sand above the control, 6 apart; an error turns the hint red. The Field inside is
+ * named by the label (aria-labelledby on the web, the accessibility label on iOS and Android) and described by the
+ * hint or error (aria-describedby); an error marks it invalid and is announced when it appears.
+ */
+export function Labelled({ label, hint, error, children, style }: { label: string; hint?: string; error?: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const [id] = useState(() => `field-${++seq}`);
+  const note = error || hint;
+  return (
+    <FieldInfo.Provider value={{ label, labelId: `${id}-label`, noteId: note ? `${id}-note` : undefined, error }}>
+      <View style={[{ gap: 6, minWidth: 0 }, style]}>
+        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>
+        {children}
+        {note ? (
+          <Text nativeID={`${id}-note`} role={error ? "alert" : undefined} accessibilityLiveRegion={error ? "polite" : "none"}
+            style={[TYPE.textSm, { color: error ? C.red : C.sand }]}>{note}</Text>
+        ) : null}
+      </View>
+    </FieldInfo.Provider>
+  );
+}
+
+type FieldProps = TextInputProps & {
+  style?: StyleProp<TextStyle>;
+  /** Invalid: the stroke turns red (`.input.bad`). */
+  bad?: boolean;
+  /** Money: an Antonio "R" before the value. */
+  prefix?: string;
+};
+
+/** `.input`: 52 high (44 on desktop), ink fill, 1.5 mist stroke, 14 radius (10 on desktop); white stroke on focus. */
+export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldProps) {
+  const desk = useDesk();
+  const info = useContext(FieldInfo);
+  const [focus, setFocus] = useState(false);
+  const invalid = !!(bad || info?.error);
+  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.mist }];
+  // The visible label names the field; a field given its own name keeps it (and never two names at once).
+  const own = props.accessibilityLabel;
+  const named = info ? (Platform.OS === "web"
+    ? { "aria-labelledby": own ? undefined : info.labelId, "aria-describedby": info.noteId, "aria-invalid": invalid || undefined }
+    : { accessibilityLabel: own ?? info.label, accessibilityHint: info.error || undefined }) : {};
+  const input = (
+    <TextInput
+      placeholderTextColor={C.dusk}
+      {...named}
+      {...webOnly(invalid && !info ? { "aria-invalid": true } : {})}
+      {...props}
+      onFocus={(e) => { setFocus(true); onFocus?.(e); }}
+      onBlur={(e) => { setFocus(false); onBlur?.(e); }}
+      style={[body(400), s.inputText, prefix ? { flex: 1, minHeight: desk ? 41 : 49 } : box, webOnly({ outlineStyle: "none" }), style]}
+    />
+  );
+  if (!prefix) return input;
+  return (
+    <View style={[box, s.prefixed]}>
+      <Text style={[heading(400), { fontSize: 24, lineHeight: 28, color: C.sand, marginRight: 6 }]}>{prefix}</Text>
+      {input}
+    </View>
+  );
+}
+
+/** A Field with the eye button: hidden until the person chooses to see what they typed. */
+export function PasswordField({ testID, style, ...props }: FieldProps) {
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={{ justifyContent: "center" }}>
+      <Field autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!shown} testID={testID} style={[style, { paddingRight: 48 }]} />
+      <Pressable onPress={() => setShown((v) => !v)} hitSlop={10} accessibilityRole="button"
+        accessibilityLabel={shown ? "Hide password" : "Show password"} testID={testID ? `${testID}-toggle` : undefined}
+        style={{ position: "absolute", right: 6, padding: 10 }}>
+        <NavIcon name={shown ? "x" : "eye"} size={22} color={C.sand} />
+      </Pressable>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- surfaces and rows
+
+/** `.lab`: a 14px sand label. Never a tracked-caps kicker. (`accent` and `size` are old props, ignored.) */
+export function Label({ children, style }: { children: React.ReactNode; accent?: boolean; size?: number; style?: StyleProp<TextStyle> }) {
+  return <Text style={[TYPE.textSm, { color: C.sand }, style]}>{children}</Text>;
+}
+
+/** A bordered ink block (desktop.css `.panel`); `selected` strokes it white on slate. Prefer Panel in new code. */
+export function Card({ children, style, selected }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; selected?: boolean }) {
+  return <View style={[s.block, selected && { borderColor: C.white, backgroundColor: C.slate }, style]}>{children}</View>;
+}
+
+type PanelProps = {
+  title?: string;
+  /** Beside the title, right-aligned: a link, a count, a tag. */
+  right?: React.ReactNode;
+  children?: React.ReactNode;
+  /**
+   * Desktop: the block takes the height left in its column and its content scrolls inside it (the fit-the-window rule).
+   * The title stays put. Ignored on the phone, where the page scrolls.
+   */
+  scroll?: boolean;
+  /** No surface of its own, e.g. inside a sheet or another block. */
+  flat?: boolean;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+};
+
+/**
+ * `.panel`. Phone: a section opened by a mist hairline, no box. Desktop: its own bordered ink surface, 14 radius
+ * (every desktop block has its own surface). Heads are Antonio 24 on the phone and 18 on desktop.
+ */
+export function Panel({ title, right, children, scroll, flat, style, testID }: PanelProps) {
+  const desk = useDesk();
+  const head = title || right ? (
+    <View style={s.panelHead}>
+      {title ? <Text style={[heading(600), { fontSize: desk ? 18 : 24, lineHeight: desk ? 21 : 26, color: C.white, flexShrink: 1 }]}>{title}</Text> : <View />}
+      {right}
+    </View>
+  ) : null;
+  const surface: StyleProp<ViewStyle> = flat ? { gap: 12 } : desk ? s.block : s.hairline;
+  if (desk && scroll) {
+    return (
+      <View testID={testID} style={[surface, { flex: 1, minHeight: 0, paddingBottom: 0 }, style]}>
+        {head}
+        <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>{children}</ScrollView>
+      </View>
+    );
+  }
+  return <View testID={testID} style={[surface, style]}>{head}{children}</View>;
+}
+
+/** `.rows`: a list on 1px mist hairlines (none under the last). */
+export function Rows({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const items = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View style={style}>
+      {items.map((child, i) => (
+        <View key={i} style={i < items.length - 1 ? s.rowLine : null}>{child}</View>
+      ))}
+    </View>
+  );
+}
+
+/** `.rows > li`: a key on the left (sand) and a value on the right, 14 apart; or any children. */
+export function Row({ label, value, children, onPress, testID }: { label?: React.ReactNode; value?: React.ReactNode; children?: React.ReactNode; onPress?: () => void; testID?: string }) {
+  const inner = children ?? (
+    <>
+      {typeof label === "string" ? <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{label}</Text> : label}
+      {typeof value === "string" || typeof value === "number" ? <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"], flexShrink: 0 }]}>{value}</Text> : value}
+    </>
+  );
+  if (onPress) {
+    return (
+      <Pressable onPress={onPress} testID={testID} style={({ hovered }: any) => [s.row, hovered && { opacity: 0.85 }]}>{inner}</Pressable>
+    );
+  }
+  return <View style={s.row} testID={testID}>{inner}</View>;
+}
+
+/** `.kv`: key and value pairs in two columns, a 14 sand key over a 16 value; `mono` values in tracked Antonio 18. */
+export function KV({ items }: { items: [string, React.ReactNode, "mono"?][] }) {
+  return (
+    <View style={s.kv}>
+      {items.map(([k, v, mono]) => (
+        <View key={k} style={s.kvCell}>
+          <Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text>
+          {typeof v === "string" || typeof v === "number"
+            ? <Text style={[mono ? [heading(400), { fontSize: 18, lineHeight: 24, letterSpacing: 1 }] : TYPE.textMd, { color: C.white, marginTop: 2 }]}>{v}</Text>
+            : v}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** `.sec`: a section head between blocks: Antonio 24 (18 on desktop), with an optional link on the right. */
+export function Sec({ title, right, style }: { title: string; right?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const desk = useDesk();
+  return (
+    <View style={[s.sec, { marginTop: desk ? 24 : 30, marginBottom: desk ? 10 : 12 }, style]}>
+      <Text style={[heading(600), { fontSize: desk ? 18 : 24, lineHeight: desk ? 21 : 26, color: C.white }]}>{title}</Text>
+      {right}
+    </View>
+  );
+}
+
+/** `.empty`: nothing to show, said in sand. Put a TextLink or Btn in `children` for the way out. */
+export function Empty({ text, children, testID }: { text: string; children?: React.ReactNode; testID?: string }) {
+  return (
+    <View style={s.empty} testID={testID}>
+      <Text style={[TYPE.textMd, { color: C.sand, textAlign: "center" }]}>{text}</Text>
+      {children}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  btn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderWidth: 1.5, borderRadius: radius.pill },
+  link: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, alignSelf: "flex-start" },
+  linkText: { textDecorationLine: "underline", ...({ textUnderlineOffset: 4 } as object) },
+  back: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, alignSelf: "flex-start" },
+  chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.pill },
+  chipOn: { backgroundColor: C.white, borderColor: C.white },
+  chips: { flexDirection: "row", gap: 8 },
+  seg: { flexDirection: "row", gap: 8 },
+  segOpt: { flex: 1, paddingHorizontal: 8 },
+  toggle: { width: 52, height: 30, borderRadius: radius.pill, padding: 4 },
+  knob: { width: 22, height: 22, borderRadius: 11 },
+  tabsbar: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
+  tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, marginBottom: -1 },
+  tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },
+  tagLine: { borderWidth: 1.5, borderColor: C.mist },
+  plate: { alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 9, borderWidth: 1.5, borderColor: C.white, borderRadius: radius.plate },
+  input: { backgroundColor: C.ink, borderWidth: 1.5, paddingHorizontal: 14 },
+  inputText: { fontSize: 16, color: C.white },
+  prefixed: { flexDirection: "row", alignItems: "center" },
+  block: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingTop: 18, paddingHorizontal: 22, paddingBottom: 12, gap: 12 },
+  hairline: { borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 20, paddingBottom: 6, gap: 14 },
+  panelHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
+  rowLine: { borderBottomWidth: 1, borderBottomColor: C.mist },
+  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 14 },
+  kv: { flexDirection: "row", flexWrap: "wrap", rowGap: 14, columnGap: 20 },
+  kvCell: { width: "47%", flexGrow: 1, minWidth: 0 },
+  sec: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 },
+  empty: { paddingVertical: 40, paddingHorizontal: 12, alignItems: "center", gap: 12 },
+});

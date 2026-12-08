@@ -1,14 +1,14 @@
+import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import Banknote from "lucide-react-native/icons/banknote";
 import Car from "lucide-react-native/icons/car";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Download from "lucide-react-native/icons/download";
 import Gift from "lucide-react-native/icons/gift";
 import Inbox from "lucide-react-native/icons/inbox";
-import PauseCircle from "lucide-react-native/icons/pause-circle";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { apiFetch } from "@/src/api";
+import { useFeatures } from "@/src/utils/features";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import {
   Badge,
@@ -17,40 +17,34 @@ import {
   EmptyState,
   ICON_STROKE,
   PageHeader,
-  formatRand,
   useAdminUi,
   useNow,
 } from "@/src/features/admin-shell/ui";
-import { buildTasks, waited, type BillingRow, type TaskKind } from "./tasks";
+import { buildTasks, waited, type TaskKind } from "./tasks";
 
 const TASK_ICON: Record<TaskKind, typeof Inbox> = {
   price: Inbox,
   vouchers: Gift,
-  invoices: Banknote,
-  suspended: PauseCircle,
 };
 
-/** Pending voucher requests and each dealer's billing state: the parts of the to-do list the dashboard doesn't load. */
+/** Pending voucher requests: the part of the to-do list the dashboard doesn't load. */
 function useAttentionData() {
   const [vouchers, setVouchers] = useState<number | null>(null);
-  const [billing, setBilling] = useState<BillingRow[] | null>(null);
   const [version, setVersion] = useState(0);
+  const { rewards } = useFeatures(); // no voucher requests while the rewards module is off (#440)
   useEffect(() => {
+    if (!rewards) return;
     let live = true;
-    void Promise.allSettled([
-      apiFetch("/api/admin/reward-redemptions?status=pending"),
-      apiFetch("/api/admin/billing/overview"),
-    ]).then(([v, b]) => {
-      if (!live) return;
-      if (v.status === "fulfilled") setVouchers(Number(v.value?.pending_count ?? v.value?.redemptions?.length ?? 0));
-      if (b.status === "fulfilled" && Array.isArray(b.value?.dealerships)) setBilling(b.value.dealerships);
-    });
+    void apiFetch("/api/admin/reward-redemptions?status=pending").then(
+      (v) => { if (live) setVouchers(Number(v?.pending_count ?? v?.redemptions?.length ?? 0)); },
+      () => {},
+    );
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [version, rewards]);
   const reload = useCallback(() => setVersion((n) => n + 1), []);
-  return { vouchers, billing, reload };
+  return { vouchers: rewards ? vouchers : 0, reload };
 }
 
 function today(): string {
@@ -66,7 +60,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
   const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading } =
     screen;
-  const { vouchers, billing, reload } = useAttentionData();
+  const { vouchers, reload } = useAttentionData();
   const nowMs = useNow();
   const oldest = useMemo(() => {
     const times = homeIncomingRows.map((r) => r.submitted_at || r.created_at).filter(Boolean) as string[];
@@ -76,7 +70,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
     incoming: incomingTotal,
     oldestIncomingAt: oldest,
     pendingVouchers: vouchers,
-    billing,
     nowMs,
   });
 
@@ -84,14 +77,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
     { label: "Cars priced", value: String(mtd?.evaluations?.priced_count ?? 0) },
     { label: "VIN reports", value: String(mtd?.reports?.count ?? 0) },
     { label: "Cars covered", value: String(mtd?.covers?.count ?? 0) },
-    { label: "Billed", value: formatRand(mtd?.billing?.total_zar ?? 0) },
   ];
-  const breakdown = [
-    ["Valuations", mtd?.billing?.submission_amount_zar],
-    ["VIN reports", mtd?.billing?.report_amount_zar],
-    ["Cover fees", mtd?.billing?.cover_fee_amount_zar],
-    ["Advertising", mtd?.billing?.advertising_amount_zar],
-  ] as const;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 56 }}>
@@ -173,14 +159,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
               ? "Since 1 " + new Date(mtd.period.start).toLocaleDateString("en-ZA", { month: "long" })
               : undefined
           }
-          actions={
-            <Button
-              label="Open billing"
-              size="small"
-              onPress={() => setView("billing")}
-              testID="cockpit-home-mtd-open-billing"
-            />
-          }
           flush
         >
           <View
@@ -212,26 +190,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
               </View>
             ))}
           </View>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: 20,
-              paddingHorizontal: 18,
-              paddingVertical: 12,
-              borderTopWidth: 1,
-              borderTopColor: c.border,
-            }}
-          >
-            {breakdown.map(([label, v]) => (
-              <Text key={label} style={{ color: c.textSecondary, fontSize: 13 }}>
-                {label}{" "}
-                <Text style={{ color: c.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-                  {formatRand(v ?? 0)}
-                </Text>
-              </Text>
-            ))}
-          </View>
         </Card>
 
         <Card
@@ -254,7 +212,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           ) : homeIncomingRows.length ? (
             homeIncomingRows.map((r) => {
               const wait = waited(r.submitted_at || r.created_at, nowMs);
-              const car = [r.year, r.make_name, r.model_name].filter(Boolean).join(" ") || r.reference || "Vehicle";
+              const car = carName(r.year, r.make_name, r.model_name) || r.reference || "Vehicle";
               const sub = [
                 r.derivative_name,
                 typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",

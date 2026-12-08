@@ -231,6 +231,8 @@ async def partner_vin_lookup(
                 status_code = 429 if "429" in str(e) else 502
                 raise HTTPException(status_code, error)
 
+            if isinstance(raw, dict) and raw.get("not_set_up"):  # no OutVIN account on this server (#368)
+                raise HTTPException(503, "Factory options aren't available on this server.")
             if (not raw) or (
                 isinstance(raw, dict) and str(raw.get("status") or "").lower() in ("error", "not_found")
             ) or (
@@ -476,12 +478,12 @@ async def admin_partner_usage(
         except Exception:
             raise HTTPException(400, "month must be YYYY-MM")
     else:
-        from routes.billing import SAST
+        from core.util import SAST
         local = datetime.now(SAST)
         y, m = local.year, local.month
-    # The month runs 00:00 SAST on the 1st to the next 1st, like invoices (RTE-18).
-    from routes.billing import _period_bounds
-    start, end = _period_bounds(y, m)
+    # The month runs 00:00 SAST on the 1st to the next 1st (RTE-18).
+    from core.util import month_bounds
+    start, end = month_bounds(y, m)
     start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
     q = {"client_id": client_id, "started_at": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
@@ -738,7 +740,7 @@ async def partner_api_docs_pdf():
         pdf_bytes = await asyncio.to_thread(_build_partner_api_docs_pdf)
     except Exception as e:  # pragma: no cover
         logger.exception("partner_api docs PDF build failed")
-        raise HTTPException(500, f"Failed to build PDF: {e}")
+        raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

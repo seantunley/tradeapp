@@ -28,9 +28,9 @@ from llm_compat import UserMessage  # OpenAI / Google Gemini, your own keys
 from services.kredo_client import get_kredo_client, KredoAPIError  # noqa: E402
 from services.sa_id import validate_sa_id  # noqa: E402
 from services.referral import allocate_unique_code  # noqa: E402
-from core.config import (ROOT_DIR, DATABASE_URL, DB_NAME, JWT_SECRET, JWT_EXPIRES_IN, ADMIN_EMAIL, ADMIN_PASSWORD, logger, ARCHIVE_AFTER_DAYS, BILLING_FEE_ZAR, AGREEMENT_TERMS_FROM, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER, KREDO_SPECS_PATH)  # noqa: F401  (re-exported)
+from core.config import (ROOT_DIR, DATABASE_URL, DB_NAME, JWT_SECRET, JWT_EXPIRES_IN, ADMIN_EMAIL, ADMIN_PASSWORD, logger, ARCHIVE_AFTER_DAYS, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER, KREDO_SPECS_PATH)  # noqa: F401  (re-exported)
 from core.db import client, db  # noqa: F401
-from core.util import (send_email, agreement_is_current, now_utc, parse_iso, is_billable, _read_kredo_specs, TickerEntry)  # noqa: F401
+from core.util import (send_email, now_utc, parse_iso, _read_kredo_specs, TickerEntry)  # noqa: F401
 
 
 # The API's own documentation maps every endpoint and field, so production doesn't publish it (SEC-07).
@@ -143,7 +143,7 @@ from models.registration import (
 
 # ============ Cover Offers (Pricing Agents) ============
 # Route handlers extracted 2026-08-09 → /app/backend/routes/cover.py.
-# `COVER_OFFER_COST_ZAR`, `_sanitise_sub_for_pricing_agent` and
+# `_sanitise_sub_for_pricing_agent` and
 # `require_pricing_agent` are re-imported at the bottom of this
 # file (see `include_router` block) because `_sanitise_sub_for_pricing_agent`
 # is still called from the submission-view code above.
@@ -190,11 +190,11 @@ from core.startup import (  # noqa: E402,F401  (re-exported for `from server imp
 )
 from pdf_valuation import _build_valuation_pdf  # noqa: E402  (ARCH-5: the valuation PDF package, one module per section)
 from routes.stats import router as stats_router
+from routes.changes import router as changes_router
 from routes.admin_dealers import router as admin_dealers_router
 from routes.licence_disc import router as licence_disc_router, decode_license_disk  # noqa: F401  (used above)
 from routes.vehicles import router as vehicles_router
 from routes.admin_submissions import router as admin_submissions_router
-from routes.billing_overview import router as billing_overview_router
 from routes.market_values import router as market_values_router
 from routes.live_listings import router as live_listings_router
 from routes.vehicle_reports import router as vehicle_reports_router
@@ -204,7 +204,6 @@ from routes.submission_edits import router as submission_edits_router
 from routes.drafts import router as drafts_router
 from routes.submissions import router as submissions_router
 from routes.account import router as account_router
-from routes.late_reports import router as late_reports_router
 from routes.app_info import router as app_info_router
 from routes.ads import router as ads_router
 from routes.rewards import router as rewards_router
@@ -214,7 +213,6 @@ from routes.kredo_vin_history import router as kredo_vin_history_router
 from routes.kredo import router as kredo_router, _ensure_market_values  # noqa: F401 — used by submissions code above
 from routes.cover import (  # noqa: F401 — _sanitise_sub_for_pricing_agent used by submissions code above
     router as cover_router,
-    COVER_OFFER_COST_ZAR,
     _sanitise_sub_for_pricing_agent,
     require_pricing_agent,
 )
@@ -229,13 +227,13 @@ from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
 from routes.admin_ai import router as admin_ai_router
 api_router.include_router(stats_router)
+api_router.include_router(changes_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
-api_router.include_router(billing_overview_router)
 api_router.include_router(market_values_router)
 api_router.include_router(live_listings_router)
 api_router.include_router(vehicle_reports_router)
@@ -245,7 +243,6 @@ api_router.include_router(submission_edits_router)
 api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
 api_router.include_router(account_router)
-api_router.include_router(late_reports_router)
 api_router.include_router(app_info_router)
 api_router.include_router(ads_router)
 api_router.include_router(rewards_router)
@@ -254,6 +251,16 @@ api_router.include_router(kredo_vin_history_router)
 api_router.include_router(cartrust_router)
 api_router.include_router(cartrust_reports_router)
 api_router.include_router(cover_router)
+from routes.saved_searches import router as saved_searches_router  # noqa: E402  (#211 step 4c)
+api_router.include_router(saved_searches_router)
+from routes.scan_links import router as scan_links_router  # noqa: E402  (#211 step 7)
+api_router.include_router(scan_links_router)
+from routes.access_requests import router as access_requests_router  # noqa: E402  (#211 step 8)
+api_router.include_router(access_requests_router)
+from routes.support import router as support_router  # noqa: E402  (#211 step 8)
+api_router.include_router(support_router)
+from routes.scan_events import router as scan_events_router  # noqa: E402  (#261)
+api_router.include_router(scan_events_router)
 api_router.include_router(auth_router)
 api_router.include_router(mfa_router)
 api_router.include_router(passkeys_router)
@@ -264,26 +271,6 @@ api_router.include_router(vin_reports_router)
 api_router.include_router(admin_report_orders_router)
 api_router.include_router(partner_api_router)
 api_router.include_router(admin_ai_router)
-
-# Billing / deposits / invoices / payments (Aug 2026 — see backend/routes/billing.py)
-from routes.billing import (
-    router as billing_router,
-    init_billing_module as _init_billing,
-    start_monthly_invoice_scheduler as _start_billing_scheduler,
-)
-_init_billing(
-    db=db,
-    require_admin=require_admin,
-    get_current_user=get_current_user,
-    send_email=lambda to, subject, html, from_name=None: send_email(
-        to=to, subject=subject, html=html, from_name=from_name,
-    ),
-    now_utc=now_utc,
-)
-# Billing router has its OWN /api prefix baked in (so it can be mounted
-# from anywhere). Include it on the app directly instead of via api_router
-# to avoid a double-prefix.
-app.include_router(billing_router)
 
 
 from routes.operations import router as operations_router, collector_loop, register_job
@@ -313,44 +300,35 @@ app.include_router(admin_staff_router)
 from core.threat import ThreatMiddleware  # noqa: E402
 app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
 app.add_middleware(governance.GovernanceMiddleware)
+# Comma-separated allowlist from env (custom domains are added there, no code change). CORS and the web session
+# cookie's CSRF check (SEC-11) use this one list.
+CORS_ORIGINS = [o.strip() for o in os.environ.get(
+    "CORS_ALLOWED_ORIGINS", "https://www.tradeapp.co.za,https://tradeapp.co.za").split(",") if o.strip()]
+# SEC-11: the web app's session cookie becomes the Authorization header inside CORS, so governance and every route
+# see an ordinary session (off unless WEB_SESSION_COOKIE is on; core/session_cookie.py).
+from core.session_cookie import SessionCookieMiddleware  # noqa: E402
+app.add_middleware(SessionCookieMiddleware, origins=CORS_ORIGINS)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    # Phase 4.3 (2026-10-06): comma-separated allowlist from env.
-    # Default = the current working preview URL only. Dave will append
-    # custom-domain origins (`https://www.tradeapp.co.za`,
-    # `https://tradeapp.co.za`) via `CORS_ALLOWED_ORIGINS` env after
-    # Cloudflare DNS cutover — no code change required.
-    allow_origins=[
-        o.strip()
-        for o in os.environ.get(
-            "CORS_ALLOWED_ORIGINS",
-            "https://www.tradeapp.co.za,https://tradeapp.co.za",
-        ).split(",")
-        if o.strip()
-    ],
+    allow_origins=CORS_ORIGINS,
     # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id"],  # X-Dealership-Id: dealer groups
+    # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
 )
 
 
-# Phase 4c preflight (2026-10-20): block downstream caches from storing
-# authenticated API responses. Backstop for the Cloudflare Cache-Control
-# rule Dave is applying at the edge — if a bypass rule is misconfigured
-# or missing, the origin now stamps `Cache-Control: private, no-store,
-# max-age=0` on every authenticated `/api/*` response so a dealer's
-# private payload (e.g. stock CSV, submissions list) is never served
-# cross-tenant from a CDN cache. Unauthenticated endpoints (openapi
-# docs, public valuation, etc.) are intentionally untouched so their
-# existing caching behaviour is preserved.
+# No cache may keep an API response: every `/api/*` response is stamped `private, no-store, max-age=0`, whoever
+# asked and however they signed in. Deciding by the Authorization header missed the web session cookie (it becomes
+# the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
+# PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
+# cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    has_auth = any(k.lower() == "authorization" for k in request.headers.keys())
-    # Sign-in responses carry sessions, tickets, authenticator secrets and recovery codes, often without a header.
-    if path.startswith("/api/") and has_auth or path.startswith("/api/auth/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
@@ -363,6 +341,36 @@ async def _no_cache_for_authed_api(request, call_next):
     if IS_PRODUCTION:
         h.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
     return response
+
+
+MAX_REQUEST_BYTES = int(os.environ.get("MAX_REQUEST_BYTES", str(48 * 1024 * 1024)))  # a submission's photos fit well inside
+
+
+class _BodyLimit:
+    """Refuse a request body over MAX_REQUEST_BYTES before any of it is read (#162). The declared length decides:
+    the HTTP server holds a sender to it, and a body sent without one (chunked) is refused, since nothing would
+    bound it. Outermost, so nothing inside ever buffers an oversized body. A 413 the app shows as it is."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope.get("headers") or [])
+            declared = headers.get(b"content-length", b"")
+            if declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
+                return await self._refuse(send, 413, b"That request is too large. Please use smaller photos.")
+            if not declared.isdigit() and b"chunked" in headers.get(b"transfer-encoding", b"").lower():
+                return await self._refuse(send, 411, b"Send the request with a Content-Length.")
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _refuse(send, status: int, detail: bytes):
+        body = b'{"detail":"' + detail + b'"}'
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                (b"connection", b"close")]})
+        await send({"type": "http.response.body", "body": body})
 
 
 _ADMISSION: dict = {}  # per event loop: the semaphore below
@@ -417,6 +425,14 @@ async def _operations_metrics(request, call_next):
 _BACKGROUND_TASKS: set = set()
 
 
+app.add_middleware(_BodyLimit)  # before body-consuming middleware; inside the origin gate
+
+# Origin credentials are checked before CORS, admission, body reads and logging.
+# Parse at import time so invalid enforce configuration fails before serving.
+from core.origin_guard import OriginGuardMiddleware, OriginGuardSettings  # noqa: E402
+app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env())
+
+
 @app.on_event("startup")
 async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
@@ -441,8 +457,8 @@ async def seed_data():
     except Exception:
         logger.exception("Could not schedule Playwright chromium bootstrap")
 
-    # Every uniqueness rule money and points depend on (one invoice per period, one charge per order, ...).
-    # Required: without them double charges become possible, so the server does not start serving (R32-7).
+    # Every uniqueness rule records and points depend on (one cover per agent per car, one order per id, ...).
+    # Required: without them duplicates become possible, so the server does not start serving (R32-7).
     from unique_indexes import ensure_unique_indexes
     failed = await ensure_unique_indexes(db)
     if failed:
@@ -460,14 +476,17 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
-
-    # Monthly invoice scheduler: invoices the prior month, catching up if the server was down on the 1st.
-    try:
-        billing_task = _start_billing_scheduler()
-        _BACKGROUND_TASKS.add(billing_task)
-        register_job("billing_scheduler", billing_task)
-    except Exception:
-        logger.exception("Could not start monthly invoice scheduler")
+    # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
+    from core import notify_outbox
+    outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
+    _BACKGROUND_TASKS.add(outbox_task)
+    register_job("notify_outbox", outbox_task)
+    from routes.access_requests import purge_loop as _access_request_purge  # stored requests' retention (#241)
+    purge_task = asyncio.create_task(_access_request_purge(), name="access-request-retention")
+    _BACKGROUND_TASKS.add(purge_task)
+    register_job("access_request_retention", purge_task)
+    from services import market_listings  # the vehicle market database: fresh reads stored, open cars re-checked (#345)
+    register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
 
     _report_configuration()
 
@@ -489,10 +508,13 @@ async def seed_data():
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
     await governance.flush()
+    from routes import scan_events
+    await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
-    from services import live_listings_net
+    from services import live_listings_net, market_listings
+    await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
     await client._pool.close()
 
@@ -519,3 +541,4 @@ if (_WEB_DIST / "index.html").is_file():
         if full_path and target.is_file() and _WEB_DIST in target.parents:  # no ../ escapes
             return FileResponse(target)
         return FileResponse(_WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})
+

@@ -1,4 +1,4 @@
-"""Kredo VIN history (accident and damage records) for a submission, charged to the dealer."""
+"""Kredo VIN history (accident and damage records) for a submission."""
 from __future__ import annotations
 
 import uuid
@@ -10,11 +10,10 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _kredo_502
 
 from core.auth import get_current_user
-from core.config import logger
 from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, VIN_RULE, clean_vin, typed_vin
 
 router = APIRouter()
 
@@ -75,14 +74,6 @@ class KredoVinHistoryRequest(BaseModel):
     submission_id: Optional[str] = None
     refresh: bool = False
     cache_only: bool = False
-    # Dealers must explicitly accept the per-fetch charge before we hit
-    # Kredo. Ignored for admins (their fetches are free).
-    accepted_charge: bool = False
-
-
-# Per-fetch cost the dealer sees on their next invoice for the accident /
-# claim history VIN lookup. Admins pay nothing.
-KREDO_VIN_HISTORY_DEALER_COST_ZAR = 100.0
 
 
 @router.post("/kredo/vin-history")
@@ -93,9 +84,8 @@ async def kredo_vin_history(
     """Fetch (or return cached) Kredo VIN history.
 
     Access rules:
-    * **Dealers only** may trigger a fresh Kredo lookup — each new fetch
-      is billed R100 to the dealership. Cache hits are free and re-used
-      across the dealer's app and web sessions.
+    * **Dealers only** may trigger a fresh Kredo lookup. Cache hits are
+      re-used across the dealer's app and web sessions.
     * **Admins may only view cached data** the dealer has already
       ordered. Admin requests are forced to `cache_only` mode — if the
       dealer hasn't ordered it, the admin sees `result=None` and the
@@ -106,15 +96,14 @@ async def kredo_vin_history(
     * `cache_only=True`  → return cached result if present, else `null`.
       Never touches Kredo. Used to auto-populate the screen on mount.
     * `refresh=False` (default) → return cached result if present; otherwise
-      call Kredo and cache + bill the fresh response (dealer only).
-    * `refresh=True` → always call Kredo. Rewrites the cache. Billed (dealer only).
+      call Kredo and cache the fresh response (dealer only).
+    * `refresh=True` → always call Kredo. Rewrites the cache (dealer only).
     """
     is_admin = current.get("role") == "admin"
-    # Admins are hard-gated to cache-only. A fresh fetch would either
-    # trigger billing (unfair) or bypass billing (revenue leak) and would
-    # let admins see reports the dealer never ordered — the user's product
-    # rule is "the report must only be visible to the admin if the user
-    # has ordered the report".
+    # Admins are hard-gated to cache-only: a fresh fetch would let admins see
+    # reports the dealer never ordered — the user's product rule is "the
+    # report must only be visible to the admin if the user has ordered the
+    # report".
     if is_admin:
         payload.cache_only = True
         payload.refresh = False
@@ -144,7 +133,6 @@ async def kredo_vin_history(
                 "cached_at": cached.get("fetched_at"),
                 "source": "cache",
                 "vin": vin,
-                "cost_zar": 0.0,
             }
         if payload.cache_only:
             return {
@@ -152,29 +140,23 @@ async def kredo_vin_history(
                 "cached_at": None,
                 "source": "cache",
                 "vin": vin,
-                "cost_zar": 0.0,
             }
     elif not is_admin:
         # A dealer must always call this against a specific submission — we
         # need a submission id to enforce dealership access and to attach
-        # the R100 bill to.
+        # the report to.
         raise HTTPException(400, "submission_id is required for dealer lookups")
 
-    # Fresh call to Kredo below — dealers must have accepted the charge.
-    if not is_admin and not payload.accepted_charge:
-        raise HTTPException(
-            400,
-            f"Please accept the R{int(KREDO_VIN_HISTORY_DEALER_COST_ZAR)} charge before requesting the accident / claim history.",
-        )
-
+    vin = typed_vin(payload.vin)  # the paid lookup: checked as typed, never upper-cased first (#456)
+    if not VIN_RE.match(vin):
+        raise HTTPException(400, VIN_RULE)
     try:
         raw = await get_kredo_client().vin_history(vin)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "vin_history", payload.submission_id) from e
     normalised = _normalise_vin_history(raw)
     now = now_utc()
 
-    billed_amount = 0.0
     if payload.submission_id:
         await db.submissions.update_one(
             {"id": payload.submission_id},
@@ -185,49 +167,32 @@ async def kredo_vin_history(
                 "fetched_by_role": current.get("role"),
             }}},
         )
-        # Dealer billing — one charge per (submission, kredo_vin_history)
-        # even if they hit refresh again later. We ALWAYS update the
-        # `result_data` field so the valuation PDF can render the full
-        # accident-and-claim details on its own page (the PDF renderer
-        # skips report_orders rows whose `result_data` is None).
-        dealership_id = current.get("dealership_id")
-        existing_bill = await db.report_orders.find_one(
+        # One report row per (submission, kredo_vin_history), refreshed on a later fetch. Its `result_data`
+        # lets the valuation PDF render the accident-and-claim details on their own page.
+        existing = await db.report_orders.find_one(
             {"submission_id": payload.submission_id, "type": "kredo_vin_history"}
         )
-        if not existing_bill:
-            if not is_admin and dealership_id:
-                # A real charge (RTE-19..28): `dealer_id` holds the user and `dealership_id` the dealership (it
-                # used to put the dealership in `dealer_id`), and the amount reaches the wallet and invoices.
-                await db.report_orders.insert_one({
-                    "id": str(uuid.uuid4()),
-                    "submission_id": payload.submission_id,
-                    "dealer_id": current["id"],
-                    "dealership_id": dealership_id,
-                    "vin": vin,
-                    "type": "kredo_vin_history",
-                    "name": "Accident / Claim History",
-                    "cost_zar": KREDO_VIN_HISTORY_DEALER_COST_ZAR,
-                    "billing_charge_cents": int(round(float(KREDO_VIN_HISTORY_DEALER_COST_ZAR) * 100)),
-                    "vat_inclusive": False,
-                    "status": "delivered",
-                    "ordered_at": now,
-                    "ordered_by": current["id"],
-                    "delivered_at": now,
-                    "note": "Kredo VIN accident / claim history live lookup.",
-                    "result_data": normalised,
-                })
-                billed_amount = KREDO_VIN_HISTORY_DEALER_COST_ZAR
-                logger.info(
-                    "kredo_vin_history: billed R%s to dealership %s for sub %s",
-                    int(billed_amount), dealership_id, payload.submission_id,
-                )
-                from routes.billing import _recompute_wallet
-                await _recompute_wallet(dealership_id)
+        if not existing:
+            await db.report_orders.insert_one({
+                "id": str(uuid.uuid4()),
+                "submission_id": payload.submission_id,
+                "dealer_id": current["id"],
+                "dealership_id": current.get("dealership_id"),
+                "vin": vin,
+                "type": "kredo_vin_history",
+                "name": "Accident / Claim History",
+                "status": "delivered",
+                "ordered_at": now,
+                "ordered_by": current["id"],
+                "delivered_at": now,
+                "note": "Accident and claim history, looked up from the VIN.",
+                "result_data": normalised,
+            })
         else:
             # Refresh / cache hit — keep the delivered `result_data`
             # up-to-date so the PDF always renders the latest fetch.
             await db.report_orders.update_one(
-                {"id": existing_bill["id"]},
+                {"id": existing["id"]},
                 {"$set": {
                     "result_data": normalised,
                     "delivered_at": now,
@@ -239,5 +204,4 @@ async def kredo_vin_history(
         "cached_at": now,
         "source": "kredo",
         "vin": vin,
-        "cost_zar": billed_amount,
     }

@@ -3,12 +3,9 @@
 Runs idempotently — if the dealership or users already exist they are
 upserted so the script can be re-run safely.
 
-Direct Mongo writes are used because the admin API endpoint
-`POST /api/admin/dealerships/{id}/users`:
-  * requires a Luhn-valid SA ID number (dealers here have none), and
-  * hardcodes `agreement_accepted_at: None` (we need one dealer to
-    already have accepted the agreement so both branches of the
-    Agreement Modal are testable).
+Direct writes are used because the admin API endpoint
+`POST /api/admin/dealerships/{id}/users` requires a Luhn-valid SA ID
+number (dealers here have none).
 
 Everything else mirrors the shape produced by that admin endpoint so
 downstream code (auth, dealership enrichment, /api/auth/me) sees the
@@ -73,7 +70,6 @@ DEALERS = [
             "id_number": None,
             "job_title": "Dealer principal",
         },
-        "agreement_accepted": False,
         "is_pricing_agent": True,
     },
     {
@@ -86,7 +82,6 @@ DEALERS = [
             "id_number": None,
             "job_title": "Sales",
         },
-        "agreement_accepted": True,
         # Phase 2b: flip to managerial so this default tester account can
         # exercise the deal-outcome PATCH, transfer-to-stock and mark-sold
         # flows (all gated on is_pricing_agent=true).
@@ -116,43 +111,15 @@ async def main() -> None:
             "vat_no": DEALERSHIP["vat_no"],
             "active": DEALERSHIP["active"],
             "accounts_contact": {"name": None, "phone": None, "email": None},
-            "wallet_balance_cents": 0,
-            "wallet_credits_cents": 0,
-            "wallet_usage_cents": 0,
-            "wallet_refunds_cents": 0,
             "created_at": now_utc(),
             "created_by_admin_id": "seed_script",
         }
         await db.dealerships.insert_one(doc)
         print(f"[dealership] created: {dealership_id}")
 
-    # ---------- Wallet top-up (idempotent) ----------
-    # /api/billing/my-summary recomputes `wallet.balance_zar` from the
-    # `payments` collection (see backend/routes/billing.py:_compute_wallet),
-    # so setting `wallet_balance_cents` on the dealership doc directly is
-    # not durable — the compute path stomps it back. Insert a single
-    # deposit payment as the source-of-truth top-up.
-    seed_payment_id = f"seed-topup-{dealership_id}"
-    existing_topup = await db.dealer_payments.find_one({"id": seed_payment_id})
-    if not existing_topup:
-        await db.dealer_payments.insert_one({
-            "id": seed_payment_id,
-            "dealership_id": dealership_id,
-            "amount_cents": 50000,       # R500
-            "invoice_id": None,
-            "is_deposit": True,
-            "note": "Phase 1 QA seed top-up",
-            "recorded_at": now_utc(),
-            "recorded_by_admin_id": "seed_script",
-        })
-        print(f"[wallet] seeded R500 deposit for {dealership_id}")
-    else:
-        print(f"[wallet] deposit already present ({seed_payment_id})")
-
     # ---------- Dealers ----------
     for d in DEALERS:
         existing_user = await db.users.find_one({"email": d["email"].lower()})
-        agreement_ts = now_utc() if d["agreement_accepted"] else None
         user_id = existing_user["id"] if existing_user else str(uuid.uuid4())
         referral_code = (
             existing_user.get("referral_code") if existing_user else None
@@ -164,7 +131,6 @@ async def main() -> None:
             "role": "dealer",
             "active": True,
             "archived_at": None,
-            "agreement_accepted_at": agreement_ts,
             "dealer_info": d["dealer_info"],
             "company_info": {
                 "company_name": DEALERSHIP["name"],
@@ -184,10 +150,10 @@ async def main() -> None:
         }
         if existing_user:
             await db.users.update_one({"id": user_id}, {"$set": doc})
-            print(f"[dealer] updated: {d['email']} (id={user_id}, agreement={bool(agreement_ts)})")
+            print(f"[dealer] updated: {d['email']} (id={user_id})")
         else:
             await db.users.insert_one(doc)
-            print(f"[dealer] created: {d['email']} (id={user_id}, agreement={bool(agreement_ts)})")
+            print(f"[dealer] created: {d['email']} (id={user_id})")
 
     print("\nSeed complete.")
     await _seed_submissions(db, dealership_id)
@@ -230,7 +196,6 @@ async def _seed_submissions(db, dealership_id: str) -> None:
         "interior_condition": 8,
         "history_condition": 7,
         "photos": {"front": tiny_photo, "driver_side": "", "passenger_side": "", "rear": "", "interior": ""},
-        "billing_accepted": True,
         "unseen": False,
         "seed": True,
     }
@@ -288,9 +253,8 @@ async def _seed_submissions(db, dealership_id: str) -> None:
 
 # ------------------------------------------------------------------ #
 # VIN report orders seed (Phase 5a). Two rows on dealer1 —           #
-# one completed (bimmervin, R0 · zero wallet impact) and one failed  #
-# (outvin, error message · zero wallet impact — failed orders don't  #
-# stamp `billing_charge_cents`). Idempotent via {seed:true}.         #
+# one completed (bimmervin) and one failed (outvin, with its error   #
+# message). Idempotent via {seed:true}.                              #
 # ------------------------------------------------------------------ #
 async def _seed_vin_report_orders(db, dealership_id: str) -> None:
     dealer1 = await db.users.find_one(
@@ -322,9 +286,6 @@ async def _seed_vin_report_orders(db, dealership_id: str) -> None:
             "report_type": "bimmervin",
             "report_label": "BMW Factory Options",
             "status": "completed",
-            "cost_zar": 0,                        # bimmervin is R0 in REPORT_CATALOG
-            "billing_charge_cents": 0,            # zero wallet impact
-            "billed": False,                       # `billed` follows cost_zar > 0
             "ordered_at": ordered,
             "ordered_by_name": ordered_by_name,
             "completed_at": completed,
@@ -365,10 +326,6 @@ async def _seed_vin_report_orders(db, dealership_id: str) -> None:
             "report_type": "outvin",
             "report_label": "OEM Spec Decode",
             "status": "failed",
-            "cost_zar": 0,                        # not billed on failure
-            # NO billing_charge_cents stamped — failed orders never
-            # touch _recompute_wallet (verified vin_reports.py:403-414)
-            "billed": False,
             "ordered_at": ordered,
             "ordered_by_name": ordered_by_name,
             "completed_at": completed,
@@ -599,8 +556,6 @@ async def _seed_cover_targets(db) -> None:
             "company_reg_no": "2021/000002/07", "vat_no": "4820000002",
             "active": True,
             "accounts_contact": {"name": None, "phone": None, "email": None},
-            "wallet_balance_cents": 0, "wallet_credits_cents": 0,
-            "wallet_usage_cents": 0, "wallet_refunds_cents": 0,
             "created_at": now_utc(), "created_by_admin_id": "seed_script",
         })
         print(f"[dealership2] created: {d2_id}")
@@ -613,7 +568,6 @@ async def _seed_cover_targets(db) -> None:
         "id": d2_user_id, "email": d2_email,
         "password_hash": hash_password(os.environ.get("TRADEAPP_TEST_DEALER_PASSWORD", "")),
         "role": "dealer", "active": True, "archived_at": None,
-        "agreement_accepted_at": now_utc(),
         "dealer_info": {"first_name": "Cover", "last_name": "Two", "phone": "+27200000000", "id_number": None, "job_title": "Sales"},
         "company_info": {"company_name": d2_name, "company_address": "2 Test Rd, Cape Town", "company_reg_no": "2021/000002/07", "vat_no": "4820000002"},
         "dealership_id": d2_id, "is_pricing_agent": False,
@@ -649,7 +603,7 @@ async def _seed_cover_targets(db) -> None:
             "mileage": 51200,
             "mechanical_condition": 8, "cosmetic_condition": 8, "interior_condition": 8, "history_condition": 7,
             "photos": {"front": tiny_photo, "driver_side": "", "passenger_side": "", "rear": "", "interior": ""},
-            "billing_accepted": True, "unseen": False,
+            "unseen": False,
             "status": "priced",
             "price": 250000, "priced_at": (now - timedelta(days=1)).isoformat(),
             "priced_by": "seed_script", "dealer_offer": 240000,
@@ -723,7 +677,7 @@ async def _seed_cover_targets(db) -> None:
             "mechanical_condition": 8, "cosmetic_condition": 8,
             "interior_condition": 8, "history_condition": 7,
             "photos": {"front": tiny_photo, "driver_side": "", "passenger_side": "", "rear": "", "interior": ""},
-            "billing_accepted": True, "unseen": False,
+            "unseen": False,
             "status": "priced",
             "price": t["price"],
             "priced_at": priced_at,

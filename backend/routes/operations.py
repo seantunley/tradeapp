@@ -140,7 +140,7 @@ def database_probe_source(db, on_demand=False):
 
 async def collect(*, background: bool = False):
     from routes.operations_thresholds import ALERTING, effective
-    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    from core.config import APP_ECONOMY_MODE
     passive = background and APP_ECONOMY_MODE
     if passive:
         # Heartbeats and incident persistence continue on the independent store.
@@ -171,17 +171,23 @@ async def collect(*, background: bool = False):
     raised = {i["service"] for i in incidents}
     if "database" in raised and db["status"] == "healthy":
         db = {**db, "status": "degraded"}
-    api_degraded = "api" in raised
+    # The API reads degraded only when two complete minutes in a row break a critical level, as an incident needs
+    # two readings to open: one slow request in a quiet minute is a note on a healthy API, not a status. Every view
+    # (topology, overview, NOC) takes it from here, so they can't disagree.
+    api_slow_alone = "api" in raised and not ops_alerts.api_problems(
+        request_metrics(time.time() - 60), {k: v["crit"] for k, v in th.items()})
+    api_degraded = "api" in raised and not api_slow_alone
     minute = time.time() - 60
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
                for r in ops_telemetry.modules.summary(1, now=minute)}
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
-            "economy": {"enabled": APP_ECONOMY_MODE, "billing_interval_seconds": BILLING_SCHEDULER_INTERVAL_SECONDS,
-                        "background_database_probes": not APP_ECONOMY_MODE},
+            "economy": {"enabled": APP_ECONOMY_MODE, "background_database_probes": not APP_ECONOMY_MODE},
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
             "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,
-            "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy"},
+            "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy",
+                          **({"note": "one slow minute, not repeated: degraded only after two in a row"}
+                             if api_slow_alone else {})},
                          {"id": "database", "status": db["status"], "source": database_probe_source(db, APP_ECONOMY_MODE)}] + providers,
             "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
                            "region": os.getenv("VERCEL_REGION") or os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
@@ -285,6 +291,10 @@ async def collector_loop():
 async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
+    # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
+    # still sees every reading, so an incident opens after two in a row, as before).
+    if any(s["id"] == "api" and s.get("note") for s in result["services"]):
+        result["incidents"] = [i for i in result["incidents"] if i["service"] != "api"]
     try:
         result["shared"] = await store.read()
         result["shared_status"] = "available" if result["shared"] is not None else "not_configured"

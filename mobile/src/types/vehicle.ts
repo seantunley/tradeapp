@@ -206,6 +206,7 @@ export type Submission = {
   status: "pending" | "priced" | "declined";
   declined_at?: string | null;
   price: number | null;
+  price_source?: string | null; // "transunion" for a car valued at submit (#331)
   price_notes?: string | null;
   priced_at?: string | null;
   price_history?: PriceHistoryEntry[];

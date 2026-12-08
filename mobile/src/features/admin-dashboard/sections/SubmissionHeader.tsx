@@ -1,3 +1,4 @@
+import { carName } from "@/src/utils/carName";
 import { Image, Platform, Text, View } from "react-native";
 import GitCompare from "lucide-react-native/icons/git-compare";
 import MessageCircle from "lucide-react-native/icons/message-circle";
@@ -15,7 +16,7 @@ export function SubmissionHeader({ screen }: { screen: WebAdminDashboardVM }) {
   const nowMs = useNow();
   if (!selected) return null;
   const car =
-    [selected.year, selected.make_name, selected.model_name].filter(Boolean).join(" ") || "Vehicle details missing";
+    carName(selected.year, selected.make_name, selected.model_name) || "Vehicle details missing";
   const facts = [
     selected.derivative_name,
     selected.reference,

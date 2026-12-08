@@ -51,7 +51,7 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
 
     Drafts store the raw form state (partial fields, any subset of the final
     SubmissionCreate schema plus a friendly label). They are NEVER exposed to
-    admins and never counted for billing. Deleting a draft is permanent.
+    admins. Deleting a draft is permanent.
     """
     if current.get("role") == "admin":
         raise HTTPException(403, "Drafts are dealer-only")

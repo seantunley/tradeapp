@@ -54,6 +54,17 @@ export function isIos(): boolean {
   return /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
 }
 
+/** Android browsers that can only add a home-screen shortcut, which Android badges with the browser's own icon
+ *  (#251): only Chrome and Samsung Internet install the site as an app. Brave reports a Chrome user agent, so it is
+ *  told apart by navigator.brave. */
+export function androidWithoutInstall(ua: string, brave: boolean): boolean {
+  return /android/i.test(ua) && (brave || /firefox|edga|opr\/|opera|duckduckgo|yabrowser|ucbrowser|miuibrowser|vivaldi/i.test(ua));
+}
+
+export function isAndroidWithoutInstall(): boolean {
+  return isWeb && androidWithoutInstall(navigator.userAgent, !!(navigator as { brave?: unknown }).brave);
+}
+
 /** Show the browser's install dialog; resolves true when the user accepts. */
 export async function promptInstall(): Promise<boolean> {
   const e = offer;
@@ -64,13 +75,14 @@ export async function promptInstall(): Promise<boolean> {
   return (await e.userChoice).outcome === "accepted";
 }
 
-export type InstallState = "installed" | "prompt" | "ios" | "unavailable";
+export type InstallState = "installed" | "prompt" | "ios" | "android-chrome" | "unavailable";
 
 function installState(): InstallState {
   if (!isWeb) return "unavailable";
   if (installed || isStandalone()) return "installed";
   if (offer) return "prompt";
-  return isIos() ? "ios" : "unavailable";
+  if (isIos()) return "ios";
+  return isAndroidWithoutInstall() ? "android-chrome" : "unavailable";
 }
 
 export function useInstallState(): InstallState {

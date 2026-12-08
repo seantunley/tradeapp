@@ -36,6 +36,40 @@ def test_insights_are_admin_only_and_accurate(monkeypatch):
     assert nodes["database"]["status"] in ("healthy", "degraded") and {"from": "api", "to": "database"} in out["topology"]["edges"]
 
 
+def test_one_slow_minute_is_a_note_two_in_a_row_are_degraded_on_every_view(monkeypatch):
+    """The API card, the overview and the NOC agree: one slow minute (a single slow request among a few) leaves the
+    API healthy with a note and no live problem; two slow minutes in a row read degraded everywhere."""
+    async def scenario(api, tokens, db):
+        from routes import operations
+
+        async def healthy():
+            return {"status": "healthy", "latency_ms": 5, "size_bytes": None}
+
+        monkeypatch.setattr(operations, "database_probe", healthy)
+        adm = auth(tokens["admin"])
+        slow, fast = {"requests": 12, "errors": 0, "p95_ms": 1055.4}, {"requests": 12, "errors": 0, "p95_ms": 90}
+        out = {}
+        for name, previous in (("alone", fast), ("repeated", slow)):
+            # the minute being reported is slow; the one before it is `previous`
+            monkeypatch.setattr(operations, "request_metrics", lambda now=None, p=previous: p if now else slow)
+            snap = (await api.get("/api/operations/snapshot", headers=adm)).json()
+            topo = (await api.get("/api/operations/topology", headers=adm)).json()
+            card = next(n for n in topo["nodes"] if n["id"] == "api")
+            out[name] = (next(s for s in snap["services"] if s["id"] == "api"),
+                         [i["service"] for i in snap["incidents"]], card)
+            out[name + " collector"] = [i["service"] for i in (await operations.collect())["incidents"]]
+        return out
+
+    out = run(monkeypatch, scenario)
+    service, live, card = out["alone"]
+    assert service["status"] == "healthy" and "one slow minute" in service["note"]
+    assert "api" not in live and card["status"] == "healthy" and "one slow minute" in card["source"]
+    assert "api" in out["alone collector"]  # the collector still counts it towards opening an incident
+    service, live, card = out["repeated"]
+    assert service["status"] == "degraded" and "note" not in service
+    assert "api" in live and card["status"] == "degraded"
+
+
 def test_requests_are_counted_under_their_module(monkeypatch):
     async def scenario(api, tokens, db):
         from core import ops_telemetry
@@ -158,7 +192,7 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         # The collector raises incidents at the levels in force, and says where they came from.
         operations_thresholds._effective = None
         th, source = await operations_thresholds.effective()
-        monkeypatch.setattr(operations, "request_metrics", lambda: {"requests": 10, "errors": 0, "p95_ms": 750})
+        monkeypatch.setattr(operations, "request_metrics", lambda now=None: {"requests": 10, "errors": 0, "p95_ms": 750})
         monkeypatch.setattr(operations, "database_probe", lambda: _healthy())
         snap = await operations.collect()
         out["alert"] = [i["service"] for i in snap["incidents"]]

@@ -5,20 +5,19 @@ import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { apiFetch, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
+import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
-import { formatZAR, parseRand } from "@/src/utils/format";
-import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY } from "@/src/features/vehicle/constants";
+import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScan } from "@/src/features/scan/discScan";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
 import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
-/** CarTrust viewer, admin pricing and declining, and the AI tools. */
+/** CarTrust viewer, admin declining, and the AI tools. A car is valued at its TransUnion trade value (#331). */
 export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData>) {
+  const owner = useAuth().user?.id;
   const {
     id,
     attach,
@@ -26,14 +25,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     router,
     sub,
     setSub,
-    setPriceModal,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    changeCommentInput,
-    setChangeCommentInput,
-    setSubmittingPrice,
     setAnalysing,
     setEstimatingTyres,
     setDeclineModal,
@@ -41,7 +32,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setDeclineNote,
     setDeclining,
     cartrust,
-    KREDO_VIN_HISTORY_DEALER_COST_ZAR,
     setExpired,
   } = prev;
   const openCartrust = async () => {
@@ -56,7 +46,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       // IMPORTANT: tokens are stored via `storage.secureSet` (Keychain /
       // SecureStore); reading with `getItem` (AsyncStorage) returns null
       // and the request goes out unauthenticated → 401.
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
       // Cache-buster: the endpoint's PDF payload has churned twice in
       // Aug 2026 (compact local render → full Kredo 5-page → merged
@@ -70,7 +60,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // will happily follow a redirect and expose the token in
         // history/logs; the header + blob route is safer.
         const res = await fetch(`${base}/api/kredo/cartrust/pdf/${sub.id}?t=${ts}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
           cache: "no-store" as any,
         });
         if (!res.ok) throw new Error(`Server returned ${res.status}`);
@@ -123,13 +113,11 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // PATCH the sub non-billably, then refresh and show a toast.
         if (attach === "1" && !cancelled) {
           try {
-            const raw = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
-            const photo = await storage.getItem<string>(SCAN_PHOTO_KEY, "");
-            // Wipe the storage IMMEDIATELY so a re-focus can't
-            // re-trigger the PATCH (route param can linger).
-            await storage.removeItem(SCAN_BUFFER_KEY);
-            await storage.removeItem(SCAN_PARSED_KEY);
-            await storage.removeItem(SCAN_PHOTO_KEY);
+            // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
+            // (the route param can linger) and another account's scan is never attached.
+            const scan = await takeScan(owner, `attach:${id}`);
+            const raw = scan?.raw ?? "";
+            const photo = scan?.photo ?? "";
             if (!raw || !raw.trim()) {
               toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
             } else {
@@ -147,7 +135,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
                 );
                 if (!cancelled) {
                   setSub(patched.submission);
-                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked. Your invoice was not affected.`);
+                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
                 }
               } catch (patchErr: any) {
                 toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
@@ -168,7 +156,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       return () => {
         cancelled = true;
       };
-    }, [id, attach])
+    }, [id, attach, owner])
   );
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!sub) return [];
@@ -220,52 +208,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     if (legacy.length === 0) return null;
     return legacy.reduce((a, b) => a + b, 0) / legacy.length;
   }, [sub]);
-  const handleOfferPrice = async () => {
-    const price = parseRand(priceInput) ?? NaN;
-    if (isNaN(price) || price <= 0) {
-      toast.warning("Invalid price", "Please enter a valid price");
-      return;
-    }
-    // Price UPDATES require a rationale comment (backend enforces this
-    // too, but stopping the request client-side gives a nicer error
-    // than a 400).
-    if (sub?.status === "priced" && changeCommentInput.trim().length < 3) {
-      toast.warning("Reason required", "Please tell the dealer why the offer has changed. This will be logged in the price history.");
-      return;
-    }
-    // Two-step confirmation: the "Confirm Price" button in the modal is
-    // the FIRST step; this final confirmation is the explicit second step
-    // so admins can't accidentally submit a wrong number.
-    const vehicleLabel = `${sub?.year ?? ""} ${sub?.make_name ?? ""} ${sub?.derivative_name || sub?.model_name || ""}`.trim();
-    const ok = await confirmAsync(
-      "Confirm price",
-      `Offer ${formatZAR(price)} for ${vehicleLabel}?\n\nThis will be shown to the dealer immediately.`,
-      "Confirm price",
-    );
-    if (!ok) return;
-
-    setSubmittingPrice(true);
-    try {
-      await apiFetch(`/api/admin/submissions/${id}/price`, {
-        method: "POST",
-        body: JSON.stringify({
-          price,
-          notes: notesInput.trim() || null,
-          change_comment: changeCommentInput.trim() || null,
-        }),
-      });
-      const refreshed = await apiFetch(`/api/submissions/${id}`);
-      setSub(refreshed.submission);
-      setPriceModal(false);
-      setPriceInput("");
-      setNotesInput("");
-      setChangeCommentInput("");
-    } catch (e: any) {
-      toast.error("Couldn't save the price", e);
-    } finally {
-      setSubmittingPrice(false);
-    }
-  };
   const handleDeclineOffer = async () => {
     if (!sub) return;
     setDeclining(true);
@@ -371,44 +313,42 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   }, [adBlurbDeepLinked, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   const REPORT_CATALOG: Record<
     ReportOrder["type"] | "kredo_cartrust",
-    { name: string; cost_zar: number }
+    { name: string }
   > = {
-    lightstone_verification: { name: "Lightstone Vehicle Verification Report", cost_zar: 100 },
-    lightstone_repair: { name: "Lightstone Vehicle Repair History Report", cost_zar: 50 },
-    car_vertical: { name: "Car Vertical Report", cost_zar: 200 },
-    kredo_cartrust: { name: "Kredo CarTrust Vehicle Report", cost_zar: 200 },
+    lightstone_verification: { name: "Vehicle Verification Report" },
+    lightstone_repair: { name: "Vehicle Repair History Report" },
+    car_vertical: { name: "International Vehicle History Report" },
+    kredo_cartrust: { name: "Ownership Report" },
     // BMW factory options — live Bimmervin lookup, only offered on
     // BMW and MINI vehicles.
-    bmw_options: { name: "BMW Factory Options", cost_zar: 20 },
+    bmw_options: { name: "BMW Factory Options" },
     // Mercedes factory options — live mbtools.com lookup, offered on
     // any Mercedes-family vehicle (Mercedes-Benz, AMG, Maybach, Smart).
-    mb_options: { name: "Mercedes Factory Options", cost_zar: 20 },
-    // Outvin multi-make datacard — R20/lookup, covers 30+ manufacturers.
+    mb_options: { name: "Mercedes Factory Options" },
+    // Outvin multi-make datacard — covers 30+ manufacturers.
     // The display name is REWRITTEN per-submission by VinLinkedReportsCard
     // to the actual make name (e.g. "Volkswagen Factory Options") — the
     // generic label below only shows up for orders on submissions where
     // the make couldn't be resolved.
-    outvin_spec: { name: "Factory Options", cost_zar: 20 },
+    outvin_spec: { name: "Factory Options" },
     // JLR Online Service History — live osh.landrover.com scrape, only
     // offered on Land Rover / Range Rover / Jaguar vehicles.
-    landrover_osh: { name: "Land Rover / Jaguar Service History", cost_zar: 20 },
-    // Porsche VIN Decode — rule-based decoder, no external API. Sold
-    // at R20 to match the other OEM-datacard tier since Outvin doesn't
-    // carry Porsche data.
-    porsche_vin: { name: "Porsche VIN Decode", cost_zar: 20 },
-    // Ferrari VIN Decode — same rule-based pattern as Porsche. Sold
-    // at R20; only offered on Ferrari-tagged submissions.
-    ferrari_vin: { name: "Ferrari VIN Decode", cost_zar: 20 },
-    // Kredo VIN accident / claim history — R100 live lookup, one charge
-    // per submission, billed to the dealer's next invoice.
-    kredo_vin_history: { name: "Accident / Claim History (Kredo VIN)", cost_zar: KREDO_VIN_HISTORY_DEALER_COST_ZAR },
+    landrover_osh: { name: "Land Rover / Jaguar Service History" },
+    // Porsche VIN Decode — rule-based decoder, no external API (Outvin
+    // doesn't carry Porsche data).
+    porsche_vin: { name: "Porsche VIN Decode" },
+    // Ferrari VIN Decode — same rule-based pattern as Porsche; only
+    // offered on Ferrari-tagged submissions.
+    ferrari_vin: { name: "Ferrari VIN Decode" },
+    // Kredo VIN accident / claim history — live lookup, one report per
+    // submission.
+    kredo_vin_history: { name: "Accident / Claim History" },
   };
 
   return {
     openCartrust,
     carouselPhotos,
     averageRating,
-    handleOfferPrice,
     handleDeclineOffer,
     handleMarketAnalysis,
     handleTyreEstimate,

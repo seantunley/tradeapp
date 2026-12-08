@@ -899,10 +899,20 @@
     "@eslint/core" "^0.15.1"
     levn "^0.4.1"
 
+"@expo-google-fonts/antonio@0.4.1":
+  version "0.4.1"
+  resolved "https://registry.yarnpkg.com/@expo-google-fonts/antonio/-/antonio-0.4.1.tgz#fedd1295528f7bed6eb6fb44103176400b44870a"
+  integrity sha512-xvpuc7l5dYbIntkPpv1QuMPXXGrFpI1uH0iXjOs4oERXizXYGbZRp43tlb9DpABCHvnqwI0DhNaRdHonR7pFtg==
+
 "@expo-google-fonts/material-symbols@^0.4.1":
   version "0.4.49"
   resolved "https://registry.yarnpkg.com/@expo-google-fonts/material-symbols/-/material-symbols-0.4.49.tgz#29bed0101d23e4f63b50994092fb892ff862e7de"
   integrity sha512-HtoaXYCk7A9kOjwoxrjq6i0iDtAoQnOPm31zUn+TgmKlHVUU+yyqvQDxN830MvGmBQV8eINv/SK7JRtWhB2xcg==
+
+"@expo-google-fonts/schibsted-grotesk@0.4.1":
+  version "0.4.1"
+  resolved "https://registry.yarnpkg.com/@expo-google-fonts/schibsted-grotesk/-/schibsted-grotesk-0.4.1.tgz#f6dbd7eb665aca02fd01e6763ac894dbc19e92a7"
+  integrity sha512-9G19avDunkW0xDtVXSSswzFNUWllhyhqp46yqZ/U6/6+LP4HAghqeNjazujutS1W7i23o3XeCQsmbAkD4mgzZg==
 
 "@expo/cli@^57.0.35":
   version "57.0.35"

@@ -5,8 +5,8 @@ from core.pdf_support import _fmt_zar
 
 
 # Vehicle report catalogue — dealers may purchase these against a submission's
-# VIN after an offer has been received. Cost is added to the dealer's monthly
-# billing (alongside the R50 valuation fee).
+# VIN after an offer has been received. `cost_zar` is what TradeAPP pays the vendor (not charged to dealers:
+# billing was removed in Dec 2026).
 #
 # Aug 2026: Lightstone Verification / Lightstone Repair / CarVertical
 # were removed from this catalogue because none of them were ever
@@ -208,7 +208,7 @@ def _mock_report_data(report_type: str, sub: dict) -> dict:
     if report_type == "car_vertical":
         return {
             "summary": (
-                f"CarVertical dossier for VIN {vin}. Cross-referenced against 900+ international "
+                f"International history dossier for VIN {vin}. Cross-referenced against 900+ international "
                 "databases including EU imports, mileage records, and damage archives."
             ),
             "sections": {

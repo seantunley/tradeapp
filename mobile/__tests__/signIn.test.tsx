@@ -64,7 +64,7 @@ describe("sign-in screen", () => {
     expect(mockApi).toHaveBeenCalledWith("/api/auth/mfa/verify", {
       method: "POST", body: JSON.stringify({ ticket: "t1", code: "123456" }),
     });
-    expect(mockRouter.replace).toHaveBeenCalledWith("/(app)");
+    expect(mockRouter.replace).not.toHaveBeenCalled(); // signed in: the root layout navigates (#337)
   });
 
   test("forced set-up shows recovery codes before signing in", async () => {

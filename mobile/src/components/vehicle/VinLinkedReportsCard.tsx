@@ -25,24 +25,41 @@ import { spacing } from "@/src/theme";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import OwnerTimelineModal from "@/src/components/vehicle/OwnerTimelineModal";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
+import { withoutSource } from "@/src/utils/dataSources";
 
 export type CartrustState = {
   status: "pending" | "completed" | "failed" | string;
   error?: string | null;
-  ownership_status?: "populated" | "pending" | "unknown" | null;
+  ownership_status?: "populated" | "no_record" | "not_included" | "pending" | "unknown" | null;
   last_callback_at?: string | null;
 } | null | undefined;
 
 export type ConfirmReportChoice = {
   type: ReportOrder["type"] | "kredo_cartrust";
   name: string;
-  cost_zar: number;
 };
 
 export type ReportCatalog = Record<
   ReportOrder["type"] | "kredo_cartrust",
-  { name: string; cost_zar: number }
+  { name: string }
 >;
+
+export type ReportSupport = Pick<VinLinkedReportsCardProps, "isBimmerSupported" | "isMbSupported" | "isOutvinSupported"
+  | "isLandroverSupported" | "isPorscheSupported" | "isFerrariSupported">;
+
+/** The VIN reports a vehicle can have, by make and VIN. Aug 2026: Lightstone Verification / Repair and CarVertical
+ *  were removed from the catalog (never wired to a real API); historical orders still render via ReportModals.tsx. */
+export function availableReportTypes(sub: Pick<Submission, "vin">, s: ReportSupport): ReportOrder["type"][] {
+  const types: ReportOrder["type"][] = [];
+  if (s.isBimmerSupported) types.push("bmw_options");
+  if (s.isMbSupported) types.push("mb_options");
+  if (s.isOutvinSupported) types.push("outvin_spec");
+  if (s.isLandroverSupported) types.push("landrover_osh");
+  if (s.isPorscheSupported) types.push("porsche_vin");
+  if (s.isFerrariSupported) types.push("ferrari_vin");
+  if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") types.push("kredo_vin_history");
+  return types;
+}
 
 export type VinLinkedReportsCardProps = {
   sub: Submission;
@@ -171,23 +188,9 @@ export function VinLinkedReportsCard({
             </>
           )}
 
-          {((): ReportOrder["type"][] => {
-            // Aug 2026: Lightstone Verification / Repair and CarVertical
-            // removed from the catalog — those integrations were never
-            // wired to a real API. Historical orders keep rendering
-            // via ReportModals.tsx so no data is lost.
-            const baseTypes: ReportOrder["type"][] = [];
-            if (isBimmerSupported) baseTypes.push("bmw_options");
-            if (isMbSupported) baseTypes.push("mb_options");
-            if (isOutvinSupported) baseTypes.push("outvin_spec");
-            if (isLandroverSupported) baseTypes.push("landrover_osh");
-            if (isPorscheSupported) baseTypes.push("porsche_vin");
-            if (isFerrariSupported) baseTypes.push("ferrari_vin");
-            if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
-              baseTypes.push("kredo_vin_history");
-            }
-            return baseTypes;
-          })()
+          {availableReportTypes(sub, {
+            isBimmerSupported, isMbSupported, isOutvinSupported, isLandroverSupported, isPorscheSupported, isFerrariSupported,
+          })
             .filter((t) => (!isAdmin && !isCoverMode) || orderedReportTypes.has(t))
             .map((t) => {
               const meta = reportCatalog[t];
@@ -207,7 +210,6 @@ export function VinLinkedReportsCard({
                 <View key={t} style={styles.reportCard}>
                   <View style={{ flex: 1, marginRight: spacing.sm }}>
                     <Text style={styles.reportName}>{displayName}</Text>
-                    <Text style={styles.reportCost}>R{meta.cost_zar.toFixed(0)} excl. VAT</Text>
                     {alreadyOrdered ? (
                       <View style={styles.reportStatusRow}>
                         <View
@@ -261,7 +263,7 @@ export function VinLinkedReportsCard({
                         !canOrderReports && styles.docBtnDisabled,
                       ]}
                       onPress={() =>
-                        onConfirmOrder({ type: t, name: displayName, cost_zar: meta.cost_zar })
+                        onConfirmOrder({ type: t, name: displayName })
                       }
                       disabled={busy}
                     >
@@ -286,7 +288,6 @@ export function VinLinkedReportsCard({
             <View style={styles.reportCard} testID="cartrust-card">
               <View style={{ flex: 1, marginRight: spacing.sm }}>
                 <Text style={styles.reportName}>{reportCatalog.kredo_cartrust.name}</Text>
-                <Text style={styles.reportCost}>R{reportCatalog.kredo_cartrust.cost_zar.toFixed(0)} excl. VAT</Text>
                 {cartrust ? (
                   <View style={styles.reportStatusRow}>
                     <View
@@ -329,6 +330,27 @@ export function VinLinkedReportsCard({
                           numberOfLines={2}
                         >
                           NaTIS owners query pending
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "no_record" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-no-record">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          No ownership record returned
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "not_included" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-not-included">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership history not included in this report
+                        </Text>
+                      </View>
+                    ) : cartrust.status === "completed" &&
+                    cartrust.ownership_status === "unknown" ? (
+                      <View style={styles.cartrustOwnershipChip} testID="cartrust-ownership-unknown">
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={2}>
+                          Ownership details couldn&apos;t be read: open the report
                         </Text>
                       </View>
                     ) : cartrust.status === "completed" &&
@@ -415,10 +437,10 @@ export function VinLinkedReportsCard({
                     ) : (
                       <Text style={styles.reportStatusMeta}>
                         {cartrust.status === "pending"
-                          ? "Kredo is preparing your report…"
+                          ? "Preparing your report…"
                           : cartrust.status === "completed"
                             ? "Ready to view"
-                            : (cartrust.error || "Please try again")}
+                            : withoutSource(cartrust.error, "Please try again")}
                       </Text>
                     )}
                   </View>
@@ -450,7 +472,6 @@ export function VinLinkedReportsCard({
                     onConfirmOrder({
                       type: "kredo_cartrust",
                       name: reportCatalog.kredo_cartrust.name,
-                      cost_zar: reportCatalog.kredo_cartrust.cost_zar,
                     })
                   }
                   disabled={cartrustLoading}
@@ -473,9 +494,9 @@ export function VinLinkedReportsCard({
             <Text style={styles.vinRequiredTitle}>License disk required</Text>
             <Text style={styles.vinRequiredHint}>
               The VIN-Linked report requires you to capture the license
-              disk. Scan it to unlock Lightstone, Kredo accident history,
-              CarTrust and factory-option reports. Won&apos;t create a
-              new billable valuation.
+              disk. Scan it to unlock the accident history, ownership
+              and factory-option reports. Won&apos;t create a
+              new valuation.
             </Text>
             {!isAdmin && !isCoverMode ? (
               <TouchableOpacity

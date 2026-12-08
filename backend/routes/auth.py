@@ -39,13 +39,12 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
-                       hash_password, is_cover_agent, is_manager, needs_rehash, password_version,
-                       sign_download_grant, validate_new_password, verify_password)
+                       hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
+                       sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.util import agreement_is_current
 from models.registration import RegisterRequest
 from services.referral import allocate_unique_code
 
@@ -78,6 +77,11 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
     )
 
 
+# One answer for an unknown e-mail, a wrong password and a deleted account (owner, 4 December 2026): saying which
+# was wrong would let anyone test which addresses have a TradeAPP account.
+WRONG_DETAILS = "That email and password don't match. Check both, or reset your password."
+
+
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request):
     import governance
@@ -95,7 +99,7 @@ async def login(payload: LoginRequest, request: Request):
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user, attempt)
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, WRONG_DETAILS)
     await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
         try:
@@ -111,14 +115,15 @@ async def login(payload: LoginRequest, request: Request):
     await check_can_sign_in(user)
     if mfa.required(user):  # admins and managers: a password alone never gives a session
         return await mfa.second_step(user)
-    return await issue_session(user)
+    # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
+    return await issue_session(user, "password_test" if role_requires_mfa(user) else "password")
 
 
 async def check_can_sign_in(user: dict) -> None:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, WRONG_DETAILS)
     # Suspended or archived dealers cannot log in. Admins are always allowed.
     if user.get("role") == "dealer":
         if user.get("archived_at"):
@@ -134,7 +139,7 @@ async def check_can_sign_in(user: dict) -> None:
             )
 
 
-AMR = {"password": ("pwd",), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
+AMR = {"password": ("pwd",), "password_test": ("pwd", "tst"), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
 
 
 async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
@@ -155,7 +160,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     await login_guard.clear(f"mfa:{user['id']}")
     governance.set_actor(user)
     await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"), details={"method": method})
+                            dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
     # Ensure legacy dealer users have a dealership_id — the startup migration
     # covers this too, but a lazy fallback keeps login robust on fresh dumps.
     dealership_id = None
@@ -205,8 +210,6 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             "role": user["role"],
             "active": user.get("active", True),
             "archived_at": user.get("archived_at"),
-            # Only an acceptance of the current terms counts; otherwise the app asks again.
-            "agreement_accepted_at": user.get("agreement_accepted_at") if agreement_is_current(user.get("agreement_accepted_at")) else None,
             "dealer_info": user.get("dealer_info"),
             "company_info": user.get("company_info"),
             "profile_pic": user.get("profile_pic"),
@@ -264,6 +267,7 @@ def _app_base_url_from_request(request: Optional[Request]) -> str:
     Priority:
       1. `APP_BASE_URL` env var (explicit override, wins in production)
       2. `Origin` / `Referer` request header (works both in dev and preview)
+           in development and test only: in production the request never decides where a reset link points
       3. Empty string — the caller MUST handle this case (we deliberately
          don't fall back to a `localhost` URL because a mobile user
          receiving a reset email can't hit localhost).
@@ -271,6 +275,11 @@ def _app_base_url_from_request(request: Optional[Request]) -> str:
     env_url = (os.environ.get("APP_BASE_URL") or "").strip().rstrip("/")
     if env_url:
         return env_url
+    from core.config import IS_PRODUCTION
+    if IS_PRODUCTION:
+        # Never from the request in production (#158): whoever sends the request chooses its Origin, and the link
+        # carries the reset token. Without APP_BASE_URL no e-mail is sent (logged as an error by the caller).
+        return ""
     if request is not None:
         origin = request.headers.get("origin") or request.headers.get("referer")
         if origin:
@@ -294,7 +303,9 @@ async def _send_password_reset_email(
         logger.error("RESEND_API_KEY / EMAIL_FROM_ADDRESS not configured — cannot send reset email")
         return
 
-    greeting = f"Hi {display_name}," if display_name else "Hi,"
+    import html as _html
+    greeting = f"Hi {_html.escape(display_name)}," if display_name else "Hi,"
+    reset_link = _html.escape(reset_link, quote=True)
     html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0B0F14;padding:32px 0;font-family:Arial,Helvetica,sans-serif;color:#E5E7EB;">
       <tr>
@@ -340,10 +351,14 @@ async def _send_password_reset_email(
         logger.error("Password-reset email send failed via Resend")
 
 
+_RESET_MAILS: set = set()  # sends under way: held so the tasks aren't garbage-collected mid-send
+
+
 @router.post("/auth/forgot-password")
 async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Kick off a password-reset flow. Always returns the same generic
     payload so callers can't enumerate which emails are registered."""
+    import governance
     generic = {
         "status": "ok",
         "message": "If that email is registered, a reset link has been sent.",
@@ -360,7 +375,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
         "email": email, "created_at": {"$gte": cutoff.isoformat()},
     })
     if recent_count >= PASSWORD_RESET_MAX_PER_HOUR:
-        logger.info("Password-reset rate-limited for %s (%d in last hour)", email, recent_count)
+        logger.info("Password-reset rate-limited (%d in last hour)", recent_count)
         return generic
 
     user = await db.users.find_one(
@@ -391,7 +406,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
             "created_at": now.isoformat(),
             "expires_at": expires_at.isoformat(),
             "consumed_at": None,
-            "request_ip": request.client.host if request and request.client else None,
+            "request_ip": governance.request_ip(request) if request else None,
         })
         base = _app_base_url_from_request(request)
         if not base:
@@ -399,25 +414,30 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
             # entirely rather than deliver an unusable link. The generic
             # 200 response is still returned so we don't leak the fact
             # to the caller.
-            logger.warning(
-                "Password reset for %s skipped: no APP_BASE_URL / Origin header available.",
-                email,
-            )
+            logger.error("Password reset e-mail not sent: APP_BASE_URL is not set (required in production).")
             return generic
         # `/reset-password?token=...` — file lives at
         # /app/frontend/app/(auth)/reset-password.tsx (the auth group
         # is a routing convenience, the URL doesn't include it).
-        reset_link = f"{base}/reset-password?token={token}"
-        logger.info("reset_link built: %s", reset_link)
+        reset_link = f"{base}/reset-password?token={token}"  # never logged: the token is the key to the account
 
         # Best-effort personalisation.
         info = user.get("dealer_info") or {}
         display_name = (info.get("first_name") or "").strip() or None
-        await _send_password_reset_email(user["email"], reset_link, display_name=display_name)
-        logger.info("Password reset email dispatched to %s (jti=%s)", email, jti)
+        # Sent after the response (#158): the reply takes the same time whether or not the address has an account.
+        async def _send() -> None:
+            try:
+                await _send_password_reset_email(user["email"], reset_link, display_name=display_name)
+            except Exception:
+                logger.error("Password-reset email send failed")  # no exc_info: a traceback could carry the link
+
+        task = asyncio.create_task(_send())
+        _RESET_MAILS.add(task)
+        task.add_done_callback(_RESET_MAILS.discard)
+        logger.info("Password reset email queued (jti=%s)", jti)
     else:
         # Log-only — do NOT reveal to the caller that the user is missing.
-        logger.info("Password reset requested for unknown email: %s", email)
+        logger.info("Password reset requested for an address with no account")
 
     return generic
 
@@ -502,12 +522,16 @@ async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends
     return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
+@router.post("/auth/logout")
+async def logout():
+    """Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app
+    holding a bearer token simply forgets it. No session needed: signing out must work with an expired one too."""
+    return {"ok": True}
+
+
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
-    # Include billing-related fields that the client uses to gate flows.
     current["active"] = current.get("active", True)
-    if not agreement_is_current(current.get("agreement_accepted_at")):
-        current["agreement_accepted_at"] = None  # accepted the old fee terms: the app asks again
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.
@@ -552,10 +576,13 @@ async def me(current: dict = Depends(get_current_user)):
                     "code": current.get("referred_by_code") or referrer.get("referral_code"),
                 }
     if current.get("dealership_ids"):  # a group manager: the dealerships the app lets them switch between
-        names = {d["id"]: d.get("name") for d in await db.dealerships.find(
-            {"id": {"$in": current["dealership_ids"]}}, {"_id": 0, "id": 1, "name": 1}).to_list(100)}
+        rows = {d["id"]: d for d in await db.dealerships.find(
+            {"id": {"$in": current["dealership_ids"]}}, {"_id": 0, "id": 1, "name": 1, "province": 1}).to_list(100)}
+        # province: Submit shows the province of the dealership the car is for, not the home one (#239).
         current["dealer_group"] = {"id": current["dealer_group_id"], "name": current.get("dealer_group_name"),
-                                   "dealerships": [{"id": i, "name": names.get(i) or i} for i in current["dealership_ids"]]}
+                                   "dealerships": [{"id": i, "name": (rows.get(i) or {}).get("name") or i,
+                                                    "province": (rows.get(i) or {}).get("province")}
+                                                   for i in current["dealership_ids"]]}
     current["is_manager"] = is_manager(current)
     current["is_cover_agent"] = is_cover_agent(current)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
@@ -702,6 +729,65 @@ async def delete_my_account(
             "TradeAPP retains your dealership records for legal and auditing purposes."
         ),
     }
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
+    expected_user_id: Optional[str] = Field(default=None, max_length=100)  # the account the app asked for
+
+
+@router.post("/auth/change-password")
+async def change_password(payload: ChangePasswordRequest, request: Request, session=Depends(current_session)):
+    """Change your password: the current password first (limited like sign-in), then the password rules. Every
+    session ends, this one too: sign in again with the new password.
+
+    The owner's decision: in the app, not by an emailed link. Wrong current passwords are counted and locked like a
+    sign-in (per account and address)."""
+    import governance
+    user, claims = session
+    if payload.expected_user_id and payload.expected_user_id != user["id"]:  # sent for another account: nothing done
+        raise HTTPException(409, "This change was made for another account, so nothing was changed.")
+    ip, key = governance.request_ip(request) or "unknown", f"pwchange:{user['id']}"
+    attempt = await login_guard.reserve(key, ip)
+    held = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
+    try:
+        async with login_guard.hashing():
+            ok = await asyncio.to_thread(verify_password, payload.current_password, held.get("password_hash") or DUMMY_HASH)
+    except HTTPException:  # too busy to check: not counted
+        await login_guard.done(attempt)
+        raise
+    if not ok:
+        await login_guard.failed(key, ip, user, attempt, notify_email=user["email"])
+        await governance.record("auth.password_change_failed", "Wrong current password when changing it",
+                                entity_type="users", entity_id=user["id"])
+        raise HTTPException(400, "Your current password is wrong.")
+    await login_guard.done(attempt)
+    new_password = (payload.new_password or "").strip()
+    if new_password == payload.current_password:
+        raise HTTPException(400, "Choose a new password, different from your current one.")
+    await validate_new_password(new_password)
+    async with login_guard.hashing():
+        new_hash = await asyncio.to_thread(hash_password, new_password)
+    import docstore
+    await docstore.prepare(db, mfa.COLLECTIONS)
+    async with docstore.transaction(db):
+        # Under the account's row lock, the session must still be the one that asked: same generation, password
+        # and factors, the account still allowed to act. A sign-out, reset, lock or promotion since then wins.
+        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or (),
+                                           "exp": claims.get("exp") or 0})
+        if TEST_AMR in (claims.get("amr") or ()) and not test_session_ok(claims, live.get("email")):  # #249 switch
+            raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+        if live.get("password_hash") != held.get("password_hash"):  # changed elsewhere since it was checked
+            raise HTTPException(409, "Your password was changed somewhere else a moment ago. Sign in again.")
+        await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": new_hash}})
+        await mfa._end_all(user["id"])  # every session ends, this one too: one generation up from the locked one
+        await governance.record("auth.password_changed", "Changed password in the app; other sessions ended",
+                                entity_type="users", entity_id=user["id"], db=db)  # with the change, or neither
+    await login_guard.clear(key)
+    # Every session ends, this one too: the app signs out and asks for the new password. No new session or cookie
+    # is issued here, so a late answer can't install one for whoever is signed in by then.
+    return {"changed": True, "sign_in_again": True}
 
 
 __all__ = ["router"]

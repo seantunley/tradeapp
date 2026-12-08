@@ -1,10 +1,8 @@
 // -----------------------------------------------------------------------------
 // AdminAdvertisingScreen — admin module for managing the 10 Home advertising
 // slots. Admin picks a slot, uploads an image, selects a registered dealership
-// from a dropdown, sets duration in months, and saves. Billing is R1000 per
-// month per slot, routed through the standard billing ledger.
+// from a dropdown, sets duration in months, and saves. Slots aren't charged.
 // -----------------------------------------------------------------------------
-import { formatZAR } from "@/src/utils/format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
@@ -40,7 +38,6 @@ type AdSlot = {
   duration_months?: number | null;
   starts_at?: string | null;
   ends_at?: string | null;
-  cost_zar?: number | null;
   active: boolean;
   has_image: boolean;
   image_base64?: string | null;
@@ -85,7 +82,6 @@ const pills = (colors: CockpitPalette) => ({
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
-const fmtZAR = formatZAR; // one shared formatter (APP-11)
 
 const fmtDate = (iso?: string | null) => {
   if (!iso) return "—";
@@ -112,7 +108,6 @@ export default function AdminAdvertisingScreen() {
   const [error, setError] = useState<string | null>(null);
   const [slots, setSlots] = useState<AdSlot[]>([]);
   const [spec, setSpec] = useState<AdsSpec | null>(null);
-  const [monthlyFee, setMonthlyFee] = useState(1000);
   const [dealerships, setDealerships] = useState<Dealership[]>([]);
   const [editing, setEditing] = useState<AdSlot | null>(null);
 
@@ -121,7 +116,6 @@ export default function AdminAdvertisingScreen() {
   const apply = useCallback(([adsRes, dsRes]: any[]) => {
     setSlots(adsRes.slots || []);
     setSpec(adsRes.spec || null);
-    setMonthlyFee(Number(adsRes.monthly_fee_zar) || 1000);
     const list: Dealership[] = (dsRes.dealerships || []).map((d: any) => ({
       id: d.id, name: d.name, active: d.active !== false,
     }));
@@ -176,13 +170,13 @@ export default function AdminAdvertisingScreen() {
       ),
     },
     {
-      key: "cost",
-      label: "Total",
+      key: "months",
+      label: "Run",
       align: "right",
-      sortValue: (s) => s.cost_zar || 0,
+      sortValue: (s) => s.duration_months || 0,
       render: (s) => (
         <Text style={{ color: colors.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>
-          {s.duration_months ? `${fmtZAR(s.cost_zar)} (${s.duration_months} mo)` : "—"}
+          {s.duration_months ? `${s.duration_months} mo` : "—"}
         </Text>
       ),
     },
@@ -211,7 +205,7 @@ export default function AdminAdvertisingScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <PageHeader
           title="Advertising"
-          description={`${slots.length || 10} slots on the dealer home page, billed at ${fmtZAR(monthlyFee)} per slot per month through the normal ledger.`}
+          description={`${slots.length || 10} slots on the dealer home page.`}
           actions={<Button icon={RefreshCw} accessibilityLabel="Refresh" onPress={load} />}
         />
 
@@ -278,7 +272,6 @@ export default function AdminAdvertisingScreen() {
           slot={editing}
           dealerships={dealerships}
           spec={spec}
-          monthlyFee={monthlyFee}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); load(); }}
         />
@@ -359,11 +352,9 @@ function SlotCard({
           </Text>
         </View>
         <View style={styles.cardMetaRow}>
-          <Ionicons name="cash-outline" size={12} color={colors.textSecondary} />
+          <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
           <Text style={styles.cardMeta} numberOfLines={1}>
-            {slot.duration_months
-              ? `${slot.duration_months} mo · ${fmtZAR(slot.cost_zar)}`
-              : "—"}
+            {slot.duration_months ? `${slot.duration_months} mo` : "—"}
           </Text>
         </View>
       </View>
@@ -375,12 +366,11 @@ function SlotCard({
 // SlotEditorModal
 // -----------------------------------------------------------------------------
 function SlotEditorModal({
-  slot, dealerships, spec, monthlyFee, onClose, onSaved,
+  slot, dealerships, spec, onClose, onSaved,
 }: {
   slot: AdSlot;
   dealerships: Dealership[];
   spec: AdsSpec | null;
-  monthlyFee: number;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -402,8 +392,6 @@ function SlotEditorModal({
 
   const isExtension =
     slot.has_image && slot.active && slot.dealership_id && slot.dealership_id === dealershipId;
-
-  const cost = months * monthlyFee;
 
   const selectedDealer = dealerships.find((d) => d.id === dealershipId);
 
@@ -645,15 +633,12 @@ function SlotEditorModal({
               </View>
             </View>
 
-            {/* Cost summary */}
+            {/* Run summary */}
             <View style={styles.costCard}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.costLbl}>
-                  {isExtension ? "Extension amount" : "Total amount"}
-                </Text>
-                <Text style={styles.costVal}>{fmtZAR(cost)}</Text>
+                <Text style={styles.costLbl}>{isExtension ? "Extension" : "Run"}</Text>
                 <Text style={styles.costHint}>
-                  {`${months} × ${fmtZAR(monthlyFee)} per month · billed to ${selectedDealer?.name || "the selected dealership"}`}
+                  {`${months} month${months === 1 ? "" : "s"} for ${selectedDealer?.name || "the selected dealership"}`}
                 </Text>
                 {isExtension ? (
                   <Text style={styles.costHint}>
@@ -661,7 +646,6 @@ function SlotEditorModal({
                   </Text>
                 ) : null}
               </View>
-              <Ionicons name="cash" size={30} color={colors.success} />
             </View>
 
             {error ? (
@@ -947,7 +931,6 @@ function makeStyles(colors: CockpitPalette) {
       borderColor: "rgba(46,204,113,0.25)",
     },
     costLbl: { color: colors.textSecondary, fontSize: 11, letterSpacing: 1, fontWeight: "800" },
-    costVal: { color: colors.text, fontSize: 26, fontWeight: "800", fontFamily: fonts.number, fontVariant: ["tabular-nums"], marginTop: 2 },
     costHint: { color: colors.textSecondary, fontSize: 12, marginTop: 4, lineHeight: 17 },
 
     modalFooter: {

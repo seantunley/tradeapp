@@ -5,11 +5,11 @@ import pytest
 
 from test_ai_hardening import fake_api
 from test_ai_provider import fake  # noqa: F401
-from test_api_core import URL, auth, run
+from test_api_core import RECENT, URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 SUB = {"id": "sub-6", "dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo",
-       "derivative_name": "1.0 TSI", "year": 2020, "vin": "WVWZZZ1KZAW000001"}
+       "derivative_name": "1.0 TSI", "year": 2020, "vin": "WVWZZZ1KZAW000001", "created_at": RECENT}  # in the feed (#454)
 
 
 def test_unreadable_reports_refuse_the_run_and_hide_results(monkeypatch, fake):
@@ -75,8 +75,7 @@ def test_the_cover_view_and_the_pdf_never_show_a_stale_result(monkeypatch, fake)
         import server
         await db.submissions.insert_one({**SUB, "dealership_id": "DB", "dealer_id": "ub", "status": "pending"})
         await db.users.insert_one({"id": "agent", "email": "agent@example.com", "role": "dealer", "dealership_id": "DA",
-                                   "is_cover_agent": True, "active": True,
-                                   "agreement_accepted_at": "2026-12-01T00:00:00+00:00"})
+                                   "is_cover_agent": True, "active": True})
         agent = auth(server.sign_token("agent", "agent@example.com", "dealer"))
         fake_api(monkeypatch, [])
         await api.post("/api/submissions/sub-6/market-analysis", headers=auth(tokens["admin"]))

@@ -6,30 +6,20 @@ from docstore import _tls_options
 
 def test_economy_defaults_and_reversal(monkeypatch):
     monkeypatch.delenv("APP_ECONOMY_MODE", raising=False)
-    monkeypatch.setenv("BILLING_SCHEDULER_INTERVAL_SECONDS", "7200")
     assert economy.pool_options() == {"min_size": 1}
-    assert economy.billing_interval() == 900
     monkeypatch.setenv("APP_ECONOMY_MODE", "true")
     assert economy.pool_options() == {"min_size": 0, "max_inactive_connection_lifetime": 60}
-    assert economy.billing_interval() == 7200
-    monkeypatch.delenv("BILLING_SCHEDULER_INTERVAL_SECONDS")
-    assert economy.billing_interval() == 3600
     monkeypatch.setenv("APP_ENV", "production")
     tls = _tls_options("postgresql://u:p@db.example/db?sslmode=verify-full")["ssl"]
     assert tls.check_hostname
     monkeypatch.setenv("APP_ECONOMY_MODE", "false")
-    assert economy.billing_interval() == 900 and economy.pool_options() == {"min_size": 1}
+    assert economy.pool_options() == {"min_size": 1}
 
 
 def test_invalid_economy_settings_fail_closed(monkeypatch):
     monkeypatch.setenv("APP_ECONOMY_MODE", "typo")
     with pytest.raises(RuntimeError):
         economy.enabled()
-    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
-    for invalid in ("0", "86401", "invalid"):
-        monkeypatch.setenv("BILLING_SCHEDULER_INTERVAL_SECONDS", invalid)
-        with pytest.raises(RuntimeError):
-            economy.billing_interval()
 
 
 def test_passive_collector_never_queries_primary_or_active_provider_probes(monkeypatch):
@@ -125,6 +115,7 @@ def test_cold_start_budget_and_production_reversal(monkeypatch):
         state = AsyncMock(return_value=("writable", "present"))
         monkeypatch.setattr(ops_readiness, "_database_state", state)
         monkeypatch.setattr(ops_readiness, "STATE", {"started": True, "draining": False})
+        monkeypatch.setattr(ops_readiness, "CACHE_S", 0)  # each check asks the database (no reuse)
         budgets = []
         async def wait_for(coro, timeout):
             budgets.append(timeout)

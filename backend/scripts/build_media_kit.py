@@ -123,10 +123,6 @@ async def main() -> None:
         await go(page, "http://localhost:3000/stock")
         await snap(page, "10_stock_list.png", wait_ms=0)
 
-        # 11 — Billing
-        await go(page, "http://localhost:3000/billing")
-        await snap(page, "11_billing.png", wait_ms=0)
-
         # 12 — Rewards
         await go(page, "http://localhost:3000/rewards")
         await snap(page, "12_rewards.png", wait_ms=0)

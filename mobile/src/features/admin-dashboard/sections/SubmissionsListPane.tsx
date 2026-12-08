@@ -1,3 +1,4 @@
+import { carName } from "@/src/utils/carName";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import Car from "lucide-react-native/icons/car";
 import EyeOff from "lucide-react-native/icons/eye-off";
@@ -82,7 +83,7 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
         <ScrollView style={{ marginTop: -16 }}>
           {filtered.map((s) => {
             const active = s.id === selectedId;
-            const car = [s.year, s.make_name, s.model_name].filter(Boolean).join(" ") || "Vehicle details missing";
+            const car = carName(s.year, s.make_name, s.model_name) || "Vehicle details missing";
             const mm = _resolveSubMmCode(s);
             const sub = [
               s.derivative_name,
