@@ -1,8 +1,9 @@
 /**
  * Deal Outcomes report screen.
  *
- * Opened from the Home dashboard "Deal Outcomes" tile. Shows the
- * dealership's priced submissions from the last 90 days, grouped by
+ * Dealers get the Car Feed screen (#627, opened from History); the classic
+ * one below is now the admin's only, opened from the admin Home "Deal
+ * Outcomes" tile. Shows every dealership's priced submissions from the last 90 days, grouped by
  * outcome bucket (Pending · Deal Done · No Deal), with a Deal-Done vs
  * No-Deal percentage split (pending excluded from the denominator per
  * product spec).
@@ -30,6 +31,7 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { DealOutcomesRedesign } from "@/src/redesign/history/DealOutcomes";
 
 type Row = {
   id: string;
@@ -83,12 +85,17 @@ type Report = {
 
 type Bucket = "pending" | "deal_done" | "no_deal";
 
-export default function DealOutcomesScreen() {
+/** Dealers get the Car Feed screen (#627); admins keep theirs. */
+export default function DealOutcomesEntry() {
+  const { user } = useAuth();
+  if (!user) return null; // still loading after a reload: neither screen until the account is known
+  return user.role === "dealer" ? <DealOutcomesRedesign /> : <DealOutcomesScreen />;
+}
+
+function DealOutcomesScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const styles = makeStyles(colors);
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
   // Optional `?bucket=deal_done` (or `pending`/`no_deal`) query param lets
   // the dashboard tile deep-link straight into the relevant filter.
   const { bucket: bucketParam } = useLocalSearchParams<{ bucket?: string }>();
@@ -147,7 +154,7 @@ export default function DealOutcomesScreen() {
         </TouchableOpacity>
         <Text style={styles.title}>Deal Outcomes</Text>
         <Text style={styles.subtitle}>
-          {isAdmin ? "All dealerships" : "Your dealership"} · last 90 days
+          All dealerships · last 90 days
         </Text>
       </View>
 
