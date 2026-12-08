@@ -8,7 +8,8 @@ const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
 const mockPush = jest.fn();
 let mockDesk = false;
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer", is_cover_agent: true } }) }));
+let mockAgent = true;
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer", is_cover_agent: mockAgent } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
@@ -31,6 +32,7 @@ const cover = (id: string, daysAgo: number, status = "active") => ({ id, referen
   my_cover: { id: `cv-${id}`, price_zar: 100000, status, created_at: new Date(Date.now() - daysAgo * DAY).toISOString() } });
 
 beforeEach(() => {
+  mockAgent = true;
   mockPush.mockClear();
   mockApiFetch.mockReset();
   mockApiFetch.mockImplementation(async (path: string) => {
@@ -77,5 +79,28 @@ describe("History: Covers given", () => {
     expect(mockPush).toHaveBeenLastCalledWith("/cover/a");
     await fireEvent.press(screen.getByTestId("history-tf-all"));
     expect(screen.getByTestId("history-given-row-cv-b")).toBeTruthy();
+  });
+
+  it("the summary names the timeframe as its chip and counts the covers given, N+ while an unloaded page may hold more (#622)", async () => {
+    mockDesk = true;
+    await render(<HistoryRedesign />);
+    await act(async () => {});
+    const summary = () => screen.getByTestId("history-summary").props.children;
+    expect(summary()).toBe("This month · 0 vehicles submitted · 0 deals done · 1 cover given"); // b, 400 days back, ends the page
+    await fireEvent.press(screen.getByTestId("history-tf-all"));
+    expect(summary()).toBe("All time · 0 vehicles submitted · 0 deals done · 2+ covers given");
+    await fireEvent.press(screen.getByTestId("history-tab-given"));
+    await fireEvent.press(screen.getByTestId("covers-given-more"));
+    await act(async () => {});
+    expect(summary()).toBe("All time · 0 vehicles submitted · 0 deals done · 3 covers given");
+    expect(screen.queryByTestId("history-tf-custom")).toBeNull(); // the prototype's five timeframes only
+  });
+
+  it("a dealer who doesn't give covers: no covers in the summary, and none are read", async () => {
+    mockAgent = false;
+    await render(<HistoryRedesign />);
+    await act(async () => {});
+    expect(screen.getByTestId("history-summary").props.children).toBe("This month · 0 vehicles submitted · 0 deals done");
+    expect(mockApiFetch.mock.calls.some(([p]) => String(p).startsWith("/api/cover/mine"))).toBe(false);
   });
 });
