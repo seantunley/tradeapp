@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { FileText } from "lucide-react-native";
+import FileText from "lucide-react-native/icons/file-text";
 import { Badge, Button, Card, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
