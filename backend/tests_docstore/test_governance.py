@@ -13,7 +13,9 @@ URL = os.environ.get("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
-def run(monkeypatch, scenario):
+def run(monkeypatch, scenario, keep_early=False):
+    """`keep_early`: keep the records logged before the system log started (governance buffers them, #281). Off by
+    default so one test's scenario doesn't receive warnings other tests logged before it."""
     os.environ.setdefault("JWT_SECRET", "test-only")
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
@@ -27,6 +29,9 @@ def run(monkeypatch, scenario):
         db = client[f"t_{uuid.uuid4().hex[:10]}"]
         for mod in (server, gov_routes):
             monkeypatch.setattr(mod, "db", db)
+        if not keep_early:
+            governance._handler.early.clear()
+            governance.HEALTH["early_log_records_dropped"] = 0
         tasks = await governance.start(db)
         try:
             return await scenario(db, governance)
@@ -89,7 +94,8 @@ def test_failures_reach_the_system_log_redacted(monkeypatch):
             logging.getLogger("kredo").warning("lookup failed for dealer d@example.com on 0821234567", exc_info=True)
         await asyncio.sleep(0.1)
         await governance.flush()
-        return await db.system_logs.find({}, {"_id": 0}).to_list(None)
+        # this logger's lines only: start-up may log its own warnings (no seal key in a test, say) in the same table
+        return await db.system_logs.find({"scope": "kredo"}, {"_id": 0}).to_list(None)
 
     logs = run(monkeypatch, scenario)
     assert len(logs) == 1

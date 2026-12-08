@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import photo_store
+from core import business_events, photo_store
 from core.auth import get_current_user, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -86,6 +86,8 @@ async def create_submission(
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
             await photo_store.put(sub_id, media)
+            await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
+                                       dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
             await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
@@ -237,6 +239,9 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
         await db.submissions.insert_one(doc)
         await photo_store.put(new_id, media)
+        await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
+                                   "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
+                                   version=doc.get("version"))
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole

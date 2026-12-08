@@ -95,6 +95,8 @@ async def main() -> None:
     db_name = os.environ["DB_NAME"]
     client = AsyncIOMotorClient(mongo_url)
     db = client[db_name]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     # ---------- Dealership ----------
     existing = await db.dealerships.find_one({"name": DEALERSHIP["name"]})
@@ -760,7 +762,8 @@ async def _seed_stock(db, dealership_id: str, dealer_id: str) -> None:
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
+        import governance  # this script's writes go on the audit trail under its own name (#297)
+        asyncio.run(governance.run_script("seed-test-dealers", main))
     except Exception as e:
         print(f"Seed failed: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(1)
