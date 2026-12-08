@@ -52,7 +52,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Never set up a background auto-merge without the owner's "clear".
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
-- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code. Never delete branches.
+- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Never delete branches.
+- **No extra CI run for unrelated changes on `main`** (owner, 8 Dec 2026). A PR whose CI has passed may merge on that run when `main` has since gained only changes to files the PR doesn't touch. Check by comparing `git diff --name-only <passed head>...origin/main` with the PR's own files (`git diff --name-only origin/main...<passed head>`). Don't merge `main` in or re-run CI just to cover them. If any file overlaps, if a lower PR in the stack changed since that run, or if `main`'s own CI is red, merge `main` in and re-run as usual. GitHub's merge still creates the combined commit, and `main`'s CI checks it.
 - When merging several PRs, wait for `main`'s CI to finish between merges: a newer push cancels the running CI, and Railway treats a cancelled run as failed and skips the deploy.
 - GitHub sometimes drops `pull_request` events. Then dispatch `ci.yml` and `container.yml` on the branch (`gh workflow run ... --ref`) and view those runs by ID.
 - Post code reviews on the PR (as review comments) and audit or security findings as labelled GitHub issues, not in chat (29 Nov 2026). Chat gets a short pointer with the link. Leave approval to the external reviewer.
