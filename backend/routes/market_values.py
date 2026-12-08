@@ -533,19 +533,19 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     catalogue_year: Optional[int] = None
     if mm_code:
         try:
+            # One M&M code is listed for several model years (#654: a 2019 Polo was named 2018 from the first row).
+            # The row for the car's own year names it, year included; without one, the code's names only, no year.
+            fields = {"_id": 0, "make": 1, "model": 1, "derivative": 1}
             spec = await db.vehicle_specs.find_one(
-                {"mm_code": mm_code},
-                {"_id": 0, "make": 1, "model": 1, "derivative": 1, "year_of_production": 1},
-            )
+                {"mm_code": mm_code, "year_of_production": manufacture_year}, fields) if manufacture_year else None
+            if spec:
+                catalogue_year = manufacture_year
+            else:
+                spec = await db.vehicle_specs.find_one({"mm_code": mm_code}, fields)
             if spec:
                 catalogue_make = (spec.get("make") or None)
                 catalogue_model = (spec.get("model") or None)
                 catalogue_derivative = (spec.get("derivative") or None)
-                yop = spec.get("year_of_production")
-                if isinstance(yop, (int, float)) and int(yop) > 0:
-                    catalogue_year = int(yop)
-                elif isinstance(yop, str) and yop.strip().isdigit():
-                    catalogue_year = int(yop.strip())
         except Exception:
             # Enrichment is non-essential; never let a catalogue read
             # failure break the TU values response.
