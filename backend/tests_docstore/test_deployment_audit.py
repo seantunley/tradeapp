@@ -92,7 +92,7 @@ def test_worker_hung_or_overdue_is_not_healthy():
     now = datetime.now(timezone.utc)
     old = (now - timedelta(hours=36)).isoformat()
     future = (now + timedelta(minutes=15)).isoformat()
-    base = {"id": "billing_scheduler", "status": "running", "last_success": old, "interval_seconds": 900}
+    base = {"id": "collector", "status": "running", "last_success": old, "interval_seconds": 900}
     hung = {**base, "in_progress": True, "last_attempt": old}
     overdue = {**base, "in_progress": False, "next_run": old}
     good = {**base, "in_progress": False, "next_run": future}
@@ -105,15 +105,3 @@ def test_worker_hung_or_overdue_is_not_healthy():
     assert ops_jobs.service_health([good, disabled], now) == "healthy"
     assert ops_jobs.service_health([disabled], now) == "unknown"
 
-
-def test_billing_runtime_bound_is_separate_from_missed_schedule():
-    now = datetime.now(timezone.utc)
-    row = {"id": "billing_scheduler", "status": "running", "interval_seconds": 900,
-           "in_progress": True, "last_attempt": (now - timedelta(minutes=35)).isoformat()}
-    assert ops_jobs.assess(row, now) == ("unknown", None)  # first run still in progress
-    row["last_success"] = (now - timedelta(days=1)).isoformat()
-    assert ops_jobs.assess(row, now) == ("healthy", None)
-    row["last_attempt"] = (now - timedelta(hours=2, seconds=1)).isoformat()
-    assert ops_jobs.assess(row, now) == ("failed", "RunOverdue")
-    row.update(in_progress=False, next_run=(now - timedelta(minutes=31)).isoformat())
-    assert ops_jobs.assess(row, now) == ("failed", "NextCheckOverdue")

@@ -1,0 +1,193 @@
+/** Home (#477): the to-do list, new covers since the last visit, the activity, and the counts (never a failure as zero). */
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+
+import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
+import { activity, coverRange, inFilter, left, month, sinceList, todo } from "@/src/redesign/home/model";
+
+type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
+let mockPending: Pending[] = [];
+const mockApiFetch = jest.fn((path: string, _init?: unknown) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
+let mockUser: Record<string, unknown> = {};
+let mockActing: string | null = null;
+
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
+jest.mock("@/src/utils/storage", () => ({ storage: { getItem: () => new Promise(() => {}), setItem: () => Promise.resolve(true) } }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
+jest.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+jest.mock("react-native-safe-area-context", () => {
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
+});
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual<typeof import("react")>("react");
+  return {
+    useRouter: () => ({ push: jest.fn() }),
+    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
+  };
+});
+
+const H = 3_600_000;
+const NOW = Date.parse("2026-12-07T10:00:00Z");
+const iso = (t: number) => new Date(t).toISOString();
+const car = (id: string, ageDays: number, extra: Record<string, unknown> = {}) =>
+  ({ id, status: "priced", make_name: "Toyota", model_name: "Hilux", created_at: iso(NOW - ageDays * 24 * H), open_cover_count: 2, cover_count: 2, ...extra });
+const cover = (id: string, price: number, hoursAgo: number, status = "active") =>
+  ({ id, price_zar: price, created_at: iso(NOW - hoursAgo * H), agent_name: `Agent ${id}`, status });
+
+describe("Home model", () => {
+  it("lists cars ready to sell and cars waiting for cover, soonest out of the feed first", () => {
+    const mine = [car("a", 2), car("b", 10), car("none", 1, { open_cover_count: 0 }), car("sold", 3, { deal: { done: true } })];
+    // The queue (#464) lists the cars whose owner declined this agent's cover first, with my_cover; a repeat is dropped.
+    const back = { id: "back", my_cover: { status: "declined", price_zar: 280000 }, open_until: iso(NOW + 8 * 24 * H) };
+    const queue = [back, { id: "q1", created_at: iso(NOW), open_until: iso(NOW + 20 * H) }, { id: "q2", open_until: iso(NOW + 9 * 24 * H) }, back];
+    const items = todo(mine, queue, { a: [cover("c1", 300000, 1)] }, NOW - 5 * H);
+    expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a"]); // declined first, then soonest first
+    expect(todo([car("nv", 1, { status: "declined" })], [], {}, null)).toEqual([]); // no valuation: not ready to sell
+    expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
+    expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
+    expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
+    expect(items.filter((t) => inFilter("call", t, NOW)).map((t) => t.id)).toEqual(["b", "a"]);
+  });
+
+  it("shows the spread of open covers, never a declined one", () => {
+    expect(coverRange(car("a", 1), [cover("1", 322000, 1), cover("2", 338000, 1), cover("3", 400000, 1, "declined")])).toBe("R 322 000–R 338 000");
+    expect(coverRange(car("a", 1), [cover("1", 271000, 1)])).toBe("R 271 000");
+    expect(coverRange(car("a", 1, { top_cover_zar: 250000 }), undefined)).toBe("R 250 000");
+  });
+
+  it("finds covers newer than the last visit, highest first; nothing on a first visit", () => {
+    const covers = { a: [cover("old", 1, 30), cover("n1", 300000, 2), cover("n2", 310000, 1)] };
+    const g = sinceList([car("a", 2)], covers, NOW - 10 * H);
+    expect(g[0].fresh.map((c) => c.id)).toEqual(["n2", "n1"]);
+    expect(sinceList([car("a", 2)], covers, null)).toEqual([]);
+  });
+
+  it("lists the newest activity and counts this month", () => {
+    const mine = [car("a", 2)];
+    const given = [{ id: "g", make_name: "VW", model_name: "Polo", my_cover: { price_zar: 280000, created_at: iso(NOW - 3 * H) } }];
+    const acts = activity(mine, [{ id: "q", year_registered: 2020, make_name: "BMW", model_name: "X3", created_at: iso(NOW - 5 * H) }], given, { a: [cover("c", 300000, 1)] }, NOW);
+    expect(acts.map((a) => a.text)).toEqual(["Agent c covered your Toyota Hilux", "You covered the VW Polo", "New in the queue: 2020 BMW X3"]);
+    expect(month(mine, given, new Date(NOW))).toEqual({ submitted: 1, done: 0, given: 1 });
+    expect([left(NOW + 18 * H, NOW), left(NOW + 50 * H, NOW), left(NOW - 1, NOW)]).toEqual(["18h", "2d 2h", ""]);
+  });
+});
+
+/** Answer every request in flight: `mine` cars ready to sell (2 open covers each) and `queue` cars waiting for cover. */
+async function answer(mine: number, queue: number, cut = false) {
+  const batch = mockPending.splice(0);
+  await act(async () => {
+    batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+      ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
+      : p.path === "/api/cover/submissions" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
+        : p.path === "/api/cover/mine" ? { submissions: [] } : { covers: [] }));
+  });
+  if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
+}
+
+beforeEach(() => {
+  mockPending = [];
+  mockApiFetch.mockClear();
+  mockUser = { id: "u1", role: "dealer", is_cover_agent: true, dealership: { name: "Northcliff Motors" } };
+  mockActing = null;
+});
+
+describe("Home screen", () => {
+  it("shows checking, not zero, until the counts arrive", async () => {
+    await render(<HomeRedesign />);
+    expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
+    expect(screen.queryByText("No cars ready to sell")).toBeNull();
+    await answer(2, 0);
+    expect(screen.getByText("2 cars ready to sell")).toBeTruthy();
+    expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
+  });
+
+  it("shows a failed load as an error with Retry, never as nothing to do", async () => {
+    await render(<HomeRedesign />);
+    const batch = mockPending.splice(0);
+    await act(async () => { batch.forEach((p) => p.reject(new Error("Server error"))); });
+    expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
+    expect(screen.getByText("Couldn't load your Home (Server error).")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-counts-retry"));
+    await answer(0, 3);
+    expect(screen.queryByTestId("home-counts-error")).toBeNull();
+    expect(screen.getByText("3 cars waiting")).toBeTruthy();
+  });
+
+  it("explains cover-agent access to everyone else and does not read the cover queue", async () => {
+    mockUser = { id: "u2", role: "dealer" };
+    await render(<HomeRedesign />);
+    await answer(0, 0);
+    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my"]);
+    expect(screen.getByText(NO_AGENT)).toBeTruthy();
+    expect(screen.getByTestId("home-cover")).toBeDisabled();
+  });
+
+  it("checks covers on at most 12 cars and says when some couldn't be checked (a failure too)", async () => {
+    await render(<HomeRedesign />);
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+        ? { submissions: Array.from({ length: 14 }, (_, i) => car(`s${i}`, 1)), truncated: false }
+        : { submissions: [], has_more: false }));
+    });
+    const reads = mockPending.splice(0);
+    expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
+    await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+  });
+
+  it("counts the covers given from the full record, page by page back to this month", async () => {
+    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const given = (id: string, at: number) => ({ id, my_cover: { price_zar: 1, created_at: iso(at) } });
+    const pages: Record<string, unknown> = {
+      "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", Date.now())], has_more: true },
+      "/api/cover/mine?all=1&page=1&limit=200": { submissions: [given("g2", start - H)], has_more: true },
+    };
+    const { givenThisMonth } = require("@/src/redesign/home/useHome");
+    mockApiFetch.mockImplementation((path: string) => Promise.resolve(pages[path]));
+    const r = await givenThisMonth(new AbortController().signal, new Date());
+    expect(r.rows.map((x: any) => x.id)).toEqual(["g1", "g2"]); // stopped at the page that reached last month
+    expect(r.cut).toBe(false);
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(Object.keys(pages));
+    mockApiFetch.mockImplementation((path: string) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
+  });
+
+  it("goes on past an empty page that says more follow, and counts each cover once", async () => {
+    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const given = (id: string, cv: string, at: number) => ({ id, my_cover: { id: cv, price_zar: 1, created_at: iso(at) } });
+    const pages: Record<string, unknown> = {
+      "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", "c1", Date.now())], has_more: true },
+      "/api/cover/mine?all=1&page=1&limit=200": { submissions: [], has_more: true }, // covers on deleted cars left out
+      "/api/cover/mine?all=1&page=2&limit=200": { submissions: [given("g1", "c1", Date.now()), given("g3", "c3", Date.now()), given("g4", "c4", start - H)], has_more: true },
+    };
+    const { givenThisMonth } = require("@/src/redesign/home/useHome");
+    mockApiFetch.mockImplementation((path: string) => Promise.resolve(pages[path]));
+    const r = await givenThisMonth(new AbortController().signal, new Date());
+    expect(r.rows.map((x: any) => x.id)).toEqual(["g1", "g3", "g4"]); // c1 repeated on page 2: held once
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(Object.keys(pages)); // stopped once a page reached last month
+    expect(month([], r.rows, new Date()).given).toBe(2);
+    mockApiFetch.mockImplementation((path: string) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
+  });
+
+  it("shows a cover queue cut at the server's limit as at least that many", async () => {
+    await render(<HomeRedesign />);
+    await answer(0, 500, true);
+    expect(screen.getByText("500+ cars waiting")).toBeTruthy();
+  });
+
+  it("names the acting dealership for a group manager, or the group when viewing all", async () => {
+    mockUser = { id: "g1", role: "dealer", is_cover_agent: true, dealership: { name: "Metro Head Office" },
+      dealer_group: { id: "G", name: "Metro Group", dealerships: [{ id: "D1", name: "Metro Sandton" }, { id: "D2", name: "Metro Pretoria" }] } };
+    mockActing = "D2";
+    const view = await render(<HomeRedesign />);
+    expect(screen.getByText("Metro Pretoria")).toBeTruthy();
+    mockActing = "all";
+    await view.rerender(<HomeRedesign />);
+    expect(screen.getByText("Metro Group · All dealerships")).toBeTruthy();
+  });
+});

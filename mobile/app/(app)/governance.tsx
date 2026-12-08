@@ -6,6 +6,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { View, Text, StyleSheet, FlatList, TextInput, ActivityIndicator, Alert } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -77,9 +78,9 @@ export default function GovernanceScreen() {
     try {
       await apiFetch(`/api/admin/trash/${id}/restore`, { method: "POST" });
       setItems((prev) => prev.filter((i) => i.id !== id));
-      Alert.alert("Restored", "The record is back where it was.");
+      toast.success("Restored", "The record is back where it was.");
     } catch (e: any) {
-      Alert.alert("Could not restore", e?.message || "Please try again.");
+      toast.error("Couldn't restore the record", e);
     } finally {
       setBusy(false);
     }
@@ -87,7 +88,7 @@ export default function GovernanceScreen() {
 
   const purge = (id: string) => {
     if (reason.trim().length < 5) {
-      Alert.alert("Reason required", "Say why this is being deleted permanently (at least 5 characters).");
+      toast.warning("Reason required", "Say why this is being deleted permanently (at least 5 characters).");
       return;
     }
     Alert.alert("Delete permanently?", "This cannot be undone. The audit trail keeps a record of what it was.", [
@@ -102,7 +103,7 @@ export default function GovernanceScreen() {
             setItems((prev) => prev.filter((i) => i.id !== id));
             setReason("");
           } catch (e: any) {
-            Alert.alert("Could not delete", e?.message || "Please try again.");
+            toast.error("Couldn't delete the record permanently", e);
           } finally {
             setBusy(false);
           }

@@ -21,6 +21,15 @@ import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
+
+/** Dealer portal redesign (#211): the list and the order form on one screen (#2b) while the flag is on; admins keep today's. */
+export default function VinReportsEntry() {
+  const { user } = useAuth();
+  return REDESIGN && user?.role === "dealer" ? <VinReportsRedesign /> : <VinReportsScreen />;
+}
 
 type VinReportOrder = {
   id: string;
@@ -28,15 +37,12 @@ type VinReportOrder = {
   vin?: string;
   report_type?: string;
   report_label?: string;
-  status?: "pending" | "completed" | "failed" | "expired" | "late_held";
-  cost_zar?: number;
+  status?: "pending" | "completed" | "failed" | "expired";
   ordered_at?: string;
   ordered_by_name?: string;
   error?: string | null;
 };
 
-// A report delivered after its order expired, waiting for TradeAPP accounts (not charged meanwhile).
-const STATUS_LABEL: Record<string, string> = { late_held: "ON HOLD" };
 
 const REPORT_TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   vin_history: "shield-checkmark",
@@ -52,7 +58,7 @@ const REPORT_TYPE_TINT: Record<string, string> = {
   outvin: "#22C55E",
 };
 
-export default function VinReportsScreen() {
+function VinReportsScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const styles = makeStyles(colors);
@@ -72,10 +78,6 @@ export default function VinReportsScreen() {
       setRefreshing(false);
     }
   }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -114,12 +116,9 @@ export default function VinReportsScreen() {
         <View style={{ alignItems: "flex-end", gap: 4 }}>
           <View style={[styles.statusChip, { backgroundColor: statusColour + "22", borderColor: statusColour + "77" }]}>
             <Text style={[styles.statusChipTxt, { color: statusColour }]}>
-              {STATUS_LABEL[o.status || ""] || (o.status || "").toUpperCase()}
+              {(o.status || "").toUpperCase()}
             </Text>
           </View>
-          <Text style={styles.costTxt}>
-            {o.status === "late_held" ? "Not charged" : o.cost_zar ? `R${o.cost_zar} excl. VAT` : "Free"}
-          </Text>
         </View>
       </TouchableOpacity>
     );
@@ -310,11 +309,6 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 0.4,
-  },
-  costTxt: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
   },
   emptyBox: {
     borderWidth: 1,

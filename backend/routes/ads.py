@@ -5,10 +5,8 @@ proof-of-concept for splitting the monolithic route file into
 per-domain modules.
 
 Ten fixed slots (1..10). Admin uploads an image per slot, assigns a
-dealership and a duration in months. Billing is `R AD_MONTHLY_FEE_ZAR`
-per placeholder per month, charged to the assigned dealership through
-the standard billing ledger (a `report_orders` doc with
-`type='advertising'`).
+dealership and a duration in months. Slots aren't charged (billing was
+removed in Dec 2026).
 
 The module owns its own `APIRouter` (no prefix — matches the previous
 `@api_router.get("/admin/ads")` style routes). It's included in the
@@ -18,7 +16,6 @@ parent `api_router` at the bottom of `server.py`.
 from __future__ import annotations
 
 import base64
-import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -38,7 +35,6 @@ router = APIRouter()
 
 # ---- Constants --------------------------------------------------------
 AD_SLOT_COUNT = 10
-AD_MONTHLY_FEE_ZAR = 1000.0
 AD_MAX_IMAGE_BYTES = 3 * 1024 * 1024
 AD_RECOMMENDED_WIDTH = 1600
 AD_RECOMMENDED_HEIGHT = 1000
@@ -65,7 +61,6 @@ def _ad_public(slot: dict) -> dict:
         "duration_months": slot.get("duration_months"),
         "starts_at": slot.get("starts_at"),
         "ends_at": slot.get("ends_at"),
-        "cost_zar": slot.get("cost_zar"),
         "active": active,
         "has_image": bool(slot.get("image_base64")),
         "image_content_type": slot.get("image_content_type"),
@@ -102,7 +97,6 @@ async def admin_list_ads(current: dict = Depends(require_admin)):
     return {
         "slots": out,
         "total_slots": AD_SLOT_COUNT,
-        "monthly_fee_zar": AD_MONTHLY_FEE_ZAR,
         "spec": {
             "aspect_ratio": AD_ASPECT_LABEL,
             "recommended_width": AD_RECOMMENDED_WIDTH,
@@ -127,13 +121,8 @@ async def admin_upsert_ad(
     payload: AdvertisingSlotUpsert,
     current: dict = Depends(require_admin),
 ):
-    """Assign an advertiser to a slot for a given number of months.
-
-    Bills `months × R1000` to the dealership via the existing billing
-    ledger (a `report_orders` doc with `type='advertising'`). Editing an
-    existing ACTIVE slot for the SAME dealership extends the run and
-    bills only the additional months.
-    """
+    """Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the
+    SAME dealership extends the run by the months given."""
     if slot_number < 1 or slot_number > AD_SLOT_COUNT:
         raise HTTPException(400, f"slot_number must be 1..{AD_SLOT_COUNT}")
 
@@ -188,8 +177,6 @@ async def admin_upsert_ad(
         delta_months = payload.duration_months
 
     ends_at = starts_at + timedelta(days=30 * new_total_months)
-    total_cost = round(new_total_months * AD_MONTHLY_FEE_ZAR, 2)
-    delta_cost = round(delta_months * AD_MONTHLY_FEE_ZAR, 2)
 
     doc = {
         "slot_number": slot_number,
@@ -201,7 +188,6 @@ async def admin_upsert_ad(
         "duration_months": new_total_months,
         "starts_at": starts_at.isoformat(),
         "ends_at": ends_at.isoformat(),
-        "cost_zar": total_cost,
         "created_at": (existing or {}).get("created_at") or now.isoformat(),
         "updated_at": now.isoformat(),
         "updated_by": current["id"],
@@ -212,38 +198,9 @@ async def admin_upsert_ad(
         upsert=True,
     )
 
-    # Bill the delta via the standard billing ledger.
-    order_user = await db.users.find_one(
-        {"dealership_id": payload.dealership_id, "role": "dealer", "active": {"$ne": False}},
-        {"_id": 0, "id": 1},
-    )
-    order = {
-        "id": str(uuid.uuid4()),
-        "submission_id": None,
-        "dealership_id": payload.dealership_id,
-        "dealer_id": (order_user or {}).get("id"),
-        "vin": None,
-        "type": "advertising",
-        "name": f"Home Advertising — Slot {slot_number} ({delta_months} month{'s' if delta_months != 1 else ''})",
-        "cost_zar": delta_cost,
-        "status": "delivered",
-        "ordered_at": now.isoformat(),
-        "ordered_by": current["id"],
-        "delivered_at": now.isoformat(),
-        "result_data": {
-            "slot_number": slot_number,
-            "months": delta_months,
-            "starts_at": starts_at.isoformat(),
-            "ends_at": ends_at.isoformat(),
-            "extended_from_active": same_active_dealer,
-        },
-    }
-    await db.report_orders.insert_one(order)
-
     return {
         "slot": _ad_public_full(doc),
-        "billed_zar": delta_cost,
-        "billed_months": delta_months,
+        "added_months": delta_months,
         "extended_from_active": bool(same_active_dealer),
     }
 

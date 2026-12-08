@@ -15,11 +15,10 @@ import time
 from datetime import datetime, timezone
 from typing import Optional
 
-import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException
 
-from core.auth import require_admin
-from core.config import JWT_SECRET
+from core.auth import require_admin, test_session_ok
+from core import jwt_keys
 
 STRONG_AUTH_SECONDS = 600
 STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authenticator code (within 10 minutes) "
@@ -28,7 +27,7 @@ STEP_UP = {"step_up": "mfa", "message": "Sign in with your passkey or authentica
 
 def claims_of(authorization: Optional[str]) -> dict:
     try:
-        return pyjwt.decode((authorization or "").removeprefix("Bearer "), JWT_SECRET, algorithms=["HS256"])
+        return jwt_keys.decode((authorization or "").removeprefix("Bearer "))
     except Exception:
         return {}
 
@@ -36,7 +35,7 @@ def claims_of(authorization: Optional[str]) -> dict:
 def strong(claims: dict) -> bool:
     """A passkey ("hwk") or authenticator code ("otp") sign-in within 10 minutes (#80's claims; as #85)."""
     fresh = time.time() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and bool({"otp", "hwk"} & set(claims.get("amr") or []))
+    return fresh and (test_session_ok(claims) or bool({"otp", "hwk"} & set(claims.get("amr") or [])))
 
 
 def usable(user: Optional[dict]) -> bool:

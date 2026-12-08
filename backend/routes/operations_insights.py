@@ -88,9 +88,11 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
     from routes.operations import database_probe_source
     out = {s["id"]: dict(s) for s in snap["services"]}
     api, db = snap["api"], snap["database"]
+    note = out.get("api", {}).get("note")
     out["api"] = {**out.get("api", {}), "source": (
         f"measured: {api['requests']} requests in the last minute, {api['errors'] or 0} server errors"
         + (f", slowest 5% {api['p95_ms']:g} ms" if api.get("p95_ms") is not None else "")
+        + (f" ({note})" if note else "")
         if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
     out["database"] = {**out.get("database", {}), "source":
                        database_probe_source(db, bool((snap.get("economy") or {}).get("enabled")))}
@@ -121,6 +123,9 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
         if probe and probe.get("source") == "configured HTTPS probe":
             worse = probe if _RANK.get(probe["status"], 0) > _RANK[measured["status"]] else measured
             measured = {**worse, "source": measured["source"] + "; health probe " + probe["status"]}
+        unset = [name for name, keys in (service.get("setup") or {}).items() if not all(os.environ.get(k) for k in keys)]
+        if unset:
+            measured = {**measured, "source": measured["source"] + "; not configured on this server: " + ", ".join(unset)}
         if not (probe and probe.get("status") == "planned"):
             out[service["id"]] = measured
     return out
@@ -314,6 +319,7 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
             {"status": "not_measured", "detail": "Two-factor sign-in is not on this server yet (PR #80)"})},
         {"id": "jwt_secret", "label": "Session signing secret at least 32 characters",
          "status": "ok" if len(os.getenv("JWT_SECRET") or "") >= 32 else "fail"},
+        _visitor_ip_check(),
         *({"id": f"certificate:{c['host']}", "label": f"Certificate {c['host']}", **c} for c in certs),
         *({"id": "certificate_hosts", "label": "Certificate host list", "status": "fail",
            "detail": f"Not a host name, skipped: {', '.join(invalid)}"} for _ in invalid[:1]),
@@ -322,6 +328,12 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
         checks.append({"id": "certificates", "label": "Public certificates", "status": "not_measured",
                        "detail": "Checked in production, or set OPS_TLS_HOSTS"})
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "checks": checks}
+
+
+def _visitor_ip_check() -> dict:
+    """Current authenticated metadata health; untrusted direct traffic is diagnostic history only."""
+    from core.origin_guard import visitor_ip_health
+    return {"id": "origin_visitor_ip", "label": "Visitor IPs from the Worker", **visitor_ip_health()}
 
 
 _HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")

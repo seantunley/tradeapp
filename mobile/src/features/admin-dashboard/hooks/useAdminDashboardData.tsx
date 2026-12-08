@@ -1,5 +1,6 @@
 import type { CoverOffer } from "@/src/features/admin-dashboard/cockpitTypes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { useWindowDimensions, Animated, Platform } from "react-native";
 import { useThemeColors, useThemeMode } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -48,8 +49,8 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // scale + opacity loop draws the admin's eye without being noisy.
   // Uses useNativeDriver: false because opacity on Web with the
   // native driver has occasional glitches under React Native Web.
-  const vinPulseScale = useRef(new Animated.Value(1)).current;
-  const vinPulseOpacity = useRef(new Animated.Value(1)).current;
+  const vinPulseScale = useState(() => new Animated.Value(1))[0];
+  const vinPulseOpacity = useState(() => new Animated.Value(1))[0];
   useEffect(() => {
     if (vinMatches.length === 0) return;
     const scaleLoop = Animated.loop(
@@ -91,117 +92,93 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // Fires only while there is at least one submission in the incoming
   // bucket, so the admin's eye is drawn to pending work as soon as
   // they land on the cockpit. Border-color + shadow modulate together.
-  const incomingPulse = useRef(new Animated.Value(0)).current;
-  const incomingSweep = useRef(new Animated.Value(0)).current;
+  const incomingPulse = useState(() => new Animated.Value(0))[0];
+  const incomingSweep = useState(() => new Animated.Value(0))[0];
   // Intermittent horizontal wobble — see the attention-effect
   // useEffect below for the full choreography.
-  const incomingWobble = useRef(new Animated.Value(0)).current;
-  const [loading, setLoading] = useState(true);
+  const incomingWobble = useState(() => new Animated.Value(0))[0];
+  const [listRefreshing, setLoading] = useState(false);
   const [bucket, setBucket] = useState<Bucket>("incoming");
   const [search, setSearch] = useState("");
-  const [priceInput, setPriceInput] = useState("");
-  const [notesInput, setNotesInput] = useState("");
-  const [priceSubmitting, setPriceSubmitting] = useState(false);
-  // Update-price modal state — kept separate from the initial-offer
-  // input so the two flows don't step on each other. The modal enforces
-  // a mandatory rationale comment which is logged into `price_history`.
-  const [priceUpdateOpen, setPriceUpdateOpen] = useState(false);
-  const [priceUpdateInput, setPriceUpdateInput] = useState("");
-  const [priceUpdateComment, setPriceUpdateComment] = useState("");
-  const [priceUpdateNotes, setPriceUpdateNotes] = useState("");
   const [analysing, setAnalysing] = useState(false);
   const [estimatingTyres, setEstimatingTyres] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [carouselIdx, setCarouselIdx] = useState<number | null>(null);
   const [conditionInfoOpen, setConditionInfoOpen] = useState(false);
   const [coverOffers, setCoverOffers] = useState<CoverOffer[]>([]);
-  useEffect(() => {
-    if (!selectedId) {
-      setCoverOffers([]);
-      return;
+  const coversRequest = useCallback(async () => {
+    if (!selectedId) return [] as CoverOffer[];
+    try {
+      return ((await apiFetch(`/api/submissions/${selectedId}/covers`))?.covers as CoverOffer[]) || [];
+    } catch {
+      return [] as CoverOffer[];
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const r = await apiFetch(`/api/submissions/${selectedId}/covers`);
-        if (!cancelled) setCoverOffers((r?.covers as CoverOffer[]) || []);
-      } catch {
-        if (!cancelled) setCoverOffers([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
   }, [selectedId]);
+  useLoadOnOpen(coversRequest, { apply: setCoverOffers });
+  const listRequest = useCallback(() => apiFetch("/api/admin/submissions"), []);
+  const applyList = useCallback((data: any) => {
+    const items: Submission[] = data.submissions || [];
+    setSubs(items);
+    if (data.counts) {
+      setCounts(data.counts);
+    } else {
+      const c: Record<Bucket, number> = { incoming: 0, priced: 0, archived: 0 };
+      items.forEach((s) => {
+        const b = (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) as Bucket;
+        c[b] = (c[b] || 0) + 1;
+      });
+      setCounts(c);
+    }
+  }, []);
+  const listOpening = useLoadOnOpen(listRequest, { apply: applyList, fail: (e) => console.log(e) });
   const loadList = useCallback(async () => {
     try {
-      const data = await apiFetch("/api/admin/submissions");
-      const items: Submission[] = data.submissions || [];
-      setSubs(items);
-      if (data.counts) {
-        setCounts(data.counts);
-      } else {
-        const c: Record<Bucket, number> = { incoming: 0, priced: 0, archived: 0 };
-        items.forEach((s) => {
-          const b = (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) as Bucket;
-          c[b] = (c[b] || 0) + 1;
-        });
-        setCounts(c);
-      }
+      applyList(await listRequest());
     } catch (e) {
       console.log(e);
     } finally {
       setLoading(false);
     }
-    // Public leads piggy-back fetch intentionally removed —
-    // the /get-valuation flow is retired from the UI. Keep
-    // `publicPendingCount` at its initial 0 so the breakdown
-    // UI falls through to the dealer-only "N submissions need
-    // pricing" branch.
-  }, []);
-  const loadSelected = useCallback(async () => {
-    if (!selectedId) {
+    // Public leads piggy-back fetch intentionally removed: the /get-valuation flow is retired from the UI. Keep
+    // `publicPendingCount` at its initial 0 so the breakdown UI falls through to the dealer-only branch.
+  }, [listRequest, applyList]);
+  const loading = listRefreshing || listOpening;
+  // The selected submission and its earlier VIN matches, fetched together (the matches are best-effort: a failure
+  // only skips the compare feature for this file).
+  const selectedRequest = useCallback(async () => {
+    if (!selectedId) return { id: null as string | null, submission: null, matches: [] as any[] };
+    const [data, vinData] = await Promise.all([
+      apiFetch(`/api/submissions/${selectedId}`),
+      apiFetch(`/api/admin/submissions/${selectedId}/vin-history`).catch((vinErr) => {
+        console.log("vin-history fetch failed:", vinErr);
+        return null;
+      }),
+    ]);
+    return { id: selectedId as string | null, submission: data.submission, matches: ((vinData?.matches || []) as any[]) };
+  }, [selectedId]);
+  const applySelected = useCallback((r: { id: string | null; submission: any; matches: any[] }) => {
+    if (!r.id) {
       setSelected(null);
       setVinMatches([]);
       return;
     }
+    setSelected(r.submission);
+    setVinMatches(r.matches);
+    // Auto-open the compare modal the FIRST time an admin sees this submission with at least one prior match
+    // (`vinAutoOpenedFor`), not every time they come back to the same file in this session.
+    if (r.matches.length > 0 && !vinAutoOpenedFor.has(r.id)) {
+      setVinCompareOpen(true);
+      setVinAutoOpenedFor((prev) => new Set(prev).add(r.id as string));
+    }
+  }, [vinAutoOpenedFor]);
+  useLoadOnOpen(selectedRequest, { apply: applySelected, fail: (e) => console.log(e) });
+  const loadSelected = useCallback(async () => {
     try {
-      const data = await apiFetch(`/api/submissions/${selectedId}`);
-      setSelected(data.submission);
-      setPriceInput(data.submission.price ? String(data.submission.price) : "");
-      setNotesInput(data.submission.price_notes || "");
-
-      // Fetch previous VIN matches in parallel (best-effort — this
-      // should never block the main detail view).
-      try {
-        const vinData = await apiFetch(
-          `/api/admin/submissions/${selectedId}/vin-history`
-        );
-        const matches = (vinData?.matches || []) as any[];
-        setVinMatches(matches);
-        // Auto-open the compare modal the FIRST time an admin sees
-        // this submission and there's at least one prior match. Guard
-        // via `vinAutoOpenedFor` so we don't re-pop it every time the
-        // user navigates back to the same file within this session.
-        if (matches.length > 0 && !vinAutoOpenedFor.has(selectedId)) {
-          setVinCompareOpen(true);
-          setVinAutoOpenedFor((prev) => new Set(prev).add(selectedId));
-        }
-      } catch (vinErr) {
-        // Non-fatal — just skip the compare feature for this file.
-        console.log("vin-history fetch failed:", vinErr);
-        setVinMatches([]);
-      }
+      applySelected(await selectedRequest());
     } catch (e) {
       console.log(e);
     }
-  }, [selectedId, vinAutoOpenedFor]);
-  useEffect(() => {
-    loadList();
-  }, [loadList]);
-  useEffect(() => {
-    loadSelected();
-  }, [loadSelected]);
+  }, [selectedRequest, applySelected]);
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!selected) return [];
     const main = PHOTO_ORDER.map((p) => ({
@@ -295,20 +272,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setBucket,
     search,
     setSearch,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    priceSubmitting,
-    setPriceSubmitting,
-    priceUpdateOpen,
-    setPriceUpdateOpen,
-    priceUpdateInput,
-    setPriceUpdateInput,
-    priceUpdateComment,
-    setPriceUpdateComment,
-    priceUpdateNotes,
-    setPriceUpdateNotes,
     analysing,
     setAnalysing,
     estimatingTyres,

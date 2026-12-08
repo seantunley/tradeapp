@@ -1,15 +1,16 @@
 """Passwords, sign-in tokens, the current user and the permission checks (admin, manager, cover agent)."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import bcrypt
 import governance
-import jwt as pyjwt
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core.config import JWT_EXPIRES_IN, JWT_SECRET, logger
+from core import jwt_keys
+from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
 
@@ -66,7 +67,9 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
     if not hashed:  # an account with no password set can't sign in with one (and isn't a crash)
         return False
     try:
-        return bcrypt.checkpw(pw.encode(), hashed.encode())
+        # The first 72 bytes, as bcrypt 4 used: bcrypt 5 refuses longer input, which would lock out an account whose
+        # password was set before MAX_PASSWORD_BYTES existed (#576). New passwords are capped at 72 bytes anyway.
+        return bcrypt.checkpw(pw.encode()[:MAX_PASSWORD_BYTES], hashed.encode())
     except Exception:
         logger.warning("verify_password: handled failure, continuing with: return False", exc_info=True)
         return False
@@ -85,7 +88,7 @@ def password_version(password_hash: Optional[str]) -> str:
 
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
                amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
-               epoch: int = 0) -> str:
+               epoch: int = 0, ttl: Optional[int] = None) -> str:
     """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
     last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
     session generation at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token).
@@ -97,7 +100,7 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         "email": email,
         "role": role,
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
-        "exp": now + timedelta(seconds=JWT_EXPIRES_IN),
+        "exp": now + timedelta(seconds=ttl or JWT_EXPIRES_IN),  # ttl: shorter for admins (core.mfa.issue_token)
         "sv": epoch,
         "sid": secrets.token_urlsafe(16),
         "amr": sorted(set(amr)),
@@ -107,7 +110,7 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         payload["pwv"] = password_version(password_hash)
     if pwv is not None:
         payload["pwv"] = pwv
-    return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+    return jwt_keys.encode(payload)
 
 
 STRONG_AUTH_SECONDS = 600
@@ -118,11 +121,56 @@ def recent_strong_auth(token: str) -> bool:
     claims ("otp": authenticator code, "hwk": passkey), which sign-in sets (core.mfa.issue_token). There is no
     password fallback."""
     try:
-        claims = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        claims = jwt_keys.decode(token)
     except Exception:
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
-    return fresh and bool(SECOND_FACTORS & set(claims.get("amr") or []))
+    return fresh and (test_session_ok(claims) or bool(SECOND_FACTORS & set(claims.get("amr") or [])))
+
+
+# Testing only (core.config.MFA_TEST_OFF). A password-only sign-in it allows is tagged "tst" in the token's amr and
+# counts only while the switch is on, the account is still listed, and the token was issued since the switch was last
+# turned on (`since`, kept in the database by load_mfa_test_since at start-up), so turning it off ends those sessions
+# and turning it on again doesn't revive them. A download grant issued from such a session lives its own 5 minutes.
+TEST_AMR = "tst"
+MFA_TEST = {"since": 0.0}
+
+
+def mfa_test_off(email: Optional[str]) -> bool:
+    """This account may sign in without a second factor (testing only)."""
+    return MFA_TEST_OFF and (not MFA_TEST_OFF_EMAILS or (email or "").strip().lower() in MFA_TEST_OFF_EMAILS)
+
+
+def test_session_ok(claims: dict, email: Optional[str] = None) -> bool:
+    """A "tst" (password-only, switch on) session that still counts. `email`: the account as it is now."""
+    return (TEST_AMR in (claims.get("amr") or ()) and "pwd" in (claims.get("amr") or ())
+            and mfa_test_off(email if email is not None else claims.get("email"))
+            and float(claims.get("iat") or 0) >= MFA_TEST["since"])
+
+
+async def load_mfa_test_since() -> None:
+    """At start-up: when the switch is turned on, or its list of accounts changes in any way (an account removed and
+    added back included), sessions it allows start counting from now. Read and written under one lock, so two
+    servers starting together agree. Meant for one development server: a replica still running the old settings
+    keeps them until it is replaced."""
+    import hashlib
+
+    import docstore
+    key = {"_id": "mfa_test_off"}
+    listed = hashlib.sha256(",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest() if MFA_TEST_OFF else None
+    async with docstore.transaction(db):
+        await docstore.lock("mfa-test-off")
+        doc = await db.operations_settings.find_one(key) or {}
+        if not MFA_TEST_OFF:
+            if doc.get("on"):
+                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None}})
+            return
+        if not doc.get("on") or doc.get("listed") != listed:
+            doc = {"on": True, "listed": listed, "since": datetime.now(timezone.utc).timestamp()}
+            await db.operations_settings.update_one(key, {"$set": doc}, upsert=True)
+            logger.warning("MFA_TEST_OFF is on for %d listed account(s): two-factor sign-in is off for them.",
+                           len(MFA_TEST_OFF_EMAILS))
+    MFA_TEST["since"] = float(doc["since"])
 
 
 def _epoch(user: dict) -> int:
@@ -143,12 +191,18 @@ def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> s
                "sv": session["sv"], "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
     if session.get("pwv"):
         payload["pwv"] = session["pwv"]
-    return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
+    return jwt_keys.encode(payload)
 
 
 async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                            writing: bool = False) -> dict:
     return (await _session_from_token(token, url_path=url_path, acting=acting, writing=writing))[0]
+
+
+# What a person sees when a session or document link can no longer be used: the app shows it on the sign-in screen
+# (#520; it used to show "Token expired" and "Missing or invalid Authorization header").
+SESSION_ENDED = "Your session has ended. Please sign in again."
+LINK_ENDED = "This link has expired. Open the document again from the app."
 
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
@@ -159,22 +213,41 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     sessions alike, and admin or manager sessions signed in without a second factor are refused (older sessions,
     or a dealer since made a manager). A group manager's acting dealership is attached here (core.tenancy.attach_group)."""
     try:
-        decoded = pyjwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except pyjwt.ExpiredSignatureError:
-        raise HTTPException(401, "Token expired")
-    except Exception:
-        raise HTTPException(401, "Invalid token")
+        decoded = jwt_keys.decode(token)
+    except Exception:  # expired, tampered or not ours
+        raise HTTPException(401, LINK_ENDED if url_path is not None else SESSION_ENDED)
     if decoded.get("typ") == "download":
         if url_path is None or decoded.get("path") != url_path:
             raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
-        raise HTTPException(401, "Invalid token")
+        raise HTTPException(401, SESSION_ENDED)
+    from core import live_changes
+    fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
+    user = await _user_for_claims(decoded, acting, writing)
+    governance.set_actor(user)
+    if decoded.get("typ") != "download":
+        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
+    return user, decoded
+
+
+async def reload_user(user: dict) -> dict:
+    """This request's user read again now, through every check a new request with the same session makes (the
+    account, its home dealership, the session, the second factor, the group's reach), for work that must not act on
+    what was read when the request began: a stored PDF before it is served (core/stored_documents). Raises as
+    signing in would."""
+    claims = user.get("_session") or {}
+    if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] <= time.time():  # ran out while waiting
+        raise HTTPException(401, SESSION_ENDED)
+    return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
+
+
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
     user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
-        raise HTTPException(401, "User not found")
+        raise HTTPException(401, SESSION_ENDED)
     refused = account_refusal(user, await home_dealership(user))
     if refused:
         raise refused
@@ -188,14 +261,21 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
-    if decoded.get("typ") != "download" and second_factor_required(user) and not SECOND_FACTORS & set(decoded.get("amr") or ()):
+    amr = set(decoded.get("amr") or ())
+    if TEST_AMR in amr and not test_session_ok(decoded, user.get("email")):  # switch off, unlisted, or turned on since
+        raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+    if decoded.get("typ") != "download" and role_requires_mfa(user) and not (SECOND_FACTORS | {TEST_AMR}) & amr:
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
-    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv")}
-    governance.set_actor(user)
-    return user, decoded
+    # The validated claims reload_user checks again: the session's binding, how it signed in, whether it is a download
+    # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
+    # returned (routes/auth.py drops "_" keys) nor audited.
+    user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
+                        "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
+                        "path": decoded.get("path"), "acting": acting, "writing": writing}
+    return user
 
 
 def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPException]:
@@ -241,7 +321,7 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     """The user and the session token's claims. A group manager's app names the dealership it is working in
     (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored."""
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(401, "Missing or invalid Authorization header")
+        raise HTTPException(401, SESSION_ENDED)
     return await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
                                      writing=request.method not in ("GET", "HEAD", "OPTIONS"))
 
@@ -276,7 +356,7 @@ async def get_user_flexible(
         return await _user_from_token(authorization.split(" ", 1)[1])
     if access_token:
         return await _user_from_token(access_token, url_path=request.url.path)
-    raise HTTPException(401, "Missing authentication")
+    raise HTTPException(401, SESSION_ENDED)
 
 
 # Two separate dealer permissions (DEAL-12). The old `is_pricing_agent` flag did both jobs; users who only
@@ -286,9 +366,15 @@ def is_manager(user: dict) -> bool:
     return bool(user.get("is_manager", user.get("is_pricing_agent")))
 
 
-def second_factor_required(user: dict) -> bool:
-    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app."""
+def role_requires_mfa(user: dict) -> bool:
+    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app. This is
+    the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""
     return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
+
+
+def second_factor_required(user: dict) -> bool:
+    """Whether signing in needs the second factor now: the role's rule, unless the account is a listed test account."""
+    return role_requires_mfa(user) and not mfa_test_off(user.get("email"))
 
 
 def is_cover_agent(user: dict) -> bool:

@@ -6,8 +6,12 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
-import AgreementModal from "@/src/components/AgreementModal";
-import { WalletSuspendBanner } from "@/src/components/billing/WalletCard";
+import { dealerWideFrom, REDESIGN, useTokens } from "@/src/redesign/tokens";
+import { useRedesignAssets } from "@/src/redesign/fonts";
+import { TopBar } from "@/src/redesign/TopBar";
+import { TabBar } from "@/src/redesign/TabBar";
+import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
+import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -27,8 +31,16 @@ export default function AppLayout() {
   // see nothing — the gate below returns false and the wrap renders
   // null. Admins have a dedicated WebAdminDashboard above, so this
   // chrome is scoped to dealers only.
+  // Dealer portal redesign (#211, re-skinned to Car Feed in #476), behind EXPO_PUBLIC_DEALER_REDESIGN: the top bar and
+  // full window on the desktop (from 960 wide; no centred column), the five-tab bar on the phone. Admin and classic screens are unchanged
+  // (classic keeps its 1024 breakpoint).
+  const redesign = REDESIGN && isDealer;
   const isWebDealerWide =
-    Platform.OS === "web" && width >= 1024 && isDealer;
+    Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
+  const t = useTokens();
+  const fontsReady = useRedesignAssets(redesign);
+  useToastPill(redesign); // the redesign's toast look while a dealer is in it
+  const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
 
   // Active-pill resolution: Expo Router's usePathname() returns paths
   // WITHOUT the (app) group prefix, so we match on the simple suffix.
@@ -39,7 +51,6 @@ export default function AppLayout() {
     if (normalisedPath === "/" || normalisedPath === "") return "home";
     if (normalisedPath.startsWith("/history")) return "history";
     if (normalisedPath.startsWith("/submit")) return "submit";
-    if (normalisedPath.startsWith("/billing")) return "billing";
     if (normalisedPath.startsWith("/profile")) return "profile";
     return "";
   })();
@@ -56,7 +67,6 @@ export default function AppLayout() {
     { key: "home", label: "Home", icon: "home-outline", to: "/(app)" },
     { key: "history", label: "History", icon: "time-outline", to: "/(app)/history" },
     { key: "submit", label: "Submit", icon: "add-circle-outline", to: "/(app)/submit" },
-    { key: "billing", label: "Billing", icon: "receipt-outline", to: "/(app)/billing" },
     { key: "profile", label: "Profile", icon: "person-outline", to: "/(app)/profile" },
   ];
 
@@ -65,20 +75,23 @@ export default function AppLayout() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <AdminShell />
-        <AgreementModal />
       </View>
     );
   }
 
+  // The fonts are bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
+  if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
-  // and thumb-friendly. Everything else (Billing, History, Rewards, Dealers,
+  // and thumb-friendly. Everything else (History, Rewards, Dealers,
   // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
-    <View style={{ flex: 1 }}>
-      <WalletSuspendBanner />
+    <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       <DealershipSwitcher />
-      {isWebDealerWide ? (
+      {redesign ? <SkipLink /> : null}
+      {redesign && isWebDealerWide ? <TopBar /> : null}
+      {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
           <View style={webChromeStyles.topNavInner}>
             {/* Left: brand + portal label */}
@@ -126,10 +139,13 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
+      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
+        tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
         screenOptions={{
           headerShown: false,
+          ...(redesign ? { sceneStyle: { backgroundColor: t.bg } } : {}),
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.textSecondary,
           tabBarStyle: {
@@ -208,16 +224,6 @@ export default function AppLayout() {
           }}
         />
         <Tabs.Screen
-          name="billing"
-          options={{
-            // Billing lives in the bottom tab bar (moved out of the
-            // home-screen flip-tiles Nov 2026). Kept visible for both
-            // dealers and admins so it's always one tap away.
-            title: "Billing",
-            tabBarIcon: ({ color, size }) => <Ionicons name="receipt-outline" color={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
           name="profile"
           options={{
             title: "Profile",
@@ -238,8 +244,14 @@ export default function AppLayout() {
         <Tabs.Screen name="vin-reports/index" options={{ href: null }} />
         <Tabs.Screen name="vin-reports/new" options={{ href: null }} />
         <Tabs.Screen name="partner-api" options={{ href: null }} />
+        <Tabs.Screen name="more" options={{ href: null }} />
+        <Tabs.Screen name="covers/[id]" options={{ href: null }} />
+        <Tabs.Screen name="get-cover" options={{ href: null }} />
+        <Tabs.Screen name="design" options={{ href: null }} />
+        <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>
-      {isWebDealerWide ? (
+      </Area>
+      {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.footer} testID="web-footer">
           <View style={webChromeStyles.footerInner}>
             <Text style={webChromeStyles.footerLeft}>
@@ -264,10 +276,17 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
-      <AgreementModal />
     </View>
   );
 }
+
+/**
+ * Redesign: every dealer page sits in the top bar's 1600 column (each page sets its own side padding); the
+ * background still fills the window.
+ */
+const layoutStyles = StyleSheet.create({
+  column: { width: "100%" },
+});
 
 // =====================================================================
 // Web-only chrome shared by every dealer page at viewport >= 1024px.

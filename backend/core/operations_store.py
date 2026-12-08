@@ -14,6 +14,7 @@ import httpx
 
 from core import economy, ops_lifecycle as lifecycle, ops_outbox
 from core.ops_telemetry import bucket_ms
+from docstore import _tls_options
 
 INSTANCE = uuid.uuid4().hex
 STARTED = datetime.now(timezone.utc)
@@ -22,11 +23,15 @@ IDENTITY = {"id": INSTANCE, "host": socket.gethostname(), "pid": os.getpid(), "s
             "region": os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION") or None,
             "version": (os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("APP_VERSION") or "")[:12] or None}
 SCHEMA_RECHECK_S = 600  # the schema and grants are checked again this often, not only until the first success
-SCHEMA_VERSION = 4  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
+SCHEMA_VERSION = 5  # ops.meta schema_version that operations_schema.sql sets; older: nothing is written
 STALE = "20 seconds"  # no report for this long: the instance has stopped reporting (it reports every 5 s)
 # What the runtime role must be able to do (review of #38, P2-9): checked at connect, so a role missing a grant is
 # reported plainly instead of failing on the first write.
-WRITES = ("ops.snapshots", "ops.incidents", "ops.actions", "ops.history", "ops.alert_events")
+WRITES = ("ops.snapshots", "ops.incidents", "ops.actions", "ops.history", "ops.alert_events", "ops.operator_actions")
+# The columns this code uses that later schema versions added (#111): checked, not inferred from the version number.
+COLUMNS = {"incidents": {"handed_over_at", "unconfirmed_since", "host", "successor"},
+           "actions": {"reason", "actor_email"}, "alert_events": {"claim_token", "dead_at", "replayed_at"},
+           "operator_actions": {"action_id", "kind", "actor_id", "reason", "result"}}
 
 
 def _summary(snapshot: dict) -> dict:
@@ -82,8 +87,10 @@ def _url_problem(url: str) -> Optional[str]:
         ops_host, app_host = urlsplit(url), urlsplit(os.environ["DATABASE_URL"])
         if (ops_host.hostname or "").lower() == (app_host.hostname or "").lower():
             return "Economy mode requires an operations store on separate compute, not another database on the primary host."
-    if os.getenv("APP_ENV", "production").strip().lower() == "production" and "sslmode=verify-full" not in url:
-        return "In production OPS_DATABASE_URL must use sslmode=verify-full (TLS with the certificate checked)."
+    from core.config import _verified_tls  # the business database's rule: one sslmode, verify-full, no overrides
+    if os.getenv("APP_ENV", "production").strip().lower() == "production" and not _verified_tls(url):
+        return ("In production OPS_DATABASE_URL must use sslmode=verify-full (TLS with the certificate checked), once, "
+                "with no ssl, sslcert, sslkey or sslrootcert parameters.")
     return None
 
 
@@ -119,6 +126,12 @@ async def _schema_problem(conn) -> Optional[str]:
     if not version or int(version) < SCHEMA_VERSION:
         return (f"The operations database is at schema version {version or 'none'}; apply operations_schema.sql "
                 f"(version {SCHEMA_VERSION}). Nothing is stored or sent until then.")
+    have = {(r["table_name"], r["column_name"]) for r in await conn.fetch(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='ops'")}
+    gaps = sorted(f"ops.{t}.{c}" for t, cols in COLUMNS.items() for c in cols if (t, c) not in have)
+    if gaps or not await conn.fetchval("SELECT value FROM ops.meta WHERE key='namespace'"):
+        return (f"The operations database says version {version} but lacks {', '.join(gaps) or 'its namespace'}; "
+                "apply operations_schema.sql again. Nothing is stored or sent until then.")
     missing = await conn.fetchval("""SELECT array_agg(t) FROM unnest($1::text[]) t
         WHERE NOT (has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
             AND has_table_privilege(t, 'UPDATE') AND has_table_privilege(t, 'DELETE'))""",
@@ -158,7 +171,10 @@ class OperationsStore:
             if self._economy_rejected:
                 raise SchemaOutdated(self._economy_rejected)
             if self.pool is None:
-                self.pool = await asyncpg.create_pool(url, min_size=1, max_size=2, timeout=3, command_timeout=3)
+                # In production the connection itself verifies certificate and host name, as the business database's
+                # does (docstore._tls_options): the ssl argument wins over anything the URL says.
+                self.pool = await asyncpg.create_pool(url, min_size=1, max_size=2, timeout=3, command_timeout=3,
+                                                      **_tls_options(url))
                 self.schema_problem, self.schema_checked_at = "unchecked", float("-inf")
                 async with self.pool.acquire(timeout=2) as conn:
                     self.clock_offset = await conn.fetchval("SELECT now()") - datetime.now(timezone.utc)
@@ -326,7 +342,28 @@ class OperationsStore:
                         VALUES($1,$2,$3,'acknowledge',$4)""", incident_id, actor_id, actor_email, note)
                 return row is not None
 
-    async def retire_servers(self, instances, actor_id, reason, incident_id=None):
+    @staticmethod
+    async def _recorded(conn, action_id):
+        if action_id is None:
+            return None
+        got = await conn.fetchval("SELECT result FROM ops.operator_actions WHERE action_id=$1", action_id)
+        return json.loads(got) if got else None
+
+    @staticmethod
+    async def _record(conn, action_id, kind, actor_id, reason, result):
+        if action_id is not None:
+            await conn.execute("""INSERT INTO ops.operator_actions(action_id,kind,actor_id,reason,result)
+                VALUES($1,$2,$3,$4,$5::jsonb)""", action_id, kind, actor_id, reason, json.dumps(result))
+
+    async def operator_action(self, action_id):
+        """The recorded result of an operator action (#111), or None if it never committed: safe to try again."""
+        if not await self.connect():
+            return None
+        async with self.pool.acquire(timeout=2) as conn:
+            row = await conn.fetchrow("SELECT kind, result, at FROM ops.operator_actions WHERE action_id=$1", action_id)
+        return {"kind": row["kind"], "result": json.loads(row["result"]), "at": row["at"].isoformat()} if row else None
+
+    async def retire_servers(self, instances, actor_id, reason, incident_id=None, action_id=None):
         """An operator confirms these servers are gone (routes/operations: security operator, strong recent sign-in,
         re-checked under lock). All or nothing: refused (None) unless every one named is still not reporting, so a
         server that came back, or a list that changed since the operator looked, retires nothing. Their reports go
@@ -336,6 +373,9 @@ class OperationsStore:
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                done = await self._recorded(conn, action_id)
+                if done is not None:  # the same action again (a retry after a timeout): its result, not a refusal
+                    return done["closed"]
                 # The incident the operator acted on, checked under the same lock as the retirement: still open and
                 # still this server's (not handed over or reopened elsewhere meanwhile).
                 if incident_id is not None and await conn.fetchval("""SELECT instance FROM ops.incidents
@@ -348,7 +388,10 @@ class OperationsStore:
                 if live or known != len(set(instances)):
                     return None
                 await conn.execute("DELETE FROM ops.snapshots WHERE instance=ANY($1::text[])", instances)
-                return await lifecycle.retire(conn, list(instances), actor_id, reason)
+                closed = await lifecycle.retire(conn, list(instances), actor_id, reason)
+                await self._record(conn, action_id, "retire", actor_id, reason,
+                                   {"closed": closed, "instances": sorted(set(instances))})
+                return closed
 
     async def retire(self):
         """This server is shutting down (a restart, a release): its report goes and its open incidents are handed
@@ -377,11 +420,19 @@ class OperationsStore:
         else:
             await lifecycle.clear(conn, "fleet", "capacity")
 
-    async def replay_failed_alerts(self) -> int:
+    async def replay_failed_alerts(self, actor_id, reason, limit, action_id) -> Optional[int]:
+        """Up to `limit` dead-lettered alerts queued again, recorded with who and why in the same transaction (#111).
+        None: the operations store isn't usable."""
         if not await self.connect():
-            return 0
+            return None
         async with self.pool.acquire(timeout=2) as conn:
-            return await ops_outbox.replay_dead(conn)
+            async with conn.transaction():
+                done = await self._recorded(conn, action_id)
+                if done is not None:
+                    return done["queued"]
+                queued = await ops_outbox.replay_dead(conn, limit)
+                await self._record(conn, action_id, "replay_alerts", actor_id, reason, {"queued": queued, "limit": limit})
+                return queued
 
     async def notify(self):
         """Sends due alert events (core/ops_outbox: durable, leased, retried, dead-lettered)."""

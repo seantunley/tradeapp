@@ -1,5 +1,32 @@
 {
+  "buildCommand": "yarn build:web",
   "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https://tradeapp-api-development.up.railway.app https://api.tradeapp.co.za https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com blob:; media-src 'self' blob: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests",
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+      },
+      "continue": true
+    },
+    {
+      "src": "/sw.js",
+      "headers": { "Cache-Control": "no-cache, max-age=0, must-revalidate", "Content-Type": "text/javascript; charset=utf-8" },
+      "continue": true
+    },
+    {
+      "src": "/manifest.webmanifest",
+      "headers": { "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+      "continue": true
+    },
+    {
+      "src": "/_expo/static/(.*)",
+      "headers": { "Cache-Control": "public, max-age=31536000, immutable" },
+      "continue": true
+    },
     {
       "handle": "filesystem"
     },

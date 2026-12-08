@@ -1,0 +1,85 @@
+"""Saved Give cover searches (#211 step 4c): list, save, switch alerts on or off, change channels, delete. Own only."""
+from __future__ import annotations
+
+import uuid
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+import docstore
+from core.db import db
+from core.saved_searches import MAX_PER_USER
+from core.util import now_utc
+from routes.cover import require_pricing_agent
+
+router = APIRouter()
+Channel = Literal["Push", "Email", "WhatsApp"]
+
+
+class Filters(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    q: str = Field(default="", max_length=80)
+    make: list[str] = Field(default_factory=list, max_length=40)
+    body: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
+    trans: Optional[Literal["Manual", "Automatic"]] = None
+    fuel: Optional[Literal["Petrol", "Diesel", "Hybrid", "Electric"]] = None
+    cond: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
+    mil: list[int] = Field(default_factory=list, max_length=5)
+    prov: Optional[str] = Field(default=None, max_length=40)
+    y0: Optional[int] = Field(default=None, ge=1950, le=2100)
+    y1: Optional[int] = Field(default=None, ge=1950, le=2100)
+
+
+class SavedIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    filters: Filters
+    channels: list[Channel] = Field(default_factory=lambda: ["Push"], max_length=3)
+
+
+class SavedPatch(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    alerts: Optional[bool] = None
+    channels: Optional[list[Channel]] = Field(default=None, max_length=3)
+
+
+@router.get("/cover/saved-searches")
+async def list_saved(current: dict = Depends(require_pricing_agent)):
+    rows = await db.saved_searches.find({"user_id": current["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", 1).to_list(MAX_PER_USER)
+    return {"saved_searches": rows}
+
+
+@router.post("/cover/saved-searches")
+async def save(payload: SavedIn, current: dict = Depends(require_pricing_agent)):
+    row = {"id": str(uuid.uuid4()), "user_id": current["id"], "name": payload.name.strip(),
+           "filters": payload.filters.model_dump(), "channels": list(dict.fromkeys(payload.channels)),  # [] chosen: no alerts (#235)
+           "alerts": True, "created_at": now_utc()}
+    # The count and the insert under one per-dealer lock, so saves at the same moment can't pass the cap (#235).
+    await docstore.prepare(db, ["saved_searches"])
+    async with docstore.transaction(db):
+        await docstore.lock(f"saved-searches:{current['id']}")
+        if await db.saved_searches.count_documents({"user_id": current["id"]}) >= MAX_PER_USER:
+            raise HTTPException(400, f"You can keep up to {MAX_PER_USER} saved searches. Delete one first.")
+        await db.saved_searches.insert_one(row)
+    row.pop("_id", None)
+    row.pop("user_id", None)
+    return {"saved_search": row}
+
+
+@router.patch("/cover/saved-searches/{sid}")
+async def update(sid: str, payload: SavedPatch, current: dict = Depends(require_pricing_agent)):
+    changes = payload.model_dump(exclude_none=True)
+    if not changes:
+        raise HTTPException(400, "Nothing to change")
+    res = await db.saved_searches.update_one({"id": sid, "user_id": current["id"]}, {"$set": changes})
+    if not res.matched_count:
+        raise HTTPException(404, "Saved search not found")
+    return {"saved_search": await db.saved_searches.find_one({"id": sid}, {"_id": 0, "user_id": 0})}
+
+
+@router.delete("/cover/saved-searches/{sid}")
+async def delete(sid: str, current: dict = Depends(require_pricing_agent)):
+    res = await db.saved_searches.delete_one({"id": sid, "user_id": current["id"]})
+    if not res.deleted_count:
+        raise HTTPException(404, "Saved search not found")
+    return {"ok": True}

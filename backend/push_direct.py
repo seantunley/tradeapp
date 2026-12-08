@@ -5,6 +5,7 @@ Push notifications sent straight to Firebase (Android) and Apple (iOS). Device t
 Android (FCM HTTP v1) — set in backend/.env:
     FCM_SERVICE_ACCOUNT_FILE  path to the Firebase service-account JSON (Firebase console > Project settings >
                               Service accounts > Generate new private key)
+Web (browsers, the PWA): see web_push.py.
 iOS (APNs, token auth) — set in backend/.env:
     APNS_KEY_FILE   path to an APNs auth key .p8 (Apple Developer > Keys, with "Apple Push Notifications service")
     APNS_KEY_ID     the key's 10-character ID
@@ -26,6 +27,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import jwt
+
+import web_push
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +92,24 @@ def _apns_jwt() -> str | None:
     return _apns["token"]
 
 
-async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | None:
+# Android paints the status-bar icon as a white silhouette (the app's notification-icon.png, app.json); the colour
+# goes on the accent and, for the full-colour logo, the notification's image: shown as a thumbnail beside the text,
+# larger when expanded. FCM has no large-icon field. The image must be a public https URL (the Vercel address sits
+# behind its sign-in, so it is a setting of its own); unset, notifications carry no image.
+ANDROID_ACCENT = "#B0F800"
+
+
+def _push_image_url() -> str | None:
+    url = (os.environ.get("PUSH_IMAGE_URL") or "").strip()
+    return url if url.startswith("https://") and len(url) <= 500 else None
+
+
+def _android(image: str | None) -> dict:
+    notification = {"color": ANDROID_ACCENT, **({"image": image} if image else {})}
+    return {"priority": "high", "notification": notification}
+
+
+async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | str | None:
     auth = await asyncio.to_thread(_fcm_token)
     if not auth:
         return None
@@ -99,18 +119,22 @@ async def _send_fcm(client: httpx.AsyncClient, token: str, title: str, body: str
         "token": token,
         "notification": {"title": title, "body": body},
         "data": {k: str(v) for k, v in {**data, "title": title, "message": body, "body": json.dumps(data)}.items()},
-        "android": {"priority": "high"},
+        "android": _android(_push_image_url()),
     }}
     r = await client.post(f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
                           headers={"Authorization": f"Bearer {access}"}, json=payload)
     if r.status_code in (404, 410) or (r.status_code == 400 and "registration token" in r.text.lower()):
         return False  # token no longer valid
+    if _transient(r.status_code):
+        logger.warning("FCM send to retry: %s %s", r.status_code, _reason(r))
+        return "retry"
     if r.status_code >= 400:
-        logger.warning("FCM send failed: %s %s", r.status_code, r.text[:200])
+        logger.warning("FCM send refused: %s %s", r.status_code, _reason(r))
+        return "refused"
     return True
 
 
-async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | None:
+async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: str, data: dict) -> bool | str | None:
     provider = _apns_jwt()
     if not provider:
         return None
@@ -125,9 +149,46 @@ async def _send_apns(client: httpx.AsyncClient, token: str, title: str, body: st
     })
     if r.status_code == 410 or (r.status_code == 400 and "BadDeviceToken" in r.text):
         return False
+    if _transient(r.status_code):
+        logger.warning("APNs send to retry: %s %s", r.status_code, _reason(r))
+        return "retry"
     if r.status_code >= 400:
-        logger.warning("APNs send failed: %s %s", r.status_code, r.text[:200])
+        logger.warning("APNs send refused: %s %s", r.status_code, _reason(r))
+        return "refused"
     return True
+
+
+def _transient(status: int) -> bool:
+    """Worth trying again later: the provider is throttling us or failing itself (#231)."""
+    return status == 429 or status >= 500
+
+
+# The error codes the providers document: APNs `reason` and FCM `error.status`. Anything else is logged as "unknown",
+# so nothing the provider sends (a value, a newline) reaches the log as it is (DS-03).
+_APNS_REASONS = frozenset((
+    "BadCollapseId", "BadDeviceToken", "BadExpirationDate", "BadMessageId", "BadPriority", "BadTopic",
+    "DeviceTokenNotForTopic", "DuplicateHeaders", "IdleTimeout", "InvalidPushType", "MissingDeviceToken",
+    "MissingTopic", "PayloadEmpty", "TopicDisallowed", "BadCertificate", "BadCertificateEnvironment",
+    "ExpiredProviderToken", "Forbidden", "InvalidProviderToken", "MissingProviderToken", "UnrelatedKeyIdInToken",
+    "BadPath", "MethodNotAllowed", "ExpiredToken", "Unregistered", "PayloadTooLarge", "TooManyProviderTokenUpdates",
+    "TooManyRequests", "InternalServerError", "ServiceUnavailable", "Shutdown"))
+_FCM_STATUSES = frozenset((
+    "INVALID_ARGUMENT", "UNREGISTERED", "SENDER_ID_MISMATCH", "QUOTA_EXCEEDED", "UNAVAILABLE", "INTERNAL",
+    "THIRD_PARTY_AUTH_ERROR", "PERMISSION_DENIED", "UNAUTHENTICATED", "NOT_FOUND", "RESOURCE_EXHAUSTED"))
+
+
+def _reason(r: httpx.Response) -> str:
+    """The provider's documented error code (APNs `reason`, FCM `error.status`), "unknown" for anything else, and
+    never the body it came in (DS-03)."""
+    try:
+        j = r.json()
+        error = j.get("error")
+        code = j.get("reason") or (error.get("status") if isinstance(error, dict) else None)
+    except Exception:  # silent-ok: no JSON body, the status is logged alone
+        return ""
+    if code is None:
+        return ""
+    return code if isinstance(code, str) and code in _APNS_REASONS | _FCM_STATUSES else "unknown"
 
 
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
@@ -141,13 +202,20 @@ LOCK_SCREEN_BODY = "You have a new update. Open TradeAPP to see it."
 EVENTS = "push_events"
 
 
-async def send(db, user_ids: list[str], data: dict) -> None:
-    """data: {"title", "message", "action_url", ...} as built by the send_push callers."""
+async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = None) -> dict:
+    """data: {"title", "message", "action_url", ...} as built by the send_push callers. `tokens` limits the send to
+    those devices (a retry of the ones that failed). Returns what happened, for callers that retry (core.notify_outbox):
+    {"devices", "delivered", "refused": refused for good, "retry": [device tokens worth trying again],
+     "skipped": [platforms not configured]}.
+    No devices, or none configured, is not a failure: there is nothing to retry."""
     fresh_since = (datetime.now(timezone.utc) - timedelta(days=PUSH_BINDING_DAYS)).isoformat()
-    rows = await db.push_tokens.find({"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}},
-                                     {"_id": 0}).to_list(None)
+    query = {"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}}
+    if tokens is not None:
+        query["device_token"] = {"$in": list(tokens)}
+    rows = await db.push_tokens.find(query, {"_id": 0}).to_list(None)
+    summary = {"devices": len(rows), "delivered": 0, "refused": 0, "retry": [], "skipped": []}
     if not rows:
-        return
+        return summary
     event = {"id": secrets.token_urlsafe(16), "user_ids": sorted({r["user_id"] for r in rows}),
              "data": data, "created_at": datetime.now(timezone.utc)}  # a datetime: the 30-day expiry index reads it
     await db[EVENTS].create_index("created_at", expireAfterSeconds=PUSH_BINDING_DAYS * 86400)  # in-process; no DB work
@@ -157,15 +225,27 @@ async def send(db, user_ids: list[str], data: dict) -> None:
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
         for row in rows:
             platform = (row.get("platform") or "").lower()
-            sender = _send_apns if platform == "ios" else _send_fcm
+            sender = _send_apns if platform == "ios" else web_push.send if platform == "web" else _send_fcm
             try:
                 ok = await sender(client, row["device_token"], title, body, extra)
-            except Exception as e:
+            except httpx.HTTPStatusError as e:  # web push raises for its error statuses
                 logger.warning("push to %s device failed: %s", platform, e)
-                continue
+                ok = "retry" if _transient(e.response.status_code) else "refused"
+            except Exception as e:  # network trouble: worth another go
+                logger.warning("push to %s device failed: %s", platform, e)
+                ok = "retry"
             if ok is None:
                 skipped.add(platform or "android")
             elif ok is False:
                 await db.push_tokens.delete_one({"device_token": row["device_token"]})
+            elif ok == "refused":  # the provider turned it down for good (a bad payload, not the device)
+                summary["refused"] += 1
+            elif ok == "retry":
+                summary["retry"].append(row["device_token"])
+            else:
+                summary["delivered"] += 1
     if skipped:
-        logger.warning("Push skipped for %s: credentials not configured (see backend/push_direct.py)", ", ".join(sorted(skipped)))
+        logger.warning("Push skipped for %s: credentials not configured (see push_direct.py, web_push.py)",
+                       ", ".join(sorted(skipped)))
+    summary["skipped"] = sorted(skipped)
+    return summary

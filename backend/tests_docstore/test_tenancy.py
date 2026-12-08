@@ -3,6 +3,7 @@ endpoint is covered without anyone remembering to add it. Dealer A (plain, and a
 route with dealership B's record ids, and every list route; nothing of B's may come back, and nothing of B's may
 change. Exceptions are listed with the business reason."""
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import re
 
@@ -13,9 +14,11 @@ MARK = "ZEBRA"  # in every one of B's records, so a leak shows up as this word i
 
 B_IDS = {  # the path prefix decides which of B's records an id parameter points at
     "/api/stock/": "stock-b", "/api/suppliers/": "sup-b", "/api/drafts/": "draft-b", "/api/vin-reports/": "vro-b",
-    "/api/billing/my-invoice/": "inv-b", "/api/push/events/": "push-b",
+    "/api/push/events/": "push-b",
 }
 SUB_B = "sub-zb"
+# Inside the 30-day window, so the car is still open for cover (core.deals.open_for_cover) whatever the date.
+RECENT = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
 CLOUD = f"https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/{SUB_B}"
 OFFER_TEXT = "our offer is R250 000, ask Bea Smith at 12 Oak Street, Sandton"   # free text that must not travel
 
@@ -127,7 +130,7 @@ def fill(path):
 async def seed_b(db):
     b = {"dealership_id": "DB", "dealer_id": "ub"}
     await db.submissions.insert_one({"id": SUB_B, "reference": "TA-99", **b, "status": "priced", "vin": "WVWZZZ1KZAW000002",
-                                     "year": 2020, "make_name": "VW", "model_name": "Polo", "created_at": "2026-11-01T00:00:00+00:00",
+                                     "year": 2020, "make_name": "VW", "model_name": "Polo", "created_at": RECENT,
                                      # the owner's private data: never shown to another dealer, cover agents included
                                      "price": 777777, "price_notes": MARK, "dealer_offer": {"note": MARK},
                                      "deal": {"note": MARK}, "dealer_email": f"{MARK}@b.example", "dealer_phone": MARK,
@@ -155,6 +158,8 @@ async def seed_b(db):
                                                 "passenger_side": "data:text/html;base64,PHNjcmlwdD4=",
                                                 "interior": jpeg_with_exif(MARK),
                                                 "selfie_of_owner": f"{CLOUD}/me.jpg"},
+                                     # what core.storage.thumbnail keeps for a link (#160); list cards re-check it
+                                     "thumbnail": f"{CLOUD}/front.jpg?_a=owner-{MARK}#{MARK}",
                                      "market_values": {"status": "error", "error": f"{MARK} upstream says no"},
                                      "reconditioning_items": [
                                          {"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
@@ -190,8 +195,6 @@ async def seed_b(db):
     await db.drafts.insert_one({"id": "draft-b", **b, "data": {"note": MARK}})
     await db.vin_report_orders.insert_one({"id": "vro-b", "user_id": "ub", "dealership_id": "DB", "vin": "WVWZZZ1KZAW000002",
                                            "status": "complete", "reference": f"VR-{MARK}"})
-    await db.dealer_invoices.insert_one({"id": "inv-b", "dealership_id": "DB", "reference": f"INV-{MARK}", "status": "issued",
-                                         "total_zar": 50})
     await db.cover_offers.insert_one({"id": "cov-b", "submission_id": SUB_B, "agent_user_id": "ub", "dealership_id": "DB",
                                       "amount_zar": 1000, "note": MARK})
     await db.dealerships.update_one({"id": "DB"}, {"$set": {"name": f"{MARK} Motors"}})
@@ -203,8 +206,8 @@ async def seed_b(db):
 def snapshot_b(db):
     async def snap():
         out = {}
-        for coll in ("submissions", "stock_items", "suppliers", "drafts", "vin_report_orders", "dealer_invoices",
-                     "cover_offers", "dealerships"):
+        for coll in ("submissions", "stock_items", "suppliers", "drafts", "vin_report_orders", "cover_offers",
+                     "dealerships"):
             out[coll] = await db[coll].find({"$or": [{"dealership_id": "DB"}, {"id": "DB"}]}, {"_id": 0}).to_list(None)
         return json.dumps(out, sort_keys=True, default=str)
     return snap()
@@ -231,8 +234,7 @@ def run_as_dealer_a(monkeypatch, scenario):
         monkeypatch.setattr(governance, "_db", db)
         await seed_b(db)
         await db.users.insert_one({"id": "agent", "email": "agent@example.com", "role": "dealer", "dealership_id": "DA",
-                                   "is_cover_agent": True, "active": True,
-                                   "agreement_accepted_at": "2026-12-01T00:00:00+00:00"})
+                                   "is_cover_agent": True, "active": True})
         tokens["agent"] = server.sign_token("agent", "agent@example.com", "dealer")
         return await scenario(api, tokens, db)
     return run(monkeypatch, wrapped)
@@ -245,12 +247,14 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              ("GET", "/api/cover/submissions/{sub_id}"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
              ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers"),
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
-             ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf")}
+             ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),
+             # the same record's photos, through the same allowlist, loaded after the car opens (#513)
+             ("GET", "/api/submissions/{sub_id}/media")}
 
-# Endpoints whose first checks (charge accepted, report type, body fields) would otherwise stop a generic request
+# Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
 OWNER_ONLY = [
-    ("POST", f"/api/submissions/{SUB_B}/reports", {"type": "bmw_options", "accepted_charge": True}),
+    ("POST", f"/api/submissions/{SUB_B}/reports", {"type": "bmw_options"}),
     ("POST", "/api/kredo/tu-values", {"submission_id": SUB_B}),
     ("POST", "/api/kredo/vin-history", {"submission_id": SUB_B, "vin": "WVWZZZ1KZAW000002"}),
     ("GET", f"/api/submissions/{SUB_B}/reconditioning.pdf", None),
@@ -315,7 +319,6 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     unknown keys, ids and account numbers (under known keys too), free text, foreign or tokenised image addresses,
     and camera metadata."""
     from core import cover_view
-    monkeypatch.setattr(cover_view, "CLOUDINARY_CLOUD_NAME", "tradeapp")
 
     async def scenario(api, tokens, db):
         h = auth(tokens["agent"])
@@ -324,11 +327,15 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
         listed = (await api.get("/api/cover/submissions", headers=h)).json()["submissions"]
         reports = (await api.get(f"/api/submissions/{SUB_B}/reports", headers=h)).json()["reports"]
         pdf = await api.get(f"/api/submissions/{SUB_B}/reports/landrover_osh.pdf", headers=h)
-        return detail, cover, listed, reports, pdf.status_code
+        media = (await api.get(f"/api/submissions/{SUB_B}/media", headers=h)).json()["media"]
+        return detail, cover, listed, reports, pdf.status_code, media
 
-    detail, cover, listed, reports, pdf_status = run_as_dealer_a(monkeypatch, scenario)
+    detail, cover, listed, reports, pdf_status, media = run_as_dealer_a(monkeypatch, scenario)
     card = next(s for s in listed if s["id"] == SUB_B)
-    for view in (detail, cover, card, reports):
+    # /media is the full view's media, no more (#513): the same allowlisted photos, no licence disc
+    assert media == {k: detail[k] for k in ("photos", "license_disk_photo", "submitter_profile_pic",
+                                            "submitter_cover_photo") if k in detail}
+    for view in (detail, cover, card, reports, media):
         text = json.dumps(view)
         for secret in (MARK, "777777", "ordered_by", "8001015009087", "62123456789", "R250 000", "Oak Street",
                        "evil.example", "?", "#", "data:text", "javascript:"):
@@ -346,7 +353,8 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
     assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
 
-    # images: our Cloudinary only, query and fragment removed, the six slots; inline photos lose their metadata
+    # images: inline photos, or existing Cloudinary links (imported data; query and fragment removed; look-alike hosts
+    # and plain http refused), the six slots; inline photos lose their metadata
     assert set(detail["photos"]) == {"front", "interior"} and detail["photos"]["front"] == f"{CLOUD}/front.jpg"
     assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
     import base64
@@ -481,8 +489,12 @@ def test_the_prompt_version_names_the_prompt_code_that_was_checked():
     from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, VERIFIED_PROMPTS
     from routes import submission_ai
     from services.market_analysis_context import _market_analysis_context
+    # The tyre estimate's and recall check's prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field
+    # lists (#537): both are part of the checked prompt code, so a field added to a list fails this too.
     src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
-                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights))
+                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights,
+                                                   submission_ai._prompt_inputs))
+    src += repr(sorted(submission_ai._PROMPT_INPUTS.items()))
     now = hashlib.sha256(src.replace("\r\n", "\n").encode()).hexdigest()[:16]
     assert now == AI_PROMPT_SOURCE, (
         f"The AI write-up prompt code changed ({now}). Check it still carries vehicle data only, then set a new "

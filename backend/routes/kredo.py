@@ -40,7 +40,7 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, get_user_flexible
-from core.config import logger, CLOUDINARY_ENABLED
+from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.util import now_utc
@@ -110,7 +110,7 @@ async def _resolve_kredo_identifiers(sub: dict) -> tuple[str, str, str, str]:
     r = await kc.models(k_make)
     kredo_models: list[str] = r.get("data") or []
     if not kredo_models:
-        raise ValueError(f"Kredo has no models for make '{k_make}'.")
+        raise ValueError(f"The market guide has no models for {k_make}.")
 
     # Build a list of candidate model tokens to try. Our internal
     # `model_name` sometimes carries a compound family name like
@@ -145,7 +145,7 @@ async def _resolve_kredo_identifiers(sub: dict) -> tuple[str, str, str, str]:
             break
     if not k_model:
         raise ValueError(
-            f"Kredo has no model matching '{model}' for {k_make}."
+            f"The market guide has no {k_make} model matching '{model}'."
             + (f" Tried: {tried}" if len(tried) > 1 else "")
         )
 
@@ -153,14 +153,14 @@ async def _resolve_kredo_identifiers(sub: dict) -> tuple[str, str, str, str]:
     r = await kc.years(k_make, k_model)
     kredo_years = {int(y) for y in (r.get("data") or []) if str(y).strip().isdigit()}
     if kredo_years and year not in kredo_years:
-        raise ValueError(f"Kredo does not have year {year} for {k_make} {k_model}.")
+        raise ValueError(f"The market guide has no {year} {k_make} {k_model}.")
 
     # Derivative — try exact, then strip the Kredo model prefix and compare,
     # then fall back to a similarity match.
     r = await kc.derivatives(make=k_make, model=k_model, year=str(year))
     kredo_derivs: list[str] = r.get("data") or []
     if not kredo_derivs:
-        raise ValueError(f"Kredo has no derivatives for {k_make} {k_model} {year}.")
+        raise ValueError(f"The market guide has no derivatives for the {year} {k_make} {k_model}.")
 
     upper_deriv = derivative.upper().strip()
     direct_d = [d for d in kredo_derivs if d.upper().strip() == upper_deriv]
@@ -194,7 +194,7 @@ async def _resolve_kredo_identifiers(sub: dict) -> tuple[str, str, str, str]:
         return k_make, k_model, str(year), best_d
 
     raise ValueError(
-        f"Could not match derivative '{derivative}' to any Kredo derivative "
+        f"Could not match derivative '{derivative}' to any market guide derivative "
         f"for {k_make} {k_model} {year}. Best match: '{best_d}' "
         f"({int(best_score * 100)}%)."
     )
@@ -362,7 +362,7 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
         # the only place it comes from.
         flat = await db.vehicle_specs.find_one(
             {
-                "make": {"$regex": f"^{sub.get('make_name', '')}$", "$options": "i"},
+                "make": {"$regex": f"^{re.escape(str(sub.get('make_name') or ''))}$", "$options": "i"},
                 "model": k_model,
                 "derivative": k_derivative,
                 "year_of_production": int(k_year),
@@ -409,7 +409,7 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
         logger.warning("_run_market_values_fetch: handled failure, continuing with: mv = {'status': 'error', 'error': f'Unexpected market-value ", exc_info=True)
         mv = {
             "status": "error",
-            "error": f"Unexpected market-value lookup error: {e}"[:240],
+            "error": "Market values are unavailable for this vehicle right now.",
             "fetched_at": now_utc(),
         }
     # Feb 2026 — mirror successful writes into the legacy `tu_values_*`
@@ -439,7 +439,7 @@ async def kredo_makes(current: dict = Depends(get_current_user)):
     try:
         raw = await get_kredo_client().makes()
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_makes") from e
     return {"makes": raw.get("data") or [], "source": "kredo"}
 
 
@@ -450,7 +450,7 @@ async def kredo_models(make: str, current: dict = Depends(get_current_user)):
     try:
         raw = await get_kredo_client().models(make)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_models") from e
     return {"models": raw.get("data") or [], "make": make, "source": "kredo"}
 
 
@@ -461,7 +461,7 @@ async def kredo_years(make: str, model: str, current: dict = Depends(get_current
     try:
         raw = await get_kredo_client().years(make, model)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_years") from e
     return {"years": raw.get("data") or [], "make": make, "model": model, "source": "kredo"}
 
 
@@ -477,7 +477,7 @@ async def kredo_derivatives(
     try:
         raw = await get_kredo_client().derivatives(make, model, year)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_derivatives") from e
     return {
         "derivatives": raw.get("data") or [],
         "make": make,
@@ -514,7 +514,7 @@ async def kredo_value(
             condition=payload.condition,
         )
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "value") from e
     return _parse_kredo_value(raw)
 
 

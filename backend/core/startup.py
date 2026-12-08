@@ -13,25 +13,30 @@ from core.dealerships import _ensure_dealership_for_user
 from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, IS_PRODUCTION, KREDO_SPECS_PATH, logger
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
+from core import weekly_summary  # imported with the app, so it shares the app's db (and tests can repoint it)
 
 
 def _report_configuration() -> None:
     """Say at startup which integrations are switched off for lack of settings, so a missing key shows up in the
     System Log instead of as a silent failure later (ARCH-9). The test-only Turnstile bypass is an error if set."""
-    from core.config import APP_ECONOMY_MODE, BILLING_SCHEDULER_INTERVAL_SECONDS
+    from core.config import APP_ECONOMY_MODE
     if APP_ECONOMY_MODE:
-        logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: billing checks every %s seconds; primary background "
-                       "probes disabled. Disable APP_ECONOMY_MODE before commercial launch.",
-                       BILLING_SCHEDULER_INTERVAL_SECONDS)
+        logger.warning("DEVELOPMENT ECONOMY MODE ENABLED: primary background probes disabled. Disable "
+                       "APP_ECONOMY_MODE before commercial launch.")
+    from core.config import IS_PRODUCTION
+    if IS_PRODUCTION and not (os.environ.get("APP_BASE_URL") or "").strip():
+        logger.error("APP_BASE_URL is not set: password-reset e-mails will not be sent (the link is never built "
+                     "from the request in production).")
     groups = {
         "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
         "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
-        "Photo storage (Cloudinary)": ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"),
         "Kredo market values and reports": ("KREDO_API_KEY",),
+        "Factory options reports (OutVIN)": ("OUTVIN_USERNAME", "OUTVIN_PASSWORD"),
         "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
         "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
         "iOS push (APNs)": ("APNS_KEY_FILE", "APNS_KEY_ID", "APNS_TEAM_ID"),
+        "Web push to browsers (VAPID)": ("WEB_PUSH_VAPID_PRIVATE_KEY", "WEB_PUSH_CONTACT"),
     }
     for name, keys in groups.items():
         missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]
@@ -134,11 +139,85 @@ async def _merge_legacy_password_hash() -> None:
         await db.users.update_one({"id": u["id"]}, fix)
 
 
+async def _first_security_operator() -> None:
+    """Only another admin can grant the security operator permission, and the app seeds a single admin, so a new
+    server would have no way to get its first operator. Grant it to the seeded admin, once: only while no admin has
+    ever had the permission set (granted or removed). After that, removing the last operator stays removed."""
+    if await db.users.find_one({"role": "admin", "security_operator": {"$exists": True}}, {"_id": 0, "id": 1}):
+        return
+    admin = await db.users.find_one({"email": ADMIN_EMAIL.lower(), "role": "admin"}, {"_id": 0, "id": 1})
+    if not admin:
+        return
+    await db.users.update_one({"id": admin["id"]}, {"$set": {
+        "security_operator": True, "security_operator_by": "bootstrap", "security_operator_at": now_utc()}})
+    import governance
+    await governance.record("security.operator_granted", "Security operator granted to the seeded admin (first operator)",
+                            entity_type="users", entity_id=admin["id"], db=db,
+                            details={"reason": "No admin had the permission; only another admin can grant it."})
+    logger.warning("Security operator granted to the seeded admin: this server had none (first operator).")
+
+
+_BACKGROUND: set = set()  # strong references, so a running start-up task isn't garbage-collected
+
+
+async def _backfill_thumbnails(batch: int = 25) -> int:
+    """List rows show a small `thumbnail` made at submission time (#160); give one to submissions made before it
+    existed. Runs after start-up, `batch` at a time, so at most `batch` sets of full photos are ever in memory.
+    Idempotent: a row is only written while it still has no thumbnail. Returns how many rows it filled."""
+    from core.storage import thumbnail
+    done = 0
+    missing = {"thumbnail": {"$exists": False}}
+    while rows := await db.submissions.find(missing, {"_id": 1, "photos": 1}).limit(batch).to_list(batch):
+        for s in rows:
+            thumb = await asyncio.to_thread(thumbnail, s.get("photos"))
+            await db.submissions.update_one({"_id": s["_id"], **missing}, {"$set": {"thumbnail": thumb}})
+        done += len(rows)
+    if done:
+        logger.info("Thumbnails made for %d older submissions (#160)", done)
+    return done
+
+
+def _start_report_seal() -> None:
+    """Ownership reports stored before #466 are sealed in the background (services/cartrust_store: bounded batches
+    from a checkpoint; resumes on the next start). Start-up doesn't wait for it."""
+    from core.config import APP_ENV
+    from services.cartrust_store import seal_stored_reports
+    if APP_ENV == "test":  # tests run the bounded step (migrate_step) themselves; no runner in the background
+        return
+
+    task = asyncio.create_task(seal_stored_reports(db), name="cartrust-seal")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+def _start_thumbnail_backfill() -> None:
+    async def run():
+        try:
+            await _backfill_thumbnails()
+        except Exception:
+            logger.exception("Thumbnail backfill stopped; it resumes on the next start (#160)")
+    task = asyncio.create_task(run(), name="thumbnail-backfill")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+# Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
+# this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
+TX_COLLECTIONS = [
+    "access_requests", "ai_usage", "audit_events", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
+    "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
+    "market_listings",
+    "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
+    "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+]
+
+
 async def _seed_and_migrate():
-    # Once per database (marker in `migrations`): allocations for invoices issued before the invoice ledger, so no
-    # charge already billed can be billed again (#37 RR-2).
-    from core import invoice_ledger
-    await invoice_ledger.backfill(db, now_utc())
+    await docstore.prepare(db, TX_COLLECTIONS)
+    # Once per database: billing was removed (owner, 3 Dec 2026; it returns on a third-party platform), so its
+    # records are deleted.
+    from core.billing_removal import remove_billing_data
+    await remove_billing_data(db)
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
     if not existing_admin:
@@ -155,6 +234,22 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    from routes import cartrust_reports
+    cartrust_reports.start_ownership_rederive(_BACKGROUND)  # #467: stored ownership reports derived again, in the background
+    from core.auth import load_mfa_test_since
+    await load_mfa_test_since()  # MFA_TEST_OFF: sessions it allows count from when it was last turned on
+    await _first_security_operator()
+    from core import field_crypto
+    await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
+    _start_report_seal()  # #466: ownership reports stored before sealing: sealed, links removed, in the background
+    import governance
+    await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
+    _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
+    weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
+    from routes import scan_links
+    scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
+    from routes import scan_events
+    scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

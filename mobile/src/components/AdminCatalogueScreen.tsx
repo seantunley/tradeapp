@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
   Text,
@@ -6,9 +7,9 @@ import {
   ScrollView,
   ActivityIndicator,
   TextInput,
-  Alert,
   Platform,
 } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius } from "@/src/theme";
@@ -73,29 +74,29 @@ export default function AdminCatalogueScreen() {
   const colors = _themeColors;
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<CataloguePayload | null>(null);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
+  const request = useCallback(async () => (await apiFetch("/api/admin/makes-catalogue")) as CataloguePayload, []);
+  const fail = useCallback((e: any) => setError(e?.message || "Failed to load catalogue"), []);
+  const opening = useLoadOnOpen(request, { apply: setData, fail });
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch("/api/admin/makes-catalogue");
-      setData(res as CataloguePayload);
+      setData(await request());
     } catch (e: any) {
-      setError(e?.message || "Failed to load catalogue");
+      fail(e);
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  }, [request, fail]);
+  const loading = refreshing || opening;
 
   /**
    * Push the current disabled-sets to the backend. `nextData` is the
@@ -119,9 +120,10 @@ export default function AdminCatalogueScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ disabled_makes, disabled_models }),
       });
+      toast.success("Catalogue saved", "Dealers now see only the makes and models switched on.");
     } catch (e: any) {
       // Roll back the optimistic view on failure
-      Alert.alert("Could not save catalogue", e?.message || "Please retry");
+      toast.error("Couldn't save the catalogue", e);
       load();
     } finally {
       setSaving(false);

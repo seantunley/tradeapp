@@ -11,23 +11,20 @@ import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
 from services.referral import allocate_unique_code
 from services.sa_id import validate_sa_id
 
-from core import login_guard
+from core import field_crypto, login_guard
 from core.auth import end_sessions, hash_password, require_admin, validate_new_password
 from core.tenancy import recheck_admin
-from core.config import BILLING_FEE_ZAR, logger
+from core.config import logger
 from core.db import db
-from core.storage import upload_image_to_cloudinary
+from core.storage import store_image
 from core.util import now_utc
 
 router = APIRouter()
-
-
-BILLING_SLA_HOURS = 24
 
 
 class DealerEditRequest(BaseModel):
@@ -43,6 +40,8 @@ class DealerEditRequest(BaseModel):
 
 class DealerPasswordReset(BaseModel):
     new_password: Optional[str] = None  # empty: the server generates a strong one and returns it once
+    # The admin the app asked for (#252): a reset sent after the device's session changed hands is refused unchanged.
+    expected_actor_id: Optional[str] = Field(default=None, max_length=100)
 
 
 class DealerActiveToggle(BaseModel):
@@ -57,7 +56,7 @@ class DealerPhotoUpload(BaseModel):
 # ============ Admin dealership management ============
 @router.get("/admin/dealerships")
 async def admin_list_dealerships(current: dict = Depends(require_admin)):
-    """List every dealership with user + submission + billing stats."""
+    """List every dealership with its user and submission counts."""
     dships = await db.dealerships.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
     tallies = await _submission_tallies("dealership_id")
     user_counts: dict = {}
@@ -67,22 +66,16 @@ async def admin_list_dealerships(current: dict = Depends(require_admin)):
         t = tallies.get(d["id"], {})
         d["user_count"] = user_counts.get(d["id"], 0)
         d["submission_count"] = t.get("submissions", 0)
-        d["billable_count"] = t.get("charged", 0)
-        d["billable_total_zar"] = round(t.get("charged_cents", 0) / 100, 2)
-    return {"dealerships": dships, "fee_zar": BILLING_FEE_ZAR}
+        field_crypto.present(d, "bank_account_no")  # SEC-03: masked, never the sealed value
+    return {"dealerships": dships}
 
 
 async def _submission_tallies(key: str) -> dict:
-    """Submission and charge counts per dealership or dealer in ONE read of a few fields, instead of several
-    queries and a full list per row (DEAL-9). Charged = every non-retracted submission with a fee, the
-    same rule as the wallet and invoices."""
+    """Submission counts per dealership or dealer in ONE read of one field, instead of a query per row (DEAL-9)."""
     out: dict = {}
-    async for s in db.submissions.find({}, {"_id": 0, key: 1, "billing_charge_cents": 1, "retracted": 1}):
-        t = out.setdefault(s.get(key), {"submissions": 0, "charged": 0, "charged_cents": 0})
+    async for s in db.submissions.find({}, {"_id": 0, key: 1}):
+        t = out.setdefault(s.get(key), {"submissions": 0})
         t["submissions"] += 1
-        if s.get("retracted") is not True and (s.get("billing_charge_cents") or 0) > 0:
-            t["charged"] += 1
-            t["charged_cents"] += int(s["billing_charge_cents"])
     return out
 
 
@@ -115,22 +108,16 @@ async def admin_create_dealership(
             "phone": (payload.accounts_contact_phone or "").strip() or None,
             "email": (payload.accounts_contact_email or "").strip() or None,
         },
-        "wallet_balance_cents": 0,
-        "wallet_credits_cents": 0,
-        "wallet_usage_cents": 0,
-        "wallet_refunds_cents": 0,
         "created_at": now_utc(),
         "created_by_admin_id": current["id"],
     }
     await db.dealerships.insert_one(doc)
-    logger.info("Admin %s created dealership %s (%s)", current.get("email"), dealership_id, name)
+    logger.info("Admin %s created dealership %s (%r)", current.get("id"), dealership_id, name)
     doc.pop("_id", None)
     # Return a payload consistent with the list endpoint so the client can
     # optimistically prepend the row without a re-fetch.
     doc["user_count"] = 0
     doc["submission_count"] = 0
-    doc["billable_count"] = 0
-    doc["billable_total_zar"] = 0.0
     return {"dealership": doc}
 
 
@@ -139,9 +126,10 @@ async def admin_get_dealership(dealership_id: str, current: dict = Depends(requi
     d = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Dealership not found")
+    field_crypto.present(d, "bank_account_no")
     users = await db.users.find(
         {"dealership_id": dealership_id},
-        {"_id": 0, "password_hash": 0},
+        {"_id": 0, "password_hash": 0, "sa_id_number_enc": 0},
     ).sort("created_at", 1).to_list(200)
     for u in users:
         u["active"] = u.get("active", True)
@@ -177,12 +165,13 @@ async def admin_update_dealership(
         existing_contact = (d.get("accounts_contact") or {})
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
+    unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
-    async with docstore.transaction(db):  # waits for, and is seen by, a purchase in flight (tenancy.recheck_reach)
-        await docstore.lock("wallet-spend:" + dealership_id)
-        await recheck_admin(current)  # wallet lock, then the admin row: the order purchases take
-        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates})
+    async with docstore.transaction(db):  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
+        await docstore.lock("dealership-write:" + dealership_id)
+        await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
+        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})})
         # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
         # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
         # restores users this switch disabled (DEAL-13..20).
@@ -251,9 +240,8 @@ async def admin_add_user_to_dealership(
         "role": "dealer",
         "active": payload.active,
         "archived_at": None,
-        "agreement_accepted_at": None,
         "dealer_info": payload.dealer_info.dict(),
-        "sa_id_number": sa_id_clean,
+        "sa_id_number_enc": field_crypto.seal(sa_id_clean, "sa_id_number"),  # SEC-03: never stored plain
         "referral_code": referral_code,
         "referred_by_user_id": referred_by_user_id,
         "referred_by_code": referred_by_code_clean,
@@ -295,8 +283,6 @@ async def admin_list_dealers(
         d["active"] = d.get("active", True)
         d["archived_at"] = d.get("archived_at")
         d["submission_count"] = t.get("submissions", 0)
-        d["billable_count"] = t.get("charged", 0)
-        d["billable_total_zar"] = round(t.get("charged_cents", 0) / 100, 2)
     # Enrich with the dealership doc (name + active) so the frontend can group
     # rows without needing a second call.
     ds_ids = list({d.get("dealership_id") for d in dealers if d.get("dealership_id")})
@@ -338,7 +324,11 @@ async def admin_list_dealers(
         rb_id = d.get("referred_by_user_id")
         d["referred_by"] = rb_map.get(rb_id) if rb_id else None
 
-    # Reward balances — single ledger scan so this stays O(ledger) not O(dealers·ledger).
+    # Reward balances — single ledger scan so this stays O(ledger) not O(dealers·ledger). Not while the rewards
+    # module is off (#440): no points are shown then.
+    from core.config import rewards_enabled
+    if not rewards_enabled():
+        return {"dealers": dealers}
     balances: dict[str, int] = {}
     lifetime_earned: dict[str, int] = {}
     async for e in db.reward_ledger.find(
@@ -357,7 +347,7 @@ async def admin_list_dealers(
         d["reward_balance"] = max(0, balances.get(d["id"], 0))
         d["reward_lifetime_earned"] = lifetime_earned.get(d["id"], 0)
 
-    return {"dealers": dealers, "fee_zar": BILLING_FEE_ZAR, "sla_hours": BILLING_SLA_HOURS}
+    return {"dealers": dealers}
 
 
 @router.patch("/admin/dealers/{dealer_id}")
@@ -406,16 +396,29 @@ async def admin_reset_dealer_password(
     payload: DealerPasswordReset,
     current: dict = Depends(require_admin),
 ):
+    if payload.expected_actor_id and payload.expected_actor_id != current["id"]:
+        raise HTTPException(409, "This reset was asked for by another account, so nothing was changed.")
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     new_password = payload.new_password or secrets.token_urlsafe(12)  # 16 characters, 96 random bits
     if payload.new_password:
         await validate_new_password(new_password)
-    await db.users.update_one(
-        {"id": dealer_id},
-        end_sessions({"$set": {"password_hash": await asyncio.to_thread(hash_password, new_password)}}),
-    )
+    new_hash = await asyncio.to_thread(hash_password, new_password)
+    import governance
+    await docstore.prepare(db, ("users", "audit_events"))
+    async with docstore.transaction(db):
+        # The checks above took time (breach lookup, hashing). Under the rows' locks, as they are now: this admin's
+        # session still current and the account still an admin (recheck_admin), then the target still a dealer.
+        # A sign-out, demotion or lock of the admin, or a change of the target, either committed before and is seen
+        # here, or waits for this reset to commit.
+        await recheck_admin(current)
+        target = (await db.users.find_locked({"id": dealer_id}) or [None])[0]
+        if not target or target.get("role") != "dealer":
+            raise HTTPException(409, "This account changed while the password was being reset, so nothing was changed.")
+        await db.users.update_one({"id": dealer_id}, end_sessions({"$set": {"password_hash": new_hash}}))
+        await governance.record("admin.dealer_password_reset", "An admin reset a dealer's password; their sessions ended",
+                                entity_type="users", entity_id=dealer_id, db=db)  # with the change, or neither
     await login_guard.clear(user["email"])
     return {"status": "password_reset", **({} if payload.new_password else {"password": new_password})}
 
@@ -455,14 +458,14 @@ async def admin_upload_dealer_photos(
         if not payload.profile_pic:
             updates["profile_pic"] = None
         else:
-            updates["profile_pic"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+            updates["profile_pic"] = await asyncio.to_thread(store_image, 
                 payload.profile_pic, folder=folder, public_id="profile_pic",
             )
     if payload.cover_photo is not None:
         if not payload.cover_photo:
             updates["cover_photo"] = None
         else:
-            updates["cover_photo"] = await asyncio.to_thread(upload_image_to_cloudinary, 
+            updates["cover_photo"] = await asyncio.to_thread(store_image, 
                 payload.cover_photo, folder=folder, public_id="cover_photo",
             )
     if not updates:
@@ -486,7 +489,7 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
 
     Only permitted when the dealer has ZERO submissions. If any submissions
     exist, the API returns 409 and instructs the caller to use the archive
-    endpoint instead — this protects historical billing records.
+    endpoint instead — this keeps the dealer's submission history.
     """
     user = await db.users.find_one({"id": dealer_id})
     if not user:
@@ -497,7 +500,7 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
     if sub_count > 0:
         raise HTTPException(
             409,
-            f"Dealer has {sub_count} submission(s). Archive them instead to preserve billing history.",
+            f"Dealer has {sub_count} submission(s). Archive them instead to keep their history.",
         )
     entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
                                       reason="Removed by an admin")

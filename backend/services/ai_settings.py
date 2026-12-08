@@ -3,9 +3,12 @@ ChatGPT sign-in at rest.
 
 One document, `ai_settings` / id "ai":
 
-    provider        "openai_api" (OPENAI_API_KEY, pay per token, the default) or "chatgpt" (an admin's ChatGPT
-                    subscription, see services/chatgpt_auth.py)
-    models          {"openai_api": "...", "chatgpt": "..."}: the model chosen for each provider
+    provider        "openai_api" (OPENAI_API_KEY, pay per token, the default), "anthropic_api" (Claude, pay per
+                    token, see services/anthropic_client.py) or "chatgpt" (an admin's ChatGPT subscription, see
+                    services/chatgpt_auth.py)
+    models          {"openai_api": "...", "chatgpt": "...", "anthropic_api": "..."}: the model chosen for each
+    anthropic       the Anthropic API key loaded in the cockpit: `api_key_enc` (encrypted, never returned), last4,
+                    set_at, set_by_email
     revision        bumped by every change of provider or model: a change must name the revision it was made
                     from, so two admins can't silently overwrite each other (409 instead)
     generation      bumped by every sign-in started, connected, cancelled or disconnected: a sign-in or renewal
@@ -15,12 +18,12 @@ One document, `ai_settings` / id "ai":
     chatgpt_login   a sign-in in progress, bound to the admin and session that started it
     revoke_backlog  sign-ins replaced or disconnected but not yet confirmed revoked at OpenAI (encrypted)
 
-THE SUBSCRIPTION SERVES ONLY ITS OWNER, AND IS FOR TESTING. OpenAI's Sign in with ChatGPT terms bar one person's
-subscription from serving other users' requests. So with provider "chatgpt", only the admin who connected it has
-their own AI requests answered on it; everyone else's stay on the API key (llm_compat), and the cockpit says whose
-account it serves. Production runs on the API key: the mode is refused in production whatever the setting says,
-and on elsewhere unless AI_CHATGPT_SUBSCRIPTION is set off. Switched off, the owner's own requests are refused plainly, never moved to
-another provider.
+THE SUBSCRIPTION IS FOR TESTING. Where it is allowed (local runs and the hosted development server, APP_STAGE=
+development, unless AI_CHATGPT_SUBSCRIPTION is set off), provider "chatgpt" answers every user's AI requests on the
+connecting admin's plan, so the owner can test every screen (owner's decision, 5 December 2026; personal-use terms
+are the owner's call). The commercial service runs on the API key: the mode is refused there (APP_ENV=production and
+APP_STAGE=production) whatever the setting says. Switched off, the connecting admin's requests are refused plainly,
+never moved to another provider, and everyone else's use the API key.
 
 Tokens are encrypted with AI_TOKEN_ENCRYPTION_KEY: one Fernet key, or several separated by commas to rotate (the
 first encrypts, any decrypts). Production refuses to store a sign-in without it; development and tests fall back
@@ -42,11 +45,21 @@ from services import chatgpt_protocol as proto
 
 COLLECTION = "ai_settings"
 DOC_ID = "ai"
-PROVIDERS = ("openai_api", "chatgpt")
-DEFAULT_MODELS = {"openai_api": "gpt-5.2", "chatgpt": proto.DEFAULT_MODEL}
+PROVIDERS = ("openai_api", "chatgpt", "anthropic_api")
+DEFAULT_MODELS = {"openai_api": "gpt-5.2", "chatgpt": proto.DEFAULT_MODEL, "anthropic_api": "claude-opus-5-5"}
 # The API key path's picker: the model the app has always used. Add API models here when the app should offer
 # them (and rebuild the AI Layer PDF).
 API_MODELS: list[tuple[str, str]] = [("gpt-5.2", "GPT-5.2 (current default)")]
+# Claude's picker (services/anthropic_client.py).
+CLAUDE_MODELS: list[tuple[str, str]] = [
+    ("claude-opus-5-5", "Claude Opus 5.5 (most capable)"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (faster, lower cost)"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5 (fastest, lowest cost)"),
+]
+# Licence-disc photo reading runs on Gemini (GEMINI_API_KEY), outside the text-AI providers above. Its model is
+# `models.gemini` in this document when set, else GEMINI_MODEL, else this. Google retired gemini-2.5-flash
+# (shutdown 1 December 2026); 3.8 Flash is its current stable Flash model.
+VISION_DEFAULT_MODEL = "gemini-3.8-flash"
 
 # What the text AI may be used for, and the data each sends. Only these run on the subscription provider; a call
 # without one of them is refused there (llm_compat). Each sends vehicle data only: make, model, year, mileage,
@@ -72,9 +85,9 @@ class AiUnavailable(RuntimeError):
 
 
 def subscription_enabled() -> bool:
-    """Never in production, whatever the setting says (it is personal testing on the owner's own machine;
-    production uses the API key). Elsewhere on unless AI_CHATGPT_SUBSCRIPTION is set off."""
-    if config.IS_PRODUCTION:
+    """Never on the commercial service, whatever the setting says (it is personal testing; production uses the
+    API key). Elsewhere, including the hosted development server, on unless AI_CHATGPT_SUBSCRIPTION is set off."""
+    if config.IS_PRODUCTION and config.APP_STAGE == "production":
         return False
     return os.environ.get("AI_CHATGPT_SUBSCRIPTION", "").strip().lower() not in ("off", "0", "false", "no")
 
@@ -125,6 +138,12 @@ async def load() -> dict:
     return doc
 
 
+async def vision_model() -> str:
+    """The Gemini model that reads licence-disc photos (see VISION_DEFAULT_MODEL)."""
+    stored = (((await db[COLLECTION].find_one({"id": DOC_ID}, {"_id": 0})) or {}).get("models") or {}).get("gemini")
+    return stored or os.environ.get("GEMINI_MODEL", "").strip() or VISION_DEFAULT_MODEL
+
+
 async def save(fields: dict, *, bump=None) -> None:
     """Write `fields`; `bump` ("revision", "generation" or both as a tuple) also moves those counters on."""
     update: dict = {"$set": fields}
@@ -134,7 +153,7 @@ async def save(fields: dict, *, bump=None) -> None:
 
 
 def model_options(provider: str) -> list[dict]:
-    table = proto.MODELS if provider == "chatgpt" else API_MODELS
+    table = {"chatgpt": proto.MODELS, "anthropic_api": CLAUDE_MODELS}.get(provider, API_MODELS)
     return [{"id": m, "label": label, "default": m == DEFAULT_MODELS[provider]} for m, label in table]
 
 
@@ -143,14 +162,22 @@ def model_ids(provider: str) -> list[str]:
 
 
 async def check_deployment() -> Optional[str]:
-    """At startup: in production the provider must be the API key. A settings document carried over from a test
-    database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes it)."""
+    """At startup: on the commercial service the provider must be the API key. A settings document carried over
+    from a test database with "chatgpt" chosen would refuse its owner's requests, so say so loudly (cockpit > AI fixes
+    it). The hosted development server (APP_STAGE=development) may use the subscription: it is allowed there
+    (subscription_enabled) and serves every user, so it is no fault."""
     if not config.IS_PRODUCTION:
         return None
     doc = await load()
     if doc["provider"] == "chatgpt":
-        return ("AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
-                "in cockpit > AI.")
+        # Allowed here, it serves every user (llm_compat): nothing missing. Refused here: say so.
+        return None if subscription_enabled() else (
+            "AI provider is set to the ChatGPT subscription, which production refuses: choose the OpenAI API key "
+            "in cockpit > AI.")
+    if doc["provider"] == "anthropic_api":
+        if not ((doc.get("anthropic") or {}).get("api_key_enc") or os.environ.get("ANTHROPIC_API_KEY")):
+            return "AI provider is Claude but no Anthropic API key is loaded: load one in cockpit > AI."
+        return None
     if not os.environ.get("OPENAI_API_KEY"):
         return "OPENAI_API_KEY is not set: the AI features report unavailable until it is."
     return None

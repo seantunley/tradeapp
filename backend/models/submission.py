@@ -29,6 +29,12 @@ class VehicleSubmission(BaseModel):
     # file. Backend stamps a sentinel `FREETEXT` M&M code, skips the
     # Kredo variant lookup, and flags the submission for admin review.
     manual_entry: Optional[bool] = False
+    # The TransUnion lookup the dealer saw before submitting (POST /kredo/tu-values, `quote_id`): submitting accepts
+    # its trade value as the valuation (#331, services/tu_valuation.py).
+    tu_quote_id: Optional[str] = Field(default=None, max_length=64)
+    # The registration plate the dealer typed (or the disc's), as the app sends it: kept so the TransUnion quote can
+    # be checked against it (#331) and the TU refresh can find a plate without a scanned disc.
+    license_number: Optional[str] = Field(default=None, max_length=20)
 
     # Auto-filled from the license disc scan (may be "TBC")
     colour: str
@@ -36,7 +42,7 @@ class VehicleSubmission(BaseModel):
     engine_number: Optional[str] = "TBC"
     license_disk_data: Optional[str] = None
     # Base64 photo of the physical licence disc (from live-camera capture or
-    # a gallery upload). Uploaded to Cloudinary on submit for permanent
+    # a gallery upload). Stored with the submission (core.storage) for permanent
     # attachment to the submission.
     license_disk_photo: Optional[str] = None
 
@@ -86,6 +92,51 @@ class VehicleSubmission(BaseModel):
     #  the source of truth for the required set.)
     photos: dict
     mileage: int
+    # Body type, picked on Submit (dealer portal redesign #211); Give cover filters by it.
+    body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
+    # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
+    # pillars above still drive the valuation.
+    overall_condition: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
+
+    @field_validator("make", "model", "derivative", "colour", "vin", "engine_number", "fuel_type", "transmission", mode="before")
+    @classmethod
+    def _no_markup(cls, value):
+        """PDF paragraphs are markup (pdf_safety.py): angle brackets typed into a car's details would be read as
+        formatting on a TradeAPP document (#162). They become the look-alike quotation marks instead."""
+        return value.replace("<", "\u2039").replace(">", "\u203a") if isinstance(value, str) else value
+
+    @field_validator("vin")
+    @classmethod
+    def _vin(cls, value):
+        """A VIN not yet known (missing, blank or "TBC" in any case or spacing) is stored as "TBC" (None stays None);
+        any other must be a VIN (#456), stored without spaces and in upper case."""
+        from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
+        if value is None:
+            return None
+        if vin_unknown(value):
+            return "TBC"
+        vin = typed_vin(value)
+        if not VIN_RE.match(vin):
+            raise ValueError(VIN_RULE)
+        return vin
+
+    @field_validator("photos")
+    @classmethod
+    def _photo_values(cls, photos: dict) -> dict:
+        """Each photo is uploaded image data (or a link to our own image host), never an address to fetch (#157)."""
+        from core.media_safety import MAX_PHOTOS, check_image_value
+        if len(photos or {}) > MAX_PHOTOS:
+            raise ValueError(f"at most {MAX_PHOTOS} photos")
+        for slot, value in (photos or {}).items():
+            check_image_value(value, f"photo '{str(slot)[:40]}'")
+        return photos
+
+    @field_validator("license_disk_photo")
+    @classmethod
+    def _disc_photo(cls, value):
+        from core.media_safety import check_image_value
+        check_image_value(value, "licence disc photo")
+        return value
 
     # Damage / paint — optional when the vehicle is unseen (we can't
     # know paint or accident history without inspecting).
@@ -124,7 +175,18 @@ class VehicleSubmission(BaseModel):
                 raise ValueError(f"reconditioning item {i + 1}: amount must be a number") from None
             if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
                 raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
-            clean.append({**item, "amount_zar": round(amount, 2)})
+            from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            pics = item.get("photos") if isinstance(item.get("photos"), list) else []
+            if len(pics) > MAX_RECON_PHOTOS:
+                raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")
+            for pic in [*pics, item.get("photo")]:
+                check_image_value(pic, f"reconditioning item {i + 1} photo")
+            # The part of the car the line is for ("Rear bumper", #211): one short line, never markup (#162).
+            area = item.get("area")
+            if area is not None and (not isinstance(area, str) or len(area) > 60 or "\n" in area):
+                raise ValueError(f"reconditioning item {i + 1}: area must be one line of at most 60 characters")
+            area = (area or "").strip().replace("<", "‹").replace(">", "›") or None
+            clean.append({**item, "area": area, "amount_zar": round(amount, 2)})
         return clean
 
     # Factory Warranty & Maintenance Plan status (dealer-declared at
@@ -134,9 +196,6 @@ class VehicleSubmission(BaseModel):
     factory_warranty_status: Optional[Literal["active", "expired"]] = None
     maintenance_plan_status: Optional[Literal["active", "expired"]] = None
     service_plan_status: Optional[Literal["active", "expired"]] = None
-
-    # Compliance
-    billing_accepted: bool = False
 
     # Live Submissions Ticker (Feb 2026) — persisted so the dealer-home
     # ticker can distinguish "for Cover" vs "for Trade" at submit time.

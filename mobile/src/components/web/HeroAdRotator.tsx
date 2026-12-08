@@ -23,6 +23,7 @@
 //     the first active slot is shown statically.
 //   • Single `aria-roledescription="advertisement"` region.
 
+import { usePrefersReducedMotion } from "@/src/hooks/usePrefersReducedMotion";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -48,19 +49,6 @@ interface Props {
 const ROTATION_MS = 8000;
 const CROSSFADE_MS = 400;
 
-function usePrefersReducedMotion(): boolean {
-  const [reduce, setReduce] = useState<boolean>(false);
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined") return;
-    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mql) return;
-    setReduce(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => setReduce(e.matches);
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
-  return reduce;
-}
 
 function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState<boolean>(true);
@@ -86,8 +74,8 @@ export default function HeroAdRotator({ activeAds }: Props) {
   // settles, `currentIndex` becomes `nextIndex` and the next layer is
   // reset to opacity 0 ready for the next cycle.
   const [currentIndex, setCurrentIndex] = useState(0);
-  const nextIndexRef = useRef<number | null>(null);
-  const nextOpacity = useRef(new Animated.Value(0)).current;
+  const [nextIndex, setNextIndex] = useState<number | null>(null);
+  const nextOpacity = useState(() => new Animated.Value(0))[0];
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const animRef = useRef<Animated.CompositeAnimation | null>(null);
 
@@ -101,18 +89,16 @@ export default function HeroAdRotator({ activeAds }: Props) {
     docVisible;
 
   // Clamp currentIndex if the ad list shrinks while we're rotating.
-  useEffect(() => {
-    if (currentIndex >= activeAds.length && activeAds.length > 0) {
-      setCurrentIndex(0);
-    }
-  }, [activeAds.length, currentIndex]);
+  if (currentIndex >= activeAds.length && activeAds.length > 0) {
+    setCurrentIndex(0);
+  }
 
   const scheduleNext = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     if (!canRotate) return;
     timerRef.current = setTimeout(() => {
       const nextIdx = (currentIndex + 1) % activeAds.length;
-      nextIndexRef.current = nextIdx;
+      setNextIndex(nextIdx);
       nextOpacity.setValue(0);
       animRef.current = Animated.timing(nextOpacity, {
         toValue: 1,
@@ -122,7 +108,7 @@ export default function HeroAdRotator({ activeAds }: Props) {
       animRef.current.start(({ finished }) => {
         if (!finished) return;
         setCurrentIndex(nextIdx);
-        nextIndexRef.current = null;
+        setNextIndex(null);
         nextOpacity.setValue(0);
       });
     }, ROTATION_MS);
@@ -140,11 +126,10 @@ export default function HeroAdRotator({ activeAds }: Props) {
     () => (hasAds ? activeAds[currentIndex % activeAds.length] : null),
     [activeAds, currentIndex, hasAds],
   );
-  const nextSlot = useMemo(() => {
-    const idx = nextIndexRef.current;
-    if (idx == null || !hasAds) return null;
-    return activeAds[idx % activeAds.length];
-  }, [activeAds, hasAds]);
+  const nextSlot = useMemo(
+    () => (nextIndex == null || !hasAds ? null : activeAds[nextIndex % activeAds.length]),
+    [activeAds, hasAds, nextIndex],
+  );
 
   // Web-only hover + focus wiring. React Native Web passes through
   // these mouse/focus event props as element attributes. On native

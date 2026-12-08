@@ -15,11 +15,19 @@ System log (`system_logs`)
     and request id) and every crashed background task is stored, with emails, phone numbers and tokens
     masked. Nothing that fails is left only in a server console. System log entries are kept for
     SYSTEM_LOG_RETENTION_DAYS; audit entries are kept indefinitely.
+
+Retention of sensitive values (SEC-03)
+    SA ID numbers and bank account numbers (plain, sealed `_enc` and `_last4`) are never written to the audit
+    trail: the field names are redacted wherever they appear, at any depth. Entries written before this rule
+    are re-redacted in place at start-up (`scrub_history`): the entry is kept, only those values are replaced.
 """
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import contextvars
+import json
 import logging
 import os
 import re
@@ -31,6 +39,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import docstore
+from core import live_changes
 
 AUDIT_COLLECTION = docstore.AUDIT_COLLECTION
 SYSTEM_LOG_COLLECTION = "system_logs"
@@ -40,10 +49,15 @@ SYSTEM_LOG_RETENTION_DAYS = int(os.environ.get("SYSTEM_LOG_RETENTION_DAYS", "90"
 TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "1"))
 
 
-def client_ip(headers, peer: str) -> str:
+def client_ip(headers, peer: str, *, scope=None) -> str:
     """The caller's address. X-Forwarded-For grows left to right and the caller controls everything before
     our proxies' entries, so the left-most value is whatever an attacker sends: it must never feed a rate
     limit or an allowlist. Take the entry our nearest trusted proxy added instead."""
+    # Set only by the outer origin gate after credential and literal-IP validation.
+    # This is an ASGI scope field, never an HTTP header supplied by a visitor.
+    from core.origin_guard import CLIENT_IP_SCOPE_KEY
+    if scope and scope.get(CLIENT_IP_SCOPE_KEY):
+        return scope[CLIENT_IP_SCOPE_KEY]
     hops = [h.strip() for h in (headers.get("x-forwarded-for") or "").split(",") if h.strip()]
     if TRUSTED_PROXY_HOPS and len(hops) >= TRUSTED_PROXY_HOPS:
         return hops[-TRUSTED_PROXY_HOPS]
@@ -51,19 +65,28 @@ def client_ip(headers, peer: str) -> str:
 
 
 def request_ip(request) -> str:
-    return client_ip(request.headers, request.client.host if request.client else "")
+    return client_ip(request.headers, request.client.host if request.client else "", scope=request.scope)
 
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.
 NOT_AUDITED = {
     AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
-    "auth_challenges",
+    "auth_challenges", "cartrust_callback_deliveries",
+    # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
+    # personal data in them; each record carries its own first/last seen and price history.
+    "market_listings", "market_searches",
 }
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease"}
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash)", re.I)
+# Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
+# metadata (who, when, which version, size) is still recorded on insert and delete.
+AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
+# ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
+# owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
+# PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this are recorded as one summary entry
 
@@ -90,7 +113,7 @@ def set_actor(user: Optional[dict], actor_type: str = "user") -> None:
 
 
 def system_actor(name: str):
-    """Attribute work done outside a request, e.g. `with system_actor("billing-scheduler"): ...`."""
+    """Attribute work done outside a request, e.g. `with system_actor("trash-retention"): ...`."""
     class _Scope:
         def __enter__(self):
             self._token = _system_actor.set(name)
@@ -126,11 +149,38 @@ def sanitize(value: Any, depth: int = 0) -> Any:
         return items + ([f"[{len(value) - 200} more items]"] if len(value) > 200 else [])
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
+    if isinstance(value, str) and _json_like(value):
+        value = _sanitize_json_text(value, depth)
     if isinstance(value, str) and len(value) > MAX_VALUE_CHARS:
         return value[:200] + f"… [{len(value)} characters]"
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
+
+
+MAX_JSON_TEXT = 1_000_000  # characters parsed at most; a longer JSON-looking string is withheld whole
+# Text that starts with [ or { (after spaces) is parsed. If it doesn't parse, it is kept only when it can't hold a
+# key and its value: no quote, colon or equals sign anywhere ("[draft] see {ref}"). Otherwise it is withheld.
+_KEY_MARKS = re.compile(r"[\"':=]")
+
+
+def _json_like(text: str) -> bool:
+    return text.lstrip()[:1] in ("[", "{")
+
+
+def _sanitize_json_text(text: str, depth: int) -> str:
+    """JSON kept as a string (a vendor callback, a report payload) gets the same key rules as a dict, so an owner's
+    ID inside it isn't kept either (DS-01). Fails closed: bracketed text that doesn't parse (cut short, broken, too
+    deep, a Python dict written as text) or is too long to parse is withheld whole, since its keys can't be checked,
+    unless it can't carry a key at all."""
+    if len(text) > MAX_JSON_TEXT:
+        return text if not _KEY_MARKS.search(text) else f"[JSON text withheld: {len(text)} characters]"
+    try:
+        parsed = json.loads(text)
+    except (ValueError, RecursionError):
+        return text if not _KEY_MARKS.search(text) else f"[unparsed JSON text withheld: {len(text)} characters]"
+    clean = sanitize(parsed, depth + 1)
+    return text if clean == parsed else json.dumps(clean)
 
 
 _EMAIL = re.compile(r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
@@ -172,13 +222,53 @@ def _entry(collection: str, op: str, **fields) -> dict:
 
 def _changes(before: dict, after: dict) -> dict:
     keys = (set(before) | set(after)) - {"_id"} - IGNORED_FIELDS
-    return {k: [sanitize(before.get(k)), sanitize(after.get(k))] for k in sorted(keys) if before.get(k) != after.get(k)}
+    # sanitized keyed by field name, so a redacted field (sa_id_number) is redacted here too, not only nested ones
+    return sanitize({k: [before.get(k), after.get(k)] for k in sorted(keys) if before.get(k) != after.get(k)})
+
+
+SCRUBBED = "sec03_scrubbed"
+
+
+async def scrub_history(db) -> int:
+    """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
+    Re-sanitizes them in place, once each (marked). Returns how many it rewrote.
+
+    Never stops start-up: where the trail refuses the rewrite (the append-only guard of #284, a role without UPDATE),
+    it warns once and leaves the rest unmarked for a maintenance run (core.audit_integrity.maintenance, #303)."""
+    done = 0
+    query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
+    entries = await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None)
+    for i, e in enumerate(entries):
+        fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
+        try:
+            await db[AUDIT_COLLECTION].update_one({"id": e["id"]}, {"$set": {**fixed, SCRUBBED: True}})
+        except Exception as exc:  # the warning below says so; start-up goes on
+            logging.getLogger("governance").warning(
+                "Audit trail: the trail refused the SEC-03 re-redaction of older entries (%s); %d left as they are "
+                "until a maintenance run redacts them (core.audit_integrity.maintenance, #303).",
+                type(exc).__name__, len(entries) - i)
+            break
+        done += any(fixed[k] != e[k] for k in fixed)
+    if done:
+        logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
+    return done
 
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
+    if collection in live_changes.WATCHED and pairs:  # the lists' "anything new?" (#332), once committed
+        scopes = set().union(*(live_changes.scopes_of_write(collection, b, a) for b, a in pairs))
+        docstore.after_commit(lambda: live_changes.bump(scopes))
+    elif collection == "users" and pairs:  # a suspension, sign-out everywhere or password change: no more signal
+        ids = [str((a or b or {}).get("id") or "") for b, a in pairs]
+        docstore.after_commit(lambda: live_changes.forget(ids))
+    elif collection in ("dealerships", "dealer_groups") and pairs:  # suspended dealership, group membership change
+        docstore.after_commit(live_changes.forget_all)
     if collection in NOT_AUDITED:
         return []
+    omit = AUDIT_OMIT_FIELDS.get(collection)
+    if omit:
+        pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
     try:
         if len(pairs) > BULK_THRESHOLD:
             ids = [_doc_id(b or a) for b, a in pairs]
@@ -275,7 +365,7 @@ async def _prune() -> None:
             await _db[SYSTEM_LOG_COLLECTION].delete_many({"at": {"$lt": cutoff}})
         except Exception:
             logging.getLogger("governance").exception("System log retention sweep failed")
-        await asyncio.sleep(24 * 3600)
+        await asyncio.sleep(economy.interval(24 * 3600))
 
 
 def _loop_exception_handler(loop, context) -> None:
@@ -331,7 +421,7 @@ class GovernanceMiddleware:
         ctx = {
             "request_id": headers.get("x-request-id") or uuid.uuid4().hex[:16],
             "method": scope["method"], "path": scope["path"],
-            "ip": client_ip(headers, (scope.get("client") or ["?"])[0]), "user_agent": headers.get("user-agent", "")[:300],
+            "ip": client_ip(headers, (scope.get("client") or ["?"])[0], scope=scope), "user_agent": headers.get("user-agent", "")[:300],
             "actor": None,
         }
         token = _request.set(ctx)

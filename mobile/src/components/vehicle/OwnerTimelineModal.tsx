@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Platform,
 } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 
@@ -68,10 +69,9 @@ export default function OwnerTimelineModal({
       : "No owner records yet";
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
@@ -113,7 +113,7 @@ export default function OwnerTimelineModal({
             <View style={styles.emptyBlock}>
               <Ionicons name="information-circle-outline" size={22} color={colors.textSecondary} />
               <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                Kredo hasn&apos;t returned a full ownership timeline for this vehicle
+                A full ownership timeline isn&apos;t available for this vehicle
                 yet. Owner names appear here as soon as NaTIS syncs the data.
               </Text>
             </View>
@@ -204,11 +204,11 @@ export default function OwnerTimelineModal({
           )}
 
           <Text style={[styles.footer, { color: colors.textSecondary }]}>
-            Source: Kredo CarTrust · NaTIS registered owner history
+            NaTIS registered owner history
           </Text>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 

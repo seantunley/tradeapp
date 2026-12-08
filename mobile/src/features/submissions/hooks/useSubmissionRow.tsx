@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image, Platform } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,7 +24,7 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
     // the dealer where the submission sits, and condition lives on
     // the vehicle detail screen instead.
     const titleTop = [item.year, item.make_name].filter(Boolean).join(" ") || "Vehicle";
-    const titleBottom = item.derivative_name || item.model_name || "";
+    const titleBottom = item.derivative_name || modelLabel(item.model_name);
     const _mmCode = resolveSubMmCode(item);
 
     // Change 20a — on web ≥1200 use the horizontal row layout

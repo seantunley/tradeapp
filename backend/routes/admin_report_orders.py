@@ -24,8 +24,6 @@ class AdminReportOrderRow(BaseModel):
     vendor: Optional[str] = None
     report_name: Optional[str] = None
     status: Optional[str] = None
-    cost_zar: float = 0
-    billed: bool = False
     submission_id: Optional[str] = None
 
 
@@ -61,11 +59,9 @@ def _dealer_display_name(user: Optional[dict]) -> Optional[str]:
     return email.split("@", 1)[0] or None
 
 
-# `report_orders.type` values that are NOT billable VIN reports and
-# should be excluded. `cover_offer` (R10 cover ledger entries) is the
-# only non-report type observed on the collection as of 2026-10-20 — if
-# the backend adds more non-report ledger types later, extend this set.
-_REPORT_ORDERS_EXCLUDE_TYPES = {"cover_offer"}
+# `report_orders.type` values that are not vehicle reports. Cover-fee rows ("cover_offer") were removed with
+# billing; kept excluded in case a database still has one.
+_REPORT_ORDERS_EXCLUDE_TYPES = {"cover_offer", "advertising"}
 
 
 @router.get("/admin/report-orders", response_model=AdminReportOrdersResponse)
@@ -82,15 +78,13 @@ async def admin_list_report_orders(
     """Platform-wide VIN-report orders ledger.
 
     Pulls two source collections and flattens them into one row per
-    chargeable report:
+    vehicle report:
       * `vin_report_orders` — standalone (dealer-side VIN scan) orders.
         Fields: user_id, dealership_id, vin, report_type, report_label,
-        status, cost_zar, billed, ordered_at, completed_at.
+        status, ordered_at, completed_at.
       * `report_orders` — per-submission reports (filtered to those
         with a `submission_id` so we don't double-count the standalone
-        ones that may also leak into this ledger). `type == 'cover_offer'`
-        rows are excluded; those are R10 cover-billing entries, not
-        VIN reports.
+        ones that may also leak into this ledger).
 
     Enriches both sources with dealership name + dealer display name
     via batch lookups.
@@ -197,8 +191,6 @@ async def admin_list_report_orders(
                 "vendor": r.get("report_type"),
                 "report_name": r.get("report_label"),
                 "status": r.get("status"),
-                "cost_zar": float(r.get("cost_zar") or 0),
-                "billed": bool(r.get("billed")),
                 "submission_id": None,
             }
         )
@@ -220,12 +212,6 @@ async def admin_list_report_orders(
                 "vendor": r.get("type"),
                 "report_name": r.get("name"),
                 "status": r.get("status"),
-                "cost_zar": float(r.get("cost_zar") or 0),
-                # `report_orders` rows are stamped as billed once the
-                # monthly scheduler folds them into an invoice. Mirror
-                # the billing route's convention: delivered == billed
-                # on the invoice run.
-                "billed": r.get("status") == "delivered",
                 "submission_id": r.get("submission_id"),
             }
         )

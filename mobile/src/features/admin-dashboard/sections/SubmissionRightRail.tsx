@@ -1,72 +1,26 @@
-import { View, Text, TextInput } from "react-native";
-import { Pencil, Send } from "lucide-react-native";
-import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
+import { View, Text } from "react-native";
+import { Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { TuValuesCard } from "@/src/components/vehicle/TuValuesCard";
-import { formatMoneyInput } from "@/src/utils/format";
-import { fmtZar } from "@/src/features/admin-dashboard/helpers";
+import { fmtZar, valuationSource } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 
-/** Right rail on wide screens: your offer first, then market values and the offer history. */
+/** Right rail on wide screens: the valuation first, then market values and the offer history. */
 export function SubmissionRightRail({ screen, layout = "column" }: { screen: WebAdminDashboardVM; layout?: "column" | "row" }) {
-  const {
-    styles,
-    selected,
-    openPriceUpdate,
-    priceInput,
-    setPriceInput,
-    priceSubmitting,
-    handlePrice,
-    notesInput,
-    setNotesInput,
-  } = screen;
+  const { styles, selected } = screen;
   const { c } = useAdminUi();
   if (!selected) return null; // rendered only once a submission is selected
-  const priced = selected.status === "priced" && selected.price != null;
   return (
     <View
       style={layout === "row" ? { flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start", width: "100%" } : styles.subDetailRightRail}
       testID="admin-sub-right-rail"
     >
-                  <Card style={layout === "row" ? { flexGrow: 1, flexBasis: 320 } : undefined} title="Your offer" testID="admin-price-offer" description={priced ? undefined : "The dealer sees this price and your note straight away."}>
-                    {priced ? (
-                      <View style={{ gap: 12 }}>
+                  <Card style={layout === "row" ? { flexGrow: 1, flexBasis: 320 } : undefined} title="Valuation" testID="admin-valuation">
+                    <View style={{ gap: 6 }}>
+                      {selected.price != null ? (
                         <Text style={{ color: c.text, fontSize: 30, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{formatRand(selected.price)}</Text>
-                        {selected.price_notes ? (
-                          <Text style={{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }} numberOfLines={4}>
-                            {selected.price_notes}
-                          </Text>
-                        ) : null}
-                        <Button testID="admin-open-price-update" icon={Pencil} label="Change price" onPress={openPriceUpdate} />
-                        <Text style={{ color: c.textSecondary, fontSize: 12, lineHeight: 17 }}>You will be asked for a reason; it is kept in the offer history.</Text>
-                      </View>
-                    ) : (
-                      <View style={{ gap: 10 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", height: 48, borderRadius: 8, borderWidth: 1, borderColor: c.borderLight, backgroundColor: c.inputBg, paddingHorizontal: 12, gap: 6 }}>
-                          <Text style={{ color: c.textSecondary, fontSize: 20, fontWeight: "600" }}>R</Text>
-                          <TextInput
-                            testID="admin-price-input"
-                            accessibilityLabel="Offer price in rand"
-                            style={{ flex: 1, color: c.text, fontSize: 22, fontWeight: "700", outlineStyle: "none" } as never}
-                            value={priceInput}
-                            onChangeText={(v) => setPriceInput(formatMoneyInput(v))}
-                            placeholder="0"
-                            placeholderTextColor={c.textDisabled}
-                            keyboardType="numeric"
-                          />
-                        </View>
-                        <TextInput
-                          testID="admin-notes-input"
-                          accessibilityLabel="Note for the dealer"
-                          style={{ minHeight: 72, borderRadius: 8, borderWidth: 1, borderColor: c.borderLight, backgroundColor: c.inputBg, padding: 12, color: c.text, fontSize: 14, textAlignVertical: "top", outlineStyle: "none" } as never}
-                          value={notesInput}
-                          onChangeText={setNotesInput}
-                          placeholder="Note for the dealer (optional)"
-                          placeholderTextColor={c.textDisabled}
-                          multiline
-                        />
-                        <Button testID="admin-send-offer-button" icon={Send} label="Send offer" variant="primary" loading={priceSubmitting} onPress={handlePrice} />
-                      </View>
-                    )}
+                      ) : null}
+                      <Text style={{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }}>{valuationSource(selected)}</Text>
+                    </View>
                   </Card>
 
                   <View style={layout === "row" ? { flexGrow: 1, flexBasis: 320 } : undefined}>

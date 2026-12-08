@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Image, Animated } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -81,7 +82,7 @@ export function SubmissionOverview({ screen, part }: { screen: WebAdminDashboard
               <View style={styles.detailsList}>
                 <DetailRow label="Year registered" value={String(selected.year_registered ?? selected.year)} />
                 <DetailRow label="Make" value={selected.make_name} />
-                <DetailRow label="Model" value={selected.model_name} />
+                <DetailRow label="Model" value={modelLabel(selected.model_name)} />
                 <DetailRow label="Derivative" value={selected.derivative_name} />
                 <DetailRow label="Mileage" value={typeof selected.mileage === "number" ? `${selected.mileage.toLocaleString("en-ZA")} km` : null} />
                 <DetailRow label="Transmission" value={selected.transmission} />

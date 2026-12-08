@@ -1,6 +1,9 @@
 import { useEffect, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, Modal, Image, ActivityIndicator, ScrollView, Platform, Alert, useWindowDimensions } from "react-native";
+import { View, Text, StyleSheet, Modal, Image, ActivityIndicator, ScrollView, Platform, useWindowDimensions } from "react-native";
+import { popupBackdrop, popupCard } from "@/src/theme/popup";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -37,13 +40,16 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   // Sync local state whenever a new dealer is opened.
-  useEffect(() => {
-    if (!dealer) return;
-    setProfilePic(dealer.profile_pic ?? null);
-    setCoverPhoto(dealer.cover_photo ?? null);
-    setDirty(false);
-    setError(null);
-  }, [dealer]);
+  const [seenDealer, setSeenDealer] = useState<typeof dealer | undefined>(undefined);
+  if (dealer !== seenDealer) {
+    setSeenDealer(dealer);
+    if (dealer) {
+      setProfilePic(dealer.profile_pic ?? null);
+      setCoverPhoto(dealer.cover_photo ?? null);
+      setDirty(false);
+      setError(null);
+    }
+  }
 
   const pick = async (kind: "profile" | "cover") => {
     try {
@@ -83,7 +89,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
           const nice = kind === "cover" ? "16:9 (e.g. 1600 × 900)" : "1:1 (e.g. 512 × 512)";
           const msg = `Aspect ratio ${ratio.toFixed(2)}:1 doesn't match the required ${nice}. Please crop the ${kind} photo before uploading.`;
           setError(msg);
-          if (Platform.OS !== "web") Alert.alert("Aspect ratio", msg);
+          if (Platform.OS !== "web") toast.warning("Aspect ratio", msg);
           return;
         }
       }
@@ -97,7 +103,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
       if (rawKb > maxKb) {
         const msg = `That ${kind} photo is ${rawKb} KB — max allowed is ${maxKb} KB. Please re-export at a smaller size or lower JPEG quality.`;
         setError(msg);
-        if (Platform.OS !== "web") Alert.alert("Photo too large", msg);
+        if (Platform.OS !== "web") toast.warning("Photo too large", msg);
         return;
       }
 
@@ -143,17 +149,18 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
         profile_pic: res.dealer?.profile_pic ?? null,
         cover_photo: res.dealer?.cover_photo ?? null,
       });
+      toast.success("Photos saved", "The dealer's profile and cover photos are updated.");
     } catch (e: any) {
       const msg = e.message || "Could not save photos";
       setError(msg);
-      if (Platform.OS !== "web") Alert.alert("Error", msg);
+      if (Platform.OS !== "web") toast.error("Couldn't save the photos", msg);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal visible={!!dealer} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={!!dealer} transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.header}>
@@ -252,30 +259,17 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
 const makeStyles = (colors: Palette, isWide: boolean) => StyleSheet.create({
   backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.85)",
-    // Centered card on desktop / tablet; bottom sheet on phone.
-    justifyContent: isWide ? "center" : "flex-end",
-    alignItems: isWide ? "center" : "stretch",
-    padding: isWide ? spacing.lg : 0,
+    ...popupBackdrop,
   },
   card: {
-    backgroundColor: colors.card,
-    // Rounded on all corners for centered card; top-only for bottom sheet.
-    borderRadius: isWide ? radius.lg : 0,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    maxHeight: isWide ? 640 : "92%",
-    width: isWide ? "100%" : undefined,
-    maxWidth: isWide ? 560 : undefined,
+    ...popupCard(colors),
+    maxHeight: isWide ? 640 : "90%",
     overflow: "hidden",
   },
   header: {

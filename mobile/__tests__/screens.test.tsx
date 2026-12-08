@@ -64,7 +64,6 @@ const SCREENS: [string, () => React.ComponentType][] = [
   ["dealers", () => require("@/app/(app)/dealers").default],
   ["cover", () => require("@/app/(app)/cover").default],
   ["dealers (admin cockpit)", () => require("@/src/features/admin-dealers/AdminDealersScreen").default],
-  ["billing (admin cockpit)", () => require("@/src/components/AdminBillingCockpit").default],
   ["rewards (admin cockpit)", () => require("@/src/components/AdminRewardsScreen").default],
   ["advertising (admin cockpit)", () => require("@/src/components/AdminAdvertisingScreen").default],
   ["make catalogue (admin cockpit)", () => require("@/src/components/AdminCatalogueScreen").default],

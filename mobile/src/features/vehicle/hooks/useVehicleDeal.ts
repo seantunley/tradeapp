@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, Platform, Alert, Keyboard } from "react-native";
+import { ScrollView, Platform, Keyboard } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { DealInfo } from "@/src/types/vehicle";
-import { apiFetch, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
+import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { type LiveListingsBrand } from "@/src/components/vehicle/modals/LiveListingsModal";
 import { type OutcomeChoice, type CartrustReport, formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
@@ -62,51 +61,21 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // Whenever the server-side `sub.deal` changes, mirror BOTH the tri-
   // state choices and the numeric fields into the local form state so
   // the UI reflects persisted values on load.
-  useEffect(() => {
-    const d = sub?.deal as DealInfo | null | undefined;
-    setDealDoneChoice(
-      d?.done === true ? "yes" : d?.done === false ? "no" : "pending",
-    );
-    // Stage 2 default when the deal is done but no sale answer yet is
-    // "no" (Not yet) — no "pending" option per user spec. When the
-    // deal isn't done, Stage 2 is hidden anyway so the value is moot.
-    setDealSoldChoice(
-      d?.sold === true
-        ? "yes"
-        : d?.sold === false
-          ? "no"
-          : d?.done === true
-            ? "no"
-            : "pending",
-    );
-    setDealPurchaseInput(
-      d?.purchase_price_zar != null
-        ? formatMoneyString(String(d.purchase_price_zar))
-        : ""
-    );
-    setDealReconInput(
-      d?.recon_cost_zar != null
-        ? formatMoneyString(String(d.recon_cost_zar))
-        : ""
-    );
-    setDealSaleInput(
-      d?.sale_price_zar != null
-        ? formatMoneyString(String(d.sale_price_zar))
-        : ""
-    );
-    setDealOfferInput(
-      d?.dealer_offer_zar != null
-        ? formatMoneyString(String(d.dealer_offer_zar))
-        : ""
-    );
-  }, [
-    sub?.deal?.done,
-    sub?.deal?.sold,
-    sub?.deal?.purchase_price_zar,
-    sub?.deal?.recon_cost_zar,
-    sub?.deal?.sale_price_zar,
-    sub?.deal?.dealer_offer_zar,
-  ]);
+  const serverDeal = sub?.deal as DealInfo | null | undefined;
+  const dealKey = JSON.stringify([serverDeal?.done, serverDeal?.sold, serverDeal?.purchase_price_zar, serverDeal?.recon_cost_zar, serverDeal?.sale_price_zar,
+                                  serverDeal?.dealer_offer_zar]);
+  const [seenDealKey, setSeenDealKey] = useState<string | null>(null);
+  if (dealKey !== seenDealKey) {
+    setSeenDealKey(dealKey);
+    setDealDoneChoice(serverDeal?.done === true ? "yes" : serverDeal?.done === false ? "no" : "pending");
+    // Stage 2 default when the deal is done but no sale answer yet is "no" (Not yet): no "pending" option per user
+    // spec. When the deal isn't done, Stage 2 is hidden anyway so the value is moot.
+    setDealSoldChoice(serverDeal?.sold === true ? "yes" : serverDeal?.sold === false ? "no" : serverDeal?.done === true ? "no" : "pending");
+    setDealPurchaseInput(serverDeal?.purchase_price_zar != null ? formatMoneyString(String(serverDeal.purchase_price_zar)) : "");
+    setDealReconInput(serverDeal?.recon_cost_zar != null ? formatMoneyString(String(serverDeal.recon_cost_zar)) : "");
+    setDealSaleInput(serverDeal?.sale_price_zar != null ? formatMoneyString(String(serverDeal.sale_price_zar)) : "");
+    setDealOfferInput(serverDeal?.dealer_offer_zar != null ? formatMoneyString(String(serverDeal.dealer_offer_zar)) : "");
+  }
   const parseMoneyInput = (raw: string): number | null => {
     // Accept "R 450 000", "450,000", "450000.50" — strips spaces, commas
     // and any leading "R". Returns null when the field is empty.
@@ -141,11 +110,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
           prev ? { ...prev, deal: data.deal, deal_profit: data.profit } : prev,
         );
       } catch (e: any) {
-        if (Platform.OS === "web") {
-          globalThis.alert?.(e?.message || "Failed to update deal.");
-        } else {
-          Alert.alert("Update failed", e?.message || "Please try again.");
-        }
+        toast.error("Couldn't update the deal", e);
       } finally {
         setDealSaving(false);
       }
@@ -174,11 +139,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         setDealDoneOptimistic(undefined);
       } catch (e: any) {
         setDealDoneOptimistic(undefined);
-        if (Platform.OS === "web") {
-          globalThis.alert?.(e?.message || "Couldn't update deal outcome.");
-        } else {
-          Alert.alert("Update failed", e?.message || "Please try again.");
-        }
+        toast.error("Couldn't update the deal outcome", e);
       } finally {
         setDealSaving(false);
       }
@@ -196,11 +157,9 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // answer — either "yes" (sold) or "no" (not yet). If it's still on
   // the initial "pending" default from before Stage 1 was answered,
   // drop it to "no" so the buttons visibly reflect the correct state.
-  useEffect(() => {
-    if (dealDoneChoice === "yes" && dealSoldChoice === "pending") {
-      setDealSoldChoice("no");
-    }
-  }, [dealDoneChoice, dealSoldChoice]);
+  if (dealDoneChoice === "yes" && dealSoldChoice === "pending") {
+    setDealSoldChoice("no");
+  }
   const choiceToApi = (c: OutcomeChoice): boolean | null =>
     c === "yes" ? true : c === "no" ? false : null;
   const dealFinancialsDirty = useMemo(() => {
@@ -235,16 +194,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
     // done=yes first (recording a sale before a purchase makes no
     // sense).
     if (dealSoldChoice === "yes" && dealDoneChoice !== "yes") {
-      if (Platform.OS === "web") {
-        globalThis.alert?.(
-          "Mark the purchase as done before recording a sale.",
-        );
-      } else {
-        Alert.alert(
-          "Purchase not confirmed",
-          "Mark the purchase as done before recording a sale.",
-        );
-      }
+      toast.warning("Purchase not confirmed", "Mark the purchase as done before recording a sale.");
       return;
     }
     // Build the patch. Only include the sale block when the purchase
@@ -287,13 +237,13 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         // resolved to null, which made the fetch fire without an
         // Authorization header → backend 401 → user saw "Download
         // failed (401)".
-        const token = await storage.secureGet<string>(TOKEN_KEY, "");
+        const session = await withSession();
         const base =
           process.env.EXPO_PUBLIC_BACKEND_URL ||
           globalThis.location?.origin ||
           "";
         const res = await fetch(`${base}${url}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
         });
         if (!res.ok) throw new Error(`Download failed (${res.status})`);
         const blob = await res.blob();
@@ -311,7 +261,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         // Previously the profit sheet went straight to a Share sheet
         // via FileSystem.downloadAsync + Sharing.shareAsync, which felt
         // heavier than needed — user just wants to preview.
-        const token = await storage.secureGet<string>(TOKEN_KEY, "");
+        const session = await withSession();
         const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
         try {
           const previewUrl = await grantedUrl(url);
@@ -330,7 +280,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
           console.error("[profit-pdf] preview failed:", previewErr);
           const dest = `${FileSystem.cacheDirectory}profit_${sub.id}.pdf`;
           const dl = await FileSystem.downloadAsync(`${base}${url}`, dest, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            headers: session.headers as Record<string, string>,
           });
           if (dl.status >= 200 && dl.status < 300) {
             const canShare = await Sharing.isAvailableAsync();
@@ -347,11 +297,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
         }
       }
     } catch (e: any) {
-      if (Platform.OS === "web") {
-        globalThis.alert?.(e?.message || "Failed to download PDF.");
-      } else {
-        Alert.alert("Download failed", e?.message || "Please try again.");
-      }
+      toast.error("Couldn't download the deal PDF", e);
     } finally {
       setDealPdfDownloading(false);
     }

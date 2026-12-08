@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, TextInput, Linking, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Linking } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,6 +9,8 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { darkPalette, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { RequestAccessRedesign } from "@/src/redesign/auth/RequestAccessRedesign";
 
 // WhatsApp business number the invitation requests should route to.
 // Kept as a constant so it can be swapped without touching layout code.
@@ -20,7 +23,12 @@ const WHATSAPP_NUMBER = "27848819073"; // ZA — country code without the "+"
  * gives the prospective dealer a one-tap WhatsApp button that pre-fills the
  * request message with their dealership + contact name.
  */
-export default function RegisterInvitationOnly() {
+/** Dealer portal redesign (#211): the design's Request dealer access (#1b) while the flag is on. */
+export default function RegisterEntry() {
+  return REDESIGN ? <RequestAccessRedesign /> : <RegisterInvitationOnly />;
+}
+
+function RegisterInvitationOnly() {
   const colors = darkPalette;
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
@@ -56,10 +64,7 @@ export default function RegisterInvitationOnly() {
     const dealerClean = dealership.trim();
     const nameClean = name.trim();
     if (!dealerClean || !nameClean) {
-      Alert.alert(
-        "Fill in both fields",
-        "Please enter your dealership and your name so the TradeAPP team can help you quickly.",
-      );
+      toast.warning("Fill in both fields", "Please enter your dealership and your name so the TradeAPP team can help you quickly.");
       return;
     }
     const referralLine = referralCode && referrer
@@ -82,10 +87,7 @@ export default function RegisterInvitationOnly() {
       }
       await Linking.openURL(url);
     } catch {
-      Alert.alert(
-        "Could not open WhatsApp",
-        "Please make sure WhatsApp is installed, or contact us on +27 84 881 9073.",
-      );
+      toast.error("Could not open WhatsApp", "Please make sure WhatsApp is installed, or contact us on +27 84 881 9073.");
     }
   };
 

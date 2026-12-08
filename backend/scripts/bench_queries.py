@@ -56,7 +56,7 @@ async def main():
                           "status": rnd.choice(["pending", "priced", "declined"]),
                           "created_at": f"2026-{month:02d}-{1 + i % 28:02d}T{i % 24:02d}:{i % 60:02d}:00.{i % 1000000:06d}+00:00",
                           "priced_at": f"2026-{month:02d}-{1 + (i * 7) % 28:02d}T10:00:00+00:00" if i % 3 else None,
-                          "billing_charge_cents": 5000 if i % 10 else 0, "price": (i * 7919) % 500000,
+                          "price": (i * 7919) % 500000,
                           "make_name": "VW", "model_name": "Polo", "notes": "x" * 300})
             if len(batch) == 5000:
                 await c.insert_many(batch)
@@ -77,9 +77,8 @@ async def main():
             "dealer: newest 50 of own": lambda: c.find({"dealership_id": "D7"}, {"_id": 0}).sort("created_at", -1).limit(50).to_list(None),
             "month report: priced in March (count)": lambda: c.count_documents(
                 {"priced_at": {"$gte": "2026-03-01", "$lt": "2026-04-01"}}),
-            "billing: one dealership's charges in a month": lambda: c.find(
-                {"dealership_id": "D7", "billing_charge_cents": {"$gt": 0},
-                 "created_at": {"$gte": "2026-03-01", "$lt": "2026-04-01"}}, {"_id": 0}).to_list(None),
+            "dealer: one dealership's cars in a month": lambda: c.find(
+                {"dealership_id": "D7", "created_at": {"$gte": "2026-03-01", "$lt": "2026-04-01"}}, {"_id": 0}).to_list(None),
             "lookup by reference": lambda: c.find_one({"reference": "TA-054321"}),
             "pending queue oldest 50": lambda: c.find({"status": "pending"}, {"_id": 0}).sort("created_at", 1).limit(50).to_list(None),
         }

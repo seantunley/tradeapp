@@ -1,0 +1,71 @@
+/** #337: a texted scan link opened while signed out (cold or warm) is where signing in lands, once, for as long as
+ * the link lives; nothing else is ever remembered, and a sign-out never is. The root layout is the one owner. */
+import { beforeEach, describe, expect, it } from "@jest/globals";
+import { afterLogin, clearReturn, HOME, LOGIN, rememberReturn, RETURN_TTL_MS, rootRedirect, type RootState } from "@/src/navigation/returnTo";
+import { fullUrl } from "@/src/redesign/getcover/scanLinkUrl";
+
+const LINK = "0123456789abcdef0123456789abcdef";
+const base: RootState = { signedIn: false, wasSignedIn: false, inAuth: false, inApp: true, inPublic: false, pathname: "/scan", params: { link: LINK } };
+const onLogin = { ...base, inAuth: true, inApp: false, pathname: "/login", params: {} };
+const signedIn = { ...onLogin, signedIn: true }; // a password, code or passkey sign-in just finished
+
+describe("return to a scan link after signing in", () => {
+  beforeEach(() => clearReturn());
+
+  it("cold start on the link: to log in, then back to the link, then forgotten once the app shows", () => {
+    expect(rootRedirect(base)).toBe(LOGIN);
+    expect(rootRedirect(onLogin)).toBeNull();
+    expect(rootRedirect(signedIn)).toBe(`/scan?link=${LINK}`);
+    expect(rootRedirect({ ...base, signedIn: true, wasSignedIn: true })).toBeNull(); // on the scan screen
+    expect(afterLogin()).toBe(HOME);
+  });
+
+  it("warm: the app already open on the login screen when the link arrives", () => {
+    expect(rootRedirect(onLogin)).toBeNull();
+    expect(rootRedirect(base)).toBe(LOGIN); // the link opened: back to log in, remembered
+    expect(rootRedirect(signedIn)).toBe(`/scan?link=${LINK}`);
+  });
+
+  it("a sign-out on the scan screen remembers nothing, and clears an earlier link", () => {
+    rememberReturn("/scan", { link: LINK });
+    expect(rootRedirect({ ...base, wasSignedIn: true })).toBe(LOGIN);
+    expect(rootRedirect(signedIn)).toBe(HOME);
+  });
+
+  it("only a well-formed scan link is ever remembered", () => {
+    const bad: [string, Record<string, string>][] = [
+      ["/scan", {}], ["/scan", { link: "short" }], ["/scan", { link: "../admin" }], ["/scan", { link: LINK.toUpperCase() }],
+      ["/vehicle/1", { link: LINK }], ["/admin/users", {}], ["//evil.example", { link: LINK }], ["/scan/", { link: LINK }],
+      ["\\scan", { link: LINK }], ["/%2Fscan", { link: LINK }],
+    ];
+    for (const [pathname, params] of bad) {
+      expect(rememberReturn(pathname, params)).toBe(false);
+      expect(rootRedirect({ ...base, pathname, params })).toBe(LOGIN);
+      expect(afterLogin()).toBe(HOME);
+    }
+  });
+
+  it("an abandoned login: the link is dropped once it would have expired", () => {
+    const at = 1_000_000;
+    rememberReturn("/scan", { link: LINK }, at);
+    expect(afterLogin(at + RETURN_TTL_MS)).toBe(`/scan?link=${LINK}`);
+    expect(afterLogin(at + RETURN_TTL_MS + 1)).toBe(HOME);
+  });
+
+  it("public pages are never redirected", () => {
+    expect(rootRedirect({ ...base, inPublic: true, inApp: false, pathname: "/privacy", params: {} })).toBeNull();
+  });
+
+  it("shows the desktop a full address when the server gave a bare path", () => {
+    const w = globalThis as any;
+    const had = Object.getOwnPropertyDescriptor(w, "location");
+    Object.defineProperty(w, "location", { value: { origin: "https://dev.example" }, configurable: true });
+    try {
+      expect(fullUrl("https://app.example/scan?link=1")).toBe("https://app.example/scan?link=1");
+      expect(fullUrl("/scan?link=1")).toBe("https://dev.example/scan?link=1");
+    } finally {
+      if (had) Object.defineProperty(w, "location", had);
+      else delete w.location;
+    }
+  });
+});

@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { useDialog } from "@/src/components/feedback/dialog";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
 import { type Dealer } from "@/src/features/dealers/model";
+import { openResetPassword } from "@/src/features/dealers/ResetPasswordDialog";
 import type { useDealersData } from "@/src/features/dealers/hooks/useDealersData";
 
 /** Activating, suspending and archiving dealers and dealerships. */
@@ -14,6 +17,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
     setResettingId,
     showError,
   } = prev;
+  const { user } = useAuth();
+  const dlg = useDialog(); // closed with the screen
   const toggleActive = async (dealer: Dealer, next: boolean) => {
     setSavingActiveId(dealer.id);
     try {
@@ -22,6 +27,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
         body: JSON.stringify({ active: next }),
       });
       setDealers((prev) => prev.map((d) => (d.id === dealer.id ? { ...d, active: next } : d)));
+      toast.success(next ? "Dealer activated" : "Dealer suspended",
+        next ? `${dealer.email} can sign in again.` : `${dealer.email} can't sign in until reactivated.`);
     } catch (e: any) {
       showError(e.message || "Could not update status");
     } finally {
@@ -55,7 +62,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
   };
   const [savingDealershipId, setSavingDealershipId] = useState<string | null>(null);
   // Dealership groups start collapsed — the admin taps a header to reveal
-  // the users nested underneath, mirroring the billing screen's UX.
+  // the users nested underneath.
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   // ------ Grouping ------
   // Bundle dealers by dealership so the admin sees a single "team" card per
@@ -119,6 +126,8 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
         method: "PATCH",
         body: JSON.stringify({ active: next }),
       });
+      toast.success(next ? "Dealership activated" : "Dealership suspended",
+        next ? "Its users can sign in again." : "None of its users can sign in until it is reactivated.");
       // Reflect the change locally — the backend cascades `active` to every
       // (non-archived) user in the dealership, so mirror that here to avoid a
       // full reload.
@@ -133,62 +142,9 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
       setSavingDealershipId(null);
     }
   };
+  // The themed form on every platform (#252): masked fields, the rules shown, or a generated password shown once.
   const promptResetPassword = (dealer: Dealer) => {
-    // Cross-platform prompt: on web `Alert.prompt` doesn't exist so use window.prompt
-    // An empty password asks the server to generate a strong random one, returned once to show here.
-    const doReset = async (pw: string) => {
-      if (pw && pw.length < 12) {
-        showError("Password must be at least 12 characters");
-        return;
-      }
-      setResettingId(dealer.id);
-      try {
-        const res = await apiFetch(`/api/admin/dealers/${dealer.id}/password`, {
-          method: "POST",
-          body: JSON.stringify({ new_password: pw || null }),
-        });
-        const msg = `New password for ${dealer.email}:\n\n${pw || res?.password}\n\nShare this securely with the dealer.`;
-        if (Platform.OS === "web" && typeof globalThis.alert === "function") {
-          globalThis.alert(msg);
-        } else {
-          Alert.alert("Password reset", msg);
-        }
-      } catch (e: any) {
-        showError(e.message || "Could not reset password");
-      } finally {
-        setResettingId(null);
-      }
-    };
-
-    if (Platform.OS === "web" && typeof globalThis.prompt === "function") {
-      const pw = globalThis.prompt(
-        `Enter a new password for ${dealer.email} (min 12 chars), or leave empty to generate one:`,
-        ""
-      );
-      if (pw !== null && pw !== undefined) doReset(pw);
-      return;
-    }
-    if ((Alert as any).prompt) {
-      (Alert as any).prompt(
-        "Reset password",
-        `Enter a new password for ${dealer.email} (min 12 chars), or leave empty to generate one.`,
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Reset", onPress: (v: string) => doReset(v) },
-        ],
-        "plain-text",
-        ""
-      );
-    } else {
-      Alert.alert(
-        "Confirm password reset",
-        `Generate a new random password for ${dealer.email}? It is shown once.`,
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Reset", onPress: () => doReset("") },
-        ]
-      );
-    }
+    void openResetPassword(dealer, user?.id, setResettingId, dlg);
   };
 
   return {

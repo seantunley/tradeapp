@@ -1,0 +1,85 @@
+name: Uptime
+
+# External uptime check (#164): runs on GitHub, outside Railway and Vercel, so it sees an outage the app itself can't.
+# Every 10 minutes: the API's liveness endpoint (never wakes the database) and the web app, three tries each.
+# Down: open one `outage` issue assigned to the owner (GitHub e-mails it). Up again: comment the downtime and close it.
+# Scheduled runs can start a few minutes late on GitHub; this is a backstop, not a sub-minute monitor.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      API_URL: ${{ vars.UPTIME_API_URL || 'https://tradeapp-api-development.up.railway.app' }}
+      WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://tradeapp-dev.vercel.app' }}
+      # Set only once the API Worker route is deployed. This gated endpoint catches
+      # a mismatched origin secret; the exempt /live probe cannot detect that.
+      EDGE_API_URL: ${{ vars.UPTIME_EDGE_API_URL }}
+      OWNER: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the API and the web app
+        id: probe
+        run: |
+          down=""
+          probe_body=$(mktemp)
+          trap 'rm -f "$probe_body"' EXIT
+          edge_probe=""
+          urls=("${API_URL%/}/api/operations/live" "${WEB_URL%/}/")
+          if [ -n "$EDGE_API_URL" ]; then
+            edge_probe="${EDGE_API_URL%/}/api/app-config"
+            urls+=("$edge_probe")
+          fi
+          for url in "${urls[@]}"; do
+            code=000
+            for attempt in 1 2 3; do
+              code=$(curl -sS -o "$probe_body" -w '%{http_code}' --max-time 20 "$url" || true)
+              if [ "$code" = 200 ] && [ "$url" = "$edge_probe" ]; then
+                # An old/misrouted Worker may serve the SPA with HTTP 200.
+                jq -e 'type == "object" and (.latest_version | type == "string") and (.min_app_version | type == "string")' \
+                  "$probe_body" >/dev/null 2>&1 || code="invalid-api-response"
+              fi
+              [ "$code" = 200 ] && break
+              sleep 15
+            done
+            [ "$code" = 200 ] || down="$down- $url answered ${code:-nothing}"$'\n'
+          done
+          {
+            echo "down<<EOF"
+            printf '%s' "$down"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          [ -z "$down" ] && echo "All up." || printf 'Down:\n%s' "$down"
+
+      - name: Open, or close, the outage issue
+        env:
+          DOWN: ${{ steps.probe.outputs.down }}
+        run: |
+          open=$(gh issue list --label outage --state open --json number -q '.[0].number')
+          now=$(date -u +'%Y-%m-%d %H:%M UTC')
+          run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "$DOWN" ] && [ -z "$open" ]; then
+            printf '**Down since %s** (first failed check: %s)\n\n%s\nEach check was tried three times. This issue closes itself when everything answers again.\n' \
+              "$now" "$run" "$DOWN" > body.md
+            gh issue create --title "Outage: TradeAPP is not answering ($now)" --label outage --label reliability \
+              --assignee "$OWNER" --body-file body.md
+          elif [ -z "$DOWN" ] && [ -n "$open" ]; then
+            since=$(gh issue view "$open" --json createdAt -q .createdAt)
+            minutes=$(( ($(date -u +%s) - $(date -u -d "$since" +%s)) / 60 ))
+            gh issue comment "$open" --body "**Recovered at $now**, after about $minutes minutes. Everything answered on $run."
+            gh issue close "$open"
+          fi

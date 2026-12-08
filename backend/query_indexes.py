@@ -24,9 +24,6 @@ QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
     "dealerships": ["name", "created_at"],
-    "dealer_invoices": ["generated_at"],
-    "dealer_payments": ["recorded_at"],
-    "deposit_refunds": ["recorded_at"],
     "cover_offers": ["created_at"],
     "cover_declines": ["declined_at"],
     "report_orders": ["ordered_at", "delivered_at"],
@@ -39,6 +36,9 @@ QUERY_INDEXES = {
     "partner_api_calls": ["started_at"],
     "password_resets": ["created_at"],
     "push_tokens": ["updated_at"],
+    "scan_events": ["at"],
+    "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
+    "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
 }
 
 
@@ -72,6 +72,8 @@ async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     built: list[str] = []
     lock = f"query_indexes:{db._schema}"
     async with pool.acquire() as conn:
+        # Concurrent builds on large tables outlast a request's limits (#105); reset when the connection is released.
+        await conn.execute("SET statement_timeout = 0; SET lock_timeout = 0")
         if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", lock):
             logger.info("Query indexes: another instance is building them")
             return built

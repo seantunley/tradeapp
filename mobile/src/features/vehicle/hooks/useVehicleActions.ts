@@ -1,23 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Alert } from "react-native";
+import { Platform } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { apiFetch, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
+import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
-import { formatZAR, parseRand } from "@/src/utils/format";
-import { resolvePhoto, confirmAsync } from "@/src/utils/vehicle-detail";
-import { SCAN_BUFFER_KEY, SCAN_PARSED_KEY, SCAN_PHOTO_KEY } from "@/src/features/vehicle/constants";
+import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import { useAuth } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { takeScan } from "@/src/features/scan/discScan";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
 import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
-/** CarTrust viewer, admin pricing and declining, and the AI tools. */
+/** CarTrust viewer, admin declining, and the AI tools. A car is valued at its TransUnion trade value (#331). */
 export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData>) {
+  const owner = useAuth().user?.id;
+  const acting = useActingDealership(); // part of the record's scope, as in useVehicleData
   const {
     id,
     attach,
@@ -25,14 +27,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     router,
     sub,
     setSub,
-    setPriceModal,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    changeCommentInput,
-    setChangeCommentInput,
-    setSubmittingPrice,
     setAnalysing,
     setEstimatingTyres,
     setDeclineModal,
@@ -40,8 +34,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setDeclineNote,
     setDeclining,
     cartrust,
-    KREDO_VIN_HISTORY_DEALER_COST_ZAR,
-    setExpired,
+    loadSub,
   } = prev;
   const openCartrust = async () => {
     if (!cartrust || !sub) return;
@@ -55,7 +48,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       // IMPORTANT: tokens are stored via `storage.secureSet` (Keychain /
       // SecureStore); reading with `getItem` (AsyncStorage) returns null
       // and the request goes out unauthenticated → 401.
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
       // Cache-buster: the endpoint's PDF payload has churned twice in
       // Aug 2026 (compact local render → full Kredo 5-page → merged
@@ -69,7 +62,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // will happily follow a redirect and expose the token in
         // history/logs; the header + blob route is safer.
         const res = await fetch(`${base}/api/kredo/cartrust/pdf/${sub.id}?t=${ts}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
           cache: "no-store" as any,
         });
         if (!res.ok) throw new Error(`Server returned ${res.status}`);
@@ -89,95 +82,89 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         });
       }
     } catch (e: any) {
-      Alert.alert("Could not open PDF", e?.message || String(e));
+      toast.error("Couldn't open the PDF", e);
     }
   };
   // Auto-refresh whenever the screen regains focus (e.g. dealer navigates
   // back to this vehicle after an admin has posted a price offer). Without
   // this the screen would stay stuck on "AWAITING PRICE OFFER" until the
   // dealer manually pulls to refresh or fully closes and reopens the app.
+  // It reads the light record through useVehicleData's loadSub (#539): the open itself already loads it, so the first
+  // focus doesn't read again, and a refresh never downloads every photo (it used to fetch the full ~3-4 MB record on
+  // every open, 2.3 s on the owner's line). loadSub keeps the photos already shown, fetches them again from /media,
+  // aborts an older read, and shows "expired" on a 404, as the open does.
+  // With a disc to attach, nothing is read first: the refresh follows the PATCH, so a read started before it can never
+  // answer after it and put back the old VIN or disc photo (#540 review). A change of account or acting dealership (the
+  // record's scope in useVehicleData) is no later focus: the open's own read covers it, and clearing `attach` after the
+  // attach doesn't refresh a second time.
+  const lastFocus = useRef<{ id?: string; owner?: string; acting?: string | null; attach?: string } | null>(null);
   useFocusEffect(
     useCallback(() => {
+      const was = lastFocus.current;
+      const later = was?.id === id && was?.owner === owner && was?.acting === acting;
+      lastFocus.current = { id, owner, acting, attach };
+      if (attach !== "1") {
+        if (later && was?.attach !== "1") void loadSub();
+        return;
+      }
+      // Leaving the screen, another car, account or acting dealership cancels this run: from then on it does nothing
+      // at all (no record, toast, refresh or param change), whatever its scan or PATCH answers (#540 review).
       let cancelled = false;
       (async () => {
-        try {
-          const data = await apiFetch(`/api/submissions/${id}`);
-          if (!cancelled) setSub(data.submission);
-        } catch (e: any) {
-          // If the sub was purged while the user had this screen open
-          // (rare, but possible during a focus-refresh), surface the
-          // same "expired" branch as the initial load handler.
-          const msg: string = (e?.message || "").toLowerCase();
-          if (msg.includes("not found") || msg.includes("404")) {
-            if (!cancelled) {
-              setSub(null);
-              setExpired(true);
-            }
-          }
-          /* other errors are ignored — initial load already surfaced them */
-        }
-
         // "attach license disk" side-effect: the user just came back from
         // /scan?returnPath=attachDisk. Consume the stashed scan payload,
         // PATCH the sub non-billably, then refresh and show a toast.
-        if (attach === "1" && !cancelled) {
-          try {
-            const raw = await storage.getItem<string>(SCAN_BUFFER_KEY, "");
-            const photo = await storage.getItem<string>(SCAN_PHOTO_KEY, "");
-            // Wipe the storage IMMEDIATELY so a re-focus can't
-            // re-trigger the PATCH (route param can linger).
-            await storage.removeItem(SCAN_BUFFER_KEY);
-            await storage.removeItem(SCAN_PARSED_KEY);
-            await storage.removeItem(SCAN_PHOTO_KEY);
-            if (!raw || !raw.trim()) {
-              Alert.alert(
-                "No scan detected",
-                "The scanner didn't return any data. Please try scanning the licence disc again.",
+        let patchedOk = false;
+        try {
+          // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
+          // (the route param can linger) and another account's scan is never attached.
+          const scan = await takeScan(owner, `attach:${id}`);
+          if (cancelled) return;
+          const raw = scan?.raw ?? "";
+          const photo = scan?.photo ?? "";
+          if (!raw || !raw.trim()) {
+            toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
+          } else {
+            try {
+              const patched = await apiFetch(
+                `/api/submissions/${id}/license-disk`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    license_disk_data: raw,
+                    license_disk_photo: photo || undefined,
+                  }),
+                },
               );
-            } else {
-              try {
-                const patched = await apiFetch(
-                  `/api/submissions/${id}/license-disk`,
-                  {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      license_disk_data: raw,
-                      license_disk_photo: photo || undefined,
-                    }),
-                  },
-                );
-                if (!cancelled) {
-                  setSub(patched.submission);
-                  Alert.alert(
-                    "Licence disc attached",
-                    `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked. Your invoice was not affected.`,
-                  );
-                }
-              } catch (patchErr: any) {
-                Alert.alert(
-                  "Could not attach licence disc",
-                  patchErr?.message ||
-                    "Something went wrong updating this submission. Please try again.",
-                );
-              }
+              if (cancelled) return;
+              setSub(patched.submission);
+              patchedOk = true;
+              toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
+            } catch (patchErr: any) {
+              if (cancelled) return;
+              toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
             }
-          } catch (e) {
-            console.log("attach license disk flow failed", e);
           }
-          // Clear the `attach` param from the URL so refreshes don't
-          // re-trigger the flow.
-          try {
-            router.setParams({ attach: undefined } as any);
-          } catch (_e) {
-            /* setParams is optional-safe */
-          }
+        } catch (e) {
+          if (cancelled) return;
+          console.log("attach license disk flow failed", e);
+        }
+        // The refresh, only now: it aborts every older light and media read and reads this car again under the current
+        // user and dealership. After a PATCH always; otherwise only on a later focus (the open already read it).
+        if (patchedOk || later) void loadSub();
+        // Clear the `attach` param from the URL so refreshes don't
+        // re-trigger the flow.
+        try {
+          router.setParams({ attach: undefined } as any);
+        } catch (_e) {
+          /* setParams is optional-safe */
         }
       })();
       return () => {
         cancelled = true;
       };
-    }, [id, attach])
+    }, [id, attach, owner, acting, loadSub])
   );
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!sub) return [];
@@ -229,55 +216,6 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     if (legacy.length === 0) return null;
     return legacy.reduce((a, b) => a + b, 0) / legacy.length;
   }, [sub]);
-  const handleOfferPrice = async () => {
-    const price = parseRand(priceInput) ?? NaN;
-    if (isNaN(price) || price <= 0) {
-      Alert.alert("Invalid price", "Please enter a valid price");
-      return;
-    }
-    // Price UPDATES require a rationale comment (backend enforces this
-    // too, but stopping the request client-side gives a nicer error
-    // than a 400).
-    if (sub?.status === "priced" && changeCommentInput.trim().length < 3) {
-      Alert.alert(
-        "Reason required",
-        "Please tell the dealer why the offer has changed. This will be logged in the price history.",
-      );
-      return;
-    }
-    // Two-step confirmation: the "Confirm Price" button in the modal is
-    // the FIRST step; this final confirmation is the explicit second step
-    // so admins can't accidentally submit a wrong number.
-    const vehicleLabel = `${sub?.year ?? ""} ${sub?.make_name ?? ""} ${sub?.derivative_name || sub?.model_name || ""}`.trim();
-    const ok = await confirmAsync(
-      "Confirm price",
-      `Offer ${formatZAR(price)} for ${vehicleLabel}?\n\nThis will be shown to the dealer immediately.`,
-      "Confirm price",
-    );
-    if (!ok) return;
-
-    setSubmittingPrice(true);
-    try {
-      await apiFetch(`/api/admin/submissions/${id}/price`, {
-        method: "POST",
-        body: JSON.stringify({
-          price,
-          notes: notesInput.trim() || null,
-          change_comment: changeCommentInput.trim() || null,
-        }),
-      });
-      const refreshed = await apiFetch(`/api/submissions/${id}`);
-      setSub(refreshed.submission);
-      setPriceModal(false);
-      setPriceInput("");
-      setNotesInput("");
-      setChangeCommentInput("");
-    } catch (e: any) {
-      Alert.alert("Error", e.message);
-    } finally {
-      setSubmittingPrice(false);
-    }
-  };
   const handleDeclineOffer = async () => {
     if (!sub) return;
     setDeclining(true);
@@ -291,7 +229,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       setDeclineModal(false);
       setDeclineNote("");
     } catch (e: any) {
-      Alert.alert("Could not decline", e.message || "Please try again.");
+      toast.error("Couldn't decline the vehicle", e);
     } finally {
       setDeclining(false);
     }
@@ -303,7 +241,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       const data = await apiFetch(`/api/submissions/${id}/market-analysis`, { method: "POST" });
       setSub({ ...sub, market_analysis: data, market_analysis_at: data.generated_at });
     } catch (e: any) {
-      Alert.alert("Analysis failed", e.message);
+      toast.error("Couldn't run the market analysis", e);
     } finally {
       setAnalysing(false);
     }
@@ -315,7 +253,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       const data = await apiFetch(`/api/submissions/${id}/tyre-estimate`, { method: "POST" });
       setSub({ ...sub, tyre_estimate: data, tyre_estimate_at: data.generated_at });
     } catch (e: any) {
-      Alert.alert("Tyre estimate failed", e.message);
+      toast.error("Couldn't estimate the tyres", e);
     } finally {
       setEstimatingTyres(false);
     }
@@ -338,7 +276,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
       const data = await apiFetch(`/api/submissions/${id}/vehicle-insights`, { method: "POST" });
       setSub({ ...sub, vehicle_insights: data, vehicle_insights_at: data.generated_at } as any);
     } catch (e: any) {
-      Alert.alert("Vehicle insights failed", e?.message || "Please try again in a moment.");
+      toast.error("Couldn't load vehicle insights", e);
     } finally {
       setLoadingInsights(false);
     }
@@ -356,7 +294,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         setAdBlurbCollapsed(false);
       }
     } catch (e: any) {
-      Alert.alert("Advert copy failed", e?.message || "Please try again in a moment.");
+      toast.error("Couldn't write the advert copy", e);
     } finally {
       setLoadingAdBlurb(false);
     }
@@ -369,57 +307,56 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   // the dealer sees the copy without any extra taps. The former
   // Stock-List origin for this deep-link was retired in Feb 2027 but
   // the mechanism itself is kept for future entry points.
+  const [adBlurbDeepLinked, setAdBlurbDeepLinked] = useState(false);
+  if (!adBlurbDeepLinked && sub && openAdBlurb === "1") {
+    setAdBlurbDeepLinked(true);
+    setAdBlurbCollapsed(false);
+  }
   const adBlurbAutoTriggered = useRef(false);
   useEffect(() => {
-    if (adBlurbAutoTriggered.current) return;
-    if (!sub) return;
-    if (openAdBlurb !== "1") return;
+    if (!adBlurbDeepLinked || adBlurbAutoTriggered.current || !sub) return;
     adBlurbAutoTriggered.current = true;
-    setAdBlurbCollapsed(false);
-    if (!(sub as any)?.ad_blurb) {
-      handleFetchAdBlurb(false);
-    }
-  }, [sub, openAdBlurb]);
+    // Generating the copy is an action, as if the dealer had tapped Generate: started after this commit.
+    if (!(sub as any)?.ad_blurb) queueMicrotask(() => handleFetchAdBlurb(false));
+  }, [adBlurbDeepLinked, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   const REPORT_CATALOG: Record<
     ReportOrder["type"] | "kredo_cartrust",
-    { name: string; cost_zar: number }
+    { name: string }
   > = {
-    lightstone_verification: { name: "Lightstone Vehicle Verification Report", cost_zar: 100 },
-    lightstone_repair: { name: "Lightstone Vehicle Repair History Report", cost_zar: 50 },
-    car_vertical: { name: "Car Vertical Report", cost_zar: 200 },
-    kredo_cartrust: { name: "Kredo CarTrust Vehicle Report", cost_zar: 200 },
+    lightstone_verification: { name: "Vehicle Verification Report" },
+    lightstone_repair: { name: "Vehicle Repair History Report" },
+    car_vertical: { name: "International Vehicle History Report" },
+    kredo_cartrust: { name: "Ownership Report" },
     // BMW factory options — live Bimmervin lookup, only offered on
     // BMW and MINI vehicles.
-    bmw_options: { name: "BMW Factory Options", cost_zar: 20 },
+    bmw_options: { name: "BMW Factory Options" },
     // Mercedes factory options — live mbtools.com lookup, offered on
     // any Mercedes-family vehicle (Mercedes-Benz, AMG, Maybach, Smart).
-    mb_options: { name: "Mercedes Factory Options", cost_zar: 20 },
-    // Outvin multi-make datacard — R20/lookup, covers 30+ manufacturers.
+    mb_options: { name: "Mercedes Factory Options" },
+    // Outvin multi-make datacard — covers 30+ manufacturers.
     // The display name is REWRITTEN per-submission by VinLinkedReportsCard
     // to the actual make name (e.g. "Volkswagen Factory Options") — the
     // generic label below only shows up for orders on submissions where
     // the make couldn't be resolved.
-    outvin_spec: { name: "Factory Options", cost_zar: 20 },
+    outvin_spec: { name: "Factory Options" },
     // JLR Online Service History — live osh.landrover.com scrape, only
     // offered on Land Rover / Range Rover / Jaguar vehicles.
-    landrover_osh: { name: "Land Rover / Jaguar Service History", cost_zar: 20 },
-    // Porsche VIN Decode — rule-based decoder, no external API. Sold
-    // at R20 to match the other OEM-datacard tier since Outvin doesn't
-    // carry Porsche data.
-    porsche_vin: { name: "Porsche VIN Decode", cost_zar: 20 },
-    // Ferrari VIN Decode — same rule-based pattern as Porsche. Sold
-    // at R20; only offered on Ferrari-tagged submissions.
-    ferrari_vin: { name: "Ferrari VIN Decode", cost_zar: 20 },
-    // Kredo VIN accident / claim history — R100 live lookup, one charge
-    // per submission, billed to the dealer's next invoice.
-    kredo_vin_history: { name: "Accident / Claim History (Kredo VIN)", cost_zar: KREDO_VIN_HISTORY_DEALER_COST_ZAR },
+    landrover_osh: { name: "Land Rover / Jaguar Service History" },
+    // Porsche VIN Decode — rule-based decoder, no external API (Outvin
+    // doesn't carry Porsche data).
+    porsche_vin: { name: "Porsche VIN Decode" },
+    // Ferrari VIN Decode — same rule-based pattern as Porsche; only
+    // offered on Ferrari-tagged submissions.
+    ferrari_vin: { name: "Ferrari VIN Decode" },
+    // Kredo VIN accident / claim history — live lookup, one report per
+    // submission.
+    kredo_vin_history: { name: "Accident / Claim History" },
   };
 
   return {
     openCartrust,
     carouselPhotos,
     averageRating,
-    handleOfferPrice,
     handleDeclineOffer,
     handleMarketAnalysis,
     handleTyreEstimate,

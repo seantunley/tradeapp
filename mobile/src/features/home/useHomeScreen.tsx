@@ -1,6 +1,8 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import * as React from "react";
 import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
+import { dialog } from "@/src/components/feedback/dialog";
+import { toast } from "@/src/components/feedback/toast";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
@@ -12,6 +14,7 @@ import { apiFetch } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
 import { type RewardsSummary } from "@/src/features/home/RewardsTile";
+import { useFeatures } from "@/src/utils/features";
 
 export type DealOutcomes = {
     pending: number;
@@ -50,7 +53,7 @@ export function useHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const isSuspended = user?.active === false;
-  // When a dealer's account is suspended (billing hold, admin action,
+  // When a dealer's account is suspended (admin action,
   // etc.) they must NOT be able to submit new valuations or place
   // covers. Tapping Get Cover / Give Cover pops a modal offering to
   // WhatsApp the admin directly with a pre-filled enquiry.
@@ -89,10 +92,8 @@ export function useHomeScreen() {
         `Your account is currently suspended, so you can't ${tileLabel === "Get Cover" ? "submit new valuations" : "place covers"} right now.\n\n` +
         `Please contact the TradeAPP administrator to resolve this.`;
       if (Platform.OS === "web") {
-        const ok = globalThis.confirm?.(
-          `${message}\n\nOpen WhatsApp to message admin now?`
-        );
-        if (ok) globalThis.open?.(waUrl, "_blank");
+        void dialog.confirm({ title: "Account suspended", message: `${message}\n\nOpen WhatsApp to message admin now?`,
+          confirmLabel: "WhatsApp Admin", cancelLabel: "Ignore" }).then((ok) => { if (ok) globalThis.open?.(waUrl, "_blank"); });
         return;
       }
       Alert.alert(
@@ -107,8 +108,8 @@ export function useHomeScreen() {
               try {
                 await Linking.openURL(waUrl);
               } catch {
-                Alert.alert(
-                  "Could not open WhatsApp",
+                toast.error(
+                  "Couldn't open WhatsApp",
                   "Please install WhatsApp or contact +27 84 881 9073 directly."
                 );
               }
@@ -200,7 +201,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile will simply hide the stat row on failure.
     }
   }, []);
-  useEffect(() => { loadCoversTotal(); }, [loadCoversTotal]);
   useFocusEffect(useCallback(() => { loadCoversTotal(); }, [loadCoversTotal]));
   const [dealOutcomes, setDealOutcomes] = useState<DealOutcomes | null>(null);
   const loadDealOutcomes = useCallback(async () => {
@@ -211,11 +211,11 @@ export function useHomeScreen() {
       // Non-fatal — the tile stays hidden if the endpoint fails.
     }
   }, []);
-  useEffect(() => { loadDealOutcomes(); }, [loadDealOutcomes]);
   useFocusEffect(useCallback(() => { loadDealOutcomes(); }, [loadDealOutcomes]));
   const [rewards, setRewards] = useState<RewardsSummary | null>(null);
+  const { rewards: rewardsOn } = useFeatures(); // the rewards module, off until the server switches it on (#440)
   const loadRewards = useCallback(async () => {
-    if (user?.role === "admin") {
+    if (user?.role === "admin" || !rewardsOn) {
       setRewards(null);
       return;
     }
@@ -234,8 +234,7 @@ export function useHomeScreen() {
     } catch {
       // Non-fatal — the tile falls back to its base copy without stats.
     }
-  }, [user?.role]);
-  useEffect(() => { loadRewards(); }, [loadRewards]);
+  }, [user?.role, rewardsOn]);
   useFocusEffect(useCallback(() => { loadRewards(); }, [loadRewards]));
   // How many submissions are currently AVAILABLE for the caller to
   // cover — powers the badge on the "Give Cover" home tile so pricing
@@ -263,7 +262,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile just shows the base hint if the fetch fails.
     }
   }, [user?.is_cover_agent, user?.is_pricing_agent]);
-  useEffect(() => { loadCoversAvailable(); }, [loadCoversAvailable]);
   useFocusEffect(useCallback(() => { loadCoversAvailable(); }, [loadCoversAvailable]));
   // Admin-only — count of incoming (still-to-be-priced) submissions.
   // Powers the badge on the "Submissions" home tile so admins see at
@@ -284,7 +282,6 @@ export function useHomeScreen() {
       // Non-fatal — the tile falls back to the base hint.
     }
   }, [user?.role]);
-  useEffect(() => { loadIncomingCount(); }, [loadIncomingCount]);
   useFocusEffect(useCallback(() => { loadIncomingCount(); }, [loadIncomingCount]));
   const [activeAds, setActiveAds] = useState<ActiveAd[]>([]);
   useEffect(() => {
@@ -339,10 +336,9 @@ export function useHomeScreen() {
   const isAdmin = user?.role === "admin";
   const isPricingAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
  // Give Cover permission
-  const quickActions: QuickAction[] = isAdmin
+  const quickActions: QuickAction[] = ((isAdmin
     ? [
         { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
-        { key: "billing", label: "Billing", hint: "Invoices, credits & receipts", icon: "cash", to: "/(app)/billing", tint: "#22C55E" },
         { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
         // Submissions tile — replaces the old "History" tile on the
         // admin cockpit (History is already reachable from the bottom
@@ -367,7 +363,7 @@ export function useHomeScreen() {
         // IP allowlists and rate limits. Same screen as the desktop
         // cockpit's "Partner API" tile — just wrapped for mobile
         // chrome. Admin-only.
-        { key: "partner-api", label: "Partner API", hint: "Kredo resellers · keys · IPs · usage", icon: "git-network", to: "/(app)/partner-api", tint: "#14B8A6" },
+        { key: "partner-api", label: "Partner API", hint: "Resellers · keys · IPs · usage", icon: "git-network", to: "/(app)/partner-api", tint: "#14B8A6" },
         // Data Governance — audit trail, system log and trash (restore deleted records). Admin-only.
         { key: "governance", label: "Data Governance", hint: "Audit log · system log · trash", icon: "shield-half-outline", to: "/(app)/governance", tint: "#F59E0B" },
       ]
@@ -378,9 +374,7 @@ export function useHomeScreen() {
         //      to /history, which lists their submissions).
         //   2. Get Cover      — submit a new vehicle for cover.
         //   3. Give Cover     — pricing agents queue (managerial only).
-        // Billing has been demoted OUT of tiles and now sits in the
-        // bottom-tab bar for a cleaner primary-action row. The Stock
-        // module was retired in the Feb 2027 Vehicle Detail refresh —
+        // The Stock module was retired in the Feb 2027 Vehicle Detail refresh —
         // deal outcomes now live inline on each vehicle.
         // -------------------------------------------------
         {
@@ -392,16 +386,16 @@ export function useHomeScreen() {
           to: "/(app)/submissions",
           tint: TILE_TINT_MONO,
         },
-        { key: "get-cover", label: "Get Cover", hint: "Submit a vehicle · confirmed cover in 90 s", icon: "shield-outline", to: "/(app)/submit?intent=cover", tint: TILE_TINT_MONO },
+        { key: "get-cover", label: "Get Cover", hint: "Submit a vehicle for cover", icon: "shield-outline", to: "/(app)/submit?intent=cover", tint: TILE_TINT_MONO },
         ...(isPricingAgent
           ? [{
               key: "cover",
               label: "Give Cover",
               hint: coversAvailable != null && coversAvailable > 0
-                ? `${coversAvailable} car${coversAvailable === 1 ? "" : "s"} waiting · R10 each`
+                ? `${coversAvailable} car${coversAvailable === 1 ? "" : "s"} waiting`
                 : coversAvailable === 0
                   ? "No new submissions waiting"
-                  : "Price blind submissions · R10 each",
+                  : "Cover other dealers' cars",
               icon: "shield-checkmark-outline",
               to: "/(app)/cover",
               tint: TILE_TINT_MONO,
@@ -415,7 +409,7 @@ export function useHomeScreen() {
         // ordering. Every user can access it regardless of pricing-
         // agent status. Sits as the 6th tile per Nov 2026 spec.
         { key: "vin-reports", label: "VIN Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text-outline", to: "/(app)/vin-reports", tint: TILE_TINT_MONO },
-      ];
+      ]) as QuickAction[]).filter((a) => rewardsOn || a.key !== "rewards");
   const tiles: Tile[] = dynamicTiles;
   // Split out the Ads + hero (trade) tiles so we can render them
   // side-by-side in a dedicated 2-column row on wide screens. On phones
@@ -459,7 +453,7 @@ export function useHomeScreen() {
   // "handshake-outline" glyphs for Evaluations and Suppliers, while
   // keeping Ionicons for the two tiles where its outline variants are
   // already a clean fit (Rewards, VIN Reports).
-  const shortcutTiles: Array<{
+  const allShortcutTiles: Array<{
     key: string;
     label: string;
     iconLib: "ion" | "mci";
@@ -473,6 +467,7 @@ export function useHomeScreen() {
     { key: "suppliers",   label: "Suppliers",      iconLib: "mci", icon: "handshake-outline",      to: "/(app)/suppliers",   testID: "web-tile-suppliers" },
     { key: "vin-reports", label: "VIN Reports",    iconLib: "ion", icon: "document-text-outline",  to: "/(app)/vin-reports", testID: "web-tile-vin-reports" },
   ];
+  const shortcutTiles = allShortcutTiles.filter((t) => rewardsOn || t.key !== "rewards"); // no Rewards while off (#440)
 
 
   return {

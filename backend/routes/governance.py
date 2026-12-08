@@ -51,7 +51,7 @@ async def _page(collection: str, equals: dict, *, since: Optional[str], until: O
     args.append(limit)
     sql = (f"SELECT seq, raw FROM {coll._tbl}" + (" WHERE " + " AND ".join(where) if where else "")
            + f" ORDER BY seq DESC LIMIT ${len(args)}")
-    async with pool.acquire() as conn:
+    async with docstore._pooled(pool) as conn:
         rows = await conn.fetch(sql, *args)
     items = []
     for r in rows:
@@ -114,9 +114,10 @@ async def admin_trash_entry(trash_id: str, current: dict = Depends(require_admin
     entry = await db[trash.TRASH].find_one({"id": trash_id}, {"_id": 0})
     if not entry:
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
-    preview = [{"collection": p["collection"], "documents": governance.sanitize([{k: v for k, v in d.items() if k != "_id"}
-                                                                                for d in p["documents"][:20]])}
-               for p in entry.pop("bundle")]
+    # Never the fields the audit trail omits (a stored PDF's bytes, governance.AUDIT_OMIT_FIELDS): metadata only.
+    preview = [{"collection": p["collection"], "documents": governance.sanitize([
+        {k: v for k, v in d.items() if k != "_id" and k not in governance.AUDIT_OMIT_FIELDS.get(p["collection"], ())}
+        for d in p["documents"][:20]])} for p in entry.pop("bundle")]
     return {**entry, "preview": preview}
 
 
@@ -128,7 +129,6 @@ async def admin_trash_restore(trash_id: str, current: dict = Depends(require_adm
         raise HTTPException(409, str(e))
     if not restored:
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
-    await _after_change(restored)
     return {"restored": restored}
 
 
@@ -143,9 +143,3 @@ async def admin_trash_purge(trash_id: str, body: PurgeBody, current: dict = Depe
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
     return {"purged": purged}
 
-
-async def _after_change(entry: dict) -> None:
-    """Records that carry charges change the dealership's wallet when they leave or return."""
-    if entry.get("dealership_id") and set(entry.get("counts", {})) & {"submissions", "report_orders", "vin_report_orders"}:
-        from routes.billing import _recompute_wallet
-        await _recompute_wallet(entry["dealership_id"])

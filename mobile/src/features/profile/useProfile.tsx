@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Share, Platform, useWindowDimensions, Alert } from "react-native";
+import { Share, Platform, useWindowDimensions } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { apiFetch, TOKEN_KEY, grantedUrl } from "@/src/api";
-import { storage } from "@/src/utils/storage";
+import { apiFetch, withSession, grantedUrl } from "@/src/api";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { useAuth } from "@/src/context/AuthContext";
 import { useThemeColors, useTheme } from "@/src/theme/ThemeContext";
@@ -30,8 +30,9 @@ export type DealershipInvoiceFields = {
     invoice_notes?: string | null;
   };
 
-/** State, data loading and handlers of the Profile screen, returned as one view model. */
-export function useProfile() {
+/** State, data loading and handlers of the Profile screen, returned as one view model. `details: false` skips loading the
+ *  company invoice details (the redesigned Profile loads them per acting dealership, redesign/profile/useDetails). */
+export function useProfile({ details = true }: { details?: boolean } = {}) {
   const colors = useThemeColors();
   const { width: winW } = useWindowDimensions();
   // Desktop web: the cover photo was designed as a phone-width banner
@@ -61,7 +62,7 @@ export function useProfile() {
   const [invoiceSaving, setInvoiceSaving] = useState(false);
   const [invoiceDownloading, setInvoiceDownloading] = useState(false);
   useEffect(() => {
-    if (user?.role !== "dealer") return;
+    if (!details || user?.role !== "dealer") return; // the redesign loads them itself, per acting dealership
     // Lazy-load the dealership record once per profile mount so the
     // Company Invoice Details section can show pre-existing values.
     // Failures are non-fatal — the modal will show an empty form and
@@ -94,7 +95,7 @@ export function useProfile() {
         setInvoiceLoading(false);
       }
     })();
-  }, [user?.role]);
+  }, [user?.role, details]);
   const saveInvoiceDetails = async () => {
     try {
       setInvoiceSaving(true);
@@ -109,9 +110,9 @@ export function useProfile() {
       });
       setDealership(r?.dealership || null);
       setInvoiceOpen(false);
-      Alert.alert("Saved", "Your company invoice details have been updated.");
+      toast.success("Saved", "Your company invoice details have been updated.");
     } catch (e: any) {
-      Alert.alert("Could not save", e?.message || "Unknown error.");
+      toast.error("Couldn't save the invoice details", e);
     } finally {
       setInvoiceSaving(false);
     }
@@ -119,7 +120,7 @@ export function useProfile() {
   const downloadInvoicePdf = async () => {
     try {
       setInvoiceDownloading(true);
-      const token = await storage.secureGet<string>(TOKEN_KEY, "");
+      const session = await withSession();
       const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
       const ts = Date.now();
       const filename = `${(dealership?.name || "company").replace(/\s+/g, "_")}_invoice_details.pdf`;
@@ -127,7 +128,7 @@ export function useProfile() {
         // Web: fetch with header, blob → open in new tab. Safer than
         // putting the token in the URL (would leak into browser history).
         const res = await fetch(`${base}/api/my-dealership/invoice-details.pdf?t=${ts}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          ...session,
           cache: "no-store" as any,
         });
         if (!res.ok) throw new Error(`Server returned ${res.status}`);
@@ -165,7 +166,7 @@ export function useProfile() {
         }
       }
     } catch (e: any) {
-      Alert.alert("Download failed", e?.message || "Could not generate the PDF.");
+      toast.error("Couldn't download the invoice details PDF", e);
     } finally {
       setInvoiceDownloading(false);
     }
@@ -218,8 +219,7 @@ export function useProfile() {
             await nav.share({ title: "TradeAPP", text: message, url });
           } else if (nav?.clipboard?.writeText) {
             await nav.clipboard.writeText(message);
-            // eslint-disable-next-line no-alert
-            globalThis.alert?.("Referral message copied to clipboard.");
+            toast.success("Copied", "Referral message copied to the clipboard.");
           }
         } catch {
           /* user cancelled — no-op */

@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -68,6 +70,7 @@ export function EditDealerModal({
         }),
       });
       onSaved(res.dealer);
+      toast.success("Dealer saved", `${firstName.trim()} ${lastName.trim()}'s details are updated.`);
     } catch (e: any) {
       setError(e.message || "Could not save changes");
     } finally {
@@ -76,7 +79,7 @@ export function EditDealerModal({
   };
 
   return (
-    <Modal visible={!!dealer} animationType="slide" transparent onRequestClose={onClose}>
+    <PopupModal visible={!!dealer} transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.modalBackdrop}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -123,7 +126,7 @@ export function EditDealerModal({
           </View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </PopupModal>
   );
 }
 

@@ -1,0 +1,114 @@
+/**
+ * The Submit form's pieces in the Car Feed look (#483), from the prototype's `.field`, `.input select`, `.chip`,
+ * `.seg2`/`.seg3`, `.grid2`/`.grid3` and `.check` (styles.css, desktop.css). Labels, fields, chips and segments are the
+ * design system's own (Labelled, Field, Chip, Seg); this file only adds the select, the grid and the check box.
+ */
+import React, { useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+
+import WheelPicker from "@/src/components/WheelPicker";
+import { body, TYPE } from "../fonts";
+import { NavIcon } from "../NavIcon";
+import { C, radius, useDesk } from "../tokens";
+import { Chip, Chips, Labelled, Seg } from "../ui";
+
+/** `.field`: a 14 sand label over its control. A Field inside is named by the label. */
+export function Box({ label, children, style }: { label: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <Labelled label={label} style={style}>{children}</Labelled>;
+}
+
+type SelectProps<T extends string | number> = {
+  value: T | null; options: T[]; onChange: (v: T) => void; title: string; placeholder?: string; disabled?: boolean; testID?: string;
+};
+
+/** The sand chevron the prototype draws on its selects. */
+const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23C7B9A6' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 14px center no-repeat`;
+
+/** `.input select`: a browser select on the web; a bottom-sheet wheel on the phone. 52 high (44 on desktop). */
+export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID }: SelectProps<T>) {
+  const desk = useDesk();
+  const [open, setOpen] = useState(false);
+  const [focus, setFocus] = useState(false);
+  if (Platform.OS === "web") {
+    return React.createElement(
+      "select",
+      {
+        value: value ?? "", disabled, "data-testid": testID, "aria-label": title,
+        onFocus: () => setFocus(true), onBlur: () => setFocus(false),
+        onChange: (e: any) => { const o = options.find((x) => String(x) === e.target.value); if (o != null) onChange(o); },
+        style: {
+          height: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, border: `1.5px solid ${focus ? C.white : C.mist}`,
+          background: `${CHEVRON}, ${C.ink}`, padding: "0 38px 0 14px", appearance: "none", WebkitAppearance: "none",
+          color: C.white, fontFamily: body(400).fontFamily, fontSize: 16, width: "100%", minWidth: 0, outline: "none",
+          colorScheme: "dark", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1,
+        },
+      },
+      value == null ? <option value="">{placeholder}</option> : null,
+      ...options.map((o) => <option key={String(o)} value={String(o)} style={{ background: C.ink }}>{String(o)}</option>),
+    );
+  }
+  return (
+    <>
+      <Pressable onPress={() => !disabled && setOpen(true)} testID={testID} accessibilityRole="button" accessibilityLabel={title}
+        style={[s.select, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field }]}>
+        <Text numberOfLines={1} style={[TYPE.textMd, { flex: 1, color: value == null ? C.dusk : C.white }]}>{value ?? placeholder}</Text>
+        {disabled ? null : <NavIcon name="down" size={16} color={C.sand} />}
+      </Pressable>
+      <WheelPicker visible={open} title={title} options={options} value={value} onSelect={onChange} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/** One `.chip` choice. (`fill`/`tall` are old props: Chips and Seg size themselves.) */
+export function Pill({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; fill?: boolean; tall?: boolean; testID?: string }) {
+  return <Chip label={label} on={on} onPress={onPress} testID={testID} />;
+}
+
+/** A row of wrapping chips (`.chips`), named for screen readers. */
+export function PillRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return <View role="group" accessibilityLabel={label}><Chips>{children}</Chips></View>;
+}
+
+/** `.seg2` / `.seg3`: equal chips sharing one row (warranty, ratings, paint). */
+export function Pills({ options, value, onChange, label, testID }: { options: string[]; value: string | null; onChange: (v: string) => void; label?: string; tall?: boolean; testID?: string }) {
+  return (
+    <View role="group" accessibilityLabel={label}>
+      <Seg options={options.map((o) => ({ key: o, label: o }))} value={value} onChange={onChange} testID={testID} />
+    </View>
+  );
+}
+
+/** Equal columns, as the prototype's `repeat(n, minmax(0, 1fr))` grids: cells carry no padding so the split is exact. */
+export function Grid({ cols, gap = 14, colGap = gap, children }: { cols: number; gap?: number; colGap?: number; children: React.ReactNode }) {
+  const items = React.Children.toArray(children).filter(Boolean);
+  const rows: React.ReactNode[][] = [];
+  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
+  return (
+    <View style={{ gap }}>
+      {rows.map((row, r) => (
+        <View key={r} style={{ flexDirection: "row", gap: colGap }}>
+          {Array.from({ length: cols }, (_, c) => <View key={c} style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>{row[c] ?? null}</View>)}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** `.check`: an 18px box (white when ticked) and its 14px label. */
+export function Check({ on, onPress, label, testID }: { on: boolean; onPress: () => void; label: string; testID?: string }) {
+  return (
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on}
+      accessibilityLabel={label} style={s.check}>
+      <View style={[s.box, { backgroundColor: on ? C.white : "transparent", borderColor: on ? C.white : C.sand }]}>
+        {on ? <NavIcon name="check" size={14} color={C.void} /> : null}
+      </View>
+      <Text style={[TYPE.textSm, { flex: 1, color: C.white }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  select: { borderWidth: 1.5, borderColor: C.mist, backgroundColor: C.ink, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 6 },
+  check: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 16, alignSelf: "flex-start" },
+  box: { width: 18, height: 18, borderRadius: 3, borderWidth: 1.5, alignItems: "center", justifyContent: "center", marginTop: 1 },
+});

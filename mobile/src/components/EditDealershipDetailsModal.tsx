@@ -1,18 +1,19 @@
 /**
  * EditDealershipDetailsModal — shared modal for editing every
  * dealership-level field (name, address, VAT / reg numbers, and the
- * billing accounts contact block). Aug 2026.
+ * accounts contact block). Aug 2026.
  *
- * Used from:
- *  • Admin Billing Cockpit → wallet card → "Edit dealership" pill
- *  • Admin Dealers screen  → group header → "Edit details" pill
+ * Used from the Admin Dealers screen → group header → "Edit details" pill.
  *
  * The modal is fully self-contained: pass the current dealership doc
  * (or a stub with just `id`), an onSaved callback and it PATCHes
  * `/api/admin/dealerships/{id}` and closes on success.
  */
-import React, { useEffect, useMemo, useState } from "react";
-import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Alert, Platform } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Platform } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -27,14 +28,19 @@ type DealershipStub = {
   address?: string;
   company_reg_no?: string | null;
   vat_no?: string | null;
+  province?: string | null;
   accounts_contact?: Contact;
 };
+
+/** The dealership's province: dealers see it on its cars and covers (dealer portal redesign #211). */
+const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
+  "North West", "Western Cape"];
 
 // ---------------------------------------------------------------------------
 // Batch C2b — Web admin cockpit charcoal palette.
 //
-// This modal is launched from two already-retoned surfaces (Admin Billing
-// Cockpit — Batch C1a, and Admin Dealers screen — Batch C2a). The retone
+// This modal is launched from the already-retoned Admin Dealers screen
+// (Batch C2a). The retone
 // is platform-gated so native paths that might reach this modal stay
 // byte-identical: on web the component aliases colors to COCKPIT_PALETTE
 // (charcoal); on native, colors continues to point at the theme palette.
@@ -59,41 +65,47 @@ export default function EditDealershipDetailsModal({
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open || !dealership) return;
-    // If the caller passed a stub with just the id (e.g. from a group
-    // header where we only have id+name), fetch the fresh doc from the
-    // billing-summary endpoint so we know the current accounts_contact.
-    setLoadError(null);
-    (async () => {
-      let d: any = dealership;
-      const needsFetch = !d.address && !d.accounts_contact;
-      if (needsFetch) {
-        try {
-          const res = await apiFetch(`/api/admin/dealerships/${d.id}/billing-summary`);
-          d = { ...d, ...(res?.dealership || {}) };
-        } catch (e: any) {
-          setLoadError(e?.message || "Could not fetch dealership details.");
-        }
+  // On open: the form from the dealership. A stub with just the id (e.g. from a group header where we only have
+  // id+name) is completed from the dealership endpoint, so we know the current accounts_contact.
+  const detailsRequest = useCallback(async () => {
+    if (!open || !dealership) return null;
+    let d: any = dealership;
+    let error: string | null = null;
+    if (!d.address && !d.accounts_contact) {
+      try {
+        const res = await apiFetch(`/api/admin/dealerships/${d.id}`);
+        d = { ...d, ...(res?.dealership || {}) };
+      } catch (e: any) {
+        error = e?.message || "Could not fetch dealership details.";
       }
-      const c = d?.accounts_contact || {};
-      setValues({
+    }
+    const c = d?.accounts_contact || {};
+    return {
+      error,
+      values: {
         name: d?.name || "",
         address: d?.address || "",
         company_reg_no: d?.company_reg_no || "",
         vat_no: d?.vat_no || "",
+        province: d?.province || null,
         accounts_contact_name: c.name || "",
         accounts_contact_phone: c.phone || "",
         accounts_contact_email: c.email || "",
-      });
-    })();
+      },
+    };
   }, [open, dealership]);
+  const applyDetails = useCallback((r: { error: string | null; values: any } | null) => {
+    if (!r) return;
+    setLoadError(r.error);
+    setValues(r.values);
+  }, []);
+  useLoadOnOpen(detailsRequest, { apply: applyDetails });
 
   const set = (k: string, v: any) => setValues((s: any) => ({ ...s, [k]: v }));
 
   const save = async () => {
     if (!dealership) return;
-    if (!values.name?.trim()) { Alert.alert("Name is required"); return; }
+    if (!values.name?.trim()) { toast.warning("Name required", "Enter the dealership's name."); return; }
     setBusy(true);
     try {
       await apiFetch(`/api/admin/dealerships/${dealership.id}`, {
@@ -103,6 +115,7 @@ export default function EditDealershipDetailsModal({
           address: values.address?.trim(),
           company_reg_no: values.company_reg_no?.trim() || null,
           vat_no: values.vat_no?.trim() || null,
+          ...(values.province ? { province: values.province } : {}),
           accounts_contact_name: values.accounts_contact_name?.trim() || null,
           accounts_contact_phone: values.accounts_contact_phone?.trim() || null,
           accounts_contact_email: values.accounts_contact_email?.trim() || null,
@@ -110,21 +123,21 @@ export default function EditDealershipDetailsModal({
       });
       onSaved?.();
       onClose();
-      Alert.alert("Saved", "Dealership details updated.");
+      toast.success("Saved", "Dealership details updated.");
     } catch (e: any) {
-      Alert.alert("Failed", e?.message || "");
+      toast.error("Couldn't save the dealership details", e);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <PopupModal visible={open} transparent onRequestClose={onClose}>
       <Pressable
         style={[
           styles.modalBg,
-          // Web admin cockpit uses a deeper scrim (matches Billing /
-          // Rewards modal lift from C1a/C1b).
+          // Web admin cockpit uses a deeper scrim (matches the Rewards
+          // modal lift from C1b).
           Platform.OS === "web" && { backgroundColor: "rgba(0,0,0,0.55)" },
         ]}
         onPress={onClose}
@@ -138,7 +151,7 @@ export default function EditDealershipDetailsModal({
           </View>
           <ScrollView contentContainerStyle={{ paddingBottom: spacing.md }}>
             <Text style={styles.hint}>
-              These details appear on every invoice, deposit request and statement PDF for this dealership. The accounts contact receives all billing email correspondence.
+              {"The dealership's registered details and its accounts contact."}
             </Text>
             {loadError ? (
               <Text
@@ -158,6 +171,23 @@ export default function EditDealershipDetailsModal({
               <Field label="Company reg no." value={values.company_reg_no} onChangeText={(v: string) => set("company_reg_no", v)} styles={styles} style={{ flex: 1 }} />
               <Field label="VAT no." value={values.vat_no} onChangeText={(v: string) => set("vat_no", v)} styles={styles} style={{ flex: 1 }} />
             </View>
+            <Text style={styles.formLabel}>Province</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+              {PROVINCES.map((p) => {
+                const on = values.province === p;
+                return (
+                  <TouchableOpacity
+                    key={p}
+                    testID={`edit-dealership-province-${p}`}
+                    onPress={() => set("province", p)}
+                    style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1,
+                      borderColor: on ? colors.text : colors.border, backgroundColor: on ? colors.text : "transparent" }}
+                  >
+                    <Text style={{ fontSize: 12, color: on ? colors.bg : colors.text }}>{p}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             <Text style={[styles.formLabel, { marginTop: spacing.md, marginBottom: 6 }]}>Accounts contact</Text>
             <Field label="Full name" value={values.accounts_contact_name} onChangeText={(v: string) => set("accounts_contact_name", v)} styles={styles} placeholder="e.g. Jane Smith" testID="edit-dealership-contact-name" />
             <View style={{ flexDirection: "row", gap: 10 }}>
@@ -175,7 +205,7 @@ export default function EditDealershipDetailsModal({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

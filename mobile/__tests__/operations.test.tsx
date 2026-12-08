@@ -31,7 +31,7 @@ function snapshot(over: Partial<Snapshot> = {}): Snapshot {
     ],
     incidents: [],
     deployment: { version: "c8d1f87c08d9", region: "fra1" },
-    jobs: [{ id: "billing_scheduler", status: "running" }],
+    jobs: [{ id: "trash_retention", status: "running" }],
     modules: { vehicles: { requests: 200, errors: 0 } },
     shared_status: "not_configured",
     shared: null,

@@ -12,6 +12,7 @@
  */
 import React, { useCallback, useRef, useState } from "react";
 import { Alert, Platform, Text, View } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch } from "@/src/api";
@@ -66,7 +67,7 @@ export default function FlatfileUploader({
           },
         )) as Result;
         const stats = res.conversion_stats;
-        Alert.alert(
+        toast.success(
           "Flat-file loaded",
           [
             `File: ${res.filename} (${Math.round(res.file_size_bytes / 1024)} KB)`,
@@ -83,10 +84,7 @@ export default function FlatfileUploader({
         );
         if (onDone) onDone();
       } catch (e: any) {
-        Alert.alert(
-          "Upload failed",
-          e?.message || "Something went wrong — check the file is the correct .xlsx flat-file.",
-        );
+        toast.error("Upload failed", e, "Something went wrong — check the file is the correct .xlsx flat-file.");
       } finally {
         setBusy(false);
       }
@@ -119,7 +117,7 @@ export default function FlatfileUploader({
       const blob = await resp.blob();
       await uploadBlob(blob, asset.name || "flatfile.xlsx");
     } catch (e: any) {
-      Alert.alert("Picker error", e?.message || "Could not open file picker on this device.");
+      toast.error("Couldn't open the file picker", e, "This device couldn't open a file picker.");
     }
   }, [busy, uploadBlob]);
 

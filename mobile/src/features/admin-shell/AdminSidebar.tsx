@@ -4,7 +4,8 @@ import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react-n
 import { BRAND, type Palette } from "@/src/theme";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useCockpitColors } from "@/src/theme/cockpit";
-import { NAV_GROUPS, type AdminDestination, type NavItem } from "./nav";
+import { navGroupsWith, type AdminDestination, type NavItem } from "./nav";
+import { useFeatures } from "@/src/utils/features";
 
 // The brand wordmark is white; this is the same artwork inverted for light backgrounds.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -126,6 +127,8 @@ function NavRow({
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       testID={item.testID}
+      // The collapsed sidebar shows its own label beside the icon: no second, app-wide tooltip (WebTooltips).
+      {...({ dataSet: { tooltipOff: "1" } } as object)}
       accessibilityRole="link"
       accessibilityLabel={count ? `${item.label}, ${count} waiting` : item.label}
       accessibilityState={{ selected: !!active }}
@@ -188,6 +191,7 @@ export function AdminSidebar({
   const { mode, toggle } = useTheme();
   const s = useMemo(() => makeStyles(c), [c]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const groups = navGroupsWith(useFeatures()); // no Rewards while the module is off (#440)
   return (
     <View
       testID="admin-sidebar"
@@ -215,7 +219,7 @@ export function AdminSidebar({
       </View>
 
       <View style={s.nav}>
-        {NAV_GROUPS.map((group) => (
+        {groups.map((group) => (
           <View key={group.label} style={{ gap: 2 }}>
             {!collapsed ? (
               <Text style={s.groupLabel}>{group.label}</Text>

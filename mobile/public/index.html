@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>TradeAPP</title>
+    <meta name="description" content="Vehicle trade-in valuations, covers and reports for South African dealerships." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="format-detection" content="telephone=no" />
+    <!-- Installable app (PWA): the manifest, and the tags iOS reads instead of it. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="TradeAPP" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- react-native-web's root element setup; body scrolling is the app's ScrollViews' job. -->
+    <style id="expo-reset">
+      html, body { height: 100%; }
+      body { overflow: hidden; margin: 0; background: #000; }
+      #root { display: flex; height: 100%; flex: 1; }
+      /* Shown until the app has loaded (React replaces #root's content): no blank page on a slow first visit. */
+      .boot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+              background: #000; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #A1A1AA; }
+      .boot img { width: 96px; height: 96px; border-radius: 22px; }
+      .boot .bar { width: 120px; height: 3px; border-radius: 3px; background: #27272A; overflow: hidden; }
+      .boot .bar::after { content: ""; display: block; width: 40%; height: 100%; background: #FAFAFA; border-radius: 3px;
+                          animation: boot 1.1s ease-in-out infinite; }
+      @keyframes boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-color-scheme: light) {
+        body, .boot { background: #FFF; color: #52525B; }
+        .boot .bar { background: #E4E4E7; }
+        .boot .bar::after { background: #0A0A0A; }
+      }
+      @media (prefers-reduced-motion: reduce) { .boot .bar::after { animation: none; width: 100%; } }
+    </style>
+    <!-- Web polish. react-native-web renders every Pressable as role="button" (links, tabs and switches likewise) and
+         strips the browser's focus outline; these rules give the web what a native web app has. -->
+    <style id="web-polish">
+      html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+      * { -webkit-tap-highlight-color: transparent; }
+      /* Something pressable looks pressable: the hand cursor and a light hover. */
+      [role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"] {
+        cursor: pointer; transition: opacity 120ms ease-out, background-color 120ms ease-out;
+      }
+      [role="button"]:hover:not([aria-disabled="true"]):not(:disabled), [role="link"]:hover:not([aria-disabled="true"]),
+      [role="menuitem"]:hover, [role="tab"]:hover { opacity: 0.86; }
+      /* Disabled controls: the cursor says so (the components already dim themselves). */
+      [role="button"][aria-disabled="true"], [role="link"][aria-disabled="true"], [role="button"]:disabled { cursor: not-allowed; }
+      input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"],
+      input[type="search"], textarea { cursor: text; }
+      /* Tab labels and headings are never clipped (descenders, badges). */
+      [role="tablist"] [role="tab"] *, [role="heading"], [role="heading"] * { overflow: visible !important; }
+      /* Keyboard focus: a white ring with a black edge, visible on the dark and the light theme alike. Mouse and
+         touch presses show no ring, so a clicked button doesn't look stuck. */
+      *:focus-visible { outline: 2px solid #FAFAFA !important; outline-offset: 2px !important;
+                        box-shadow: 0 0 0 4px #0A0A0A !important; }
+      input:focus-visible, textarea:focus-visible { outline-offset: 0 !important; }
+      *:focus:not(:focus-visible) { outline: none !important; }
+      /* Slim scrollbars on desktop, in the interface's greys. */
+      * { scrollbar-width: thin; scrollbar-color: #52525B transparent; }
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-thumb { background: #52525B; border-radius: 10px; border: 2px solid transparent; background-clip: content-box; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+  </head>
+  <body>
+    <noscript>TradeAPP needs JavaScript. Turn it on in your browser's settings, then reload.</noscript>
+    <div id="root">
+      <div class="boot" role="status" aria-live="polite">
+        <img src="/icons/icon-192.png" alt="TradeAPP" />
+        <div class="bar" aria-hidden="true"></div>
+        <span>Loading TradeAPP…</span>
+      </div>
+    </div>
+  </body>
+</html>

@@ -11,6 +11,7 @@ from typing import Optional
 
 import httpx
 
+from core import pdf_seal
 from core.config import logger, ROOT_DIR
 
 
@@ -116,20 +117,31 @@ def _compute_service_gap(sub: dict) -> dict:
 _PDF_HTTP_CLIENT: Optional[httpx.AsyncClient] = None
 
 
+async def _only_image_hosts(request: httpx.Request) -> None:
+    """Every request this client makes, whoever builds it: our image host over https, or nothing (#157)."""
+    from core.media_safety import fetchable_image_url
+    if not fetchable_image_url(str(request.url)):
+        raise httpx.UnsupportedProtocol("PDF images are fetched from the image host only")
+
+
 def _pdf_http() -> httpx.AsyncClient:
     global _PDF_HTTP_CLIENT
     if _PDF_HTTP_CLIENT is None or _PDF_HTTP_CLIENT.is_closed:
-        _PDF_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(10.0), limits=httpx.Limits(max_connections=12))
+        _PDF_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(10.0), limits=httpx.Limits(max_connections=12),
+                                             follow_redirects=False,  # a redirect could lead off the image host
+                                             event_hooks={"request": [_only_image_hosts]})
     return _PDF_HTTP_CLIENT
 
 
 async def _prefetch_pdf_images(sub: dict) -> dict:
     """Download every photo a PDF may show, in parallel, so the builder waits for the slowest photo rather
     than the sum of all of them. Missing or failed photos map to None (the builder skips them)."""
-    uris = [v for v in (sub.get("photos") or {}).values() if isinstance(v, str) and v.startswith(("http://", "https://"))]
+    from core.media_safety import fetchable_image_url
+    # Only links to our own image host are fetched (#157): a stored value never sends the server anywhere else.
+    uris = [v for v in (sub.get("photos") or {}).values() if fetchable_image_url(v)]
     for key in ("reconditioning_items", "recon_items"):
         for item in sub.get(key) or []:
-            if isinstance(item, dict) and isinstance(item.get("photo"), str) and item["photo"].startswith(("http://", "https://")):
+            if isinstance(item, dict) and fetchable_image_url(item.get("photo")):
                 uris.append(item["photo"])
     uris = list(dict.fromkeys(uris))
 
@@ -146,7 +158,7 @@ async def _prefetch_pdf_images(sub: dict) -> dict:
 
 
 # Bump when _build_valuation_pdf changes what it renders, so cached PDFs from older code are rebuilt.
-VALUATION_PDF_VERSION = "2026-11-30"
+VALUATION_PDF_VERSION = "2026-12-07"
 
 
 def _compute_valuation_pdf_etag(
@@ -172,6 +184,7 @@ def _compute_valuation_pdf_etag(
             "expired": expired,
             "submitter": submitter or {},
             "dealership": dealership or {},
+            "seal": pdf_seal.identity(),  # sealing switched on, or a new certificate, rebuilds stored copies (#489)
         },
         sort_keys=True,
         default=str,

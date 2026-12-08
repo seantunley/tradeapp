@@ -18,6 +18,7 @@
 // -----------------------------------------------------------------------------
 import React from "react";
 import { View, Text, Modal, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -30,8 +31,8 @@ import type { ReportOrder } from "@/src/types/vehicle";
 
 export type ConfirmReportModalProps = {
   visible: boolean;
-  /** What is being ordered: its type, name and price (not yet an order). */
-  report: Pick<ReportOrder, "type" | "name" | "cost_zar"> | null;
+  /** What is being ordered: its type and name (not yet an order). */
+  report: Pick<ReportOrder, "type" | "name"> | null;
   vin?: string | null;
   ordering: boolean;
   onCancel: () => void;
@@ -44,10 +45,9 @@ export function ConfirmReportModal({
   visible, report, vin, ordering, onCancel, onConfirm, colors, styles,
 }: ConfirmReportModalProps) {
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={() => (ordering ? null : onCancel())}
     >
       <View style={styles.reportModalBackdrop}>
@@ -58,16 +58,9 @@ export function ConfirmReportModal({
         <View style={styles.reportModalCard}>
           <View style={styles.reportModalHeader}>
             <Ionicons name="receipt-outline" size={22} color={colors.text} />
-            <Text style={styles.reportModalTitle}>Confirm Charge</Text>
+            <Text style={styles.reportModalTitle}>Order report</Text>
           </View>
           <Text style={styles.reportModalReport}>{report?.name}</Text>
-          <Text style={styles.reportModalPrice}>
-            R{report?.cost_zar?.toFixed(0) ?? "0"} excl. VAT
-          </Text>
-          <Text style={styles.reportModalBody}>
-            By continuing, you accept the charge of R{report?.cost_zar?.toFixed(0) ?? "0"} plus VAT.
-            This amount will be added to your next TradeAPP invoice alongside the R50 valuation fee.
-          </Text>
           <Text style={styles.reportModalBodySmall}>
             The report will be run against VIN {vin || "—"}.
           </Text>
@@ -101,7 +94,7 @@ export function ConfirmReportModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }
 
@@ -128,10 +121,9 @@ export function ViewReportModal({
     );
 
   return (
-    <Modal
+    <PopupModal
       visible={report !== null}
       transparent
-      animationType="slide"
       onRequestClose={onClose}
     >
       <View style={styles.reportModalBackdrop}>
@@ -186,6 +178,6 @@ export function ViewReportModal({
           ) : null}
         </View>
       </View>
-    </Modal>
+    </PopupModal>
   );
 }

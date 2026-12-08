@@ -39,7 +39,7 @@ def assess(row, now=None):
     if row.get("last_error"):
         return "failed", row["last_error"]
     now = now or _now()
-    interval = row.get("interval_seconds") or {"billing_scheduler": 900, "trash_retention": 86400}.get(row.get("id"))
+    interval = row.get("interval_seconds") or {"trash_retention": 86400}.get(row.get("id"))
     stamp = row.get("last_attempt") if row.get("in_progress") else row.get("next_run")
     if not interval or not stamp:
         return "unknown", None
@@ -47,12 +47,7 @@ def assess(row, now=None):
         elapsed = (now - datetime.fromisoformat(stamp)).total_seconds()
     except (ValueError, TypeError):
         return "unknown", None
-    # Monthly billing can legitimately take longer than its polling cadence.
-    # Allow at least two hours for a running batch, but keep the existing
-    # missed-next-check threshold. This is a monitoring bound, not cancellation.
     limit = 2 * interval
-    if row.get("in_progress") and row.get("id") == "billing_scheduler":
-        limit = max(limit, 2 * 3600)
     if elapsed > limit:
         return "failed", "RunOverdue" if row.get("in_progress") else "NextCheckOverdue"
     return ("healthy", None) if row.get("last_success") else ("unknown", None)

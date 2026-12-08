@@ -24,7 +24,6 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Optional
 
-import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
@@ -32,7 +31,7 @@ from pydantic import BaseModel, StringConstraints
 import docstore
 import governance
 from core.auth import _epoch, password_version, recent_strong_auth, require_admin
-from core.config import JWT_SECRET
+from core import jwt_keys
 from core.db import db
 
 router = APIRouter()
@@ -79,7 +78,7 @@ async def operator_transaction(request: Request, current: dict, *, operator: boo
     async with docstore.transaction(db):
         await docstore.lock("security:actions")  # ponytail: all security actions one at a time; they are rare
         me = (await db.users.find_locked({"id": current["id"]}) or [None])[0] or {}
-        claims = pyjwt.decode(_token(request), JWT_SECRET, algorithms=["HS256"])
+        claims = jwt_keys.decode(_token(request))
         if not _usable(me, operator=False) or not _session_current(me, claims):
             raise HTTPException(403, "Your account can no longer do this. Sign in again.")
         if operator and not me.get("security_operator"):
@@ -124,6 +123,11 @@ async def set_security_operator(user_id: str, body: OperatorBody, request: Reque
             raise HTTPException(404, "User not found")
         if body.enabled and target.get("role") != "admin":
             raise HTTPException(409, "Only an admin can be a security operator.")
+        if not body.enabled and target.get("security_operator"):  # never leave the server with none (#152)
+            others = await db.users.find({"role": "admin", "security_operator": True, "id": {"$ne": user_id}},
+                                         {"_id": 0}).to_list(500)
+            if not any(_usable(o) for o in others):
+                raise HTTPException(409, "That is the last security operator. Grant the permission to another admin first.")
         await db.users.update_one({"id": user_id}, {"$set": {
             "security_operator": body.enabled, "security_operator_by": current["id"],
             "security_operator_at": datetime.now(timezone.utc).isoformat()}})

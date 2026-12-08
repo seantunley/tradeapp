@@ -1,0 +1,92 @@
+/**
+ * Antonio (display: car names, headings, plates, money; always uppercase, tabular figures) and Schibsted Grotesk
+ * (everything you read), loaded only while the redesign is on (Car Feed, #476). The prototype self-hosts both as
+ * variable fonts; the app loads the static weights it uses: Antonio 400/600/700 and Schibsted 400/500/600/700.
+ */
+import { useEffect } from "react";
+import { Platform, type TextStyle } from "react-native";
+import { useFonts } from "expo-font";
+import { Antonio_400Regular } from "@expo-google-fonts/antonio/400Regular";
+import { Antonio_600SemiBold } from "@expo-google-fonts/antonio/600SemiBold";
+import { Antonio_700Bold } from "@expo-google-fonts/antonio/700Bold";
+import { SchibstedGrotesk_400Regular } from "@expo-google-fonts/schibsted-grotesk/400Regular";
+import { SchibstedGrotesk_500Medium } from "@expo-google-fonts/schibsted-grotesk/500Medium";
+import { SchibstedGrotesk_600SemiBold } from "@expo-google-fonts/schibsted-grotesk/600SemiBold";
+import { SchibstedGrotesk_700Bold } from "@expo-google-fonts/schibsted-grotesk/700Bold";
+
+import { C, REDESIGN } from "./tokens";
+
+type Weight = 400 | 500 | 600 | 700;
+
+/** Schibsted Grotesk at a weight as written in the prototype's CSS (`<b>` is 700). */
+export const body = (weight: Weight = 400): TextStyle => ({
+  fontFamily: weight >= 700 ? "SchibstedGrotesk_700Bold" : weight === 600 ? "SchibstedGrotesk_600SemiBold" : weight === 500 ? "SchibstedGrotesk_500Medium" : "SchibstedGrotesk_400Regular",
+});
+
+/** Antonio, uppercase, with tabular figures (The Caps Are for Cars and Money Rule). */
+export const heading = (weight: Weight = 600): TextStyle => ({
+  fontFamily: weight >= 700 ? "Antonio_700Bold" : weight >= 600 ? "Antonio_600SemiBold" : "Antonio_400Regular",
+  textTransform: "uppercase",
+  fontVariant: ["tabular-nums"],
+});
+
+/** VIN, registration, engine number and references: Antonio tracked 0.06em (`.kv dd.mono`), size from the caller. */
+export const mono: TextStyle = { fontFamily: "Antonio_600SemiBold", letterSpacing: 1, fontVariant: ["tabular-nums"] };
+
+/** Every number that can change. */
+export const tabular: TextStyle = { fontVariant: ["tabular-nums"] };
+
+/**
+ * The Eight Sizes Rule: Schibsted text at 12, 14, 16, 18; Antonio display at 24, 40, 64, 96. A new element takes the
+ * nearest step. Colours are left to the caller (white by default on the void ground).
+ */
+export const TYPE = {
+  /** Tags, tab-bar and rail captions, provenance labels, meter scales. */
+  textXs: { ...body(600), fontSize: 12, lineHeight: 18 },
+  /** Labels, hints, meta lines, chips, in-page tabs, toasts, table text. */
+  textSm: { ...body(400), fontSize: 14, lineHeight: 21 },
+  /** Base body, buttons, input values, menu rows. */
+  textMd: { ...body(400), fontSize: 16, lineHeight: 24 },
+  /** Lead paragraphs (paper colour, at most 56ch) and story text. */
+  textLg: { ...body(400), fontSize: 18, lineHeight: 27 },
+  /** Panel and section heads, row names, figures, cover amounts. Desktop panel heads step down to 18. */
+  displaySm: { ...heading(600), fontSize: 24, lineHeight: 26 },
+  /** Phone page titles and car names, sheet titles, big figures; desktop page titles. */
+  displayMd: { ...heading(700), fontSize: 40, lineHeight: 39 },
+  /** Desktop feed names, phone story hero. */
+  displayLg: { ...heading(700), fontSize: 64, lineHeight: 63 },
+  /** Desktop sign-in and story headlines only. */
+  displayXl: { ...heading(700), fontSize: 96, lineHeight: 91 },
+} satisfies Record<string, TextStyle>;
+
+const FONTS = {
+  Antonio_400Regular,
+  Antonio_600SemiBold,
+  Antonio_700Bold,
+  SchibstedGrotesk_400Regular,
+  SchibstedGrotesk_500Medium,
+  SchibstedGrotesk_600SemiBold,
+  SchibstedGrotesk_700Bold,
+};
+
+/** The prototype's page-wide CSS that React Native has no style for: thin mist scrollbars, the white focus ring,
+ * sand text selection and font smoothing. */
+const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
+*::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-thumb{background:${C.mist};border-radius:8px}
+:focus-visible:not(input):not(textarea){outline:2px solid ${C.white}!important;outline-offset:3px}
+::selection{background:${C.sand};color:${C.void}}
+body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.white}}`;
+
+/** Loads the fonts and, on the web, adds the page CSS. True once the fonts are ready (or failed to load). */
+export function useRedesignAssets(enabled: boolean): boolean {
+  // Not tied to `enabled`: useFonts reads its map only on first mount, which comes before the signed-in user is known.
+  const [loaded, error] = useFonts(REDESIGN ? FONTS : {});
+  useEffect(() => {
+    if (!REDESIGN || !enabled || Platform.OS !== "web" || typeof document === "undefined") return;
+    const style = document.createElement("style");
+    style.textContent = PAGE_CSS;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [enabled]);
+  return loaded || !!error; // a failed load falls back to the system font rather than a blank screen
+}

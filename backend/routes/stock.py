@@ -638,6 +638,13 @@ async def mark_sold(
     return {"id": sid, **update}
 
 
+def _csv_cell(value):
+    """Text a spreadsheet would run as a formula (=, +, -, @, tab, CR first) is written as text (#162)."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 @router.get("/stock/export.csv")
 async def export_stock_csv(current: dict = Depends(get_current_user)):
     scope = await _scope_query(current)
@@ -676,7 +683,7 @@ async def export_stock_csv(current: dict = Depends(get_current_user)):
         ]
         if is_admin:
             line.append(row.get("dealership_name") or "")
-        writer.writerow(line)
+        writer.writerow([_csv_cell(v) for v in line])
     csv_bytes = buf.getvalue().encode("utf-8")
     filename = f"stock-{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
     return Response(

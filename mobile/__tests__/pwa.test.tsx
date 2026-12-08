@@ -1,0 +1,129 @@
+/**
+ * The web app as a PWA: the service worker never touches the API, another origin or a non-GET (nothing personal is
+ * cached); the manifest is installable (icons exist at the sizes it names, maskable included, start_url in scope);
+ * the page links the manifest; Vercel serves sw.js uncached and the manifest with its type; the CSP allows the worker.
+ */
+import { describe, expect, test } from "@jest/globals";
+import fs from "fs";
+import path from "path";
+
+const pub = (f: string) => path.join(__dirname, "..", "public", f);
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { strategyFor, storable, pushNotice } = require("../public/sw.js");
+const ORIGIN = "https://tradeapp-dev.vercel.app";
+const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
+
+describe("service worker routing", () => {
+  test("the API, other origins and anything but GET are never handled", () => {
+    expect(at("https://tradeapp-api-development.up.railway.app/api/auth/me")).toBe("network");
+    expect(at("https://challenges.cloudflare.com/turnstile/v0/api.js")).toBe("network");
+    expect(at("/api/anything")).toBe("network");
+    expect(at("/_expo/static/js/web/entry-abc.js", "POST")).toBe("network");
+  });
+
+  test("pages are network-first, hashed bundles cached, icons refreshed", () => {
+    expect(at("/submit", "GET", "navigate")).toBe("page");
+    expect(at("/_expo/static/js/web/entry-abc.js")).toBe("immutable");
+    expect(at("/icons/icon-192.png")).toBe("refresh");
+    expect(at("/manifest.webmanifest")).toBe("refresh");
+    expect(at("/robots.txt")).toBe("network");
+  });
+
+  test("only complete same-origin answers without no-store are kept", () => {
+    const res = (ok: boolean, type: string, cc = "") => ({ ok, type, headers: { get: () => cc } });
+    expect(storable(res(true, "basic"))).toBe(true);
+    expect(storable(res(false, "basic"))).toBe(false);
+    expect(storable(res(true, "opaque"))).toBe(false);
+    expect(storable(res(true, "basic", "private, no-store"))).toBe(false);
+  });
+});
+
+describe("installable", () => {
+  const manifest = JSON.parse(fs.readFileSync(pub("manifest.webmanifest"), "utf8"));
+
+  test("the manifest names existing icons, a maskable one, and a start_url inside its scope", () => {
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url.startsWith(manifest.scope)).toBe(true);
+    for (const icon of manifest.icons) {
+      const file = pub(icon.src.slice(1));
+      expect(fs.existsSync(file)).toBe(true);
+      const buf = fs.readFileSync(file);  // PNG width and height from the IHDR chunk
+      expect(`${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`).toBe(icon.sizes);
+    }
+    expect(manifest.icons.some((i: { purpose?: string }) => i.purpose === "maskable")).toBe(true);
+  });
+
+  test("notification icons: the Android status-bar icon and the web badge are white on transparent", () => {
+    // Android paints both as a silhouette: any colour would show as a white square. The full-colour logo goes in the
+    // notification itself (web `icon`, Android push `image`).
+    const app = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "app.json"), "utf8")).expo;
+    const plugin = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-notifications");
+    expect(plugin?.[1]).toEqual({ icon: "./assets/images/notification-icon.png", color: "#B0F800" });
+    const sw = fs.readFileSync(pub("sw.js"), "utf8");
+    expect(sw).toContain('badge: "/icons/badge-96.png"');
+    for (const file of [path.join(__dirname, "..", "assets", "images", "notification-icon.png"), pub("icons/badge-96.png")]) {
+      const buf = fs.readFileSync(file);
+      expect(`${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`).toBe("96x96");
+      expect(buf[25]).toBe(6); // colour type 6: RGBA, so the background is transparent
+    }
+  });
+
+  test("the page links the manifest and the Apple icon, and keeps the app root", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    expect(html).toContain('rel="apple-touch-icon"');
+    expect(html).toContain('<div id="root">');
+    expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
+  });
+
+  test("the web polish ships in the page the build uses (app/+html.tsx was ignored by the single-page build)", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    expect(html).toContain('<style id="web-polish">');
+    expect(html).toMatch(/\*:focus-visible \{ outline: 2px solid/);  // keyboard focus is visible
+    expect(html).toMatch(/\[role="button"\][^{]*\{\s*cursor: pointer/);
+    expect(fs.existsSync(path.join(__dirname, "..", "app", "+html.tsx"))).toBe(false);
+  });
+
+  test("Vercel serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const headers = (src: string) => routes.find((r: { src?: string }) => r.src === src)?.headers ?? {};
+    expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
+    expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+  });
+});
+
+describe("Android browsers that can only add a badged shortcut (#251)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { androidWithoutInstall } = require("../src/pwa/pwa");
+  const chrome = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+  test("Brave (same user agent as Chrome) and the others are sent to Chrome; Chrome and Samsung Internet install", () => {
+    expect(androidWithoutInstall(chrome, true)).toBe(true);  // Brave: navigator.brave
+    expect(androidWithoutInstall("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0", false)).toBe(true);
+    expect(androidWithoutInstall(chrome + " EdgA/131.0", false)).toBe(true);
+    expect(androidWithoutInstall(chrome, false)).toBe(false);  // Chrome installs a real app
+    expect(androidWithoutInstall(chrome.replace("Chrome/131.0.0.0", "SamsungBrowser/27.0 Chrome/125.0.0.0"), false)).toBe(false);
+    expect(androidWithoutInstall("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1", true)).toBe(false);
+  });
+});
+
+describe("web push notifications (#178)", () => {
+  test("shows the server's generic message with its event id", () => {
+    const n = pushNotice({ title: "TradeAPP", body: "You have a new update. Open TradeAPP to see it.", event_id: "aB3_-x9" });
+    expect(n.title).toBe("TradeAPP");
+    expect(n.options.body).toBe("You have a new update. Open TradeAPP to see it.");
+    expect(n.options.data).toEqual({ event_id: "aB3_-x9" });
+    expect(n.options.tag).toBe("aB3_-x9");
+  });
+
+  test("anything odd falls back to the generic message and drops a malformed id", () => {
+    for (const bad of [null, "text", 42, {}, { event_id: "../../admin" }, { event_id: "<script>" }, { title: 7, body: [] }]) {
+      const n = pushNotice(bad);
+      expect(n.title).toBe("TradeAPP");
+      expect(n.options.body).toMatch(/new update/);
+      expect(n.options.data.event_id).toMatch(/^[\w-]*$/);
+    }
+    expect(pushNotice({ event_id: "../../admin" }).options.data.event_id).toBe("");
+    expect(pushNotice({ body: "x".repeat(500) }).options.body).toHaveLength(200);
+  });
+});

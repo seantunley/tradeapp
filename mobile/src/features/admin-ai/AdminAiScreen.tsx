@@ -1,15 +1,21 @@
 /**
  * Cockpit > AI: which provider and model power the app's text AI (market analysis, tyre estimate, vehicle
- * insights, advert copy), and the ChatGPT subscription sign-in. Backed by /api/admin/ai (see useAiSettings).
+ * insights, advert copy): OpenAI, Claude (with an Anthropic API key loaded here) or the ChatGPT subscription
+ * sign-in. Backed by /api/admin/ai (see useAiSettings).
  */
 import React, { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
-import { Bot, LogIn, RefreshCw, Unplug, X } from "lucide-react-native";
+import { Bot, KeyRound, LogIn, RefreshCw, Trash2, Unplug, X } from "lucide-react-native";
 import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
+import { Field } from "@/src/features/admin-users/Field";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { fetchModels, PROVIDER_LABEL, useAiSettings, type AiModel, type AiProvider, type AiStatus } from "./useAiSettings";
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+
+// An API from before Claude (the web app can deploy before the API does) has no anthropic_api: no key.
+const NO_CLAUDE: AiStatus["anthropic_api"] = { configured: false, source: null, unreadable: false };
+const claudeOf = (st: AiStatus) => st.anthropic_api ?? NO_CLAUDE;
 
 const CHATGPT_BADGE: Record<AiStatus["chatgpt"]["state"], { label: string; tone: Tone }> = {
   connected: { label: "Connected", tone: "ok" },
@@ -81,12 +87,12 @@ function SignInCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
       ? "The server has no AI_TOKEN_ENCRYPTION_KEY, so it refuses to store a ChatGPT sign-in."
       : null;
   return (
-    <Card title="ChatGPT subscription (testing)" description="Runs only the connecting admin's own AI requests on their ChatGPT plan, as OpenAI's terms require. Everyone else, and production, uses the OpenAI API key."
+    <Card title="ChatGPT subscription (testing)" description="For testing: runs every user's AI requests on the connecting admin's ChatGPT plan, on development servers only. Production always uses the OpenAI API key."
       actions={<Badge testID="ai-chatgpt-state" label={login ? "Waiting for approval" : badge.label} tone={login ? "info" : badge.tone} />}
       style={{ flex: 1, minWidth: 320 }}>
       {chat.state === "connected" || chat.state === "renewal_due" ? (
         <View testID="ai-chatgpt-account">
-          <Line label="Serves" value={chat.serves ? `${chat.serves}'s own AI requests only` : null} />
+          <Line label="Serves" value={chat.serves ? `Every user's AI requests, on ${chat.serves}'s plan` : null} />
           <Line label="Account" value={[chat.email, chat.account].filter(Boolean).join("  ")} />
           <Line label="Plan" value={chat.plan} />
           <Line label="Connected since" value={when(chat.connected_at)} />
@@ -137,6 +143,47 @@ function SignInCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
   );
 }
 
+function AnthropicKeyCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
+  const [key, setKey] = useState("");
+  const st = ai.status!;
+  const claude = claudeOf(st);
+  const blocked = !st.config.can_store_tokens
+    ? "The server has no AI_TOKEN_ENCRYPTION_KEY, so it refuses to store an API key."
+    : null;
+  return (
+    <Card title="Anthropic API key (Claude)" description="Pay-per-token access to Claude. The key is checked with Anthropic before it is kept, stored encrypted, and never shown again."
+      actions={<Badge testID="ai-anthropic-state" label={claude.configured ? "Key loaded" : "No key"} tone={claude.configured ? "ok" : "neutral"} />}
+      style={{ flex: 1, minWidth: 320 }}>
+      {claude.source === "cockpit" ? (
+        <View testID="ai-anthropic-key">
+          <Line label="Key" value={`ending ${claude.last4}`} />
+          <Line label="Loaded by" value={claude.set_by} />
+          <Line label="Loaded" value={when(claude.set_at)} />
+        </View>
+      ) : claude.source === "server" ? (
+        <Line label="Key" value="Set on the server (ANTHROPIC_API_KEY)" />
+      ) : null}
+      {claude.unreadable ? (
+        <Message tone="danger" text="The stored key can't be read (the encryption key changed). Load it again." />
+      ) : null}
+      {blocked ? <Message tone="warn" text={blocked} /> : (
+        <View style={{ gap: 8, marginTop: 8 }}>
+          <Field testID="ai-anthropic-input" label={claude.source === "cockpit" ? "Replace with a new key" : "API key"}
+            value={key} onChangeText={setKey} placeholder="sk-ant-…" secureTextEntry autoCapitalize="none"
+            autoCorrect={false} autoComplete="off" hint="From the Anthropic Console: Settings > API keys." />
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Button testID="ai-anthropic-load" variant="primary" icon={KeyRound} label="Load key" loading={ai.busy === "key"}
+              disabled={!key.trim().startsWith("sk-ant-")} onPress={() => ai.loadAnthropicKey(key.trim(), () => setKey(""))} />
+            {claude.source === "cockpit" || claude.unreadable ? (
+              <Button testID="ai-anthropic-remove" variant="danger" icon={Trash2} label="Remove key" onPress={ai.removeAnthropicKey} />
+            ) : null}
+          </View>
+        </View>
+      )}
+    </Card>
+  );
+}
+
 function ChoiceCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
   const { s } = useAdminUi();
   const st = ai.status!;
@@ -172,6 +219,10 @@ function ChoiceCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
       <Choice testID="ai-provider-openai_api" label={PROVIDER_LABEL.openai_api} selected={provider === "openai_api"}
         detail={st.openai_api.configured ? "Key set on the server. Billed per token." : "No OPENAI_API_KEY on the server: AI reports unavailable."}
         onPress={() => pickProvider("openai_api")} />
+      <Choice testID="ai-provider-anthropic_api" label={PROVIDER_LABEL.anthropic_api} selected={provider === "anthropic_api"}
+        disabled={!claudeOf(st).configured}
+        detail={claudeOf(st).configured ? "Key loaded. Billed per token by Anthropic." : "Load an Anthropic API key first."}
+        onPress={() => pickProvider("anthropic_api")} />
       <Choice testID="ai-provider-chatgpt" label={PROVIDER_LABEL.chatgpt} selected={provider === "chatgpt"} disabled={!chatgptReady}
         detail={chatgptReady ? `Signed in${st.chatgpt.email ? ` as ${st.chatgpt.email}` : ""}.` : "Sign in with ChatGPT first."}
         onPress={() => pickProvider("chatgpt")} />
@@ -207,9 +258,10 @@ export default function AdminAiScreen() {
         )
       ) : (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+          <AnthropicKeyCard ai={ai} />
           <SignInCard ai={ai} />
           {/* Re-mounted when the saved choice changes, so the draft starts from what is now saved. */}
-          <ChoiceCard key={`${ai.status.revision}:${ai.status.chatgpt.state}`} ai={ai} />
+          <ChoiceCard key={`${ai.status.revision}:${ai.status.chatgpt.state}:${claudeOf(ai.status).configured}`} ai={ai} />
         </View>
       )}
       <ConfirmDialog ask={ai.ask} onClose={ai.closeAsk} />

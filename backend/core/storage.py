@@ -1,17 +1,21 @@
-"""Image and PDF storage on Cloudinary: photo checks and uploads."""
+"""Where uploaded photos, scans and generated PDFs live.
+
+Owner decision (2 December 2026): Cloudinary is not used. In development, files stay in the database (base64 in the
+document, as before when no host was configured); private Cloudflare R2 storage with short-lived links comes later
+(SEC-04). These three functions are the only seam: R2 replaces their bodies, and no caller changes. List screens read
+the small `thumbnail` made at submission time, never the photos themselves (#160).
+"""
 from __future__ import annotations
 
-import logging
+import base64
+import io
 from typing import Optional
 
-import cloudinary.uploader
-
-from core.config import CLOUDINARY_ENABLED
+from PIL import Image, ImageOps
 
 
 def _looks_like_base64_image(value) -> bool:
-    """True if value is a base64 data URL (data:image/...;base64,....) that
-    should be uploaded to Cloudinary. Ignores http(s) URLs and empty values."""
+    """True if value is a base64 image (a data URL, or long raw base64), not an http(s) link or empty."""
     if not value or not isinstance(value, str):
         return False
     if value.startswith("http://") or value.startswith("https://"):
@@ -20,104 +24,65 @@ def _looks_like_base64_image(value) -> bool:
 
 
 def _valid_front_photo(value):
-    """Return `value` if it looks like a renderable photo (Cloudinary/https
-    URL, or a base64 data URL big enough to be a real image), else None."""
+    """`value` if it looks like a renderable photo (an https link, or base64 big enough to be a real image)."""
     if not value or not isinstance(value, str):
         return None
     if value.startswith("http://") or value.startswith("https://"):
         return value
-    # base64 payload — must be big enough to not be a 1x1 placeholder pixel
-    return value if len(value) > 500 else None
+    return value if len(value) > 500 else None  # not a 1x1 placeholder pixel
 
 
-def upload_image_to_cloudinary(
-    value: Optional[str],
-    folder: str,
-    public_id: Optional[str] = None,
-) -> Optional[str]:
-    """Upload a base64 data-URL to Cloudinary and return the secure_url.
-
-    - Returns the value unchanged if it is empty, already an https URL, or
-      too small to be a real photo.
-    - Returns None on upload failure (logs the error) so callers can decide
-      to fall back to the original base64 payload if desired.
-    """
-    if not CLOUDINARY_ENABLED:
-        return value
-    if not _looks_like_base64_image(value):
-        return value
-    payload = value if value.startswith("data:") else f"data:image/jpeg;base64,{value}"
-    try:
-        params = {
-            "folder": folder,
-            "resource_type": "image",
-            "overwrite": True,
-            "unique_filename": public_id is None,
-        }
-        if public_id:
-            params["public_id"] = public_id
-        res = cloudinary.uploader.upload(payload, **params)
-        return res.get("secure_url") or value
-    except Exception as e:
-        logging.getLogger(__name__).error(
-            "Cloudinary upload failed (folder=%s, public_id=%s): %s",
-            folder, public_id, e,
-        )
-        # Fall back to keeping the base64 payload so nothing is lost.
-        return value
+def store_image(value: Optional[str], folder: str, public_id: Optional[str] = None) -> Optional[str]:
+    """The stored form of an image: for now the value itself, kept in the database. `folder` and `public_id` name
+    where R2 will put it."""
+    return value
 
 
-def upload_photos_dict_to_cloudinary(
-    photos: Optional[dict],
-    sub_id: str,
-    folder: Optional[str] = None,
-) -> Optional[dict]:
-    """Upload every base64 photo in a submission's photos dict to Cloudinary
-    and return a new dict with the same keys mapped to secure URLs."""
-    if not photos or not isinstance(photos, dict):
-        return photos
-    if not CLOUDINARY_ENABLED:
-        return photos
-    out: dict = {}
-    folder = folder or f"fourbuy/submissions/{sub_id}"
-    for key, val in photos.items():
-        if _looks_like_base64_image(val):
-            out[key] = upload_image_to_cloudinary(val, folder, public_id=str(key))
-        else:
-            out[key] = val
-    return out
+def store_photos(photos: Optional[dict], sub_id: str, folder: Optional[str] = None) -> Optional[dict]:
+    """A submission's photos dict, stored: for now kept in the database as it is."""
+    return photos
 
 
-def upload_pdf_bytes_to_cloudinary(
-    pdf_bytes: bytes,
-    folder: str,
-    public_id: Optional[str] = None,
-) -> Optional[str]:
-    """Upload a PDF (raw bytes) to Cloudinary and return the secure_url.
+def store_pdf(pdf: bytes, key: str) -> dict:
+    """The stored form of a generated PDF (core/stored_documents, #383): for now the bytes themselves, base64, kept
+    in its stored_documents row. `key` names where private storage (#148) will put it; then this returns a pointer."""
+    return {"pdf_b64": base64.b64encode(pdf).decode("ascii")}
 
-    Used by the billing module (deposit request PDFs, invoice PDFs,
-    statement PDFs). Returns None if Cloudinary isn't configured or the
-    upload fails — the caller keeps a copy of the bytes so nothing is
-    lost.
-    """
-    if not CLOUDINARY_ENABLED or not pdf_bytes:
+
+def load_pdf(stored: dict) -> bytes:
+    """The bytes of a PDF stored by store_pdf."""
+    return base64.b64decode(stored["pdf_b64"])
+
+
+# The photo a list row shows, in order of preference.
+THUMBNAIL_SLOTS = ("front", "front_quarter", "driver_side", "passenger_side", "rear", "interior")
+THUMBNAIL_EDGE = 480  # px, long edge: sharp on the largest list card (the phone row's hero image)
+
+
+def _shrink(value: str) -> str:
+    """A base64 photo as a small JPEG data URL."""
+    with Image.open(io.BytesIO(base64.b64decode(value.split(",", 1)[-1], validate=False))) as im:
+        im.draft("RGB", (THUMBNAIL_EDGE, THUMBNAIL_EDGE))  # JPEGs decode straight at a reduced size
+        small = ImageOps.exif_transpose(im).convert("RGB")
+        small.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))
+        out = io.BytesIO()
+        small.save(out, "JPEG", quality=72, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def thumbnail(photos) -> Optional[str]:
+    """The `thumbnail` list rows show instead of reading every photo (#160): the first real photo, as a small JPEG.
+    An https link (imported data) is kept as it is. None when there is no usable photo."""
+    if not isinstance(photos, dict):
         return None
-    import base64
-    data_url = "data:application/pdf;base64," + base64.b64encode(pdf_bytes).decode("ascii")
-    try:
-        params = {
-            "folder": folder,
-            "resource_type": "raw",
-            "overwrite": True,
-            "unique_filename": public_id is None,
-        }
-        if public_id:
-            params["public_id"] = f"{public_id}.pdf"
-        res = cloudinary.uploader.upload(data_url, **params)
-        return res.get("secure_url")
-    except Exception as e:
-        logging.getLogger(__name__).error(
-            "Cloudinary PDF upload failed (folder=%s, public_id=%s): %s",
-            folder, public_id, e,
-        )
-        return None
+    for slot in THUMBNAIL_SLOTS:
+        value = _valid_front_photo(photos.get(slot))
+        if not value:
+            continue
+        if value.startswith(("http://", "https://")):
+            return value
+        try:
+            return _shrink(value)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue  # not a decodable image: try the next slot
+    return None

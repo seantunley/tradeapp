@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Alert, LayoutAnimation, useWindowDimensions } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
 import { makeStyles } from "@/src/styles/vehicleDetail";
@@ -77,31 +78,20 @@ export function useVehicleCore() {
     )
   );
   // Change 18 — Only managerial users (is_pricing_agent) on the owning
-  // dealership can place billable VIN-linked report orders. Admins are
+  // dealership can place VIN-linked report orders. Admins are
   // blocked at the API layer (`POST /submissions/{id}/reports` returns
   // 403 for role=admin) and non-managerial dealers never had a server
   // guard here, so the pre-Change-18 UX was: button spins, maybe fails
   // silently, dealer wonders why. Now we intercept client-side and show
   // a clear "contact your manager" alert BEFORE firing the API call.
   const canOrderReports = isOwningDealer && !!(user?.is_manager ?? user?.is_pricing_agent);
-  // Cross-platform alert — `Alert.alert` doesn't render on RN Web, so
-  // fall back to the browser's native `window.alert` there. Native
-  // iOS/Android use the normal RN Alert with the single OK button.
+  // Shown as a warning toast on every platform.
   const showNoManagerAlert = useCallback(() => {
     const title = "Access restricted";
     const message = "You don't have permission to order this report. Please contact your dealership manager.";
-    if (Platform.OS === "web" && typeof window !== "undefined") {
-      window.alert(`${title}\n\n${message}`);
-    } else {
-      Alert.alert(title, message);
-    }
+    toast.warning(title, message);
   }, []);
   const [loading, setLoading] = useState(true);
-  const [priceModal, setPriceModal] = useState(false);
-  const [priceInput, setPriceInput] = useState("");
-  const [notesInput, setNotesInput] = useState("");
-  const [changeCommentInput, setChangeCommentInput] = useState("");
-  const [submittingPrice, setSubmittingPrice] = useState(false);
   const [carouselIdx, setCarouselIdx] = useState<number | null>(null);
   // Desktop web gallery stage cursor. `carouselIdx` opens the full-screen
   // modal (any non-null index); the stage cursor is a separate index so
@@ -137,7 +127,7 @@ export function useVehicleCore() {
   // VIN reports & valuation PDF
   const [orderingReportType, setOrderingReportType] = useState<ReportOrder["type"] | null>(null);
   const [confirmReport, setConfirmReport] = useState<
-    { type: ReportOrder["type"]; name: string; cost_zar: number } | null
+    { type: ReportOrder["type"]; name: string } | null
   >(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [viewingReport, setViewingReport] = useState<ReportOrder | null>(null);
@@ -188,7 +178,7 @@ export function useVehicleCore() {
       });
       setSub((prev) => (prev ? { ...prev, market_values: r.market_values } : prev));
     } catch (e: any) {
-      Alert.alert("Refresh failed", e?.message || "Could not refresh market values.");
+      toast.error("Couldn't refresh market values", e);
     } finally {
       setMarketValuesLoading(false);
     }
@@ -369,16 +359,6 @@ export function useVehicleCore() {
     showNoManagerAlert,
     loading,
     setLoading,
-    priceModal,
-    setPriceModal,
-    priceInput,
-    setPriceInput,
-    notesInput,
-    setNotesInput,
-    changeCommentInput,
-    setChangeCommentInput,
-    submittingPrice,
-    setSubmittingPrice,
     carouselIdx,
     setCarouselIdx,
     carouselStageIdx,

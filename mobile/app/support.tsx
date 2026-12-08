@@ -12,6 +12,8 @@
  * article column.
  */
 import React from "react";
+import { REDESIGN } from "@/src/redesign/tokens";
+import { SupportRedesign } from "@/src/redesign/support/SupportRedesign";
 import {
   View,
   Text,
@@ -37,7 +39,7 @@ const BLOCKS: Block[] = [
   { kind: "p", text: "Email: `dave@fourbuy.co.za`" },
   {
     kind: "p",
-    text: "We typically respond within one business day (Mon–Fri, 09:00–17:00 SAST).",
+    text: "We typically respond within one business day (Mon–Fri 08:00–17:00, Sat 08:00–13:00 SAST).",
   },
 
   { kind: "h2", text: "Common questions" },
@@ -61,19 +63,13 @@ const BLOCKS: Block[] = [
   { kind: "h3", text: "I need to order a VIN-linked report" },
   {
     kind: "p",
-    text: "On the vehicle detail screen, scroll to **Order a VIN-Linked Report** and pick the report type. Reports are charged on your monthly invoice.",
-  },
-
-  { kind: "h3", text: "Billing and invoices" },
-  {
-    kind: "p",
-    text: "Monthly invoices are generated on the 1st of each month and emailed to your dealership admin. If you need a reprint, log in and go to **Billing → Download Invoice PDF**. For queries, email `dave@fourbuy.co.za`.",
+    text: "On the vehicle detail screen, scroll to **Order a VIN-Linked Report** and pick the report type.",
   },
 
   { kind: "h3", text: "How do I delete my account?" },
   {
     kind: "p",
-    text: "Open the app → **Profile → Settings → Delete my account**. Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes.",
+    text: "Open the app → **Profile → Delete my account** (at the bottom of Profile). Your account is deactivated immediately. TradeAPP retains your dealership records for legal and auditing purposes.",
   },
 
   { kind: "h2", text: "Report a bug" },
@@ -179,7 +175,12 @@ function BlockView({ block }: { block: Block }) {
 }
 
 // --- Page -----------------------------------------------------------------
-export default function SupportScreen() {
+/** Dealer portal redesign (#211): the design's Support (#3b) while the flag is on. */
+export default function SupportEntry() {
+  return REDESIGN ? <SupportRedesign /> : <SupportScreen />;
+}
+
+function SupportScreen() {
   return (
     <ScrollView
       style={styles.outer}

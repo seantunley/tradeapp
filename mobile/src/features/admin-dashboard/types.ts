@@ -27,6 +27,7 @@ export type Submission = {
   status: "pending" | "priced" | "declined";
   bucket?: "incoming" | "priced" | "archived";
   price: number | null;
+  price_source?: string | null; // "transunion" for a car valued at submit (#331)
   priced_at?: string | null;
   created_at: string;
   factory_warranty?: boolean;
@@ -41,6 +42,12 @@ export type Submission = {
 };
 
 export type SubmissionFull = Submission & {
+  /** The car's ownership report as the admin detail returns it (#468); `has_original_pdf` from the server (#469). */
+  reports?: {
+    kredo_cartrust?: {
+      status?: string; ordered_at?: string | null; completed_at?: string | null; has_original_pdf?: boolean; has_certificate?: boolean;
+    } | null;
+  } | null;
   submitter_profile_pic?: string | null;
   submitter_cover_photo?: string | null;
   photos?: Record<string, string>;
@@ -186,4 +193,4 @@ export type SubmissionFull = Submission & {
 
 export type Bucket = "incoming" | "priced" | "archived";
 
-export type CockpitView = "home" | "submissions" | "dealers" | "billing" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai";
+export type CockpitView = "home" | "submissions" | "dealers" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "users";

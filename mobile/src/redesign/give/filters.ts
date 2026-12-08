@@ -1,0 +1,105 @@
+/** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
+import { km } from "../format";
+import { conditionLabel } from "../vehicle/model";
+
+export type GiveCar = {
+  id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string;
+  year_registered?: number; year_of_production?: number; mileage?: number; colour?: string; fuel_type?: string;
+  transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;
+  thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
+  [k: string]: any;
+};
+
+export const BODY_TYPES = ["Hatchback", "Sedan", "SUV", "Bakkie"];
+export const TRANSMISSIONS = ["Manual", "Automatic"];
+export const FUELS = ["Petrol", "Diesel", "Hybrid", "Electric"];
+export const CONDITIONS = ["Excellent", "Very good", "Good", "Fair"];
+export const BAND_LABELS = ["Very low", "Low", "Average", "High", "Very high"];
+
+export type Filters = {
+  q: string; make: string[]; body: string | null; trans: string | null; fuel: string | null; cond: string | null;
+  mil: number[]; prov: string | null; y0: number | null; y1: number | null; newOnly: boolean;
+};
+export const NO_FILTERS: Filters = { q: "", make: [], body: null, trans: null, fuel: null, cond: null, mil: [], prov: null, y0: null, y1: null, newOnly: false };
+
+export const yearOf = (c: GiveCar) => c.year_registered ?? c.year_of_production ?? null;
+
+export const fuelOf = (c: GiveCar) => {
+  const f = (c.fuel_type || "").toLowerCase();
+  return /hybrid|petrol.?electric|diesel.?electric/.test(f) ? "Hybrid" : /electric/.test(f) ? "Electric" : /diesel/.test(f) ? "Diesel"
+    : /petrol/.test(f) ? "Petrol" : c.fuel_type || "";
+};
+export const transOf = (c: GiveCar) => (/auto|cvt|dct|dsg/i.test(c.transmission || "") ? "Automatic" : /manual/i.test(c.transmission || "") ? "Manual" : c.transmission || "");
+
+/** Mileage for its age: km against 10k / 15k / 20k / 25k per year of age (the prototype's bands). */
+export function bandOf(c: GiveCar, now = new Date()) {
+  const y = yearOf(c);
+  if (y == null || c.mileage == null) return 2;
+  const age = Math.max(0.5, now.getFullYear() + now.getMonth() / 12 - y);
+  const per = [10000, 15000, 20000, 25000];
+  const i = per.findIndex((p) => c.mileage! < p * age);
+  return i < 0 ? 4 : i;
+}
+
+export const isNew = (c: GiveCar, lastVisit: string | null | undefined) =>
+  !!lastVisit && !!c.created_at && Date.parse(c.created_at) > Date.parse(lastVisit);
+
+/** Does a car pass the filters (all but `skip`, for the counts beside each make)? */
+export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undefined, skip?: "make") {
+  const q = f.q.trim().toLowerCase();
+  const text = [yearOf(c), c.make_name, c.model_name, c.derivative_name, c.reference, c.body_type].join(" ").toLowerCase();
+  const y = yearOf(c);
+  return (!q || text.includes(q))
+    && (skip === "make" || !f.make.length || f.make.includes(c.make_name || ""))
+    && (!f.body || c.body_type === f.body)
+    && (!f.trans || transOf(c) === f.trans)
+    && (!f.fuel || fuelOf(c) === f.fuel)
+    && (!f.prov || c.dealership_province === f.prov)
+    && (!f.cond || conditionLabel(c) === f.cond)
+    && (!f.mil.length || f.mil.includes(bandOf(c)))
+    && (f.y0 == null || (y != null && y >= f.y0))
+    && (f.y1 == null || (y != null && y <= f.y1))
+    && (!f.newOnly || isNew(c, lastVisit));
+}
+
+export const filtersOn = (f: Filters) =>
+  (f.trans ? 1 : 0) + (f.fuel ? 1 : 0) + f.make.length + (f.body ? 1 : 0) + (f.prov ? 1 : 0) + (f.cond ? 1 : 0)
+  + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0);
+
+/** A car whose owner declined this dealer's cover: back in Waiting to give another price, listed first (#460). */
+const redo = (c: GiveCar) => (c.my_cover?.status === "declined" ? 1 : 0);
+
+export function browse(cars: GiveCar[], f: Filters, sort: "new" | "km", lastVisit: string | null | undefined) {
+  const res = cars.filter((c) => matches(c, f, lastVisit)).sort((a, b) => redo(b) - redo(a) || (sort === "km"
+    ? (a.mileage ?? 0) - (b.mileage ?? 0)
+    : Date.parse(b.created_at || "") - Date.parse(a.created_at || "")));
+  return { res, fresh: res.filter((c) => isNew(c, lastVisit)), older: res.filter((c) => !isNew(c, lastVisit)) };
+}
+
+/** Makes in this tab, with how many cars each would show under the other filters. */
+export function makeCounts(cars: GiveCar[], f: Filters, lastVisit: string | null | undefined) {
+  const makes = [...new Set(cars.map((c) => c.make_name).filter(Boolean) as string[])].sort();
+  return makes.map((m) => ({ make: m, n: cars.filter((c) => c.make_name === m && matches(c, f, lastVisit, "make")).length }));
+}
+
+/** "13d 4h left" / "18h left": until the car stops taking covers. */
+export function timeLeft(c: GiveCar, now = Date.now()) {
+  const t = c.open_until ? Date.parse(c.open_until) : NaN;
+  if (Number.isNaN(t)) return "";
+  const h = Math.max(0, Math.floor((t - now) / 3_600_000));
+  return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h left` : `${h}h left`;
+}
+
+export const countLine = (n: number, on: number, tab: string) =>
+  `${n} car${n === 1 ? "" : "s"}${on ? ` · ${on} filter${on > 1 ? "s" : ""} on` : ""}${tab === "waiting" ? " waiting for your cover" : ""}`;
+
+export const kmText = (c: GiveCar) => km(c.mileage);
+
+/** A saved search's alert wording (#235): an empty channel choice means no alerts, never a quiet fallback to Push. */
+export const alertsLabel = (alerts: boolean, channels: string[]) =>
+  alerts && channels.length ? `Alerts: ${channels.join(", ")}` : "Alerts off";
+
+export const savedMessage = (channels: string[]) =>
+  channels.length
+    ? `Search saved. We'll ping you by ${channels.join(" and ")} when a matching car arrives.`
+    : "Search saved without alerts.";

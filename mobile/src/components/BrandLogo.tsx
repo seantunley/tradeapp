@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { Image, StyleSheet, View, StyleProp, ViewStyle, ImageStyle } from "react-native";
+import { StyleSheet, View, StyleProp, ViewStyle, ImageStyle } from "react-native";
+import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useRouter } from "expo-router";
-import { BRAND } from "@/src/theme";
 import { useTheme, type Palette } from "@/src/theme/ThemeContext";
 
 type Props = {
@@ -40,10 +40,8 @@ const HEIGHTS: Record<NonNullable<Props["size"]>, number> = {
   xl: 96,
 };
 
-// Feb 2027 rebrand — new TradeAPP wordmark is a wide landscape lockup
-// (965×392) after auto-crop, so update the aspect. Kept as a constant
-// so a future rebrand is still a one-file change.
-const ASPECT = 965 / 392;
+// Brand kit wordmark (docs/design/TradeApp-Brand-Kit): the letters and emblem fill 70% of the slot's height.
+const MARK_SHARE = 0.7;
 
 // Single source of truth for rendering the TradeAPP wordmark. Keep every logo
 // insertion in the app routed through this component so a future rebrand is
@@ -59,14 +57,12 @@ export default function BrandLogo({ size = "md", style, containerStyle, testID, 
   // that are always dark, like the login/register hero) to override the
   // automatic theme-driven choice.
   const effectiveMode = variant === "auto" ? mode : variant;
-  const src = effectiveMode === "light" ? BRAND.logoLight : BRAND.logo;
+  // Brand kit (3 Dec 2026): the vector wordmark, sharp at every size. It is a wide lockup, so the preset is the
+  // slot's height and the letters take MARK_SHARE of it.
   const inner = (
-    <Image
-      source={src}
-      style={[{ height: h, width: h * ASPECT }, style]}
-      resizeMode="contain"
-      accessibilityLabel="TradeAPP"
-    />
+    <View style={[{ height: h, justifyContent: "center" }, style as StyleProp<ViewStyle>]}>
+      <Wordmark height={h * MARK_SHARE} tone={effectiveMode === "light" ? "onLight" : "onDark"} />
+    </View>
   );
   if (linkToHome) {
     return (
@@ -80,7 +76,7 @@ export default function BrandLogo({ size = "md", style, containerStyle, testID, 
         }}
         activeOpacity={0.75}
         accessibilityRole="link"
-        accessibilityLabel="Go to TRADE AI home"
+        accessibilityLabel="Go to TradeAPP home"
         style={[styles.wrap, containerStyle]}
         testID={testID ?? "brand-logo-home-link"}
         hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}

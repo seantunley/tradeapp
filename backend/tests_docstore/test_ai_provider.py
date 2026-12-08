@@ -235,6 +235,43 @@ def test_production_refuses_the_subscription_whatever_the_setting(monkeypatch, f
     assert doc is None and not fake.calls  # refused before OpenAI was asked
 
 
+def test_hosted_development_stage_allows_the_subscription(monkeypatch):
+    """The hosted development server runs APP_ENV=production with APP_STAGE=development: the owner's subscription can
+    be tested there, still switchable off, and never on the commercial service (APP_STAGE=production)."""
+    from core import config
+    from services import ai_settings
+
+    monkeypatch.setattr(config, "IS_PRODUCTION", True)
+    monkeypatch.delenv("AI_CHATGPT_SUBSCRIPTION", raising=False)
+    monkeypatch.setattr(config, "APP_STAGE", "development")
+    assert ai_settings.subscription_enabled() is True
+    monkeypatch.setenv("AI_CHATGPT_SUBSCRIPTION", "off")
+    assert ai_settings.subscription_enabled() is False
+    monkeypatch.setenv("AI_CHATGPT_SUBSCRIPTION", "on")
+    monkeypatch.setattr(config, "APP_STAGE", "production")
+    assert ai_settings.subscription_enabled() is False
+
+
+def test_the_startup_check_follows_the_stage(monkeypatch):
+    """The development server may use the subscription, and it serves every user there, so its startup check reports
+    nothing (it was a false "refused" on the operations dashboard). The commercial service refuses it."""
+    import asyncio
+
+    from core import config
+    from services import ai_settings
+
+    async def chatgpt():
+        return {"provider": "chatgpt"}
+    monkeypatch.setattr(ai_settings, "load", chatgpt)
+    monkeypatch.setattr(config, "IS_PRODUCTION", True)
+    monkeypatch.delenv("AI_CHATGPT_SUBSCRIPTION", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(config, "APP_STAGE", "development")
+    assert asyncio.run(ai_settings.check_deployment()) is None  # development: nothing wrong, even with no API key
+    monkeypatch.setattr(config, "APP_STAGE", "production")
+    assert "production refuses" in asyncio.run(ai_settings.check_deployment())
+
+
 def test_refreshes_before_expiry_and_reports_a_dead_sign_in(monkeypatch, fake):
     from llm_compat import UserMessage
     from services import ai_settings
@@ -265,7 +302,9 @@ def test_refreshes_before_expiry_and_reports_a_dead_sign_in(monkeypatch, fake):
     assert json.loads(reply)["auth"] == ACCESS_2[-6:]  # the call went out on the renewed token
     assert renewed == {"access": ACCESS_2, "refresh": REFRESH_2}
     assert str(dead).startswith("AI unavailable: ChatGPT sign-in expired")
-    assert endpoint.status_code == 502 and "AI unavailable: ChatGPT sign-in expired" in endpoint.json()["detail"]
+    # The dealer-facing endpoint says it plainly, with no AI wording (#378); the reason is the cockpit's (status).
+    assert endpoint.status_code == 502 and endpoint.json()["detail"] == (
+        "Vehicle insights unavailable: it can't be made right now. Try again later.")
     assert status.json()["chatgpt"]["state"] == "expired"
     assert "ai.chatgpt_signin_expired" in [e.get("event") for e in events]
 

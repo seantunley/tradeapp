@@ -54,14 +54,8 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
   billCard: { width: "100%", maxWidth: 440, backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.borderLight, overflow: "hidden" },
   billHeader: { flexDirection: "row", alignItems: "center", gap: 10, padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.paper },
   billTitle: { color: colors.text, fontSize: 15, fontWeight: "800", letterSpacing: 2 },
-  billFeeBox: { alignItems: "center", padding: spacing.md, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radius.md, backgroundColor: colors.paper, marginBottom: spacing.md },
-  billFeeAmount: { color: colors.text, fontSize: 32, fontWeight: "800", letterSpacing: 1 },
-  billFeeCaption: { color: colors.textSecondary, fontSize: 11, marginTop: 4, letterSpacing: 0.5 },
   billNote: { color: colors.text, fontSize: 12, textAlign: "center", marginBottom: spacing.md },
-  billCheckRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, backgroundColor: colors.paper },
   billFooter: { flexDirection: "row", gap: spacing.sm, padding: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.paper },
-  billCancel: { flex: 1, paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, alignItems: "center", backgroundColor: colors.card },
-  billCancelText: { color: colors.textSecondary, fontWeight: "700" },
   billOk: { flex: 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12, borderRadius: radius.md, backgroundColor: colors.primary },
   billOkText: { color: colors.onPrimary, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase" },
   // Inline drafts card at the top of the Submit screen
@@ -75,8 +69,8 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
   },
   // Edit & Re-submit banner — sits at the very top of the Submit
   // scroll view when navigated to with `?resubmit_from=<id>`, so the
-  // dealer sees which valuation they're replacing and the billing
-  // reminder before scrolling into the form.
+  // dealer sees which valuation they're replacing before scrolling
+  // into the form.
   resubmitBanner: {
     flexDirection: "row",
     alignItems: "center",

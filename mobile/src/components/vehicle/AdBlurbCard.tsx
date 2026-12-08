@@ -17,9 +17,9 @@ import {
   Text,
   ActivityIndicator,
   Platform,
-  Alert,
   Share,
 } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -82,9 +82,9 @@ export default function AdBlurbCard({
       disabled={loading || locked}
       accessibilityLabel={
         locked
-          ? "Advert generation is locked until Deal Done is confirmed"
+          ? "Advert copy is locked until Deal Done is confirmed"
           : hasData
-            ? "Regenerate advert copy"
+            ? "Rewrite advert copy"
             : "Write an advert for this vehicle"
       }
     >
@@ -98,7 +98,7 @@ export default function AdBlurbCard({
             color={colors.text}
           />
           <Text style={styles.analysisBtnText}>
-            {locked ? "Locked" : hasData ? "Regenerate" : "Write advert"}
+            {locked ? "Locked" : hasData ? "Rewrite" : "Write advert"}
           </Text>
         </>
       )}
@@ -108,8 +108,8 @@ export default function AdBlurbCard({
   const summary = locked
     ? "Available after Deal Done is confirmed."
     : blurb?.generated_at
-      ? `Generated ${new Date(blurb.generated_at).toLocaleString()}`
-      : "AI-written marketing copy for Facebook, AutoTrader & WhatsApp";
+      ? `Updated ${new Date(blurb.generated_at).toLocaleString()}`
+      : "Ready-to-post advert copy for Facebook, AutoTrader & WhatsApp";
 
   const handleCopy = async () => {
     if (!activeText) return;
@@ -118,7 +118,7 @@ export default function AdBlurbCard({
       setJustCopied(true);
       setTimeout(() => setJustCopied(false), 1800);
     } catch (e: any) {
-      Alert.alert("Copy failed", e?.message || "Please try again.");
+      toast.error("Couldn't copy the advert text", e);
     }
   };
 
@@ -151,7 +151,7 @@ export default function AdBlurbCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Advert generation unlocks once this vehicle is marked
+            Advert copy unlocks once this vehicle is marked
             Deal Done. Toggle Deal Done below to continue.
           </Text>
         </View>
@@ -253,7 +253,7 @@ export default function AdBlurbCard({
               style={{ color: colors.text, fontSize: 13, lineHeight: 20 }}
               selectable
             >
-              {activeText || "No copy generated for this channel yet."}
+              {activeText || "No copy for this channel yet."}
             </Text>
           </View>
 
@@ -304,14 +304,14 @@ export default function AdBlurbCard({
           </View>
 
           <Text style={{ color: colors.textSecondary, fontSize: 10, fontStyle: "italic" }}>
-            AI-generated. Review before posting — verify pricing, options and any factual claims.
+            Review before posting — verify pricing, options and any factual claims.
           </Text>
         </View>
       ) : (
         <View style={styles.analysisEmpty}>
           <Ionicons name="megaphone-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Write advert to generate ready-to-copy marketing blurbs for
+            Tap Write advert for ready-to-copy marketing blurbs for
             Facebook Marketplace, AutoTrader and WhatsApp — tuned to this
             vehicle&apos;s spec, options and warranty status.
           </Text>

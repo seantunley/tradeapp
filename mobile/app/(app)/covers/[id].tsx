@@ -1,0 +1,29 @@
+/** Covers received and accept (redesign #211, screen 04). Only with the redesign on; otherwise the vehicle screen. */
+import React from "react";
+import { ActivityIndicator, Platform, Text, useWindowDimensions, View } from "react-native";
+import { Redirect, useLocalSearchParams } from "expo-router";
+
+import { CoversDesktop } from "@/src/redesign/covers/CoversDesktop";
+import { CoversMobile } from "@/src/redesign/covers/CoversMobile";
+import { useCoversScreen } from "@/src/redesign/covers/useCoversScreen";
+import { COLUMN, REDESIGN, useTokens } from "@/src/redesign/tokens";
+
+export default function CoversReceived() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  if (!REDESIGN) return <Redirect href={`/vehicle/${id}` as never} />;
+  return <Screen id={id} />;
+}
+
+function Screen({ id }: { id: string }) {
+  const x = useCoversScreen(id);
+  const t = useTokens();
+  const { width } = useWindowDimensions();
+  if (!x.sub) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}>
+        {x.error ? <Text style={{ color: t.text }}>{x.error}</Text> : <ActivityIndicator color={t.text} />}
+      </View>
+    );
+  }
+  return Platform.OS === "web" && width >= COLUMN.wideFrom ? <CoversDesktop x={x} /> : <CoversMobile x={x} />;
+}

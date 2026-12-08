@@ -33,6 +33,12 @@ export function fmtZar(v: number | null | undefined): string {
   return `R ${Number(v).toLocaleString("en-ZA", { maximumFractionDigits: 0 })}`;
 }
 
+/** Where the car's valuation comes from (#331): its TransUnion trade value, none, or an offer made before that. */
+export function valuationSource(s: { price: number | null; price_source?: string | null }): string {
+  if (s.price == null) return "No TransUnion valuation";
+  return s.price_source === "transunion" ? "TransUnion trade value" : "Earlier TradeAPP offer";
+}
+
 /** Turn a report_orders type slug into a human title matching the mobile UI. */
 export function formatReportName(type: string): string {
   const map: Record<string, string> = {
@@ -48,7 +54,7 @@ export function formatReportName(type: string): string {
 // (approved 2026-01-29). These values are HARDCODED on purpose so
 // the restyle is scoped to the home view and does not propagate
 // into the dealer app, native app, narrow web, or any other admin
-// sub-module (submissions / billing / dealers / rewards / ads /
+// sub-module (submissions / dealers / rewards / ads /
 // catalogue / partner-api) which continue to use the theme-driven
 // `colors` palette.
 // ---------------------------------------------------------------

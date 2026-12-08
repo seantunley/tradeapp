@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import type { DealersVM } from "@/src/features/dealers/useDealers";
@@ -19,7 +20,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
     submitInvite,
   } = view;
   return (
-    <Modal visible={!!invitingDealership} animationType="slide" transparent onRequestClose={() => setInvitingDealership(null)}>
+    <PopupModal visible={!!invitingDealership} transparent onRequestClose={() => setInvitingDealership(null)}>
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -38,7 +39,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.modalHint}>
-                This user will share this dealership&apos;s submissions and monthly billing.
+                This user will share this dealership&apos;s submissions.
               </Text>
               {[
                 ["First Name", "first_name"],
@@ -95,6 +96,6 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
+      </PopupModal>
   );
 }

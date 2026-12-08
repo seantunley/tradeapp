@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert } from "react-native";
+import { } from "react-native";
+import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { type KredoHistory, type CoverOffer } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
+import { withoutSource } from "@/src/utils/dataSources";
 
 /** Editing the vehicle's identity fields and the BMW factory spec lookup. */
 export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
@@ -220,13 +222,10 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
       });
       setSub((prev) => (prev ? { ...prev, bimmer_spec: r.bimmer_spec } : prev));
       if (r?.bimmer_spec?.status !== "ok") {
-        Alert.alert(
-          "Factory spec",
-          r?.bimmer_spec?.error || "Could not fetch factory spec.",
-        );
+        toast.warning("No factory spec for this VIN", withoutSource(r?.bimmer_spec?.error, "The factory spec service has nothing for this VIN."));
       }
     } catch (e: any) {
-      Alert.alert("Factory spec", e?.message || "Could not fetch factory spec.");
+      toast.error("Couldn't fetch the factory spec", e);
     } finally {
       setBimmerLoading(false);
     }
@@ -242,12 +241,12 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
   // dealer opens them on demand.
   const [coverOffersOpen, setCoverOffersOpen] = useState(true);
   const [priceHistoryOpen, setPriceHistoryOpen] = useState(false);
-  // Cover-mode meta: the pricing agent's own placed cover (if any) and
-  // the R10 cost we bill per cover placement. Only populated when
+  // Cover-mode meta: the pricing agent's own placed cover (if any). Only populated when
   // `isCoverMode`. Kept out of `coverOffers` because that array is for
   // the OWNER's Cover Offers Received panel.
   const [coverMeta, setCoverMeta] = useState<
-    { my_cover: { price_zar: number; created_at: string; note?: string | null } | null; cover_cost_zar: number } | null
+    { my_cover: { price_zar: number; created_at: string; note?: string | null; status?: string } | null;
+      /** #454: false once the car left the live feed or its deal concluded. */ can_place?: boolean } | null
   >(null);
   const [placingCover, setPlacingCover] = useState(false);
   const [decliningCover, setDecliningCover] = useState(false);

@@ -28,8 +28,7 @@ export function SubmitVehicleIdentity({ view }: { view: SubmitVehicleVM }) {
     <>
       {/* Edit & Re-submit banner — surfaces which submission is being
               replaced and reminds the dealer that the original will be
-              retracted on submit, and that a fresh R50 will be invoiced
-              once TradeAPP prices the new version. */}
+              retracted on submit. */}
           {resubmitFromId ? (
             <View style={styles.resubmitBanner} testID="resubmit-banner">
               <View style={styles.resubmitBannerIcon}>
@@ -42,7 +41,7 @@ export function SubmitVehicleIdentity({ view }: { view: SubmitVehicleVM }) {
                 <Text style={styles.resubmitBannerSub}>
                   {resubmitLoading
                     ? "Loading original details…"
-                    : "The original will be retracted on submit. R50 applies once TradeAPP prices the new version."}
+                    : "The original will be retracted on submit."}
                 </Text>
               </View>
             </View>

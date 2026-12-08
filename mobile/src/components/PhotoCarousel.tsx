@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Pressable, TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, StyleSheet, Modal, Image, ScrollView, useWindowDimensions, Platform } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
@@ -36,9 +37,13 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
 
   // When the modal opens, jump instantly to the requested photo without an
   // animation — the user tapped a thumbnail so they expect the same photo.
+  const [seen, setSeen] = useState<{ visible: boolean; initialIndex: number; width: number } | null>(null);
+  if (!seen || seen.visible !== visible || seen.initialIndex !== initialIndex || seen.width !== width) {
+    setSeen({ visible, initialIndex, width });
+    if (visible) setIndex(initialIndex);
+  }
   useEffect(() => {
     if (!visible) return;
-    setIndex(initialIndex);
     // Defer to next tick so the ScrollView has laid out at the correct width.
     const t = setTimeout(() => {
       scrollRef.current?.scrollTo({ x: initialIndex * width, y: 0, animated: false });
@@ -70,10 +75,9 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
   };
 
   return (
-    <Modal
+    <PopupModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
       supportedOrientations={["portrait", "landscape"]}
     >
@@ -189,7 +193,7 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
         </View>
         </View>
       </Pressable>
-    </Modal>
+    </PopupModal>
   );
 }
 

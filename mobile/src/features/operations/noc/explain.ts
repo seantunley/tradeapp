@@ -19,7 +19,7 @@ export type Explanation = {
   retirable: boolean;
 };
 
-const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", billing_scheduler: "Billing schedule" };
+const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up" };
 const LOGS = "the hosting dashboard (Railway: API service, then Logs)";
 
 function serverLabel(id: string | null | undefined, who?: Identity): string {
@@ -136,7 +136,7 @@ function jobs(report: Partial<Snapshot> | null | undefined, label: string) {
   const failed = (report?.jobs ?? []).filter((j) => j.status === "failed" || j.health === "failed" || j.last_error);
   return {
     meaning:
-      "Background jobs (trash clean-up, the billing schedule) run inside the API server. A task crashed, a check failed, or its schedule is overdue.",
+      "Background jobs (trash clean-up) run inside the API server. A task crashed, a check failed, or its schedule is overdue.",
     evidence: failed.length
       ? failed.map((j) => label + ": " + (JOB_NAMES[j.id] ?? j.id) +
           (j.status === "failed" ? " stopped with " : ": ") +

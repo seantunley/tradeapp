@@ -1,5 +1,7 @@
 import { useCallback, useEffect } from "react";
-import { Platform, Alert } from "react-native";
+import { useDialog } from "@/src/components/feedback/dialog";
+import { authGeneration } from "@/src/context/authGeneration";
+import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { formatMoneyInput } from "@/src/utils/format";
@@ -8,6 +10,7 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
+  const dlg = useDialog(); // closed with the screen and on a session change
   const {
     setMake,
     setFuelType,
@@ -37,6 +40,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setAccidentDamage,
     setAccidentTypes,
     setReconItems,
+    setBodyType,
+    setOverallCondition,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -52,9 +57,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     reloadDrafts,
     resetAll,
     collectDraftPayload,
+    bumpForm,
   } = prev;
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
+    bumpForm();
     setMake(d.make_name ?? null);
     setFuelType(d.fuel_type ?? null);
     setYearOfProduction(d.year_of_production ?? null);
@@ -108,10 +115,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
               category,
               amount: r?.amount != null ? formatMoneyInput(String(r.amount)) : "",
               photos,
+              area: typeof r?.area === "string" ? r.area : "",
             };
           })
         : [],
     );
+    setBodyType(d.body_type ?? null);
+    setOverallCondition(d.overall_condition ?? null);
     // Warranty / Maintenance Plan (optional on legacy drafts)
     setFactoryWarrantyStatus(
       d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"
@@ -128,7 +138,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ? d.service_plan_status
         : null,
     );
-  }, []);
+  }, [bumpForm]);
   // Load draft when navigated to with ?draft=<id>. Runs once on mount / when id changes.
   useEffect(() => {
     const id = params?.draft;
@@ -141,7 +151,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
           setLoadedDraftId(res.draft.id);
         }
       } catch {
-        Alert.alert("Draft not found", "This draft may have been deleted.");
+        toast.warning("Draft not found", "This draft may have been deleted.");
       }
     })();
   }, [params?.draft, applyDraft]);
@@ -163,10 +173,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         // re-submitted. Backend enforces the same rule but a friendly
         // client-side check saves an extra round-trip.
         if (sub.status !== "priced") {
-          Alert.alert(
-            "Cannot re-submit",
-            "Only priced valuations can be edited & re-submitted.",
-          );
+          toast.warning("Can't re-submit this one", "Only priced valuations can be edited & re-submitted.");
           setResubmitLoading(false);
           return;
         }
@@ -180,6 +187,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
             ? sub.reconditioning_items.map((r: any) => ({
                 category: r?.category ?? r?.label ?? null,
                 amount: r?.amount_zar != null ? String(r.amount_zar) : "",
+                area: r?.area ?? "",
                 photos: Array.isArray(r?.photos)
                   ? r.photos.filter((p: any) => typeof p === "string" && p)
                   : (r?.photo ? [r.photo] : []),
@@ -200,10 +208,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         setResubmitFromId(sub.id);
         setResubmitFromRef(sub.reference || null);
       } catch {
-        Alert.alert(
-          "Cannot re-submit",
-          "The original valuation couldn't be loaded. It may have been retracted already.",
-        );
+        toast.error("Couldn't re-submit", "The original valuation couldn't be loaded. It may have been retracted already.");
       } finally {
         setResubmitLoading(false);
       }
@@ -223,38 +228,27 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         setLoadedDraftId(res.draft.id);
       }
     } catch {
-      Alert.alert("Draft not found", "This draft may have been deleted.");
+      toast.warning("Draft not found", "This draft may have been deleted.");
       reloadDrafts();
     }
   }, [applyDraft, reloadDrafts]);
   /** Delete a draft from the inline card (with a lightweight confirm). */
   const deleteDraft = useCallback(async (id: string) => {
-    // A single-button confirm works on web; for a destructive prompt we
-    // use window.confirm on web and Alert.alert on native.
-    const proceed = Platform.OS === "web"
-      ? (typeof window !== "undefined" ? window.confirm("Delete this draft? This cannot be undone.") : true)
-      : await new Promise<boolean>((resolve) => {
-          Alert.alert(
-            "Delete draft?",
-            "This cannot be undone.",
-            [
-              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-              { text: "Delete", style: "destructive", onPress: () => resolve(true) },
-            ],
-            { cancelable: true, onDismiss: () => resolve(false) },
-          );
-        });
+    const generation = authGeneration(); // the delete goes out under this session or not at all
+    const proceed = await dlg.confirm({
+      title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
+    });
     if (!proceed) return;
     try {
-      await apiFetch(`/api/drafts/${id}`, { method: "DELETE" });
+      await apiFetch(`/api/drafts/${id}`, { method: "DELETE", generation });
       // If the currently-loaded draft was deleted, drop the tracking id
       // so the next save creates a fresh document.
       if (loadedDraftId === id) setLoadedDraftId(null);
       reloadDrafts();
     } catch (e: any) {
-      Alert.alert("Could not delete draft", e?.message || "Please try again.");
+      toast.error("Couldn't delete the draft", e);
     }
-  }, [loadedDraftId, reloadDrafts]);
+  }, [dlg, loadedDraftId, reloadDrafts]);
   /** Save the current in-progress form as a draft and then reset the form. */
   const saveAsDraft = useCallback(async () => {
     setSavingDraft(true);
@@ -269,9 +263,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       resetAll();
       // Refresh the inline drafts list so the new entry appears immediately.
       reloadDrafts();
-      Alert.alert("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+      toast.success("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+      return true; // saved and the form cleared
     } catch (e: any) {
-      Alert.alert("Could not save draft", e?.message || "Please try again.");
+      toast.error("Couldn't save the draft", e);
+      return false;
     } finally {
       setSavingDraft(false);
     }

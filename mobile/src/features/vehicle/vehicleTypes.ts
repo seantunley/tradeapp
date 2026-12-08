@@ -62,7 +62,7 @@ export // Tri-state outcome CHOICES held locally until the user hits Save.
   // pill. Persisted state (`sub.deal.done`) only changes on save.
   type OutcomeChoice = "pending" | "yes" | "no";
 
-export // Kredo CarTrust PDF (async report, order + webhook + Cloudinary hosted)
+export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the report)
   type CartrustReport = {
     status: "pending" | "completed" | "failed";
     ordered_at?: string | null;
@@ -77,7 +77,9 @@ export // Kredo CarTrust PDF (async report, order + webhook + Cloudinary hosted)
     //   "pending"   — every ownership field is "No Record Found" (Kredo's
     //                 downstream feed hasn't backfilled yet).
     //   "unknown"   — couldn't locate an ownership block (schema drift).
-    ownership_status?: "populated" | "pending" | "unknown" | null;
+    //   "no_record" — a finished report whose JSON and PDF hold no owners (#467).
+    //   "not_included" — a finished report without an ownership section: its owners weren't included (#527).
+    ownership_status?: "populated" | "no_record" | "not_included" | "pending" | "unknown" | null;
     last_callback_at?: string | null;
   };
 
