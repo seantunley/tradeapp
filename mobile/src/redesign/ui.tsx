@@ -98,14 +98,19 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
   );
 }
 
-/** `.link` as inline text: white, underlined in fog with a 4px offset; the underline turns white on hover. */
+/**
+ * `.link` as inline text: white, underlined in fog with a 4px offset; the underline turns white on hover. Padding makes
+ * the tap area 44 high and a matching negative margin keeps the layout as drawn (#397).
+ */
 export function TextLink({ label, onPress, size: asked = 16, testID, style }: { label: string; onPress: () => void; size?: number; accent?: boolean; testID?: string; style?: StyleProp<TextStyle> }) {
   const [hover, setHover] = useState(false);
   const size = [12, 14, 16, 18].reduce((a, b) => (Math.abs(b - asked) < Math.abs(a - asked) ? b : a)); // the nearest text step
+  const pad = Math.max(0, (44 - size * 1.5) / 2);
   return (
     <Text onPress={onPress} testID={testID} accessibilityRole="link"
       {...webOnly({ onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) })}
-      style={[body(400), s.linkText, { fontSize: size, lineHeight: size * 1.5, color: C.white, textDecorationColor: hover ? C.white : C.fog }, style]}>
+      style={[body(400), s.linkText, { fontSize: size, lineHeight: size * 1.5, paddingVertical: pad, marginVertical: -pad, color: C.white,
+        textDecorationColor: hover ? C.white : C.fog }, style]}>
       {label}
     </Text>
   );
@@ -290,6 +295,8 @@ export function Labelled({ label, hint, error, children, style }: { label: strin
 
 type FieldProps = TextInputProps & {
   style?: StyleProp<TextStyle>;
+  /** Reaches the input itself (React 19 passes `ref` as a prop; Field and PasswordField spread it on). */
+  ref?: React.Ref<TextInput>;
   /** Invalid: the stroke turns red (`.input.bad`). */
   bad?: boolean;
   /** Money: an Antonio "R" before the value. */
