@@ -184,6 +184,17 @@ describe("Give cover detail writes", () => {
     expect(result.current.pending()).toBe(false);
   });
 
+  it("answers a write that lands after the detail unmounted as stale (review #618)", async () => {
+    const { result, unmount } = await renderHook(() => useCarDetail("b", "s1"));
+    await answer("/api/cover/submissions/b", detail("b"));
+    await act(async () => { result.current.setVal(90000); });
+    let write: Promise<boolean> = Promise.resolve(true);
+    await act(async () => { write = result.current.give(); });
+    await act(async () => { unmount(); });
+    await answer("/api/submissions/b/covers", {}, "POST");
+    expect(await write).toBe(false);
+  });
+
   it("refuses a write before this session's detail has loaded", async () => {
     const { result } = await renderHook(() => useCarDetail("b", "s1"));
     let ok = true;

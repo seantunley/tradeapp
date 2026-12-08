@@ -1,10 +1,11 @@
 /**
  * FlatfileUploader — admin cockpit button + native picker that ships
- * a fresh TransUnion / Kredo flat-file (.xlsx) to
- * `POST /api/admin/vehicle-specs/upload-flatfile`, which re-runs the
- * same conversion the build-time script uses and reseeds the runtime
- * `vehicle_specs` collection so the app immediately runs on the new
- * dictionary — no code deploy required.
+ * a fresh TransUnion / Kredo flat-file (.csv or .xlsx) to
+ * `POST /api/admin/vehicle-specs/upload-flatfile`. That only previews it
+ * (the catalogue is unchanged): what would change and any warnings. The
+ * catalogue is replaced by "Replace the catalogue", which confirms that
+ * preview (`/upload-flatfile/confirm`); with warnings, only after the
+ * admin ticks "I understand".
  *
  * Web-first (that's where the admin cockpit lives). On mobile we fall
  * back to `expo-document-picker` so an admin on the go can still
@@ -19,20 +20,14 @@ import { apiFetch } from "@/src/api";
 
 const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || "";
 
-type Result = {
+export type Preview = {
   filename: string;
-  file_size_bytes: number;
-  deleted: number;
-  inserted: number;
-  conversion_stats: {
-    total_rows_scanned: number;
-    kept_variants: number;
-    skipped_vehicle_type: number;
-    skipped_older_than_min_year: number;
-    skipped_duplicate_variants: number;
-    min_year: number;
-  };
+  summary: string;
+  warnings: string[];
+  token: string;
 };
+
+type Confirmed = { summary: string; filename: string; file_saved?: boolean };
 
 export default function FlatfileUploader({
   onDone,
@@ -44,11 +39,39 @@ export default function FlatfileUploader({
   styles: any;
 }) {
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [understood, setUnderstood] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const canReplace = !!preview && !busy && (preview.warnings.length === 0 || understood);
+
+  const confirm = useCallback(async () => {
+    if (!preview || !canReplace) return;
+    setBusy(true);
+    try {
+      const res = (await apiFetch("/api/admin/vehicle-specs/upload-flatfile/confirm", {
+        method: "POST",
+        body: JSON.stringify({ token: preview.token, acknowledged: understood }),
+      })) as Confirmed;
+      toast.success(
+        "Catalogue replaced",
+        res.file_saved === false
+          ? `${res.summary}. The copy of the file kept on the server could not be saved; the catalogue itself is updated.`
+          : res.summary,
+      );
+      setPreview(null);
+      if (onDone) onDone();
+    } catch (e: any) {
+      toast.error("The catalogue was not replaced", e, "Something went wrong. Nothing was changed; try again.");
+    } finally {
+      setBusy(false);
+    }
+  }, [preview, canReplace, understood, onDone]);
 
   const uploadBlob = useCallback(
     async (fileBlob: Blob, filename: string) => {
       setBusy(true);
+      setPreview(null);
+      setUnderstood(false);
       try {
         const form = new FormData();
         // React Native's fetch understands a Blob-with-name on web
@@ -65,31 +88,15 @@ export default function FlatfileUploader({
             // Let the browser/native runtime set the multipart boundary.
             headers: { Accept: "application/json" },
           },
-        )) as Result;
-        const stats = res.conversion_stats;
-        toast.success(
-          "Flat-file loaded",
-          [
-            `File: ${res.filename} (${Math.round(res.file_size_bytes / 1024)} KB)`,
-            `Kept variants: ${stats.kept_variants.toLocaleString()}`,
-            `Scanned rows: ${stats.total_rows_scanned.toLocaleString()}`,
-            `Skipped (old/dup/wrong type): ${(
-              stats.skipped_vehicle_type +
-              stats.skipped_older_than_min_year +
-              stats.skipped_duplicate_variants
-            ).toLocaleString()}`,
-            `DB rows: replaced ${res.deleted.toLocaleString()}, inserted ${res.inserted.toLocaleString()}`,
-            `Min year kept: ${stats.min_year}`,
-          ].join("\n"),
-        );
-        if (onDone) onDone();
+        )) as Preview;
+        setPreview(res);
       } catch (e: any) {
-        toast.error("Upload failed", e, "Something went wrong — check the file is the correct .xlsx flat-file.");
+        toast.error("Upload failed", e, "Something went wrong — check the file is the correct flat-file (.csv or .xlsx).");
       } finally {
         setBusy(false);
       }
     },
-    [onDone],
+    [],
   );
 
   const handlePress = useCallback(async () => {
@@ -104,6 +111,8 @@ export default function FlatfileUploader({
       const DocumentPicker = await import("expo-document-picker");
       const picked = await DocumentPicker.getDocumentAsync({
         type: [
+          "text/csv",
+          "text/comma-separated-values",
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           "application/vnd.ms-excel.sheet.macroEnabled.12",
         ],
@@ -133,42 +142,95 @@ export default function FlatfileUploader({
   );
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <TouchableOpacity
-        testID="cockpit-upload-flatfile"
-        style={[
-          styles.mtdRefreshBtn,
-          {
-            backgroundColor: colors.primary,
-            borderColor: colors.primary,
-          },
-          busy && { opacity: 0.6 },
-        ]}
-        onPress={handlePress}
-        disabled={busy}
-        accessibilityLabel="Upload TransUnion flat-file"
-      >
-        <Ionicons
-          name={busy ? "hourglass-outline" : "cloud-upload-outline"}
-          size={14}
-          color={colors.onPrimary}
-        />
-        <Text style={[styles.mtdRefreshText, { color: colors.onPrimary }]}>
-          {busy ? "Uploading…" : "Upload flat-file"}
-        </Text>
-      </TouchableOpacity>
-      {Platform.OS === "web" ? (
-        // Hidden native <input type="file"> — RN Web doesn't ship a
-        // proper file picker so we roll our own. Only present on web
-        // renders (React Native ignores the JSX in native builds).
-        // @ts-ignore — DOM element rendered via RN Web
-        <input
-          ref={fileInputRef as any}
-          type="file"
-          accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          onChange={handleWebChange}
-          style={{ display: "none" }}
-        />
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <TouchableOpacity
+          testID="cockpit-upload-flatfile"
+          style={[
+            styles.mtdRefreshBtn,
+            {
+              backgroundColor: colors.primary,
+              borderColor: colors.primary,
+            },
+            busy && { opacity: 0.6 },
+          ]}
+          onPress={handlePress}
+          disabled={busy}
+          accessibilityLabel="Upload TransUnion flat-file"
+        >
+          <Ionicons
+            name={busy ? "hourglass-outline" : "cloud-upload-outline"}
+            size={14}
+            color={colors.onPrimary}
+          />
+          <Text style={[styles.mtdRefreshText, { color: colors.onPrimary }]}>
+            {busy && !preview ? "Uploading…" : "Upload flat-file (.csv or .xlsx)"}
+          </Text>
+        </TouchableOpacity>
+        {Platform.OS === "web" ? (
+          // Hidden native <input type="file"> — RN Web doesn't ship a
+          // proper file picker so we roll our own. Only present on web
+          // renders (React Native ignores the JSX in native builds).
+          // @ts-ignore — DOM element rendered via RN Web
+          <input
+            ref={fileInputRef as any}
+            data-testid="flatfile-input"
+            type="file"
+            accept=".csv,text/csv,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={handleWebChange}
+            style={{ display: "none" }}
+          />
+        ) : null}
+      </View>
+      {preview ? (
+        <View testID="flatfile-preview" style={{ gap: 8 }}>
+          <Text style={{ color: colors.textSecondary }}>
+            {preview.filename}: nothing has changed yet. Replacing the catalogue would load:
+          </Text>
+          <Text testID="flatfile-preview-summary" style={{ color: colors.text, fontWeight: "600" }}>
+            {preview.summary}
+          </Text>
+          {preview.warnings.map((w) => (
+            <View key={w} style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
+              <Ionicons name="warning-outline" size={14} color={colors.warning} style={{ marginTop: 2 }} />
+              <Text testID="flatfile-preview-warning" style={{ color: colors.text, flexShrink: 1 }}>{w}</Text>
+            </View>
+          ))}
+          {preview.warnings.length ? (
+            <TouchableOpacity
+              testID="flatfile-understand"
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: understood }}
+              onPress={() => setUnderstood((u) => !u)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
+              <Ionicons name={understood ? "checkbox" : "square-outline"} size={18} color={colors.text} />
+              <Text style={{ color: colors.text }}>I understand</Text>
+            </TouchableOpacity>
+          ) : null}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <TouchableOpacity
+              testID="flatfile-replace"
+              accessibilityState={{ disabled: !canReplace }}
+              disabled={!canReplace}
+              onPress={confirm}
+              style={[styles.mtdRefreshBtn, { backgroundColor: colors.primary, borderColor: colors.primary },
+                !canReplace && { opacity: 0.5 }]}
+            >
+              <Text style={[styles.mtdRefreshText, { color: colors.onPrimary }]}>
+                {busy ? "Replacing…" : "Replace the catalogue"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="flatfile-cancel"
+              disabled={busy}
+              onPress={() => { setPreview(null); setUnderstood(false); }}
+              style={[styles.mtdRefreshBtn, { borderColor: colors.border }]}
+            >
+              <Text style={[styles.mtdRefreshText, { color: colors.text }]}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       ) : null}
     </View>
   );

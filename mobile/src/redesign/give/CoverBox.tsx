@@ -9,7 +9,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { parseRand, rand } from "../format";
 import { TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
-import { C, useDesk } from "../tokens";
+import { C } from "../tokens";
 import { Btn, Field, Labelled } from "../ui";
 import type { CarDetail } from "./useCarDetail";
 import { coverGauge } from "./view";
@@ -17,11 +17,12 @@ import { coverGauge } from "./view";
 const ADJ: [string, number][] = [["−5k", -5000], ["−1k", -1000], ["+1k", 1000], ["+5k", 5000]];
 const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
-export function CoverField({ d }: { d: CarDetail }) {
+/** `hint`: where the cover sits, under the field (off where the gauge's caption already says it). */
+export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean }) {
   return (
     <>
-      <Labelled label="Your cover" hint={d.hint || undefined}>
-        <Field testID="cover-value" prefix="R" value={d.val ? group(d.val) : ""} placeholder="0" keyboardType="number-pad"
+      <Labelled label="Your cover" hint={(hint && d.hint) || undefined}>
+        <Field testID="cover-value" prefix="R" value={d.val ? group(d.val) : ""} keyboardType="number-pad"
           onChangeText={(v) => d.setVal(parseRand(v))} style={TYPE.displaySm} />
       </Labelled>
       <View style={s.adj}>
@@ -34,7 +35,6 @@ export function CoverField({ d }: { d: CarDetail }) {
 export function CoverBox({ d, label, onGive, onDecline, compact }: {
   d: CarDetail; label: string; onGive: () => void; onDecline: () => void; compact?: boolean;
 }) {
-  const desk = useDesk();
   const sub = d.sub;
   const g = coverGauge(sub?.tu_values_trade, sub?.tu_values_retail, d.val);
   if (compact) {
@@ -48,23 +48,31 @@ export function CoverBox({ d, label, onGive, onDecline, compact }: {
       </View>
     );
   }
+  // desktop.css `.ex form.stack`: the gauge beside the field, stepper and blind wording; Decline under the gauge.
   return (
     <View style={{ gap: 12 }}>
-      {g ? (
-        <View style={{ alignItems: "center" }}>
-          <Gauge compact width={desk ? 260 : 300} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={sub?.tu_values_trade} amount={d.val ?? sub?.tu_values_trade}
-            title="Your cover" caption={d.val ? d.hint : "Type your cover"} />
+      <View style={s.two}>
+        <View style={{ width: 200 }}>
+          {g ? (
+            <Gauge compact width={200} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={sub?.tu_values_trade} amount={d.val ?? sub?.tu_values_trade}
+              title="Your cover" caption={d.val ? d.hint : "Type your cover"} />
+          ) : null}
         </View>
-      ) : null}
-      <CoverField d={d} />
-      <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer who loaded the car sees your number and your name; other dealers never do.</Text>
-      <Btn kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} testID="cover-give" />
-      <Btn label="Decline this car" onPress={onDecline} disabled={d.busy} testID="cover-decline" />
+        <View style={{ flex: 1, minWidth: 0, gap: 12 }}>
+          <CoverField d={d} hint={!g} />
+          <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer who loaded the car sees your number and your name; other dealers never do.</Text>
+        </View>
+      </View>
+      <View style={s.two}>
+        <Btn label="Decline this car" onPress={onDecline} disabled={d.busy} style={{ width: 200 }} testID="cover-decline" />
+        <Btn kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={{ flex: 1 }} testID="cover-give" />
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
   adj: { flexDirection: "row", gap: 8 },
+  two: { flexDirection: "row", alignItems: "flex-start", gap: 20 },
   bar: { paddingTop: 12, paddingHorizontal: 18, paddingBottom: 18, borderTopWidth: 1, borderTopColor: C.mist, backgroundColor: C.ink, gap: 10 },
 });

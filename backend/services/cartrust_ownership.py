@@ -154,8 +154,9 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
 
 def needs_ownership(report: dict) -> bool:
     """A completed report never derived by this version (unstamped, or an older version): it is derived in full. A
-    stamped one is still verified (derive_bounded with its known source: the content is opened and fingerprinted in
-    full in the derivation slot, so corruption or a decryption failure is seen) but not parsed again."""
+    stamped one was derived from its content when that was written (every content write stamps it or clears the
+    stamp), so the status poll and the start-up worker leave it unread (#550, #554); the weekly check opens it
+    (routes/cartrust_reports.verify_stored_reports)."""
     stamp = report.get("ownership_derivation") or {}
     return report.get("status") == "completed" and stamp.get("v") != OWNERSHIP_DERIVATION_VERSION
 
