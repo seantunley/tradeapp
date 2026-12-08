@@ -13,7 +13,7 @@ import { Gauge } from "@/src/redesign/Gauge";
 import { Columns, Main, Page, PageHead, Rail } from "@/src/redesign/Page";
 import { Sheet } from "@/src/redesign/Sheet";
 import { DTable, type Col } from "@/src/redesign/Table";
-import { C, REDESIGN, useDesk } from "@/src/redesign/tokens";
+import { C, useDesk } from "@/src/redesign/tokens";
 import { Btn, Callout, Chip, Chips, Field, Labelled, Panel, PasswordField, Plate, Row, Rows, Seg, Tag, TabsBar, TextLink, Toggle } from "@/src/redesign/ui";
 
 type Car = { name: string; meta: string; what: string; value: string; left: string; hot?: boolean; act: string };
@@ -62,7 +62,7 @@ export default function DesignGallery() {
   const [tab, setTab] = useState("market");
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
-  if (!__DEV__ || !REDESIGN) return <Redirect href="/" />;
+  if (!__DEV__) return <Redirect href="/" />;
 
   const controls = (
     <Panel title="Buttons and choices" right={<TextLink label="History" size={16} onPress={() => {}} style={{ paddingVertical: 0 }} />}>

@@ -5,7 +5,6 @@ import React from "react";
 
 let mockAuth: { user: Record<string, unknown> | null; loading: boolean } = { user: null, loading: true };
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), REDESIGN: true }));
 jest.mock("@/src/redesign/home/SinceRedesign", () => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
   return { SinceRedesign: () => <Text testID="since-page">since</Text> };
