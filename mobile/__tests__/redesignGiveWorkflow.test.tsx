@@ -1,11 +1,11 @@
 /**
- * Review on #508: the desktop Give cover workflow, rendered (the table, the car open beside it, the confirmation).
+ * Review on #508: the desktop Give cover workflow, rendered (the table, the car open under its row (#615), the confirmation).
  * Give → the next car; decline (#464: the car leaves this dealer's Waiting) → the next car; reprice after the owner
  * declined (#460); the live-feed cutoff (#454, can_place_cover); a confirmation left open when the car leaves the
  * feed; and a change of acting dealership while a car is open.
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void };
@@ -25,7 +25,8 @@ jest.mock("@/src/redesign/give/useGiveCover", () => ({ useGiveCover: () => mockG
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/give/CarDetailView", () => ({ CarDetailView: () => null })); // its own tests: redesignGiveDetail
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
@@ -66,6 +67,7 @@ async function typeAndConfirm(amount: string) {
 beforeEach(() => {
   mockPending = [];
   mockActing = null;
+  mockPush.mockClear();
   mockG = {
     res: ["a", "b", "c"].map((id) => car(id)), fresh: [], tab: "waiting", counts: { waiting: 3, given: 0, declined: 0 },
     f: { q: "", newOnly: false, prov: null, body: null, mil: [] }, set: jest.fn(), setTab: jest.fn(), sort: "new", setSort: jest.fn(),
@@ -75,8 +77,49 @@ beforeEach(() => {
   };
 });
 
+describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {
+  it("lists the prototype's columns: trade and retail values and the covers standing, yours included", async () => {
+    mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
+    await render(<GiveRedesign />);
+    for (const h of ["Car", "Province", "Mileage", "Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
+    expect(screen.queryByText("Gearbox · fuel")).toBeNull();
+    expect(screen.getByText("R 250 000")).toBeTruthy();
+    expect(screen.getByText("R 290 000")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("incl. yours")).toBeTruthy();
+  });
+
+  it("clicking a row opens the car under it, in place; clicking it again shuts it", async () => {
+    await render(<GiveRedesign />);
+    const row = () => screen.getByTestId("give-table-row-b");
+    expect(row().props.accessibilityState?.expanded).toBe(false);
+    await openRow("b", detail("b", { submission: { ...detail("b").submission, reconditioning_total_zar: 3200 } }));
+    expect(row().props.accessibilityState?.expanded).toBe(true);
+    const open = screen.getByTestId("give-table-open-b");
+    expect(within(open).getByTestId("open-car")).toBeTruthy();
+    for (const k of ["Condition", "Service history", "Gearbox · fuel", "Recon estimate", "Where"]) expect(within(open).getByText(k)).toBeTruthy();
+    expect(within(open).getByText("R 3 200")).toBeTruthy();
+    expect(within(open).getByTestId("cover-value")).toBeTruthy();
+    for (const k of ["Take off R 5 000", "Take off R 1 000", "Add R 1 000", "Add R 5 000"]) expect(within(open).getByLabelText(k)).toBeTruthy();
+    expect(within(open).getByText(/other dealers never do/)).toBeTruthy();
+    expect(within(open).getByTestId("cover-decline")).toBeTruthy();
+    expect(within(open).getByTestId("cover-give")).toBeTruthy();
+    expect(screen.queryByTestId("give-table-open-a")).toBeNull(); // only that row opens
+    await fireEvent.press(row());
+    expect(screen.queryByTestId("open-car")).toBeNull();
+    expect(row().props.accessibilityState?.expanded).toBe(false);
+  });
+
+  it("\"Details, reports and photos\" goes to the full car page", async () => {
+    await render(<GiveRedesign />);
+    await openRow("a");
+    await fireEvent.press(screen.getByText("Details, reports and photos"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/vehicle/[id]", params: { id: "a", cover: "1" } });
+  });
+});
+
 describe("Give cover on the desktop: give, decline, reprice (#508 review)", () => {
-  it("give: confirm sends one cover, then the next car opens beside the table", async () => {
+  it("give: confirm sends one cover, then the next car opens under its row", async () => {
     await render(<GiveRedesign />);
     await openRow("a");
     await typeAndConfirm("250 000");

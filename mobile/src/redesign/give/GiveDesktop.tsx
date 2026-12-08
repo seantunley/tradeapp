@@ -1,21 +1,22 @@
 /**
  * Give cover, desktop (Car Feed #478, app.js giveDesk, desktop.css `.give-desk`): Waiting · Given · Declined tabs, All
  * cars / New since your last visit, search, the province, body type and mileage-for-its-age filters, saved searches,
- * and the cars as a trading table. A row opens beside the table, with the cover form; the page fills the window.
+ * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in). A row
+ * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
  */
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
-import { km } from "../format";
+import { km, rand } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
-import { Columns, Main, Page, PageHead, Rail } from "../Page";
+import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Callout, Chip, Chips, Empty, Field, Tag, TabsBar } from "../ui";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, bandOf, BODY_TYPES, fuelOf, timeLeft, transOf, type GiveCar } from "./filters";
+import { BAND_LABELS, BODY_TYPES, timeLeft, type GiveCar } from "./filters";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -25,8 +26,9 @@ import { rowTag } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
-export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail }: GiveScreenProps & {
-  selId: string | null; onSelect: (c: GiveCar) => void; rail: React.ReactNode;
+export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, renderOpen }: Omit<GiveScreenProps, "open"> & {
+  /** The car opened under its row; a click on its row shuts it. */
+  openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
@@ -46,13 +48,15 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail 
       );
     } },
     { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
-    { key: "km", label: "Mileage", width: 130, align: "right", render: (c) => (
+    { key: "km", label: "Mileage", width: 110, align: "right", render: (c) => km(c.mileage) },
+    { key: "trade", label: "Trade value", width: 110, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_trade)}</Text> },
+    { key: "retail", label: "Retail value", width: 110, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_retail)}</Text> },
+    { key: "covers", label: "Covers", width: 90, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
-        <Text style={[TYPE.textSm, { color: C.white }]}>{km(c.mileage)}</Text>
-        <Text style={sand}>{`${BAND_LABELS[bandOf(c)]} for its age`}</Text>
+        <Text style={fig}>{c.open_cover_count ?? "—"}</Text>
+        {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green }]}>incl. yours</Text> : null}
       </View>
     ) },
-    { key: "gear", label: "Gearbox · fuel", width: 150, align: "right", render: (c) => [transOf(c), fuelOf(c)].filter(Boolean).join(" · ") || "—" },
     { key: "left", label: "Leaves feed in", width: 120, align: "right", render: (c) => {
       const left = timeLeft(c, now).replace(/ left$/, "");
       const soon = /^\d+h$/.test(left);
@@ -96,17 +100,13 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail 
         </Callout>
       ) : null}
       <ListStatus g={g} />
-      <Columns style={{ gap: 16 }}>
-        <Main>
-          <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
-            empty={empty} testID="give-table" />
-          {selId ? null : <Text style={sand}>{g.countLine}{g.res.length ? ". Open a car to give your cover: J and K move, Enter opens." : ""}</Text>}
-        </Main>
-        {rail ? <Rail width={440}>{rail}</Rail> : null}
-      </Columns>
+      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
+        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
     </Page>
   );
 }
+
+const fig = [heading(600), { fontSize: 18, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums" as const] }];
 
 const s = StyleSheet.create({
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },

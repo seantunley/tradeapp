@@ -1,7 +1,7 @@
 /**
- * Give cover (Car Feed #478). Desktop (web, 960 and wider): the trading table, a row opening beside it with the cover
- * form. Phone: the one-car-per-screen feed, Place cover opening the cover sheet. Details opens the car's full detail
- * over either.
+ * Give cover (Car Feed #478). Desktop (web, 960 and wider): the trading table, a row opening in place under itself
+ * with the cover form (#615); its "Details, reports and photos" goes to the full car page. Phone: the
+ * one-car-per-screen feed, Place cover opening the cover sheet, Details opening the car's full detail.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
@@ -26,7 +26,7 @@ export function GiveRedesign() {
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
   const [openCar, setOpenCar] = useState<GiveCar | null>(null);
-  // The car open beside the desktop table, and the car in the phone's Place cover sheet.
+  // The car open under its row in the desktop table, and the car in the phone's Place cover sheet.
   const [sel, setSel] = useState<GiveCar | null>(null);
   const [place, setPlace] = useState<GiveCar | null>(null);
   // Cars given or declined since the detail opened: Previous / Next skip them before the reload drops them.
@@ -43,7 +43,7 @@ export function GiveRedesign() {
     setDone([]);
     setOpened((n) => n + 1);
   }
-  // Another list: the car open beside the table belonged to the last one.
+  // Another list: the car open in the table belonged to the last one.
   const [seenTab, setSeenTab] = useState(g.tab);
   if (seenTab !== g.tab) {
     setSeenTab(g.tab);
@@ -74,7 +74,7 @@ export function GiveRedesign() {
       g.reload();
     } else close();
   };
-  /** The same beside the desktop table: the next car opens there. */
+  /** The same in the desktop table: the next car opens under its row. */
   const processedRow = (id: string, message: string) => {
     g.flash(message);
     const next = after(id);
@@ -83,20 +83,24 @@ export function GiveRedesign() {
     setOpened((n) => n + 1);
     g.reload();
   };
-  const select = (c: GiveCar) => { setSel(c); setOpened((n) => n + 1); };
+  /** A row opens in place; its row again shuts it (app.js gopen). */
+  const select = (c: GiveCar) => { setSel(selCar?.id === c.id ? null : c); setOpened((n) => n + 1); };
   return (
     <>
       {wide ? (
-        <GiveDesktop g={g} open={open} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} selId={selCar?.id ?? null} onSelect={select}
-          rail={selCar ? <OpenCar key={`${session}:${selCar.id}`} car={selCar} tab={g.tab} session={session} onDetails={open} onProcessed={processedRow} onClose={() => setSel(null)} /> : null} />
+        <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select}
+          renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.tab} session={session} onProcessed={processedRow} />} />
       ) : (
         <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />
       )}
-      <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => { setPing(null); const found = g.res.find((x) => x.id === c.id); if (found) (wide ? select : open)(found); }} />
+      <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => {
+        setPing(null);
+        const found = g.res.find((x) => x.id === c.id);
+        if (found && wide) { setSel(found); setOpened((n) => n + 1); } else if (found) open(found);
+      }} />
       <PlaceSheet car={place} session={session} onClose={() => setPlace(null)}
         onProcessed={(_id, message) => { toast.success(message); g.reload(); }} />
-      <CarDetailView cars={queue} car={car} session={session} tab={g.tab} wide={wide}
-        onPick={setOpenCar} onClose={close} onProcessed={processed} />
+      {wide ? null : <CarDetailView cars={queue} car={car} session={session} onPick={setOpenCar} onClose={close} onProcessed={processed} />}
     </>
   );
 }
