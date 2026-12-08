@@ -570,9 +570,11 @@ async def _agent_view(current: dict, sub: dict) -> bool:
 
 
 @router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: bool = True):
-    # Always light now (#546; `light` is accepted from older apps): the photos come from /media.
-    sub = await _readable(sub_id, current, _STORED_MEDIA)
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
+    # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
+    # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
+    # before; once the photos are off the records it is light whatever is asked.
+    sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -595,6 +597,8 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
+    if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)
+        sub.update(await _submitter_pictures(sub))  # before the cover-agent view below, which checks them
     # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
     if sub.get("dealership_id"):
         dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})

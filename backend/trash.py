@@ -36,6 +36,9 @@ TRASH = governance.TRASH_COLLECTION
 TRASH_RETENTION_DAYS = int(os.environ.get("TRASH_RETENTION_DAYS", "0"))
 
 
+_MEDIA_OF = {"submissions": "submission_media", "users": "user_media"}  # core.photo_store.MEDIA / USER_MEDIA
+
+
 class RestoreConflict(Exception):
     """A document with the same id (or a unique field such as an email) already exists."""
 
@@ -49,6 +52,11 @@ async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason
         docs = await db[collection].find_locked(filter)  # locked: a concurrent edit waits, then finds it gone
         if not docs:
             return None
+        # A car's photos and a person's pictures go with them, whoever deletes them (core.photo_store's manifests,
+        # #546/#585): never left behind, and restored with them.
+        media = _MEDIA_OF.get(collection)
+        if media:
+            related = [*(related or []), (media, {"id": {"$in": [d.get("id") for d in docs if d.get("id")]}})]
         bundle = [{"collection": collection, "documents": docs}]
         for coll, flt in related or []:
             rel = await db[coll].find_locked(flt)

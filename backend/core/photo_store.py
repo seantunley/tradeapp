@@ -35,6 +35,9 @@ from core.storage import BLOBS, thumbnail
 logger = logging.getLogger(__name__)
 
 MEDIA = "submission_media"
+# Named here so the one sweep knows every holder of photo bytes, whichever PR writes them (#587 review):
+USER_MEDIA = "user_media"     # a person's profile picture and cover photo (core/user_photos, #585)
+UPLOADS = "photo_uploads"     # photos uploaded while the dealer works, not used yet (#565)
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
 DISPLAY_QUALITY = int(os.environ.get("PHOTO_DISPLAY_QUALITY", "80"))  # WebP: looks the same as the JPEG on screen
@@ -52,6 +55,26 @@ def off_record() -> bool:
     start-up move takes them off existing records (the savings). Tests run with it on unless they say otherwise."""
     from core.config import APP_ENV
     return os.environ.get("PHOTOS_OFF_RECORD", "1" if APP_ENV == "test" else "") == "1"
+
+
+# The destructive steps (moving photos off existing records, and the sweep that deletes unused bytes) also need an
+# operator's recorded confirmation that every older server is drained, a backup taken and the rollback rehearsed
+# (scripts/photos_cutover.py, #552 review). The rollback script withdraws it, so a restart can't move them again.
+CUTOVER = "photo-cutover"
+
+
+async def cutover_confirmed() -> bool:
+    return bool(await db.migrations.find_one({"id": CUTOVER, "confirmed": True}, {"_id": 0, "id": 1}))
+
+
+async def confirm_cutover(by: str, steps: dict) -> None:
+    from core.util import now_utc
+    await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": True, "by": by, "steps": steps,
+                                                              "confirmed_at": now_utc()}}, upsert=True)
+
+
+async def withdraw_cutover() -> None:
+    await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": False}}, upsert=True)
 
 
 def _key(kind: str, data: bytes) -> str:
@@ -276,7 +299,9 @@ async def _restamped_ai(rec: dict) -> dict:
         return {}
     try:
         reports = await ai._reports(rec)
-    except Exception:  # noqa: BLE001  (unreadable reports: results stay as they are; making them again fixes it)
+    except Exception as e:  # noqa: BLE001  (unreadable reports: results stay as they are; making them again fixes it)
+        logger.warning("photo move: the reports of %s couldn't be read (%s); its AI results keep their stamps",
+                       rec.get("id"), type(e).__name__)
         return {}
     before = ai._input_fp(rec, reports, skip=ai._NOT_INPUTS - {"license_disk_photo"})
     after = ai._input_fp(rec, reports)
@@ -284,30 +309,48 @@ async def _restamped_ai(rec: dict) -> dict:
 
 
 async def sweep() -> int:
-    """Delete blobs that no manifest names, neither a live car's nor one in the trash (it may be restored). Returns
-    how many. ponytail: reads every manifest and trashed car once per start; a reference count when there are many."""
+    """Delete the blobs nothing names: THE one sweep for every kind of photo bytes (#587 review), so no build's sweep can
+    know fewer of them than another's. Kept: a car's photos (submission_media), a person's pictures (user_media,
+    #585), a photo uploaded and not used yet (photo_uploads, #565), and any of the first two in the trash (it may be
+    restored). Through BLOBS, so both stores when R2 is on (#593). Returns how many it deleted.
+    ponytail: reads every manifest and trash entry once per run; a reference count when there are many."""
     import docstore
     import governance
     await tables()
-    await docstore.prepare(db, [governance.TRASH_COLLECTION])
+    await docstore.prepare(db, [governance.TRASH_COLLECTION, USER_MEDIA, UPLOADS])
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)  # every put has committed or not started: what is read here is whole
-        wanted = set()
-        for doc in await db[MEDIA].find({}, {"_id": 0, **{f: 1 for f in FIELDS}}).to_list(None):
-            wanted |= _keys(doc)
-        for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
-                                                                {"_id": 0, "bundle": 1}).to_list(None):
-            for part in entry.get("bundle") or []:
-                if part.get("collection") == MEDIA:
-                    for doc in part.get("documents") or []:
-                        wanted |= _keys(doc)
+        wanted = await _wanted(governance.TRASH_COLLECTION)
         gone = await BLOBS.keys() - wanted
         await BLOBS.delete(gone)
     return len(gone)
 
 
-def _keys(doc: dict) -> set:
-    return {e[k]["key"] for e in _entries(doc) for k in ("original", "display") if k in e}
+async def _wanted(trash: str) -> set:
+    wanted = set()
+    for coll in (MEDIA, USER_MEDIA, UPLOADS):
+        for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
+            wanted |= _keys(doc)
+    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users"]}},
+                                      {"_id": 0, "bundle": 1}).to_list(None):
+        for part in entry.get("bundle") or []:
+            if part.get("collection") in (MEDIA, USER_MEDIA):
+                for doc in part.get("documents") or []:
+                    wanted |= _keys(doc)
+    return wanted
+
+
+def _keys(doc) -> set:
+    """Every blob key a manifest or upload names, at any depth: its entries' `original`/`display` keys and an upload's
+    `thumb_key`."""
+    out = set()
+    if isinstance(doc, dict):
+        out |= {doc[k]["key"] for k in ("original", "display") if isinstance(doc.get(k), dict) and doc[k].get("key")}
+        if isinstance(doc.get("thumb_key"), str):
+            out.add(doc["thumb_key"])
+        for v in doc.values():
+            out |= _keys(v)
+    return out
 
 
 async def move_existing(batch: int = MOVE_BATCH) -> int:
@@ -350,7 +393,9 @@ async def _restore_one(sub_id: str) -> bool:
             keys = [k for k in ai.AI_RESULTS if isinstance(rec.get(k), dict) and rec[k].get("input_fp")]
             try:
                 reports = await ai._reports(rec) if keys else None
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                logger.warning("photo restore: the reports of %s couldn't be read (%s); its AI results keep their stamps",
+                               sub_id, type(e).__name__)
                 keys = []
             if keys:
                 now, old = ai._input_fp(rec, reports), ai._input_fp({**rec, **back}, reports,

@@ -303,8 +303,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
             reason="Deleted by an admin",
             related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
                      ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
-                     ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id}),
-                     (photo_store.MEDIA, {"id": sub_id})],
+                     ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id})],
         )
     await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
                                "submissions", sub_id, trash_id=entry and entry["id"])
