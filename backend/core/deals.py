@@ -99,6 +99,8 @@ def archives_at(sub: dict) -> Optional[datetime]:
     if not anchor_raw:
         return None
     try:
+        if isinstance(anchor_raw, str) and "\x00" in anchor_raw:  # Python would read "…+00:00\x00" as the date
+            raise ValueError("a NUL in the date")
         anchor = datetime.fromisoformat(anchor_raw)
         if anchor.tzinfo is None:
             anchor = anchor.replace(tzinfo=timezone.utc)

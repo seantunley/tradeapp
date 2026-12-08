@@ -230,11 +230,11 @@ class _Where:
     with exactly Mongo's meaning, so the SQL alone can be trusted (used for count(*)). `odd` lists conditions
     for the rare rows where a string range can't be judged in SQL: exactness then holds for every other row."""
 
-    def __init__(self, lossy: str | None = None):
+    def __init__(self, tbl: str | None = None):
         self.args: list[Any] = []
         self.exact = True
         self.odd: list[str] = []
-        self.lossy = lossy  # SQL true for rows whose `doc` may differ from `raw` (NUL, exponent numbers); see derived()
+        self.tbl = tbl  # the table whose raw_only flags derived() may use, when trustworthy (_read_whole_sql)
 
     def arg(self, v: Any) -> str:
         self.args.append(v)
@@ -339,10 +339,8 @@ class _Where:
         v = f"{self.arg([spec['field']])}::text[]"
         fresh = (f"coalesce(jsonb_typeof(doc #> {v}) = 'string' AND right(doc #>> {v}, 33) = "
                  f"'#' || md5(concat_ws(chr(31), {', '.join(texts)})), false)")
-        if self.lossy is None:
-            from . import _RAW_ONLY  # the read-whole check on `raw` itself (a builder not given its table's flag)
-            self.lossy = f"({_RAW_ONLY})"
-        unsure = f"({self.lossy} OR NOT ({' AND '.join(plain)}))"
+        from . import _read_whole_sql  # the read-whole check, exactly as the projection decides it
+        unsure = f"({_read_whole_sql(self.tbl, self.args)} OR NOT ({' AND '.join(plain)}))"
         self.exact = False
         return f"({unsure} OR {fresh})" if spec["fresh"] else f"({unsure} OR NOT {fresh})"
 

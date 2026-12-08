@@ -548,12 +548,20 @@ def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None) -> str:
             n = f"${len(args)}::text[]"
             objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
             trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
+    return f"CASE WHEN {_read_whole_sql(tbl, args)} THEN raw ELSE {trimmed}::text END AS raw"
+
+
+def _read_whole_sql(tbl: Optional[str], args: list) -> str:
+    """SQL: is this row one whose `doc` may differ from `raw` (a NUL, a number in exponent form), so it must be read
+    whole? Table `tbl`'s raw_only flags are used only when the statement itself finds them trustworthy (_trusted_sql,
+    #596); otherwise, or with no `tbl`, the check is worked out from `raw`. Projections (_read_col) and `$derived`
+    filters (#556) decide it the same way."""
     whole = f"({_RAW_ONLY})"
     if tbl is not None:
         args.append(tbl)
         trusted = _trusted_sql(f"${len(args)}::text::regclass")
         whole = f"CASE WHEN (SELECT {trusted}) THEN coalesce(raw_only, {_RAW_ONLY}) ELSE {whole} END"
-    return f"CASE WHEN {whole} THEN raw ELSE {trimmed}::text END AS raw"
+    return whole
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -710,9 +718,9 @@ class Collection:
         raise _Unsupported(f"docstore: Collection.{item} is not supported")
 
     def _where(self) -> _Where:
-        """A filter builder that knows which rows' `doc` may differ from `raw` here (the read-whole check, as _read_col
-        uses it), for `$derived` (#556)."""
-        return _Where(f"coalesce(raw_only, {_RAW_ONLY})" if self._has_raw_only else f"({_RAW_ONLY})")
+        """A filter builder that knows this table, for `$derived` (#556): which rows' `doc` may differ from `raw` is
+        decided exactly as _read_col decides it (_read_whole_sql), in the same statement."""
+        return _Where(self._flags_tbl)
 
     async def _conn_pool(self):
         pool = await self._pool.get()

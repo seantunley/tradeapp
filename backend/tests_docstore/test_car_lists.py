@@ -237,7 +237,7 @@ def test_other_writers_reopening_a_car_never_hide_it(monkeypatch):
             doc = json.loads(await c.fetchval(f"SELECT doc::text FROM {tbl} WHERE doc->>'id' = $1", sub_id))
             doc.update(changes)
             text = json.dumps(doc, separators=(",", ":"))
-            await c.execute(f"UPDATE {tbl} SET raw = $2, doc = $2::jsonb WHERE doc->>'id' = $1", sub_id, text)
+            await c.execute(f"UPDATE {tbl} SET raw = $2::text, doc = $2::text::jsonb WHERE doc->>'id' = $1::text", sub_id, text)
 
         async with pool.acquire() as c:
             await sql_update(c, "sql", {"status": "pending"})
