@@ -51,9 +51,11 @@ updates:
     #   SDK, plus expo itself, @react-native/jest-preset (tracks react-native) and @types/react (tracks react).
     #   Regenerate it when the SDK changes (PR #50 shows the one-line command). Anything not listed gets normal
     #   grouped minor and patch updates.
-    # - Patches still arrive. CI's Expo compatibility check (`expo install --check`, offline, against the installed
-    #   SDK) fails any patch the SDK doesn't accept, e.g. a bump past an exact pin like react-native-reanimated
-    #   4.5.1; such a PR is closed, not merged.
+    # - Patches still arrive for packages the SDK pins with a range (~). CI's Expo compatibility check
+    #   (`expo install --check`, offline, against the installed SDK) fails any patch the SDK doesn't accept.
+    # - Packages the SDK pins to an exact version (marked "exact SDK pin" below) also ignore patches: any patch past
+    #   the pin fails that check, and inside the grouped PR it blocked every safe update with it (PR #432). They
+    #   move only with the SDK (`npx expo install --fix`).
     # - Security updates are unaffected: `update-types` rules apply only to version updates, so Dependabot still
     #   opens security PRs for these packages. If the fixed version is outside the SDK (the compatibility check
     #   fails), the route is the manual one: upgrade the package with `npx expo install <pkg>` or the SDK, verify
@@ -122,29 +124,29 @@ updates:
       - dependency-name: "jest-expo"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "react-dom"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "react-native"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-gesture-handler"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-keyboard-controller"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "react-native-reanimated"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "react-native-safe-area-context"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-screens"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-svg"  # added with the MFA QR code (#123); pinned by the SDK
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "react-native-web"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "react-native-webview"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "react-native-worklets"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "@react-native/jest-preset"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "@types/react"
