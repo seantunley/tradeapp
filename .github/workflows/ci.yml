@@ -19,20 +19,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # Whether this change needs the backend tests (#667): not when every changed file is app code, i.e. under mobile/
+    # except mobile/assets/ (the backend's PDFs read the logo and make icons there). Fails closed: a push to main, a
+    # manual run, a diff that can't be worked out or is empty, or any other file runs them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          backend=true; files=""
+          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
+            if ! printf '%s\n' "$files" | grep -qvE '^mobile/' && ! printf '%s\n' "$files" | grep -qE '^mobile/assets/'; then
+              backend=false
+            fi
+          fi
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "backend tests needed: $backend"; printf '%s\n' "$files"
+
   backend:
-    # The one stable "backend" check (#666 review): green only when every shard succeeded; a failed, cancelled or
-    # skipped shard fails it.
-    needs: backend-shards
+    # The one stable "backend" check (#666 review): green when the changes job succeeded and said app-only (#667), else
+    # only when every shard succeeded; a failed, cancelled or skipped shard fails it.
+    needs: [changes, backend-shards]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: |
-          echo "shards: ${{ needs.backend-shards.result }}"
-          test "${{ needs.backend-shards.result }}" = success
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.backend }}
+          SHARDS: ${{ needs.backend-shards.result }}
+        run: |
+          echo "changes: $CHANGES (backend tests needed: $NEEDED); shards: $SHARDS"
+          if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "app-only change: backend tests skipped"; exit 0; fi
+          test "$SHARDS" = success
 
   backend-shards:
     name: backend shard ${{ matrix.shard }}
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
