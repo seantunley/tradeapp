@@ -46,7 +46,7 @@ from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, Upd
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
-from .updates import _apply_update, _norm_sort, _project, _sorted, _upsert_seed
+from .updates import _apply_update, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
 from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
 
@@ -301,32 +301,49 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 _RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
 
 
-def _filter_roots(flt) -> set:
-    """The top-level fields a filter reads (rows are re-checked with _match in Python, so these must be kept)."""
+def _filter_paths(flt) -> set:
+    """The fields a filter reads, as paths (rows are re-checked with _match in Python, so these must be kept)."""
     out: set = set()
     if isinstance(flt, dict):
         for k, v in flt.items():
             if k.startswith("$"):
                 for sub in v if isinstance(v, list) else [v]:
-                    out |= _filter_roots(sub)
+                    out |= _filter_paths(sub)
             else:
-                out.add(k.split(".")[0])
+                out.add(k)
     return out
+
+
+def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
+    """`val`, a jsonb object, with only the keys in `tree` (_proj_tree). A key with a subtree is trimmed the same way
+    when its value is an object; an array or anything else is kept whole and _project finishes it (#550)."""
+    e = f"e{depth}"
+    args.append(sorted(tree))
+    keys = f"${len(args)}::text[]"
+    value = f"{e}.value"
+    whens = []
+    for k, sub in sorted((k, t) for k, t in tree.items() if t is not True):
+        args.append(k)
+        whens.append(f"WHEN ${len(args)}::text THEN CASE WHEN jsonb_typeof({e}.value) = 'object' THEN "
+                     f"{_trim_sql(f'{e}.value', sub, args, depth + 1)} ELSE {e}.value END")
+    if whens:
+        value = f"CASE {e}.key {' '.join(whens)} ELSE {e}.value END"
+    return (f"(SELECT coalesce(jsonb_object_agg({e}.key, {value}), '{{}}'::jsonb) FROM jsonb_each({val}) {e} "
+            f"WHERE {e}.key = ANY({keys}))")
 
 
 def _read_col(proj, flt, sort, args: list) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
-    so excluded top-level fields (photos, stored PDFs) never leave the database. Fields the filter or sort read are
-    always kept, and _project still runs on the result, so callers get the same values (key order follows jsonb)."""
+    so excluded fields (photos, stored PDFs) never leave the database; an inclusion of a nested path ("reports.x.y")
+    keeps only that path (#550). Paths the filter or sort read are always kept, and _project still runs on the result,
+    so callers get the same values (key order follows jsonb)."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
-    keep = _filter_roots(flt) | {p.split(".")[0] for p, _ in sort or ()} | {"_id"}
+    read = _filter_paths(flt) | {p for p, _ in sort or ()} | {"_id"}
+    keep = {p.split(".")[0] for p in read}
     if any(fields.values()):
-        names = sorted({k.split(".")[0] for k, v in fields.items() if v} | keep)
-        args.append(names)
-        trimmed = (f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
-                   f"WHERE e.key = ANY(${len(args)}::text[]))")
+        trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
     else:
         drop = sorted(k for k in fields if "." not in k and k not in keep)  # dotted exclusions stay with _project
         if not drop:
