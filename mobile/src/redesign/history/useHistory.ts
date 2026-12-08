@@ -48,7 +48,10 @@ export function useHistory() {
   const [q, setQ] = useState("");
   // Only the cars from the timeframe's first month on are read (#556); a wider timeframe reads again, a narrower one
   // doesn't. A load asks from `need`, the month this render's timeframe starts (null: all time); that is also the
-  // question the reload gate keys on. (#632: the timeframes are the prototype's chips; there is no Custom.)
+  // question the reload gate keys on. (#632: the timeframes are the prototype's chips; there is no Custom.) It is
+  // taken from the day the screen opened, not the last load's: never later than the timeframe's start on any later
+  // day, so what is read always covers what is shown, and it is known before the load that uses it.
+  const need: number | null = range(tf, mounted).span?.[0] ?? null;
   const load = useScopedLoad(async (signal) => {
     const from: number | null = need;
     const since = from === null ? "" : `?since=${encodeURIComponent(new Date(Math.floor(from / 12), from % 12, 1).toISOString())}`;
@@ -56,7 +59,6 @@ export function useHistory() {
     return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from };
   }, { skipUnchanged: true, key: (): string => String(need) });
   const now: Date = load.data?.now ?? mounted;
-  const need: number | null = range(tf, now).span?.[0] ?? null;
   const short = !!load.data && !covers(load.data.from, need); // loaded for a narrower timeframe: read again
   const { reload } = load;
   useEffect(() => { if (short) reload(); }, [short, need, reload]);
