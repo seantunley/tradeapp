@@ -110,15 +110,20 @@ def audience(owner: bool, user: dict) -> str:
 
 
 async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
-    """The latest version, and its bytes when it was built from `fp` and is intact."""
-    latest = await db.stored_documents.find_one(where, {"_id": 0}, sort=[("version", -1)])
+    """The latest version (without its bytes), and its bytes when it was built from `fp` and is intact. The bytes are
+    read only then, so a copy that no longer matches costs its small row, not the PDF (#557)."""
+    latest = await db.stored_documents.find_one(where, {"_id": 0, "stored": 0}, sort=[("version", -1)])
     if not latest or latest.get("fingerprint") != fp:
         return latest, None
+    row = await db.stored_documents.find_one({**where, "version": latest.get("version"), "fingerprint": fp},
+                                             {"_id": 0, "stored": 1, "sha256": 1})
+    if not row:  # pruned since: built again
+        return latest, None
     try:
-        pdf = load_pdf(latest["stored"])
+        pdf = load_pdf(row["stored"])
     except Exception:
         pdf = None
-    if pdf is not None and hashlib.sha256(pdf).hexdigest() == latest.get("sha256"):
+    if pdf is not None and hashlib.sha256(pdf).hexdigest() == row.get("sha256"):
         return latest, pdf
     logger.error("stored_documents: version %s of %s for %s failed its integrity check; building a new one",
                  latest.get("version"), where["kind"], where["submission_id"])
