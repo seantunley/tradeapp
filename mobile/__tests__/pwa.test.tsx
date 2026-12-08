@@ -58,7 +58,7 @@ describe("installable", () => {
     // notification itself (web `icon`, Android push `image`).
     const app = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "app.json"), "utf8")).expo;
     const plugin = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-notifications");
-    expect(plugin?.[1]).toEqual({ icon: "./assets/images/notification-icon.png", color: "#B0F800" });
+    expect(plugin?.[1]).toEqual({ icon: "./assets/images/notification-icon.png", color: "#22C78A" }); // the green brand (8 Dec 2026)
     const sw = fs.readFileSync(pub("sw.js"), "utf8");
     expect(sw).toContain('badge: "/icons/badge-96.png"');
     for (const file of [path.join(__dirname, "..", "assets", "images", "notification-icon.png"), pub("icons/badge-96.png")]) {
