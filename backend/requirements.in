@@ -1,6 +1,6 @@
 # Direct runtime dependencies of the backend (ARCH-10). requirements.txt is the locked, complete set generated
 # from this file; never edit it by hand:
-#     uv pip compile requirements.in -o requirements.txt --python-version 3.11
+#     uv pip compile requirements.in -o requirements.txt --python-version 3.11 --python-platform x86_64-unknown-linux-gnu
 # Development and test tools live in requirements-dev.in / requirements-dev.txt.
 asyncpg==0.32.0          # PostgreSQL driver (docstore)
 pymongo==4.20.2          # bson / ObjectId and error types only (no MongoDB connection)

@@ -160,11 +160,27 @@ def _read_disc(img) -> Optional[str]:
 TILTS = tuple(s * d for d in range(8, 45, 4) for s in (1, -1))  # 8, -8, 12, -12 … 44, -44 (see _decode_barcode)
 BAR_ANGLES = 4  # the photo's strongest edge directions tried, each as measured and ±2° (#535)
 _FINE = ((1, 0), (2, 2), (3, -2))
+FOUND_REGIONS = 3  # the photo's densest fine-edge areas, where the barcode most likely is (#541)
+FOUND_SIZES = (0.15, 0.3)  # each area cropped this high, as a share of the photo's short side, and twice as wide
+FOUND_ANGLES = 2  # a crop's strongest edge directions tried, each ±2°, after the crop as it is
+# One crop's views: as cropped, then levelled by each of its FOUND_ANGLES (as measured, +2°, -2°); each plain, then
+# contrast-stretched and sharpened.
+FOUND_EACH = (1 + FOUND_ANGLES * len(_FINE)) * 2
+FOUND_MIN_EDGES = 12  # an area this sparse in fine edges (of 255: ~5% of it edge) is no barcode, and is not read
+FOUND_SHARE_S = 1.5  # one area's views stop after this long (a busy patch that isn't the barcode is slow to read)
+
+
+def _found_names(region: int) -> tuple:
+    return tuple(f"found-{region}-{s}-{k}" for s in range(1, len(FOUND_SIZES) + 1) for k in range(1, FOUND_EACH + 1))
+
+
 # The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
+# Only the densest area's found views come before the older rescues (middle … tilted): the others come after, so a
+# wrong guess (a busy dashboard, a blank patch) never uses up the time those rescues need.
 PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + tuple(
-    f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + (
+    f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + _found_names(1) + (
     "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5") + tuple(
-    f"tilted-{a}" for a in TILTS)
+    f"tilted-{a}" for a in TILTS) + tuple(n for r in range(2, FOUND_REGIONS + 1) for n in _found_names(r))
 
 
 def _bar_angles(img, n: int = BAR_ANGLES) -> list[int]:
@@ -189,13 +205,46 @@ def _bar_angles(img, n: int = BAR_ANGLES) -> list[int]:
     return [p if p <= 45 else p - 90 for p in peaks]
 
 
+def _barcode_regions(img, n: int = FOUND_REGIONS) -> list[tuple[int, int]]:
+    """The centres of up to `n` of the photo's densest areas of fine edges, densest first, in its own coordinates
+    (#541). A PDF-417 is the busiest patch of a disc photo, so this finds it when the disc is small or off-centre in
+    the shot. Measured on a grey copy at most 1000 px: its edges (the frame's own border ignored), averaged over a box
+    about a 40th of the copy, the peak taken on a 3 px grid. Each next area lies outside the smaller crop around the
+    ones before (no near-duplicates), and an area sparser than FOUND_MIN_EDGES ends the list (a blank photo: none).
+    A photo too narrow to measure (under 40 px either way) has none."""
+    from PIL import ImageFilter
+    small = img.convert("L")
+    small.thumbnail((1000, 1000))
+    if min(small.size) < 40:
+        return []
+    scale = img.width / small.width
+    edges = small.filter(ImageFilter.FIND_EDGES).point(lambda v: 255 if v > 40 else 0)
+    w, h = edges.size
+    for box in ((0, 0, w, 3), (0, h - 3, w, h), (0, 0, 3, h), (w - 3, 0, w, h)):  # the frame's edge isn't a barcode
+        edges.paste(0, box)
+    r = max(4, min(w, h) // 40)
+    dense = edges.filter(ImageFilter.BoxBlur(r))
+    px, found = dense.load(), []
+    # Half the smaller crop around a found area (_decode_barcode: FOUND_SIZES[0] of the short side high, twice as wide).
+    gap_y = int(min(w, h) * FOUND_SIZES[0] / 2)
+    for _ in range(n):
+        at = max(((x, y) for y in range(0, h, 3) for x in range(0, w, 3)), key=lambda p: px[p])
+        if px[at] < FOUND_MIN_EDGES:
+            break
+        found.append((int(at[0] * scale), int(at[1] * scale)))
+        dense.paste(0, (max(0, at[0] - 2 * gap_y), max(0, at[1] - gap_y), at[0] + 2 * gap_y, at[1] + gap_y))
+    return found
+
+
 def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
     """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
     Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; levelled by its
-    strongest edge directions (_bar_angles, #535); then those that
+    strongest edge directions (_bar_angles, #535); the barcode found in the photo's densest area of fine edges
+    (_barcode_regions, #541), cropped, enlarged and levelled by its own angle; then those that
     rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
     sharpened copies (glare, dull light, slight blur), a half-size copy (noise), the middle turned ±5° and the whole
-    photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525). Each view
+    photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525); last, the
+    next densest areas, found as the first. Each view
     is made only once the one before has been read, and none is started after `budget_s`. `info` gets the name of
     the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
     import time
@@ -217,13 +266,17 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
         for rank, angle in enumerate(_bar_angles(img), start=1):
             for k, fine in _FINE:
                 yield f"aligned-{rank}-{k}", img.rotate(-angle + fine, expand=True, fillcolor=(255, 255, 255))
+        # The barcode found (#541): a disc small or off-centre in the shot, or blurred and grainy, reads once its
+        # barcode is cropped out, enlarged and levelled by its own angle. The densest area now, the others last.
         w, h = img.size
+        regions = _barcode_regions(img)
+        yield from _found(1, regions)
         middle = _enlarged(img.crop((w // 5, h // 5, w - w // 5, h - h // 5)))
         yield "middle", middle
         for name, i in (("sharpened", img), ("middle-sharpened", middle)):
             grey = ImageOps.autocontrast(i.convert("L"), cutoff=1)
             yield name, grey.filter(ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
-        yield "half-size", img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
+        yield "half-size", img.resize((max(1, w // 2), max(1, h // 2)), PILImage.BOX)  # averages out sensor noise
         for angle in (5, -5):  # a disc photographed a little crooked
             yield f"middle-turned-{angle}", middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
         # A photo taken at any angle, or a barcode printed askew on the disc (one real disc has it 10° off its text,
@@ -232,6 +285,41 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
         # of the circle is covered while the budget lasts.
         for angle in TILTS:
             yield f"tilted-{angle}", img.rotate(angle, expand=True, fillcolor=(255, 255, 255))
+        for region in range(2, FOUND_REGIONS + 1):
+            yield from _found(region, regions)
+
+    def _found(region, regions):
+        """The `region`-th found area's views (PASSES' _found_names): each crop as cropped, then levelled by its own
+        FOUND_ANGLES ±2° (turned within its own frame: the barcode is at its centre, and a smaller view reads faster),
+        plain and sharpened. None is started after FOUND_SHARE_S: the rest are skipped, as the enlarged turns are for
+        a large photo. No such area (a blank or narrow photo, or no third busy patch): every name still comes, with an
+        empty stand-in that reads at once, so a small blank photo gives every name in PASSES."""
+        w, h = img.size
+        if region > len(regions):
+            for name in _found_names(region):
+                yield name, nothing
+            return
+        cx, cy = regions[region - 1]
+        stop = time.monotonic() + FOUND_SHARE_S
+        for size, frac in enumerate(FOUND_SIZES, start=1):
+            if time.monotonic() >= stop:
+                return
+            half = max(1, int(min(w, h) * frac / 2))
+            crop = _enlarged(img.crop((max(0, cx - 2 * half), max(0, cy - half),
+                                       min(w, cx + 2 * half), min(h, cy + half))))
+            turns = [0] + [-a + fine for a in _bar_angles(crop, FOUND_ANGLES) for _, fine in _FINE]
+            for k, turn in enumerate(turns):
+                if time.monotonic() >= stop:
+                    return
+                view = crop.rotate(turn, fillcolor=(255, 255, 255)) if turn else crop
+                yield f"found-{region}-{size}-{2 * k + 1}", view
+                if time.monotonic() >= stop:
+                    return
+                grey = ImageOps.autocontrast(view.convert("L"), cutoff=1)
+                yield f"found-{region}-{size}-{2 * k + 2}", grey.filter(
+                    ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
+
+    nothing = PILImage.new("L", (1, 1), 255)
 
     threw = False
     try:
@@ -243,6 +331,7 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
             try:
                 text = _read_disc(view)
             except Exception:  # zxing-cpp 3.2 raises on some damaged candidates: one view it can't read ends nothing
+                # silent-ok: the first error of this decode is logged with its traceback; repeats are the same failure.
                 if not threw:
                     logger.exception("zxing barcode decode threw on view %s; trying the rest", name)
                 threw = True

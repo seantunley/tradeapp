@@ -12,6 +12,7 @@ from typing import Any
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.cartrust_ownership import cell
@@ -96,29 +97,43 @@ def _area(description: str) -> str:
 
 
 def _named(opts: list[dict]) -> list[tuple[str, str]]:
-    """(description, code) for every option that has a description of its own, A to Z."""
-    out = []
+    """(description, code) for every option that has a description of its own, once each (a record the supplier
+    sent twice is shown once, #566), A to Z."""
+    out = set()
     for o in opts:
         desc, code = _clean(o.get("description")), _clean(o.get("code"))
         if desc and desc != code:
-            out.append((_readable(desc), code))
-    return sorted(out, key=lambda x: x[0].lower())
+            out.add((_readable(desc), code))
+    return sorted(out, key=lambda x: (x[0].lower(), x[1]))
 
 
-_CODE_MM = 17  # an option code (a4dab0, S5ACA) set flush right at the end of its line
+def _unnamed_codes(opts: list[dict], named: list[tuple[str, str]]) -> list[str]:
+    """Codes fitted with no description of their own, once each; a code already listed with a description is not
+    repeated here. An empty record (no code, no description) is nothing to show and is not counted."""
+    shown = {c for _, c in named}
+    return sorted({code for o in opts
+                   if (code := _clean(o.get("code"))) and _clean(o.get("description")) in ("", code)
+                   and code not in shown})
+
+
+_CODE_MM = 17      # an option code (a4dab0, S5ACA) set flush right at the end of its line
+_CODE_MAX_MM = 40  # a longer code wraps rather than squeezing its description out
 
 
 def _option_grid(label: str, named: list[tuple[str, str]]) -> list:
     """`label`'s options two to a row, each description with its code flush right at the end of the line. The label
     is the table's first row, repeated on each page the list runs onto (a heading kept with the whole list would
-    push it all to a new page)."""
-    desc_mm = HALF_W_MM - _CODE_MM
+    push it all to a new page). The code column is as wide as this list's longest code (#566), so a long code stays
+    on one line."""
+    widest = max((stringWidth(c, "Courier", _code.fontSize) for _, c in named), default=0) / mm + 1
+    code_mm = min(max(_CODE_MM, widest), _CODE_MAX_MM)
+    desc_mm = HALF_W_MM - code_mm
     cells = [[Paragraph(esc(d), _option), Paragraph(esc(c), _code)] for d, c in named]
     rows = [[Paragraph(esc(label), _group), "", "", "", ""]]
     for i in range(0, len(cells), 2):
         left, right = cells[i], (cells[i + 1] if i + 1 < len(cells) else ["", ""])
         rows.append([*left, "", *right])
-    t = Table(rows, colWidths=[desc_mm * mm, _CODE_MM * mm, GUTTER_MM * mm, desc_mm * mm, _CODE_MM * mm],
+    t = Table(rows, colWidths=[desc_mm * mm, code_mm * mm, GUTTER_MM * mm, desc_mm * mm, code_mm * mm],
               hAlign="LEFT", repeatRows=1, spaceBefore=BLOCK_GAP + 4)
     style = [
         ("SPAN", (0, 0), (-1, 0)), ("LINEBELOW", (0, 0), (-1, 0), 0.6, BORDER),
@@ -138,9 +153,7 @@ def _option_grid(label: str, named: list[tuple[str, str]]) -> list:
     return [t]
 
 
-def _unnamed(opts: list[dict]) -> list:
-    codes = sorted({_clean(o.get("code")) for o in opts
-                    if _clean(o.get("code")) and _clean(o.get("description")) in ("", _clean(o.get("code")))})
+def _unnamed(codes: list[str]) -> list:
     if not codes:
         return []
     return [Spacer(1, BLOCK_GAP), Paragraph(
@@ -148,18 +161,26 @@ def _unnamed(opts: list[dict]) -> list:
 
 
 def _block(title: str, spec_rows: list, opts: list[dict]) -> list:
-    """One make's section: heading with the count, the build specification, then the options grouped by area."""
-    out = [section(esc(title), note=f"{len(opts)} options fitted" if opts else "")]
+    """One make's section: heading with the count of what is listed (#566: empty and repeated records are not
+    counted), the build specification, then the options grouped by area."""
+    named = _named(opts)
+    unnamed = _unnamed_codes(opts, named)
+    total = len(named) + len(unnamed)
+    out = [section(esc(title), note=f"{total} options fitted" if total else "")]
     out += _spec_block(spec_rows)
-    if not opts:
+    if not total:
         return out + [Spacer(1, BLOCK_GAP), Paragraph("No factory options were returned for this VIN.", small)]
+    if named:
+        # The suppliers send no categories: say whose grouping this is (#566).
+        out += [Spacer(1, BLOCK_GAP), Paragraph("Grouped by TradeAPP from the option names; the manufacturer's "
+                                                "own list is not grouped.", small)]
     by_area: dict[str, list] = {}
-    for d, c in _named(opts):
+    for d, c in named:
         by_area.setdefault(_area(d), []).append((d, c))
     for name in [a for a, _ in _AREAS] + [_OTHER]:
         if by_area.get(name):
             out += _option_grid(f"{name} ({len(by_area[name])})", by_area[name])
-    return out + _unnamed(opts)
+    return out + _unnamed(unnamed)
 
 
 def _title_case(value) -> str:

@@ -111,7 +111,7 @@ def test_photo_decode_reads_a_disc_at_any_angle():
         shot = jpeg(photo)
         if tilt == -11:
             assert zxingcpp.read_barcodes(Image.open(io.BytesIO(shot))) == []  # the plain read misses it
-        if _decode_barcode(shot, 60) != text:
+        if _decode_barcode(shot) != text:  # the production budget
             missed.append(tilt)
     assert missed == []
 
@@ -132,9 +132,137 @@ def test_a_tilted_barcode_is_levelled_by_its_own_angle():
         tilted = code.rotate(tilt, expand=True, resample=Image.BICUBIC, fillcolor=(235, 235, 225))
         photo.paste(tilted, ((1600 - tilted.width) // 2, (1600 - tilted.height) // 2))
         info = {}
-        assert _decode_barcode(jpeg(photo), 60, info) == text, tilt
+        assert _decode_barcode(jpeg(photo), info=info) == text, tilt  # the production budget
         assert info["pass"].startswith("aligned-"), (tilt, info["pass"])
     assert len(_bar_angles(Image.new("RGB", (400, 300), (200, 200, 200)))) == BAR_ANGLES
+
+
+def test_a_small_off_centre_barcode_is_found_then_read():
+    """#541: a disc small and off-centre in a busy, slightly soft 4000x3000 photo. Read whole (at most 2400 px) its
+    bars are too thin, and it is outside the middle, so every view before #541 misses it. Found as the photo's
+    busiest patch of fine edges, cropped and enlarged, it reads within the production budget. A blank photo has no
+    such patch."""
+    import random
+
+    import zxingcpp
+    from PIL import Image, ImageDraw, ImageFilter
+
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import _barcode_regions, _decode_barcode, _load_photo
+
+    rng = random.Random(4)
+    photo = Image.new("RGB", (4000, 3000), (60, 64, 70))
+    draw = ImageDraw.Draw(photo)
+    for _ in range(40):  # a dashboard
+        x, y = rng.randrange(4000), rng.randrange(3000)
+        draw.rounded_rectangle((x, y, x + rng.randrange(150, 700), y + rng.randrange(100, 500)), radius=30,
+                               fill=tuple(rng.randrange(40, 200) for _ in range(3)))
+    code = Image.fromarray(zxingcpp.create_barcode(DISC, zxingcpp.BarcodeFormat.PDF417).to_image(scale=1)).convert("RGB")
+    code = code.resize((340, code.height * 340 // code.width), Image.BILINEAR)
+    disc = Image.new("RGB", (code.width + 60, code.height + 60), (235, 235, 225))
+    disc.paste(code, (30, 30))
+    photo.paste(disc, (3200 - disc.width, 2600 - disc.height))
+    shot = jpeg(photo.filter(ImageFilter.GaussianBlur(1)))
+
+    assert zxingcpp.read_barcodes(_load_photo(shot)) == []  # the photo as the reader works on it
+    info = {}
+    assert _decode_barcode(shot, info=info) == DISC  # the production budget
+    assert info["pass"].startswith("found-"), info["pass"]
+    assert _barcode_regions(Image.new("RGB", (400, 300), (200, 200, 200))) == []
+
+
+def decoy_photo(width):
+    """A 2000x1500 photo with two patches of black and white specks in its corners, busier than any barcode (so the
+    finder's first guess is wrong), and a disc `width` px wide, small in the middle."""
+    import random
+
+    import zxingcpp
+    from PIL import Image, ImageDraw
+
+    rng = random.Random(6)
+    photo = Image.new("RGB", (2000, 1500), (60, 64, 70))
+    draw = ImageDraw.Draw(photo)
+    for x0, y0 in ((60, 60), (1500, 1100)):
+        for y in range(y0, y0 + 300, 4):
+            for x in range(x0, x0 + 400, 4):
+                draw.rectangle((x, y, x + 3, y + 3), fill=(0, 0, 0) if rng.random() < 0.5 else (255, 255, 255))
+    code = Image.fromarray(zxingcpp.create_barcode(DISC, zxingcpp.BarcodeFormat.PDF417).to_image(scale=1)).convert("RGB")
+    code = code.resize((width, code.height * width // code.width), Image.BILINEAR)
+    disc = Image.new("RGB", (code.width + 30, code.height + 30), (235, 235, 225))
+    disc.paste(code, (15, 15))
+    photo.paste(disc, ((2000 - disc.width) // 2, (1500 - disc.height) // 2))
+    return photo
+
+
+def test_a_wrong_guess_does_not_starve_the_older_rescues():
+    """#541 review: when the busiest patch is not the barcode, its found views stop after FOUND_SHARE_S and the older
+    rescues still run within the production budget: the disc small in the middle reads by the middle enlarged."""
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import _barcode_regions, _decode_barcode, _load_photo
+
+    shot = jpeg(decoy_photo(200))
+    (x, y), *_ = _barcode_regions(_load_photo(shot))
+    assert abs(x - 1000) > 300 or abs(y - 750) > 300  # the first guess is a decoy, not the disc
+    info = {}
+    assert _decode_barcode(shot, info=info) == DISC  # the production budget
+    assert info["pass"] in ("middle", "sharpened", "middle-sharpened"), info["pass"]
+
+
+def test_found_views_take_a_bounded_share_of_the_budget(monkeypatch):
+    """#541 review, on a fake clock where every view takes 1/8 s and none reads: the views are tried in PASSES order,
+    the first found area's stop after FOUND_SHARE_S, and the older rescues (middle … middle-turned--5) and then the
+    4° turns still run before the 6 s budget ends."""
+    ld = decoder()
+    from PIL import Image
+
+    photo = jpeg(decoy_photo(200).resize((800, 600), Image.BOX))  # small: the enlarged turns come too
+    assert ld._barcode_regions(ld._load_photo(photo))  # a found area: its views are real, not stand-ins
+    clock = [0.0]
+    monkeypatch.setattr(ld.time, "monotonic", lambda: clock[0])
+    step = 0.125
+    share = int(ld.FOUND_SHARE_S / step)
+    found1 = [p for p in ld.PASSES if p.startswith("found-1-")]
+    expected = [p for p in ld.PASSES if p not in found1[share:]][:int(ld.DECODE_BUDGET_S / step)]
+    assert "middle-turned--5" in expected and expected[-1].startswith("tilted-")
+
+    def run(target):
+        calls = [0]
+
+        def read(view):
+            clock[0] += step
+            calls[0] += 1
+            return "x" if calls[0] == target else None
+        clock[0] = 0.0
+        monkeypatch.setattr(ld, "_read_disc", read)
+        info = {}
+        got = ld._decode_barcode(photo, info=info)
+        return calls[0], got and info["pass"]
+
+    assert run(None) == (len(expected), None)  # every view tried within the budget, none after it
+    first_found = expected.index("found-1-1-1")
+    for i in (0, first_found - 1, first_found, first_found + share - 1, first_found + share, expected.index(
+            "middle-turned--5"), len(expected) - 1):
+        assert run(i + 1) == (i + 1, expected[i])
+
+
+def test_a_very_narrow_photo_is_read_to_the_end(monkeypatch):
+    """#541 review: a photo too narrow to look for the barcode in has no found areas, and every view still comes
+    (stand-ins for the found ones), so the last view is reached and nothing raises."""
+    ld = decoder()
+    from PIL import Image
+
+    for size in ((6, 1200), (1200, 6), (1, 900)):
+        photo = jpeg(Image.new("RGB", size, (200, 200, 200)))
+        assert ld._barcode_regions(ld._load_photo(photo)) == []
+        calls = [0]
+
+        def read(view):  # only the last view reads
+            calls[0] += 1
+            return "x" if calls[0] == len(ld.PASSES) else None
+        monkeypatch.setattr(ld, "_read_disc", read)
+        info = {}
+        assert ld._decode_barcode(photo, 60, info) == "x", size
+        assert info["pass"] == ld.PASSES[-1], size
 
 
 def png_header(w, h):
