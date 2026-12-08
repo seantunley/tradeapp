@@ -13,6 +13,8 @@ load_dotenv("/app/backend/.env")
 async def main() -> None:
     client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ["DB_NAME"]]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     collections = ["submissions", "drafts"]
     fields = [
@@ -40,4 +42,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    import governance  # this script's writes go on the audit trail under its own name (#297)
+    asyncio.run(governance.run_script("migrate-email-snapshots", main))

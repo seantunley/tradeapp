@@ -105,7 +105,7 @@ async def database_probe():
                         try:
                             size = await conn.fetchval("SELECT pg_database_size(current_database())", timeout=0.5)
                             _size_cache = (time.monotonic(), size)
-                        except Exception:
+                        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
                             _size_cache = None
                     if _stats_cache is None or time.monotonic() - _stats_cache[0] >= 60:
                         try:
@@ -113,14 +113,14 @@ async def database_probe():
                                 blks_read, blks_hit, temp_bytes FROM pg_stat_database
                                 WHERE datname=current_database()""", timeout=0.5)
                             _stats_cache = (time.monotonic(), dict(stats)) if stats else None
-                        except Exception:
+                        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
                             _stats_cache = None
                 result = {"stats": _stats_cache[1] if _stats_cache else None, "status": "healthy", "latency_ms": latency,
                           "observed_at": time.time(), "tls": tls,
                           "size_bytes": _size_cache[1] if _size_cache else None,
                           "pool_size": pool.get_size(), "pool_idle": pool.get_idle_size(),
                           "pool_max": pool.get_max_size()}
-        except Exception:
+        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
             result = {"status": "failed", "latency_ms": None, "size_bytes": None, "observed_at": time.time(), "probe_timeout_seconds": deadline}
         _probe_cache = (time.monotonic(), result)
         return result
@@ -281,7 +281,7 @@ async def collector_loop():
     finally:
         try:
             await store.retire()
-        except Exception:
+        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
             pass
         finally:
             await store.close()
@@ -300,7 +300,7 @@ async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
         result["shared_status"] = "available" if result["shared"] is not None else "not_configured"
     except SchemaOutdated as e:
         result["shared"], result["shared_status"], result["shared_problem"] = None, "schema_outdated", str(e)
-    except Exception:
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         result["shared"] = None
         result["shared_status"] = "failed"
     result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only"}

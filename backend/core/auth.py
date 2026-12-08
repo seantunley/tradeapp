@@ -67,7 +67,9 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
     if not hashed:  # an account with no password set can't sign in with one (and isn't a crash)
         return False
     try:
-        return bcrypt.checkpw(pw.encode(), hashed.encode())
+        # The first 72 bytes, as bcrypt 4 used: bcrypt 5 refuses longer input, which would lock out an account whose
+        # password was set before MAX_PASSWORD_BYTES existed (#576). New passwords are capped at 72 bytes anyway.
+        return bcrypt.checkpw(pw.encode()[:MAX_PASSWORD_BYTES], hashed.encode())
     except Exception:
         logger.warning("verify_password: handled failure, continuing with: return False", exc_info=True)
         return False
@@ -120,7 +122,7 @@ def recent_strong_auth(token: str) -> bool:
     password fallback."""
     try:
         claims = jwt_keys.decode(token)
-    except Exception:
+    except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
     return fresh and (test_session_ok(claims) or bool(SECOND_FACTORS & set(claims.get("amr") or [])))
