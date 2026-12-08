@@ -40,10 +40,10 @@ def test_nested_exclusions_become_path_deletes():
     # a number would be an array index to #-, a field name to Mongo: left to _project
     args = []
     assert "#-" not in _read_col({"deal.0.price": 0, "a.-1": 0, "b.$": 0}, {}, None, args) and args == []
-    # a path the filter reads is kept, with everything above and below it; its siblings still go
+    # a field the filter or sort reads stays whole, so the Python re-check sees it
     args = []
     _read_col(LIST_EXCLUDE, {"reports.kredo_cartrust.status": "done"}, None, args)
-    assert ["reports", "kredo_cartrust", "pdf_b64"] in args
+    assert ["reports", "kredo_cartrust", "pdf_b64"] not in args and ["market_values", "pdf_base64"] in args
     args = []
     _read_col(LIST_EXCLUDE, {"reports.kredo_cartrust": {"$exists": True}}, [("photos.front", 1)], args)
     assert args == [["market_values", "pdf_base64"]]
@@ -106,9 +106,9 @@ def test_nested_exclusions_stay_in_postgres_with_the_same_values(monkeypatch):
 
     out = asyncio.run(go())
     assert all(same for same, _ in out.values()), out
-    # Only the array, NUL and exponent rows bring a PDF out, even when the filter reads the report's status
+    # Only the array, NUL and exponent rows bring a PDF out; a filter on the report keeps that report whole
     assert out["{}"][1] == {"c", "d", "e"}
-    assert out[repr({"reports.kredo_cartrust.status": "done"})][1] <= {"c", "d", "e"}
+    assert "a" in out[repr({"reports.kredo_cartrust.status": "done"})][1]
     assert out[repr({"id": {"$in": ["c", "d", "e"]}})][1] == {"c", "d", "e"}
 
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
-import math
 import re
 from decimal import Decimal
 from typing import Any
@@ -268,12 +267,6 @@ class _Where:
             elif op == "$not" and arg == {"$type": "string"} and plain_field(key):
                 # Not a string (missing, null or any other type): a superset, re-checked in Python like the rest.
                 c = f"(jsonb_typeof(doc -> '{key}') IS DISTINCT FROM 'string' OR {NUL_ROWS})"
-                self.exact = False
-            elif op == "$ne" and (type(arg) is int or (type(arg) is float and math.isfinite(arg))) \
-                    and key != "_id" and not any(p.isdigit() or p.startswith("$") for p in key.split(".")):
-                # Drops only rows whose value, read straight down the path, is that number (jsonb compares numbers
-                # by value, 4 = 4.0): those can't match. Anything else (missing, an array on the way) is re-checked.
-                c = f"(doc #> {self.arg(key.split('.'))}::text[]) IS DISTINCT FROM {self.arg(json.dumps(arg))}::jsonb"
                 self.exact = False
             elif op in _RANGE_SQL:
                 c = self.field_range(key, op, arg)
