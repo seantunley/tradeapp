@@ -241,6 +241,90 @@ def test_the_status_poll_parses_once_loses_to_a_change_and_reads_the_caller_agai
     assert r["moved"] in (401, 403) and r["demoted"] in (401, 403)
 
 
+def loads(monkeypatch) -> list:
+    """Every row text docstore reads from Postgres, as read."""
+    import docstore
+    seen: list = []
+    real = docstore._load
+    monkeypatch.setattr(docstore, "_load", lambda raw: (seen.append(raw), real(raw))[1])
+    return seen
+
+
+@NEEDS_DB
+def test_a_stamped_report_is_polled_without_reading_or_opening_its_pdf(monkeypatch):
+    """#550: once derived, a dealer's poll reads only the fields it answers with (never the stored PDF, callback or
+    certificate, nor the car's photos), opens nothing and parses nothing, and answers exactly as before. An admin's
+    answer is still the whole stored report."""
+    from core.cover_view import ownership_report_view
+    from routes import cartrust_reports as cr
+    from services import cartrust_ownership as co
+    seen = loads(monkeypatch)
+    derived = []
+    real = cr.derive_bounded
+
+    async def counting(*a, **k):
+        derived.append(1)  # every open of the stored content goes through here
+        return await real(*a, **k)
+    monkeypatch.setattr(cr, "derive_bounded", counting)
+    stored = sealed_report(REAL_SHAPE, pdf(NINE), ownership_status="pending", certificate_b64="fe1:CERTIFICATE")
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports": {"kredo_cartrust": stored},
+                                                                   "photos": {"front": "PHOTO" * 1000}}})
+        poll = lambda who: api.get("/api/kredo/cartrust/status/sub-b", headers=auth(tokens[who]))  # noqa: E731
+        first = (await poll("b")).json()  # never derived: derived now, and stamped
+        derived_first = len(derived)
+        seen.clear()
+        dealer = (await poll("b")).json()
+        dealer_reads = list(seen)
+        admin = (await poll("admin")).json()
+        whole = (await db.submissions.find_one({"id": "sub-b"}, {"_id": 0}))["reports"]["kredo_cartrust"]
+        return first, derived_first, len(derived), dealer, dealer_reads, admin, whole
+
+    first, derived_first, derived_all, dealer, dealer_reads, admin, whole = run(monkeypatch, scenario)
+    assert derived_first == 1 and derived_all == 1                     # stamped: never opened again
+    assert whole["ownership_derivation"]["v"] == co.OWNERSHIP_DERIVATION_VERSION
+    assert dealer == first == {"status": "completed", "report": ownership_report_view(whole)}
+    assert dealer["report"]["ownership_summary"]["count"] == 9
+    for big in (whole["pdf_b64"], whole["callback_payload"]["sealed"], "fe1:CERTIFICATE", "PHOTO" * 1000):
+        assert not any(big in raw for raw in dealer_reads)             # left in Postgres
+    assert admin == {"status": "completed", "report": whole}           # as before #550
+
+
+@NEEDS_DB
+def test_the_worker_reads_only_reports_that_need_deriving(monkeypatch):
+    """#554: the worker's filter runs in Postgres. With every report stamped by this version a pass reads no row at
+    all; a report stamped by an older version, or unstamped, is the only one read and derived."""
+    from routes import cartrust_reports as cr
+    from services import cartrust_ownership as co
+    monkeypatch.setattr(cr, "REDERIVE_PAGE", 2)
+    seen = loads(monkeypatch)
+    reports = {f"car-{n}": sealed_report(REAL_SHAPE, pdf(NINE if n % 2 else ROWS)) for n in range(5)}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": k, "dealership_id": "DB", "reports": {"kredo_cartrust": r}}
+                                          for k, r in reports.items()])
+        await db.vin_report_orders.insert_one({"id": "o-1", "report_type": "kredo_cartrust", "status": "completed",
+                                               "result_data": sealed_report(REAL_SHAPE, pdf(ROWS))})
+        first = await cr.rederive_stored_ownership()
+        seen.clear()
+        stamped = await cr.rederive_stored_ownership()
+        stamped_reads = list(seen)
+        await db.submissions.update_one({"id": "car-3"}, {"$set": {
+            "reports.kredo_cartrust.ownership_derivation.v": co.OWNERSHIP_DERIVATION_VERSION - 1}})
+        await db.submissions.update_one({"id": "car-1"}, {"$set": {"reports.kredo_cartrust.ownership_derivation": None}})
+        seen.clear()
+        older = await cr.rederive_stored_ownership()
+        older_reads = list(seen)
+        return first, stamped, stamped_reads, older, older_reads
+
+    first, stamped, stamped_reads, older, older_reads = run(monkeypatch, scenario)
+    assert first == (6, 0) and stamped == (0, 0) and stamped_reads == []   # a normal start reads nothing
+    assert older == (2, 0)
+    read = [k for k, r in reports.items() if any(r["pdf_b64"] in raw for raw in older_reads)]
+    assert read == ["car-1", "car-3"]                                     # only the two that needed it
+
+
 def test_status_and_count_use_one_evidence_rule():
     """#473 re-review: an ID number alone, nested or unrecognised metadata never makes an owner, so "populated"
     always comes with a count of at least one, by the same rule."""

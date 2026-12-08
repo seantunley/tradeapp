@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         ownership_fields)
+                                         needs_ownership, ownership_fields)
 
 from core import field_crypto
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
@@ -29,8 +29,9 @@ async def kredo_cartrust_status(
     submission_id: str,
     current: dict = Depends(get_current_user),
 ):
-    """Poll the current CarTrust order status for a submission."""
-    sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0})
+    """Poll the current CarTrust order status for a submission. Polled every few seconds while ownership is pending,
+    so it reads only what it answers with (#550): a dealer's view never reads the stored PDF, callback or certificate."""
+    sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
     if not sub:
         raise HTTPException(404, "Submission not found")
     if current.get("role") != "admin":
@@ -39,13 +40,16 @@ async def kredo_cartrust_status(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report:
         return {"status": "not_ordered", "report": None}
-    if report.get("status") == "completed":
-        # Verified in the bounded derivation slot (#467, #473 reviews): the stored content is opened and fingerprinted
-        # in full; derived (and written, compare-and-set) only when it isn't what the stamp says. Busy: answered as
-        # stored, the next poll checks it. Then the caller and the record are read again, admins too.
-        await rederive_ownership(db.submissions, sub, "reports.kredo_cartrust.", SUB_VERSION)
+    if needs_ownership(report):
+        # Never derived by this version (#467, #473 reviews): derived in the bounded derivation slot from the stored
+        # content, read for this alone, and written compare-and-set. Busy: answered as stored, the next poll tries
+        # again. Then the caller and the record are read again, admins too. A report stamped by this version is
+        # answered as stored: its content was derived when it was written (#550).
+        full = await db.submissions.find_one({"id": submission_id}, {"_id": 0, "id": 1, "reports.kredo_cartrust": 1})
+        if full:
+            await rederive_ownership(db.submissions, full, "reports.kredo_cartrust.", SUB_VERSION)
         current = await reload_user(current)  # signed out, suspended or demoted meanwhile: refused here
-        sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0})
+        sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
         if not sub:
             raise HTTPException(404, "Submission not found")
         if current.get("role") != "admin" and not await owns(current, sub):
@@ -56,6 +60,18 @@ async def kredo_cartrust_status(
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
             "report": report if current.get("role") == "admin" else ownership_report_view(report)}
+
+
+# What the poll reads: what owns() checks, the stamp, and the report as the caller sees it. An admin is answered with
+# the whole stored report (as before #550); a dealer only with ownership_report_view's allowlist, so only those fields.
+_POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
+_POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
+    "status", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
+    "ownership_summary", "ownership_derivation")}}
+
+
+def _poll_fields(user: dict) -> dict:
+    return {**_POLL_BASE, "reports.kredo_cartrust": 1} if user.get("role") == "admin" else _POLL_DEALER
 
 
 REDERIVE_PAGE = 50
@@ -123,15 +139,19 @@ ORDER_VERSION = ("status", "completed_at", "callback_signed_at", "kredo_client_g
 
 
 async def rederive_stored_ownership() -> tuple[int, int]:
-    """Every completed ownership report whose stamp isn't this version's, on cars and on VIN report orders, derived
-    again (#467, #473 review), and every stamped one verified: its content opened and fingerprinted in full, so
-    corruption or a decryption failure is seen (a periodic integrity pass, one report at a time, once per start and
-    per round). Pages of REDERIVE_PAGE ids in id order (none starved behind the first page), each report then
-    read on its own (one stored PDF in memory at a time); the stamp each write carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
+    """Every completed ownership report never derived by this version (needs_ownership: unstamped, or an older
+    version), on cars and on VIN report orders, derived again (#467, #473 review). Only those are read: the filter
+    runs in Postgres, so a start with every report stamped reads nothing (#554). A stamped report's content was
+    derived when it was written; it is not opened again. Pages of at most REDERIVE_PAGE ids in id order (none starved
+    behind the first page), each report then read on its own (one stored PDF in memory at a time); the stamp each
+    write carries is the checkpoint. A report still busy after REDERIVE_TRIES is left for the next round. Returns
     (written, left)."""
-    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed"},
+    due = {"$ne": OWNERSHIP_DERIVATION_VERSION}
+    jobs = ((db.submissions, {"reports.kredo_cartrust.status": "completed",
+                              "reports.kredo_cartrust.ownership_derivation.v": due},
              {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}, "reports.kredo_cartrust.", SUB_VERSION),
-            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed"},
+            (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed",
+                                    "result_data.ownership_derivation.v": due},
              {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "kredo_client_guid": 1,
               "result_data": 1},
              "result_data.", ORDER_VERSION))
@@ -141,7 +161,7 @@ async def rederive_stored_ownership() -> tuple[int, int]:
         while True:
             # Ids only per page; each report is then read on its own, so at most one stored PDF is in memory.
             ids = await coll.find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1}).sort("id", 1) \
-                .to_list(REDERIVE_PAGE)
+                .limit(REDERIVE_PAGE).to_list(None)
             if not ids:
                 break
             for row in ids:
