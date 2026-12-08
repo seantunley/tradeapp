@@ -201,3 +201,22 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
   const price = deal.sale_price_zar ?? deal.purchase_price_zar;
   return { title: `Deal done${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
 }
+
+/** What a completed ownership report says about owners, for its row on My car (#527; the classic card's chips,
+ *  VinLinkedReportsCard): null leaves the row's usual description. */
+export function ownershipNote(ct: any): string | null {
+  if (ct?.status !== "completed") return null;
+  switch (ct.ownership_status) {
+    case "pending": return "NaTIS owners query pending";
+    case "no_record": return "No ownership record returned";
+    case "not_included": return "Ownership history not included in this report";
+    case "unknown": return "Ownership details couldn't be read: open the report";
+    case "populated": {
+      const n = ct.ownership_summary?.count;
+      // complete false: the report was read in part (or had more owners than are kept), so the count is a minimum (#473)
+      const atLeast = ct.ownership_summary?.complete === false ? "At least " : "";
+      return typeof n === "number" && n > 0 ? `${atLeast}${n} owner${n === 1 ? "" : "s"} on record` : null;
+    }
+    default: return null;
+  }
+}
