@@ -63,7 +63,8 @@ def display_copy(raw: bytes, declared: str = "image/jpeg") -> tuple[bytes, str, 
         out = io.BytesIO()
         img.save(out, "WEBP", quality=DISPLAY_QUALITY, method=4)  # no exif=, no icc_profile=: nothing but pixels
         return out.getvalue(), "image/webp", img.width, img.height
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+    except Exception:  # noqa: BLE001  (a legacy placeholder, a truncated file, anything PIL can't read: kept, logged)
+        logger.info("photo store: a photo couldn't be decoded; its display copy is the photo as stored")
         return raw, declared if declared in _SHOWN_TYPES else "image/jpeg", None, None
 
 
@@ -181,9 +182,10 @@ async def originals(sub_id: str, fields=FIELDS) -> dict:
 
 
 async def with_originals(sub: dict) -> dict:
-    """`sub` with its original photos under their old names (a record not moved yet keeps its own): what a PDF is
-    built and fingerprinted from, exactly as when the photos were on the record."""
-    return {**sub, **await originals(sub["id"])}
+    """`sub` with its original photos under their old names: what a PDF is built and fingerprinted from, exactly as
+    when the photos were on the record. A value on the record itself wins: a record not moved yet, or one an older
+    server wrote during a deploy's overlap or after a rollback (the next start-up move takes it into the store)."""
+    return {**await originals(sub["id"]), **sub}
 
 
 async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
@@ -304,3 +306,52 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
     return moved
+
+
+# ----------------------------------------------------------------------------- the way back (rollback)
+
+async def _restore_one(sub_id: str) -> bool:
+    """Put one car's originals back on its record, exactly as they were, in one transaction on the locked row, and
+    read them back before it commits. The store keeps its copy (a later move finds the same bytes stored already)."""
+    import docstore
+    from routes import submission_ai as ai
+    stored = await originals(sub_id)
+    await tables()
+    await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
+    async with docstore.transaction(db):
+        rec = (await db.submissions.find_locked({"id": sub_id}) or [None])[0]
+        back = {f: v for f, v in stored.items() if rec and f not in rec}  # a value on the record is newer: kept
+        if not back:
+            return False
+        sets = dict(back)
+        if "license_disk_photo" in back:  # AI results re-stamped by the move: stamped as an older server checks them
+            keys = [k for k in ai.AI_RESULTS if isinstance(rec.get(k), dict) and rec[k].get("input_fp")]
+            try:
+                reports = await ai._reports(rec) if keys else None
+            except Exception:  # noqa: BLE001
+                keys = []
+            if keys:
+                now, old = ai._input_fp(rec, reports), ai._input_fp({**rec, **back}, reports,
+                                                                    skip=ai._NOT_INPUTS - {"license_disk_photo"})
+                sets |= {f"{k}.input_fp": old for k in keys if rec[k]["input_fp"] == now}
+        await db.submissions.update_one({"id": sub_id}, {"$set": sets})
+        after = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **{f: 1 for f in back}})
+        if any(after.get(f) != v for f, v in back.items()):
+            raise RuntimeError(f"photo restore: {sub_id} did not verify")  # rolled back
+    return True
+
+
+async def restore_inline(batch: int = MOVE_BATCH) -> int:
+    """Rollback (#552 review): every car's photos back on its record, so a server from before #546 shows and prints
+    them. Idempotent, `batch` cars at a time; never changes the store. Run scripts/photos_back_on_records.py with this
+    build, then deploy the older one (and don't start this build again until rolling forward: it moves them back)."""
+    restored, last = 0, ""
+    while ids := [r["id"] for r in await db[MEDIA].find({"id": {"$gt": last}}, {"_id": 0, "id": 1})
+                  .sort("id", 1).limit(batch).to_list(batch)]:
+        for sub_id in ids:
+            try:
+                restored += await _restore_one(sub_id)
+            except Exception:
+                logger.exception("photo restore: %s not restored; run it again", sub_id)
+        last = ids[-1]
+    return restored

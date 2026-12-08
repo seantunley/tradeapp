@@ -32,7 +32,8 @@ def test_manifest_entries_keep_every_value_exactly():
     jpeg = "data:image/jpeg;base64," + base64.b64encode(_jpeg((40, 30))).decode()
     raw_b64 = base64.b64encode(_jpeg((40, 30))).decode()  # older clients sent base64 without the data: prefix
     for value in (jpeg, raw_b64, "", "javascript:x", "data:text/html;base64,PHNjcmlwdD4=",
-                  "https://res.cloudinary.com/x/image/upload/a.jpg", jpeg + "\n"):
+                  "https://res.cloudinary.com/x/image/upload/a.jpg", jpeg + "\n",
+                  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/" + "A" * 620 + "//Z"):  # the old seed placeholder
         blobs: dict = {}
         entry = _entry(value, blobs)
         assert _rebuilt(entry, blobs) == value, value
