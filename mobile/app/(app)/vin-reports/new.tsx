@@ -32,8 +32,11 @@ import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { REDESIGN } from "@/src/redesign/tokens";
+import { newRequestId, outcomeOf } from "@/src/redesign/vin/model";
+import { findAttempt, sendAttempt, type Attempt, type Outcome } from "@/src/redesign/vin/order";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 import { withoutSource } from "@/src/utils/dataSources";
+import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
 
 type ReportEntry = {
   id: string;
@@ -184,11 +187,56 @@ function VinReportsNewScreen() {
 
   // One order at a time: a ref is set synchronously, so a fast second tap can't start another (APP-3).
   const orderingRef = useRef(false);
+  // A press whose answer was lost and whose order hasn't been found yet: kept with its key and payload, and no fresh
+  // order until it is settled (#510 review).
+  const [unsure, setUnsure] = useState<Attempt | null>(null);
+
+  /** Run one step for an attempt (the caller holds orderingRef) and say where it ended (shared with the redesign). */
+  const runAttempt = async (a: Attempt, step: (a: Attempt) => Promise<Outcome>) => {
+    setOrdering(String(a.body.report_type));
+    try {
+      const out = await step(a);
+      if ("unsure" in out) {
+        setUnsure(a);
+        toast.error("We couldn't confirm your last order", "It may still have gone through. Use Check again or Try again below: Try again can't order it twice.");
+        return;
+      }
+      setUnsure(null);
+      if ("refused" in out) { toast.error(...out.refused); return; }
+      const res = outcomeOf(out.order); // failed or expired: the order's own message, never "Report ready"
+      if ("failed" in res) { toast.error("Report couldn't be ordered", res.failed); return; }
+      // Clear the form so a fresh order can be placed immediately.
+      setSelectedMake("");
+      setVin("");
+      setAvailable([]);
+      setScanNotice(null);
+      setCtPlate("");
+      setCtMileage("");
+      if (res.done === "pending") toast.success("Order placed", "It usually arrives within 1–2 minutes.");
+      else toast.success("Report ready");
+      const orderId = out.order.id;
+      router.replace((orderId ? { pathname: "/(app)/vin-reports/new", params: { orderId } } : "/(app)/vin-reports") as any);
+    } finally {
+      orderingRef.current = false;
+      setOrdering(null);
+    }
+  };
+
+  /** Check again (look the attempt up) or Try again (resend the same key and payload). */
+  const retry = (step: (a: Attempt) => Promise<Outcome>) => {
+    if (orderingRef.current || !unsure) return;
+    orderingRef.current = true;
+    runAttempt(unsure, step);
+  };
 
   const orderReport = async (entry: ReportEntry) => {
-    if (orderingRef.current) return;
-    if (!vin || vin.trim().length < 6) {
-      toast.warning("VIN required", "Please enter or scan a valid VIN before ordering a report.");
+    if (orderingRef.current || unsure) return;
+    if (!typedVin(vin)) {
+      toast.warning("VIN required", "Enter or scan the VIN before ordering a report.");
+      return;
+    }
+    if (!isVin(vin)) { // the one VIN rule (#456)
+      toast.warning("Check the VIN", VIN_RULE);
       return;
     }
     // CarTrust needs a plate + mileage — validate before firing.
@@ -205,65 +253,21 @@ function VinReportsNewScreen() {
         return;
       }
     }
-    // Confirm before ordering (APP-3: one tap used to order immediately).
-    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeAPP asks the provider for this report now.", "Order report");
-    if (!ok) return;
+    // Confirm before ordering (APP-3: one tap used to order immediately). The guard is taken before the dialog, so two
+    // confirms can't each send an order (#510 review).
     orderingRef.current = true;
-    setOrdering(entry.id);
-    try {
-      const r = await apiFetch("/api/vin-reports/order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          make: selectedMake,
-          vin: vin.trim().toUpperCase(),
-          report_type: entry.id,
-          ...(isCartrust ? {
-            registration_number: cleanedPlate,
-            mileage: mileageNum,
-            vehicle_condition: "Used",
-          } : {}),
-        }),
-      });
-      const orderId = r?.order?.id;
-      const isPending = !!r?.async_pending;
-      const notice = isPending
-        ? "Ownership report ordered. It usually arrives within 1–2 minutes."
-        : "Report ready.";
-      // Clear the form so a fresh order can be placed immediately.
-      setSelectedMake("");
-      setVin("");
-      setAvailable([]);
-      setScanNotice(null);
-      setCtPlate("");
-      setCtMileage("");
-      toast.success(isPending ? "Order placed" : "Report ready", notice);
-      if (orderId) {
-        router.replace({ pathname: "/(app)/vin-reports/new", params: { orderId } } as any);
-      } else {
-        router.replace("/(app)/vin-reports" as any);
-      }
-    } catch (e: any) {
-      // Two distinct error paths we want to communicate clearly:
-      //   • 404 — vendor had NO data for this VIN: invite them to try a different VIN.
-      //   • Anything else — surface the vendor's message.
-      const raw = String(e?.message || e || "");
-      const status: number | undefined = e?.status;
-      const isNoData = status === 404 || /no data|not found/i.test(raw);
-      const title = isNoData ? "No report available" : "Report couldn't be ordered";
-      // A refusal (4xx) means no order was made. A timeout or network error means we don't know whether the
-      // order went through, so say that instead (APP-3).
-      const refused = typeof status === "number" && status >= 400 && status < 500;
-      const detail = isNoData
-        ? "The vendor has no record for this VIN — please double-check the VIN and try again."
-        : refused
-        ? raw
-        : `${raw}\n\nWe couldn't confirm whether the order went through. Check your VIN Reports list before ordering again.`;
-      toast.error(title, detail);
-    } finally {
-      orderingRef.current = false;
-      setOrdering(null);
-    }
+    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeAPP asks the provider for this report now.", "Order report").catch(() => false);
+    if (!ok) { orderingRef.current = false; return; }
+    // One attempt per press: its own key and a payload that never changes, so Try again can't order twice (#244).
+    await runAttempt({
+      id: newRequestId(),
+      body: {
+        make: selectedMake,
+        vin: typedVin(vin),
+        report_type: entry.id,
+        ...(isCartrust ? { registration_number: cleanedPlate, mileage: mileageNum, vehicle_condition: "Used" } : {}),
+      },
+    }, sendAttempt);
   };
 
   // -------------------------------------------------------------------
@@ -422,6 +426,25 @@ function VinReportsNewScreen() {
           <Text style={{ color: colors.success, fontSize: 12, marginTop: 4 }}>{scanNotice}</Text>
         ) : null}
 
+        {unsure ? (
+          <View testID="vin-unsure" style={[styles.card, { borderColor: colors.warning + "77", backgroundColor: colors.warning + "12", marginTop: spacing.md }]}>
+            <Text style={{ color: colors.text, fontWeight: "700" }}>{"We couldn't confirm your last order"}</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19 }}>
+              {"It may still have gone through. Check again looks for it; Try again sends the same order, so it can't be ordered twice."}
+            </Text>
+            <View style={styles.pdfActionRow}>
+              <TouchableOpacity testID="vin-check-again" style={[styles.pdfBtn, { borderWidth: 1, borderColor: colors.primary }]}
+                onPress={() => retry(findAttempt)} disabled={ordering !== null} activeOpacity={0.85}>
+                <Text style={[styles.pdfBtnTxt, { color: colors.primary }]}>Check again</Text>
+              </TouchableOpacity>
+              <TouchableOpacity testID="vin-try-again" style={[styles.pdfBtn, { backgroundColor: colors.primary }]}
+                onPress={() => retry(sendAttempt)} disabled={ordering !== null} activeOpacity={0.85}>
+                <Text style={[styles.pdfBtnTxt, { color: colors.onPrimary }]}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
         {/* STEP 3 — Report picker */}
         <Text style={[styles.stepLabel, { marginTop: spacing.md }]}>3. AVAILABLE REPORTS</Text>
         {!vin.trim() ? (
@@ -453,10 +476,10 @@ function VinReportsNewScreen() {
             <View key={r.id}>
               <TouchableOpacity
                 testID={`vin-reports-order-${r.id}`}
-                disabled={ordering !== null || !vin.trim()}
+                disabled={ordering !== null || !vin.trim() || !!unsure}
                 style={[
                   styles.reportRow,
-                  { borderColor: colors.border, backgroundColor: colors.card, opacity: (!vin.trim() || (ordering && ordering !== r.id)) ? 0.35 : 1 },
+                  { borderColor: colors.border, backgroundColor: colors.card, opacity: (!vin.trim() || unsure || (ordering && ordering !== r.id)) ? 0.35 : 1 },
                 ]}
                 onPress={() => orderReport(r)}
                 activeOpacity={0.85}

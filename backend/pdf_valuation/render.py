@@ -1,6 +1,7 @@
 """The closing block (seal panel and note), the page header/footer bands, the ReportLab build and the seal."""
 from __future__ import annotations
 
+from core.car_name import car_name
 import asyncio
 import os
 from io import BytesIO
@@ -118,7 +119,7 @@ async def render(ctx: PdfContext) -> bytes:
 
     logo_path = str(ROOT_DIR.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png")
     has_logo = os.path.exists(logo_path)
-    make_model = " ".join(str(x) for x in [sub.get("make_name"), sub.get("model_name")] if x).strip()[:64]
+    make_model = car_name(None, sub.get("make_name"), sub.get("model_name"))[:64]
     sealed = panel is not None
 
     class NumberedCanvas(rl_canvas.Canvas):

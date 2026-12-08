@@ -9,17 +9,24 @@ from services.kredo_client import KredoAPIError
 from core.config import logger
 
 
-def _kredo_502(e: KredoAPIError) -> HTTPException:
-    """Map a KredoAPIError to a 502 with a safe, admin-visible detail."""
-    return HTTPException(
-        status_code=502,
-        detail={
-            "source": "kredo",
-            "message": str(e),
-            "upstream_status": e.upstream_status,
-            "upstream_body": e.upstream_body,
-        },
-    )
+VENDOR_DOWN = "This vehicle information couldn't be fetched just now. Try again in a moment."
+
+
+def log_supplier_failure(operation: str, status, ref: Optional[str] = None) -> None:
+    """One bounded log line for a supplier failure: what we asked, its HTTP status and our own id. Never the
+    supplier's message, body or exception text (#511 review): those can carry its name, personal data or secrets."""
+    try:
+        code = int(status)
+    except (TypeError, ValueError):
+        code = 0
+    logger.warning("supplier_failed op=%s status=%d ref=%s", operation[:40], code, str(ref or "-")[:64])
+
+
+def _kredo_502(e: KredoAPIError, operation: str, ref: Optional[str] = None) -> HTTPException:
+    """Map a KredoAPIError to a 502. Dealers reach these routes, so the reply never names the supplier nor carries
+    its text (owner's rule, 5 December 2026, #511)."""
+    log_supplier_failure(operation, e.upstream_status, ref)
+    return HTTPException(status_code=502, detail=VENDOR_DOWN)
 
 
 def _condition_label_from_score(score: Optional[int]) -> str:

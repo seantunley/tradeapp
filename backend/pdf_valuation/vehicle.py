@@ -1,6 +1,7 @@
 """Photos, vehicle details beside the condition assessment, and who requested the valuation."""
 from __future__ import annotations
 
+from core.car_name import model_label
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
@@ -63,7 +64,7 @@ async def add_vehicle(ctx: PdfContext) -> None:
         vmr_txt = f"{lo} – {hi}" if lo and hi and lo != hi else f"{lo or hi}"
     v_rows = [
         ["Make", sub.get("make_name")],
-        ["Model", sub.get("model_name")],
+        ["Model", model_label(sub.get("model_name"))],
         ["Derivative", sub.get("derivative_name")],
     ]
     if vmr_txt:

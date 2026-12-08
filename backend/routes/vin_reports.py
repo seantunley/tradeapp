@@ -54,7 +54,7 @@ from services.ferrari_vin import decode_ferrari_vin, is_ferrari_supported_make
 # at the bottom of `server.py` once all these names are defined.
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
-from core.cover_view import service_history_view, vin_order_view
+from core.cover_view import failed_message, service_history_view, vin_order_view
 from core.db import db
 from core.util import now_utc
 
@@ -222,9 +222,9 @@ async def order_vin_report(
 ):
     """Order a VIN-linked report. Failed vendor calls are stored as `status=failed`."""
     make = payload.make.strip()
-    vin = clean_vin(payload.vin)
-    if len(vin) < 6:
-        raise HTTPException(400, "Please enter a valid VIN.")
+    vin = typed_vin(payload.vin)
+    if not VIN_RE.match(vin):  # #456
+        raise HTTPException(400, VIN_RULE)
     entry = _catalog_entry(payload.report_type)
     if not entry:
         raise HTTPException(400, f"Unknown report_type '{payload.report_type}'.")
@@ -358,9 +358,11 @@ async def order_vin_report(
         else:
             raise RuntimeError(f"Report dispatcher missing for {entry['id']}")
     except KredoAPIError as e:
-        logger.warning("order_vin_report: handled failure, continuing with: error = f'Kredo error: {e}'", exc_info=True)
-        logger.warning("VIN report vendor call failed", exc_info=True)
-        error = "The report provider couldn't complete this lookup."
+        logger.warning("vin_reports: order %s: supplier call failed", order_id, exc_info=True)
+        # Admins diagnose from the order itself (#510 review): a fixed line, the report, the supplier's HTTP status and
+        # the order id for the server log; never exception or upstream text. Dealers never see it (failed_message).
+        us = getattr(e, "upstream_status", 0)
+        error = _supplier_failed(entry["id"], order_id, us)
     except HTTPException as e:
         # 4xx from client-side validation (missing plate, bad mileage,
         # decoder rejecting VIN etc) must propagate unchanged — those
@@ -375,27 +377,23 @@ async def order_vin_report(
                 {"$set": {
                     "status": "failed",
                     "error": str(getattr(e, "detail", e)),
+                    "failure": "invalid",
                     "completed_at": now_utc(),
                 }},
             )
             raise
         error = str(getattr(e, "detail", e))
-    except Exception as e:  # pragma: no cover — vendor edge cases
-        logger.exception("vin_reports: vendor call failed for %s / %s", entry["id"], vin)
-        error = "The report couldn't be completed just now. Try again later."
+    except Exception:  # pragma: no cover — vendor edge cases
+        logger.exception("vin_reports: order %s: vendor call failed for %s / %s", order_id, entry["id"], vin)
+        error = _supplier_failed(entry["id"], order_id, None)
 
     if error is not None:
-        await db.vin_report_orders.update_one(
-            {"id": order_id},
-            {"$set": {
-                "status": "failed",
-                "error": error,
-                "completed_at": now_utc(),
-            }},
-        )
+        failed = {"status": "failed", "error": error, "failure": "unavailable", "completed_at": now_utc()}
+        await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
         # 502 so the client can distinguish "we couldn't deliver" from
-        # "you're not allowed" (403) or "bad request" (400).
-        raise HTTPException(502, f"Report failed: {error}")
+        # "you're not allowed" (403) or "bad request" (400). The dealer reads the plain message, never the
+        # supplier's words (#509); admins find the stored error on the order.
+        raise HTTPException(502, failed_message({**base_row, **failed}))
 
     # Async report — return the pending row immediately. Kredo's callback
     # will flip it to `completed` (PDF stamped there).
@@ -426,16 +424,14 @@ async def order_vin_report(
             vendor_err = result.get("error") or result.get("message")
             if vendor_err:
                 err_msg = str(vendor_err)
-        await db.vin_report_orders.update_one(
-            {"id": order_id},
-            {"$set": {
-                "status": "failed",
-                "error": err_msg,
-                "completed_at": now_utc(),
-            }},
-        )
-        # 404 so the client can present a clear "no data" message.
-        raise HTTPException(404, err_msg)
+        # An adapter's "error", or a "not found" it marks transient (timeouts, 5xx after retries), means the supplier
+        # couldn't answer: that is "unavailable" (502, try again), not "no records" (404) (#510 review).
+        transient = isinstance(result, dict) and (_vendor_status == "error" or bool(result.get("transient")))
+        reason = "unavailable" if transient else "no_records"
+        failed = {"status": "failed", "error": err_msg, "failure": reason, "completed_at": now_utc()}
+        await db.vin_report_orders.update_one({"id": order_id}, {"$set": failed})
+        # In our words (#509): 404 for no records, 502 for a supplier that couldn't answer.
+        raise HTTPException(502 if transient else 404, failed_message({**base_row, **failed}))
 
     # Success: record the result.
     done = await db.vin_report_orders.update_one(
@@ -451,10 +447,27 @@ async def order_vin_report(
     return {"order": _for(current, row)}
 
 
+def _supplier_failed(report_id: str, order_id: str, status: Optional[int]) -> str:
+    """The admin diagnostic stored on an order whose supplier call failed: fixed text only (#510 review)."""
+    return (f"Supplier call failed: {report_id} ({f'HTTP {status}' if status else 'no answer'}); "
+            f"see the server log for order {order_id}")
+
+
 def _for(current: dict, row: Any) -> Any:
     """An order as the caller may see it: a dealer's ownership report order without the vendor's PDF, callback,
-    links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored."""
-    return row if current.get("role") == "admin" else vin_order_view(row)
+    links or acknowledgement (core.cover_view.vin_order_view, #390 review); admins see the row as stored.
+    A failed order from before #509 has no stored reason: one for a make its report doesn't cover (the Suzuki
+    Service History orders of 7 December 2026, #496) is shown as not covered."""
+    if current.get("role") == "admin":
+        return row
+    if isinstance(row, dict) and row.get("status") == "failed" and not row.get("failure"):
+        entry = _catalog_entry(row.get("report_type") or "")
+        try:
+            if entry and not entry["supports"](row.get("make") or ""):
+                row = {**row, "failure": "not_covered"}
+        except Exception:  # the check failed: fall back to the general message
+            logger.warning("vin_reports: could not check make cover for a failed order", exc_info=True)
+    return vin_order_view(row)
 
 
 # ---------------------------------------------------------------------------
@@ -510,7 +523,7 @@ async def get_order(
 from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
 from routes.cartrust_reports import NO_STORE, REPORT_KEY, certificate_pdf, ownership_report_pdf, recheck_after_render
-from core.vin import clean_vin
+from core.vin import VIN_RE, VIN_RULE, typed_vin
 
 
 @router.get("/vin-reports/{order_id}/pdf")

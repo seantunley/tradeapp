@@ -1,10 +1,12 @@
 """#377: live listings match the car's exact model. Each advert's trim (whole words, engine size included),
-generation, drive, body and doors are read. Only an advert of the same trim whose fuel, gearbox, generation, drive and
-body are all stated, by it and by our car, and the same is exact; the same advertised trim with any of those unstated
-is "wider" (never a default figure); a stated difference is another vehicle. comparables() gives the estimate the
+generation, drive, body and doors are read. An advert of the same trim whose fuel and gearbox are stated and the same,
+and which states nothing that differs from our car, is exact (owner's rule, 7 December 2026, #518: an unstated
+generation, drive or body is named as unconfirmed but doesn't stop the match); the same trim with its fuel or gearbox
+unstated is "wider" (never a default figure); a stated difference is another vehicle. comparables() gives the estimate the
 exact adverts of the car's year and their figures, the wider set apart, and never reads a link-only site. The owner's
 example: a 2021 Suzuki Jimny 1.5 GLX among GA and GL trims, a Gen 3 and a 2026. Never calls the sites."""
 import asyncio
+import os
 from collections import OrderedDict, deque
 
 import pytest
@@ -75,10 +77,23 @@ def test_trim_and_attributes_are_read_from_the_advert():
     assert ll.generation("Raider X", "2.0 V", "1.5 GLX", "/car-for-sale/suzuki/jimny/1.5-glx/1") is None  # trim letters
     assert ll.trim("1.3 JX Gen 3")[1] == "1.3 jx"                                     # the generation is not a trim word
     a = ll.attributes("2.8 GD-6 Raider 4x4 D/C 4-door")
-    assert a == {"generation": None, "drive": "4x4", "body_type": "Double cab", "doors": "4dr"}
+    assert a == {"generation": None, "drive": "4x4", "body_type": "Double cab", "load": None, "doors": "4dr"}
     assert ll.attributes("1.0 TSI Comfortline 5dr Hatch", "Polo")["body_type"] == "Hatch"
     assert ll.attributes("2.4 GD-6 SR 4x2 S/C")["drive"] == "4x2"
     assert ll.trim("2.8 GD-6 Raider 4x4 D/C")[1] == ll.trim("2.8 GD-6 Raider 4x2 S/C")[1]  # read apart, not as trim
+    # #518: the catalogue's "2.0D BI-TURBO WILDTRAK A/T P/U D/C" is the site's "2.0BiTurbo Double Cab 4x4 Wildtrak".
+    ours = ll.trim("2.0D BI-TURBO WILDTRAK A/T P/U D/C", "Ford", "Ranger")[1]
+    assert ours == "2.0 biturbo wildtrak"
+    assert ll.trim("2.0BiTurbo Double Cab 4x4 Wildtrak Auto", "Ford", "Ranger")[1] == ours
+    assert ll.trim("2.0 Bi-Turbo Wildtrak 4x4 D/C", "Ford", "Ranger")[1] == ours
+    assert ll.trim("2.0SiT Double Cab Hi-Rider XLT", "Ford", "Ranger")[1] != ours        # another trim stays apart
+    # As AutoTrader writes them (checked 7 Dec): no space before Bi-Turbo; Hi-Rider is a drive (4x2), not a trim word.
+    assert ll.trim("2.0Bi-Turbo Double Cab Hi-Rider Wildtrak", "Ford", "Ranger")[1] == ours
+    assert ll.attributes("2.0Bi-Turbo Double Cab Hi-Rider Wildtrak")["drive"] == "4x2"
+    # AllGrip is Suzuki's 4x4 system: "1.5 GLX AllGrip" is a GLX (4x4); "AllGrip Pro" keeps Pro, another trim.
+    assert ll.trim("1.5 GLX AllGrip", "Suzuki", "Jimny")[1] == ll.trim("JIMNY 1.5 GLX", "Suzuki", "Jimny")[1] == "1.5 glx"
+    assert ll.attributes("1.5 GLX Allgrip 5-door Manual")["drive"] == "4x4"
+    assert not ll.matches_derivative("1.5 GLX AllGrip Pro", "1.5 GLX")
 
 
 def test_gl_never_matches_glx():
@@ -90,28 +105,165 @@ def test_gl_never_matches_glx():
     assert ll.matches_derivative("Jimny 1.5 GLX auto", "1.5 GLX A/T", "Suzuki", "Jimny")
 
 
-def test_exact_needs_fuel_gearbox_generation_drive_and_body_confirmed(monkeypatch):
+def _same(advert, derivative, make, model):
+    return ll.matches_derivative(advert, derivative, make, model)
+
+
+def test_catalogue_and_site_wordings_are_read_alike():
+    """The general rule, with the catalogue's derivatives and the sites' own wordings (measured 8 Dec 2026): the same
+    engine size, every trim word of the advert one of ours, after the same clean-up of both."""
+    # Slash short forms are attributes, not trim words: A/C is Aircon, as AutoTrader writes it; C/C and P/U the load;
+    # R/B a 4x2; P/V a panel van; any other (F/C, A/T) is dropped.
+    hilux = "HILUX 2.0 VVTI A/C S/C C/C"
+    assert ll.trim(hilux, "Toyota", "Hilux")[1] == "2.0 aircon vvti"
+    assert _same("2.0 (Aircon)", hilux, "Toyota", "Hilux")
+    assert not _same("2.0 S (Aircon)", hilux, "Toyota", "Hilux")                       # S is another trim
+    assert ll.attributes(hilux)["load"] == "Chassis cab"
+    assert ll.attributes("2.0 Vvti A/C Pick Up Single Cab")["load"] == "Pick-up"
+    assert ll.attributes("FORTUNER 2.4GD-6 R/B")["drive"] == "4x2"
+    assert ll.attributes("PICANTO 1.0 RUNNER F/C P/V")["body_type"] == "Panel van"
+    assert _same("1.0 Runner Panel Van", "PICANTO 1.0 RUNNER F/C P/V", "Kia", "Picanto")
+    # Bracketed codes are dropped ("(Aircon)" above is a word and stays); the doors are still read.
+    assert ll.trim("318i A/T (G20)", "BMW", "3 Series")[1] == "318i"
+    assert _same("318i", "318i A/T (G20)", "BMW", "3 Series")
+    assert not _same("318i M Sport", "318i A/T (G20)", "BMW", "3 Series")
+    assert ll.attributes("POLO VIVO 1.0 TSI GT (5DR)")["doors"] == "5dr"
+    assert _same("Hatch 1.0TSI GT", "POLO VIVO 1.0 TSI GT (5DR)", "Volkswagen", "Polo Vivo")
+    # Letters on the engine size: a lone D or T is the fuel or turbo; a longer word is read apart; a lone other
+    # letter names the engine: AutoTrader's "250 Fleetside" is not the "250C Fleetside" it lists beside it.
+    assert ll.trim("2.4GD-6")[1] == ll.trim("2.4 GD6")[1] == "2.4 gd6"                 # hyphens are ignored
+    assert _same("2.5 XE", "NAVARA 2.5DE XE S/C P/U", "Nissan", "Navara")
+    assert _same("2.5ddti XE Single Cab Pick Up", "NAVARA 2.5DDTI XE S/C P/U", "Nissan", "Navara")
+    assert not _same("2.5DDTi SE", "NAVARA 2.5DDTI XE S/C P/U", "Nissan", "Navara")
+    dmax = "D-MAX 250C FLEETSIDE S/C C/C"
+    assert ll.trim(dmax, "Isuzu", "D-Max")[1] == "250c fleetside"
+    assert _same("250C Fleetside", dmax, "Isuzu", "D-Max")
+    assert not _same("250 Fleetside", dmax, "Isuzu", "D-Max")
+    assert not _same("250 HO Fleetside Safety Single Cab Pick Up", dmax, "Isuzu", "D-Max")
+    # Extra catalogue words (B4/B6 DISC) don't stop a match; BI-T is bi-turbo; 1.0T is the 1.0 EcoBoost.
+    assert _same("2.0d XLT Auto Pick Up Double Cab", "RANGER 2.0D XLT B4 DISC 4X4 A/T P/U D/C", "Ford", "Ranger")
+    wildtrak = "RANGER 2.0D BI-T WILDTRAK B6 DISC 4X4 A/T P/U D/C"
+    assert _same("2.0Bi-Turbo Double Cab 4x4 Wildtrak", wildtrak, "Ford", "Ranger")
+    assert not _same("2.0Bi-Turbo Double Cab 4x4 Raptor", wildtrak, "Ford", "Ranger")
+    assert not _same("2.0SiT Double Cab 4x4 XLT", "RANGER 2.0D BI-T XLT 4X4 A/T P/U D/C", "Ford", "Ranger")
+    ecosport = "ECOSPORT 1.0 ECOBOOST TREND A/T"
+    assert _same("1.0T Trend Auto", ecosport, "Ford", "EcoSport")
+    assert _same("1.0 EcoBoost Trend Auto", ecosport, "Ford", "EcoSport")
+    assert not _same("1.0T Titanium Auto", ecosport, "Ford", "EcoSport")
+    # A catalogue derivative that names several trims ("/" alternatives) is matched by any one of them.
+    kwid = "KWID 1.0 EXPRESSION / LIFE / EVOLUTION 5DR"
+    assert _same("1.0 Expression", kwid, "Renault", "Kwid")
+    assert _same("1.0 Expression / Life / Evolution 5-Door", kwid, "Renault", "Kwid")
+    assert not _same("1.0 Dynamique / ZEN / Techno 5-Door", kwid, "Renault", "Kwid")
+    assert _same("1.0 Expression Auto", "KWID 1.0 EXPRESSION 5DR AMT", "Renault", "Kwid")  # AMT is a gearbox
+
+
+def test_an_advert_must_name_a_real_trim_word():
+    """An engine size, or an engine word (GD-6, TSI, VVTi), alone could be any trim: never exact. Unless our derivative
+    itself is named by its engine alone, and the advert says all of it."""
+    assert not ll.matches_derivative("1.5", "1.5 GLX")
+    assert not _same("2.0 VVTi", "HILUX 2.0 VVTi S P/U S/C", "Toyota", "Hilux")
+    assert _same("2.0 S", "HILUX 2.0 VVTi S P/U S/C", "Toyota", "Hilux")
+    assert not _same("1.0 TSI", "POLO VIVO 1.0 TSI GT (5DR)", "Volkswagen", "Polo Vivo")
+    assert not _same("2.4GD-6 Double Cab", "HILUX 2.4 GD-6 SRX P/U D/C", "Toyota", "Hilux")
+    assert _same("2.4GD-6 Auto", "FORTUNER 2.4GD-6 R/B A/T", "Toyota", "Fortuner")       # ours is the engine alone
+    assert not ll.same_trim("1.5", "1.5")                                              # no trim word on either side
+
+
+def test_the_catalogue_drive_keeps_4x4_and_4x2_apart(monkeypatch):
+    """The catalogue's drive (F or R = 4x2, FR = 4x4) is the car's, so an advert stating the other drive is another
+    car, even when our derivative doesn't say. Unknown: as before, an unstated drive is labelled, not blocked."""
+    assert [ll.catalogue_drive(c) for c in ("F", "R", "FR", "F/R", " fr ", "", None, "X")] == [
+        "4x2", "4x2", "4x4", "4x4", "4x4", None, None, None]
+    _serve(monkeypatch, [_hilux("2.4GD-6 Double Cab 4x4 Raider", 500000),
+                         _hilux("2.4GD-6 Double Cab 4x2 Raider", 400000),
+                         _hilux("2.4GD-6 Double Cab Raider", 450000)])
+    args = ("autotrader", "Toyota", "Hilux", DM, "HILUX 2.4 GD-6 RAIDER P/U D/C")
+    known = asyncio.run(ll.search(*args, drive_code="FR"))
+    assert known["car"]["drive"] == "4x4"
+    match = {x["price"]: x["match"] for x in known["listings"]}
+    assert match == {500000: "exact", 400000: None, 450000: "exact"}
+    assert "drive" in next(x for x in known["listings"] if x["price"] == 450000)["unconfirmed"]
+    exact = [x for x in known["listings"] if x["match"] == "exact"]
+    # The figure says how many of its adverts leave something unstated (#519 review): here both (a generation, and
+    # one the drive too).
+    assert ll.summarise(exact)["unconfirmed"] == sum(1 for x in exact if x["unconfirmed"]) == 2
+    unknown = asyncio.run(ll.search(*args))                                            # no catalogue drive
+    assert unknown["car"]["drive"] is None
+    assert {x["match"] for x in unknown["listings"]} == {"exact"}
+
+
+@pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL not set (the app's config needs it)")
+def test_the_route_reads_the_drive_from_the_catalogue(monkeypatch):
+    from routes import live_listings as route
+
+    class Rows:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def to_list(self, n):
+            return self.rows
+
+    seen = []
+
+    class Specs:
+        def find(self, query, projection):
+            seen.append(query)
+            if "mm_code" in query:
+                return Rows({"M4X4": [{"drive": "FR"}], "MNONE": [{"drive": "FR"}, {}]}.get(query["mm_code"], []))
+            if query["make"]["$regex"] != "^Toyota$":
+                return Rows([{"drive": "R"}])                       # another make's car of the same names
+            return Rows({("HILUX 2016 ON", "HILUX 2.4 GD-6 RAIDER P/U D/C"): [{"drive": "FR"}, {"drive": "F/R"}],
+                         ("HILUX 2016 ON", "HILUX 2.4 GD-6 SR P/U D/C"): [{"drive": "FR"}, {"drive": "R"}],
+                         ("HILUX 2016 ON", "MANY ROWS"): [{"drive": "FR"}] * 150 + [{"drive": "R"}]}
+                        .get((query["model"], query["derivative"]), []))
+
+    monkeypatch.setattr(route, "db", type("Db", (), {"vehicle_specs": Specs()})())
+    car = lambda d, **k: {"make_name": "Toyota", "model_name": "HILUX 2016 ON", "derivative_name": d, **k}  # noqa: E731
+    drive = lambda sub: asyncio.run(route._catalogue_drive(sub))  # noqa: E731
+    assert drive(car("HILUX 2.4 GD-6 RAIDER P/U D/C")) == "4x4"
+    assert seen[-1]["make"] == {"$regex": "^Toyota$", "$options": "i"}       # the submission's make, too (#519 review)
+    assert drive(car("HILUX 2.4 GD-6 SR P/U D/C")) is None                   # its rows disagree
+    assert drive(car("MANY ROWS")) is None                                   # a disagreeing row past 100 is still read
+    assert drive(car("NOT IN THE CATALOGUE")) is None
+    assert drive(car("")) is None and drive(None) is None                    # no identity, or no submission
+    assert drive(car("ANYTHING", mm_code="M4X4")) == "4x4"                   # the mm_code is the identity when held
+    assert drive(car("ANYTHING", mm_code="MNONE")) is None                   # a row without a drive: unknown
+
+
+def test_a_drive_the_derivative_states_is_never_overridden_by_the_catalogue():
+    """#519 review: the catalogue fills an unstated drive; words that state the other drive make it unknown."""
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER P/U D/C", "Toyota", "Hilux", drive_code="FR")["drive"] == "4x4"
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER 4X4 P/U D/C", "Toyota", "Hilux", drive_code="FR")["drive"] == "4x4"
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER 4X2 P/U D/C", "Toyota", "Hilux", drive_code="FR")["drive"] is None
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER 4X2 P/U D/C", "Toyota", "Hilux")["drive"] == "4x2"
+
+
+def test_exact_needs_the_trim_fuel_and_gearbox_and_nothing_stated_that_differs(monkeypatch):
     _serve(monkeypatch, RAIDER)
     # The generation is in the car's model name only ("Hilux Mk 8"), not in its derivative.
     out = asyncio.run(ll.search("autotrader", "Toyota", "Hilux", DM, "2.8 GD-6 Raider 4x4 D/C", car_model="Hilux Mk 8"))
-    assert out["car"] == {"trim": "2.8 GD 6 Raider", "trim_key": "2.8 6 gd raider", "generation": "Gen 8",
-                          "drive": "4x4", "body_type": "Double cab", "doors": None}
+    assert out["car"] == {"trim": "2.8 GD6 Raider", "trim_key": "2.8 gd6 raider", "generation": "Gen 8",
+                          "drive": "4x4", "body_type": "Double cab", "load": None, "doors": None}
     by_price = {x["price"]: x for x in out["listings"]}
-    assert {p for p, x in by_price.items() if x["match"] == "exact"} == {600000, 650000}
+    # Unstated generation (630000) or drive (640000) no longer stops a match; it is named as unconfirmed.
+    assert {p for p, x in by_price.items() if x["match"] == "exact"} == {600000, 630000, 640000, 650000}
+    assert by_price[630000]["unconfirmed"] == ["generation"] and by_price[640000]["unconfirmed"] == ["drive"]
+    assert by_price[600000]["unconfirmed"] == []
     assert {p for p, x in by_price.items() if x["match"] is None} == {450000, 480000, 400000}  # 4x2, S/C, Gen 7
     assert {p: x["unconfirmed"] for p, x in by_price.items() if x["match"] == "wider"} == {
-        610000: ["fuel"], 620000: ["gearbox"], 630000: ["generation"], 640000: ["drive"]}
+        610000: ["fuel"], 620000: ["gearbox"]}                                         # fuel or gearbox unstated
     assert all(x["exact"] == (x["match"] == "exact") for x in out["listings"])         # older app builds
-    assert out["derivative_summary"]["count"] == 2 and out["wider_summary"]["count"] == 6
-    assert [x["match"] for x in out["listings"]][:2] == ["exact", "exact"]             # exact first, then wider
+    assert out["derivative_summary"]["count"] == 4 and out["wider_summary"]["count"] == 6
+    assert [x["match"] for x in out["listings"]][:4] == ["exact"] * 4                  # exact first, then wider
 
 
-def test_two_unknown_generations_are_not_a_match(monkeypatch):
+def test_adverts_without_fuel_or_gearbox_stay_wider(monkeypatch):
     _serve(monkeypatch, JIMNY)
     out = asyncio.run(ll.search("autotrader", "Suzuki", "Jimny", C, "1.5 GLX"))
     assert out["car"]["generation"] is None
     by_price = {x["price"]: x for x in out["listings"]}
-    assert not any(x["exact"] for x in out["listings"])                               # nothing is confirmed
+    assert not any(x["exact"] for x in out["listings"])                               # no fuel or gearbox stated
     assert {p for p, x in by_price.items() if x["match"] == "wider"} == {300000, 320000, 420000}  # GLX, labelled wider
     assert "generation" in by_price[300000]["unconfirmed"] and "fuel" in by_price[300000]["unconfirmed"]
     assert by_price[150000]["generation"] == "Gen 3" and by_price[150000]["match"] is None
@@ -129,6 +281,23 @@ def test_a_stated_generation_never_matches_an_unstated_one(monkeypatch):
     assert "generation" not in out["listings"][0]["unconfirmed"]                      # the Gen 3 one: confirmed
 
 
+def test_the_owners_jimny_matches_with_fuel_and_gearbox_stated_and_no_generation(monkeypatch):
+    """#518: the same trim, fuel and gearbox, no generation stated anywhere: a match, with the generation named as
+    unconfirmed. A GL and a stated Gen 3 still don't match."""
+    stated = [ll._listing(year=2021, variant="1.5 GLX", price=310000, mileage=40000, colour="White", location="Durban",
+                          url=AT.format("jimny", 11), fuel="Petrol", transmission="Manual", site="autotrader"),
+              ll._listing(year=2021, variant="1.5 GL", price=270000, mileage=40000, colour="White", location="Durban",
+                          url=AT.format("jimny", 12), fuel="Petrol", transmission="Manual", site="autotrader"),
+              ll._listing(year=2018, variant="1.3 JX", price=150000, mileage=40000, colour="White", location="Durban",
+                          url=AT.format("jimny-gen-3", 13), fuel="Petrol", transmission="Manual", site="autotrader")]
+    _serve(monkeypatch, stated)
+    out = asyncio.run(ll.search("autotrader", "Suzuki", "Jimny", ll.Criteria(2018, 2026, "Petrol", "Manual"), "1.5 GLX"))
+    by_price = {x["price"]: x for x in out["listings"]}
+    assert by_price[310000]["match"] == "exact" and "generation" in by_price[310000]["unconfirmed"]
+    assert by_price[270000]["match"] is None and by_price[150000]["match"] is None      # GL; another trim (JX)
+    assert out["derivative_summary"]["count"] == 1
+
+
 def test_a_car_without_a_trim_has_no_comparables(monkeypatch):
     _serve(monkeypatch, JIMNY)
     out = asyncio.run(ll.search("autotrader", "Suzuki", "Jimny", C, ""))
@@ -140,15 +309,16 @@ def test_comparables_are_the_verified_adverts_of_the_cars_year_with_the_wider_se
     calls = _serve(monkeypatch, RAIDER)
     args = ("autotrader", "Toyota", "Hilux", "2.8 GD-6 Raider 4x4 D/C", 2021, DM)
     own = asyncio.run(ll.comparables(*args, car_model="Hilux Mk 8"))
-    assert own["status"] == "ok" and [x["price"] for x in own["listings"]] == [600000]
-    assert own["summary"]["price"] == {"min": 600000, "max": 600000, "avg": 600000, "median": 600000}
+    # #518: unstated generation (630000) and drive (640000) count; fuel or gearbox unstated stay in the wider set.
+    assert own["status"] == "ok" and [x["price"] for x in own["listings"]] == [600000, 630000, 640000]
+    assert own["summary"]["price"]["min"] == 600000 and own["summary"]["price"]["max"] == 640000
     assert sorted(x["price"] for x in own["wider_listings"]) == [600000, 610000, 620000, 630000, 640000]
     assert own["wider_summary"]["count"] == 5
     near = asyncio.run(ll.comparables(*args, year_window=2, car_model="Hilux Mk 8"))
-    assert [x["price"] for x in near["listings"]] == [600000, 650000]                  # the 2019 only when asked for
-    # Without the model's generation, nothing is confirmed: no figure, only the wider set (the Gen 7 among it now).
+    assert [x["price"] for x in near["listings"]] == [600000, 630000, 640000, 650000]  # the 2019 only when asked for
+    # Without the car's generation, a stated Gen 7 doesn't contradict it: it counts, beside the Gen 8 ones.
     unknown = asyncio.run(ll.comparables(*args))
-    assert unknown["listings"] == [] and unknown["summary"]["price"] is None
+    assert [x["price"] for x in unknown["listings"]] == [400000, 600000, 630000, 640000]
     assert sorted(x["price"] for x in unknown["wider_listings"]) == [400000, 600000, 610000, 620000, 630000, 640000]
     assert calls == ["Hilux"]                                                          # one site read, then the cache
 

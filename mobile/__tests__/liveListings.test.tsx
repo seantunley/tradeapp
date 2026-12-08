@@ -271,12 +271,22 @@ describe("exact model, filters and figures (#377)", () => {
   test("with no confirmed advert there is no figure, and wider ones are offered as such", async () => {
     mockApiFetch.mockResolvedValue({ ...JIMNY, listings: LISTINGS.filter((l) => l.match !== "exact") });
     await render(<LiveListingsResults site="autotrader" {...jprops} />);
-    expect(await screen.findByText(/No advert is confirmed as exactly this car/)).toBeTruthy();
+    expect(await screen.findByText(/No advert is confirmed as this car for its year/)).toBeTruthy();
     expect(rows()).toHaveLength(0);
     expect(screen.queryByTestId("live-listings-summary")).toBeNull();
     await fireEvent.press(screen.getByTestId("live-listings-match-wider"));
     expect(rows()).toHaveLength(1);
     expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();
+  });
+
+  test("an exact figure that rests on unstated details says so, and each advert names what it leaves out", async () => {
+    // #519 review: under the owner's rule an exact advert may leave its drive (or generation, or body) unstated.
+    const unstated = { ...jimny(2021, "1.5 GLX", 310000, "exact", "Gen 4", ["drive"]) };
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: [...LISTINGS, unstated] });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findAllByTestId("live-listings-row")).toHaveLength(2);
+    expect(screen.getByText("Not stated: drive")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-unstated").props.children).toMatch(/^1 of these 2 adverts doesn't state every detail/);
   });
 
   test("another vehicle starts on the default view again", async () => {
@@ -314,6 +324,21 @@ describe("market tab figures (useMarket, #377)", () => {
     expect(by.autotrader).toMatchObject({ price: 310000, count: 2 });           // the two exact, not the wider or broad
     expect(by.webuycars).toMatchObject({ price: null, count: null });           // nothing, rather than the broad figure
     expect(mockApiFetch.mock.calls[0][0]).toContain("model_name=JIMNY");
+  });
+
+  test("the tile asks as the pop-up does, for this car, and counts its matches that leave a detail unstated", async () => {
+    // #519 re-review: the car is sent, so the server reads its drive from the catalogue for the tile too.
+    const unstated = { ...listing(310000, "exact"), unconfirmed: ["drive"] };
+    mockApiFetch.mockResolvedValue({ status: "ok", car: { trim_key: "1.5 glx", drive: "4x4" },
+      listings: [listing(300000, "exact"), unstated, listing(150000, "wider")] });
+    const { result } = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(result.current.every((s: any) => !s.loading)).toBe(true));
+    expect(mockApiFetch.mock.calls[0][0]).toContain("submission_id=s1");
+    expect(result.current.find((s: any) => s.site === "autotrader")).toMatchObject({ count: 2, unstated: 1, price: 305000 });
+
+    const { SiteButtons } = require("@/src/redesign/vehicle/Tabs");
+    await render(<SiteButtons sites={result.current} onOpen={() => undefined} />);
+    expect(screen.getByTestId("market-autotrader-unstated").props.children).toBe("1 of 2 without every detail stated");
   });
 
   test("another vehicle never shows the last one's figures while its own load", async () => {

@@ -54,9 +54,9 @@ def sealed_report(content: dict, pdf_bytes: bytes, **more) -> dict:
 def test_one_bounded_read_with_confirmed_rows_and_an_outcome(monkeypatch):
     from services import cartrust_ownership as co
     read = co.read_pdf_owners
-    assert read(None) == {"outcome": "absent", "rows": []}
+    assert read(None) == {"outcome": "absent", "rows": [], "section": False}
     headings = read(pdf(["Ownership History", "Ownership Type", "Ownership Status", "CURRENT OWNER PREVIOUS OWNER"]))
-    assert headings == {"outcome": "complete", "rows": []}  # headings alone are not owners
+    assert headings == {"outcome": "complete", "rows": [], "section": True}  # headings alone are not owners
     rows = read(pdf(ROWS))
     assert rows["outcome"] == "complete"
     assert rows["rows"] == [{"name": "EXAMPLE HOLDINGS (PTY) LTD", "kind": "current", "date_iso": "2026-04-14"},
@@ -64,16 +64,16 @@ def test_one_bounded_read_with_confirmed_rows_and_an_outcome(monkeypatch):
     assert len(read(pdf(ROWS + ROWS[2:]))["rows"]) == 2  # the same owner twice is one owner
     late = read(pdf(*([["Filler page"]] * 11), ROWS))  # owners on page 12: past the old ten-page limit
     assert late["outcome"] == "complete" and len(late["rows"]) == 2
-    assert read(pdf([], image_pages={0})) == {"outcome": "unreadable", "rows": []}  # scanned: no text at all
-    assert read(b"%PDF-1.4 not really a pdf") == {"outcome": "unreadable", "rows": []}
-    assert read(pdf(ROWS, ["Second page"])[:300]) == {"outcome": "unreadable", "rows": []}  # truncated
+    assert read(pdf([], image_pages={0})) == {"outcome": "unreadable", "rows": [], "section": False}  # scanned: no text at all
+    assert read(b"%PDF-1.4 not really a pdf") == {"outcome": "unreadable", "rows": [], "section": False}
+    assert read(pdf(ROWS, ["Second page"])[:300]) == {"outcome": "unreadable", "rows": [], "section": False}  # truncated
     part = read(pdf([], ROWS, image_pages={0}))  # a scanned page, then the owners
     assert part["outcome"] == "partial" and len(part["rows"]) == 2
     monkeypatch.setattr(co, "MAX_OWNERS", 3)  # more owners than kept: partial, "at least"
     many = read(pdf(NINE))
     assert many["outcome"] == "partial" and len(many["rows"]) == 3
     monkeypatch.setattr(co, "MAX_PAGES", 1)
-    assert read(pdf(["Cover page"], ROWS)) == {"outcome": "partial", "rows": []}  # past the page limit
+    assert read(pdf(["Cover page"], ROWS)) == {"outcome": "partial", "rows": [], "section": False}  # past the page limit
 
 
 def test_ta_000001_empty_json_and_nine_owners_in_the_pdf():
@@ -257,6 +257,23 @@ def test_status_and_count_use_one_evidence_rule():
         assert (status == "populated") == bool(count), (shape, status, count)  # never populated with no owners
     for shape in shapes[:4]:
         assert derive_ownership({"cartrust_json": json.dumps(shape)}, None) == ("unknown", None), shape
+
+
+def test_a_report_without_its_ownership_section_is_not_included_not_no_record():
+    """#527: TA-000002's real report: the JSON all "No Record Found" (as TA-000001's, which had nine owners) and a
+    PDF read in full with no ownership section. Its owners were left out, not found absent."""
+    from core.cover_view import ownership_report_view
+    from services.cartrust_ownership import derive_ownership, ownership_fields
+    no_section = pdf(["VEHICLE CONFIRMATION", "Financial interest", "No financial interest found"])
+    assert derive_ownership(REAL_SHAPE, no_section) == ("not_included", None)
+    assert derive_ownership(REAL_SHAPE, pdf(["Ownership History Only", "Name ID Type Date"])) == ("no_record", None)
+    # Prose that mentions ownership history (a disclaimer) is not the section (#528 review): still not included.
+    disclaimer = pdf(["VEHICLE CONFIRMATION", "Owner details are taken from the vehicle's ownership history where held."])
+    assert derive_ownership(REAL_SHAPE, disclaimer) == ("not_included", None)
+    fields = ownership_fields("not_included", None, "no_record", "s")
+    assert fields["ownership_status"] == "not_included"
+    assert ownership_fields("not_included", None, "populated", "s").get("ownership_status") is None  # owners kept
+    assert ownership_report_view({"status": "completed", "ownership_status": "not_included"})["ownership_status"] == "not_included"
 
 
 def test_absent_unreadable_and_present_pdfs_are_different_sources():

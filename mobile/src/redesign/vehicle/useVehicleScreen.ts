@@ -5,12 +5,14 @@ import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsC
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { km, parseRand, rand } from "../format";
 import {
-  conditionLabel, liveCovers, marketLine, metaLine, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps, titleOf,
+  conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps,
+  titleOf,
   validLine, valuationOf, type Cover,
 } from "./model";
 import type { ReportRow, TabKey } from "./Tabs";
 import { useMarket } from "./useMarket";
 import { useOutcome } from "./useOutcome";
+import { useOutcomeSheet } from "./useOutcomeSheet";
 
 const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "OWN" };
 const SUB: Record<string, string> = {
@@ -25,6 +27,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
   const stage = stageOf(sub, covers.length);
   const valuation = valuationOf(sub);
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
+  const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   const [tab, setTab] = useState<TabKey>("market");
   const market = useMarket(sub, tab === "market");
   const [buyIn, setBuyIn] = useState<string | null>(null);
@@ -48,21 +51,21 @@ export function useVehicleScreen(view: VehicleDetailView) {
     if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
       const ct = v.cartrust;
       rows.push({
-        key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: SUB.kredo_cartrust,
+        key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
         cta: ct?.status === "completed" ? "Open" : ct?.status === "pending" ? "Ordered" : "Order",
         disabled: ct?.status === "pending" || v.cartrustLoading,
         onPress: ct?.status === "completed" ? gate(v.openCartrust)
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
       });
     }
-    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Offer, condition, tyre estimate and purchased reports",
+    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Condition, tyre estimate and purchased reports",
       cta: v.downloadingPdf ? "Preparing…" : "Download", disabled: !!v.downloadingPdf, onPress: v.handleDownloadPdf });
     return rows;
   }, [sub, v]);
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, tab, setTab, market, reportRows,
+    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, sheet, tab, setTab, market, reportRows,
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),

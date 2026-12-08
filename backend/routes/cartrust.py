@@ -32,7 +32,7 @@ from core.cover_view import ownership_report_view
 from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, typed_vin, vin_unknown
 
 router = APIRouter()
 
@@ -86,9 +86,12 @@ async def kredo_cartrust_order(
     if not await owns(current, sub):
         raise HTTPException(403, "You cannot order a report for another dealership")
 
-    vin = clean_vin(sub.get("vin"))
-    if not vin or vin == "TBC":
+    # One canonical VIN, checked as stored (never upper-cased first) and the same one sent and kept (#456).
+    if vin_unknown(sub.get("vin")):
         raise HTTPException(400, "Submission does not have a valid VIN")
+    vin = typed_vin(sub.get("vin"))
+    if not VIN_RE.match(vin):  # a malformed VIN is never sent to a paid supplier (#456)
+        raise HTTPException(400, "This car's VIN isn't a valid 17-character VIN, so this report can't be ordered.")
 
     # Claim the order before calling Kredo (RTE-11): only one request can flip the report to "ordering", so a
     # double tap can't pay Kredo twice. A report still "pending" after 24 h (Kredo never called back) can be
@@ -201,7 +204,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
             year_of_registration=str(sub.get("year") or ""),
         )
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "ownership_order", payload.submission_id) from e
 
     now = now_utc()
     record = {
@@ -752,7 +755,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
     # We tolerate different top-level keys defensively.
-    vin = clean_vin(payload.get("vin"))
+    vin = typed_vin(payload.get("vin"))
     download_url = (
         payload.get("download_url")
         or payload.get("downloadUrl")
@@ -778,7 +781,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             vin_order = await db.vin_report_orders.find_one(
                 {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid}, {"_id": 0, "id": 1, "status": 1, "vin": 1}
             )
-    order_vin = clean_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
+    order_vin = typed_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
                           or (vin_order or {}).get("vin"))
     reason = None
     if not sub and not vin_order:
