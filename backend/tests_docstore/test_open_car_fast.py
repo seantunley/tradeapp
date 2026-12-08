@@ -311,8 +311,60 @@ def test_the_destructive_move_needs_the_recorded_cutover(monkeypatch):
         monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
         codes.append(await photos_back_on_records.main())
         back = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1})
-        return codes, unconfirmed, moved, confirmed, back, await photo_store.cutover_confirmed()
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        flag_alone = photo_store.off_record()  # the flag without the recorded cutover: writes stay on records
+        return codes, unconfirmed, moved, confirmed, back, await photo_store.cutover_confirmed(), flag_alone
 
-    codes, unconfirmed, moved, confirmed, back, still = run(monkeypatch, scenario)
+    from core import photo_store as ps
+    monkeypatch.setattr(ps, "_CONFIRMED", [None])  # this process's copy of the marker, put back after the test
+    codes, unconfirmed, moved, confirmed, back, still, flag_alone = run(monkeypatch, scenario)
     assert codes == [1, 0, 1, 0] and not unconfirmed and confirmed and moved == {} and back == {"photos": PHOTOS}
-    assert not still  # the rollback withdrew the confirmation
+    assert not still and not flag_alone  # the rollback withdrew the confirmation, and writes follow it
+
+
+def test_the_sweep_is_ordered_with_every_reference_transfer(monkeypatch):
+    """#552 review: a photo manifest moving between live and the trash (a delete, a restore) holds the sweep's lock, as
+    a photo write does, so the sweep, which reads live and trash under that lock, never sees a transfer half done (live
+    read before a restore commits, trash after) and never deletes bytes still named. Against real Postgres: each
+    transfer is paused mid-way and a sweep started then waits for it, and keeps every byte it brings."""
+    import asyncio
+    import docstore
+
+    async def scenario(api, tokens, db):
+        import trash
+        from core import photo_store
+        from core.storage import BLOBS
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": FRONT}, "license_disk_photo": DISC}})
+        await photo_store.move_existing()
+        keys = photo_store._keys(await db.submission_media.find_one({"id": "sub-b"}, {"_id": 0}))
+        reached, release = asyncio.Event(), asyncio.Event()
+        real_insert, real_delete = docstore.Collection.insert_many, docstore.Collection.delete_many
+
+        async def paused(real, self, *a, **kw):
+            if self.name == "submission_media":  # mid-transfer: the manifest written or removed, not committed
+                reached.set()
+                await release.wait()
+            return await real(self, *a, **kw)
+        monkeypatch.setattr(docstore.Collection, "insert_many", lambda self, *a, **kw: paused(real_insert, self, *a, **kw))
+        monkeypatch.setattr(docstore.Collection, "delete_many", lambda self, *a, **kw: paused(real_delete, self, *a, **kw))
+
+        async def during(transfer):
+            reached.clear()
+            release.clear()
+            moving = asyncio.ensure_future(transfer)
+            await reached.wait()
+            sweeping = asyncio.ensure_future(photo_store.sweep())
+            await asyncio.sleep(0.5)
+            waited = not sweeping.done()  # the sweep waits for the transfer to commit
+            release.set()
+            result, swept = await moving, await sweeping
+            return waited, swept, keys <= await BLOBS.keys(), result
+
+        deleted = await during(trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="sub-b", reason="test"))
+        restored = await during(trash.restore(db, deleted[3]["id"]))
+        live = await db.submission_media.count_documents({"id": "sub-b"})
+        return deleted, restored, live
+
+    deleted, restored, live = run(monkeypatch, scenario)
+    assert deleted[:3] == (True, 0, True) and restored[:3] == (True, 0, True)  # waited, deleted nothing, bytes all there
+    assert live == 1  # the manifest is live again, with every byte it names
