@@ -44,7 +44,7 @@ from core.config import logger
 from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
-from core import cover_view, live_changes
+from core import business_events, cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
@@ -72,12 +72,15 @@ async def admin_toggle_pricing_agent(
 ):
     """Legacy single toggle: grants or removes BOTH manager and cover-agent permissions."""
     enabled = bool(payload.get("enabled"))
-    result = await db.users.update_one(
-        {"id": user_id, "role": "dealer"},
-        {"$set": {"is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}},
-    )
-    if result.matched_count == 0:
-        raise HTTPException(404, "Dealer user not found")
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        result = await db.users.update_one(
+            {"id": user_id, "role": "dealer"},
+            {"$set": {"is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}},
+        )
+        if result.matched_count == 0:
+            raise HTTPException(404, "Dealer user not found")
+        await business_events.emit("user.permissions_changed", f"Pricing agent {'on' if enabled else 'off'}", "users", user_id,
+                                   is_manager=enabled, is_cover_agent=enabled)
     return {"ok": True, "user_id": user_id, "is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}
 
 
@@ -92,7 +95,11 @@ async def admin_set_permissions(user_id: str, payload: dict, current: dict = Dep
         raise HTTPException(404, "Dealer user not found")
     merged = {"is_manager": is_manager(user), "is_cover_agent": is_cover_agent(user), **updates}
     merged["is_pricing_agent"] = merged["is_manager"] or merged["is_cover_agent"]  # kept for older app builds
-    await db.users.update_one({"id": user_id}, {"$set": merged})
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one({"id": user_id}, {"$set": merged})
+        await business_events.emit("user.permissions_changed", "Permissions changed", "users", user_id,
+                                   dealership_id=user.get("dealership_id"), is_manager=merged["is_manager"],
+                                   is_cover_agent=merged["is_cover_agent"])
     return {"ok": True, "user_id": user_id, **merged}
 
 
@@ -349,6 +356,8 @@ async def decline_cover_submission(
         }},
         upsert=True,
     )
+    await business_events.emit("cover.declined", f"Declined to cover submission {sub_id}", "submissions", sub_id,
+                               dealership_id=current.get("dealership_id"), owner_dealership_id=sub.get("dealership_id"))
     return {"status": "declined"}
 
 
@@ -489,6 +498,16 @@ async def place_cover_offer(
                 )
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
+                was_price = existing.get("price_zar")
+                # a stored price may be a whole number or not (CoverOffer.price_zar is a float); True is not a price
+                had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
+                moved = ("raised" if had_price and price > was_price
+                         else "reduced" if had_price and price < was_price else "renewed")
+                await business_events.emit(
+                    f"cover.{moved}", f"Cover on {sub.get('reference') or sub_id} {moved}: "
+                    f"{business_events.rand(was_price)} to {business_events.rand(price)}", "cover_offers", existing["id"],
+                    dealership_id=current.get("dealership_id"), submission_id=sub_id, owner_dealership_id=sub.get("dealership_id"),
+                    price_was=was_price, price_now=price, was_status=existing.get("status"))
                 if was_declined and car.get("dealer_id"):
                     # A new price after the owner's decline (#442): queued with the change, so it is never lost and
                     # is sent once per new price; the owner's "cover offers" preference applies (#443 review).
@@ -521,6 +540,10 @@ async def place_cover_offer(
                     ),
                 }
                 await db.cover_offers.insert_one(offer)
+                await business_events.emit(
+                    "cover.placed", f"Cover of {business_events.rand(price)} placed on {sub.get('reference') or sub_id}",
+                    "cover_offers", cover_id, dealership_id=current.get("dealership_id"), submission_id=sub_id,
+                    owner_dealership_id=sub.get("dealership_id"), price_now=price)
     except DuplicateKeyError:  # a second tap raced the first: one cover per agent per car (RTE-10)
         raise HTTPException(409, "Your cover on this vehicle was just saved. Refresh to update it.")
     if existing:

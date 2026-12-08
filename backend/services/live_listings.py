@@ -31,6 +31,8 @@ from urllib.parse import quote, urlencode, urlsplit
 from services import live_listings_net as net
 from services.live_listings_net import Busy, SiteUnavailable
 
+logger = logging.getLogger(__name__)
+
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
 # Sites TradeAPP never reads: Cars.co.za refuses requests from our servers (403 from Railway, 5 December 2026), and
@@ -601,6 +603,11 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             reason = ("it took too long" if isinstance(e, asyncio.TimeoutError)
                       else "the site refused our request" if refused else "its page couldn't be read")
             message = f"Couldn't read {SITE_NAMES[source]}'s results right now ({reason})."
+            # The dealer is told; so is the system log (#289), once an hour per site and cause: a site that changed
+            # its page fails every lookup, and that must reach an admin, not only the people looking.
+            from core.util import warn_once
+            warn_once(logger, f"live_listings:{source}:{type(e).__name__}",
+                      "Live listings: %s could not be read (%s)", SITE_NAMES[source], type(e).__name__)
             _failed[key] = (time.monotonic(), message)
             while len(_failed) > CACHE_MAX:
                 _failed.pop(next(iter(_failed)))

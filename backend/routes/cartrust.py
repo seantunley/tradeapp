@@ -24,6 +24,7 @@ from services.cartrust_ownership import derive_bounded, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
+from core import business_events
 from core import field_crypto
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
@@ -121,7 +122,11 @@ async def kredo_cartrust_order(
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
     try:
-        return await _place_cartrust_order(payload, current, sub, vin)
+        placed = await _place_cartrust_order(payload, current, sub, vin)
+        await business_events.emit("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
+                                   "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
+                                   kind="kredo_cartrust", status=(placed or {}).get("status"))
+        return placed
     except BaseException:
         # The order wasn't placed: put the previous report state back so it can be retried.
         if existing:
@@ -586,7 +591,7 @@ def _pdf_link_refusal(url: str) -> Optional[str]:
     """Why the report link may not be fetched, or None when it may."""
     try:
         u = _httpx.URL(url)
-    except Exception:
+    except Exception:  # silent-ok: the refusal is returned, and the caller records it with the report
         return "The report link isn't a valid address."
     if u.scheme != "https":
         return "The report link isn't https."

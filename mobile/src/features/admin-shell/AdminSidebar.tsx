@@ -176,6 +176,7 @@ export function AdminSidebar({
   collapsed,
   onToggleCollapsed,
   incomingCount,
+  findingsCount,
   user,
   onLogout,
 }: {
@@ -184,6 +185,8 @@ export function AdminSidebar({
   collapsed: boolean;
   onToggleCollapsed: () => void;
   incomingCount: number;
+  /** Open findings from the log scans (#293): shown beside "Audit and logs" so a problem is seen from any screen. */
+  findingsCount?: number;
   user: { name?: string | null; email?: string | null; initials: string };
   onLogout: () => void;
 }) {
@@ -232,7 +235,7 @@ export function AdminSidebar({
                 item={item}
                 active={item.key === active}
                 collapsed={collapsed}
-                count={item.key === "submissions" ? incomingCount : undefined}
+                count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
                 onPress={() => onNavigate(item.key)}
                 s={s}
                 c={c}

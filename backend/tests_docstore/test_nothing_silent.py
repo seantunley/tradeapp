@@ -69,7 +69,7 @@ def test_records_logged_before_start_and_by_uvicorn_reach_the_system_log(monkeyp
         return [(e["scope"], e["message"]) for e in await db.system_logs.find({}, {"_id": 0}).to_list(None)]
 
     try:
-        stored = run(monkeypatch, scenario)
+        stored = run(monkeypatch, scenario, keep_early=True)
     finally:
         uv.removeHandler(governance._handler)
     assert ("startup.check", "logged before the system log started") in stored
