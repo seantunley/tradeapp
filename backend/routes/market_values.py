@@ -176,25 +176,46 @@ def _age_s(iso: Optional[str]) -> float:
         return float("inf")
 
 
-def _stored_tu_reply(sub: dict) -> dict:
-    """The car's stored TransUnion answer, in the lookup's reply shape: reused, not paid for again."""
-    return {"trade": sub.get("tu_values_trade"), "retail": sub.get("tu_values_retail"),
-            "list_price": sub.get("tu_values_list_price"), "mm_code": sub.get("tu_values_mm_code"),
-            "result_code": sub.get("tu_values_result_code"),
-            "result_description": sub.get("tu_values_result_description"),
+def _stored_tu_reply(attempt: dict) -> dict:
+    """A stored TransUnion answer (`tu_values_attempt`), in the lookup's reply shape, exactly as it came: its own
+    prices (None when TransUnion gave none) and time, never the car's last good valuation. Reused, not paid for again."""
+    return {**{k: attempt.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
+                                           "result_description")},
             "make": None, "model": None, "derivative": None, "year": None, "raw": None, "source": "kredo-tu-values",
-            "fetched_at": sub.get("tu_values_fetched_at"),
-            "last_attempt_at": sub.get("tu_values_last_attempt_at") or sub.get("tu_values_fetched_at"),
+            "fetched_at": attempt.get("at"), "last_attempt_at": attempt.get("at"),
             "quote_id": None, "dealership_id": None, "reused": True}
 
 
 # A car's TransUnion state: all the lookup guard reads, never the whole car (#555's projections can't drop it).
-_TU_STATE = {"_id": 0, "id": 1, **dict.fromkeys((
-    "tu_values_trade", "tu_values_retail", "tu_values_list_price", "tu_values_mm_code", "tu_values_result_code",
-    "tu_values_result_description", "tu_values_fetched_at", "tu_values_last_attempt_at", "tu_values_key",
-    "tu_values_failure", "tu_values_claim"), 1)}
+# tu_values_attempt is the last answer, keyed by the inputs it was for; tu_values_trade/retail/... stay the last good
+# valuation (an answer without a price never wipes them, CORE-17).
+_TU_STATE = {"_id": 0, "id": 1, "tu_values_attempt": 1, "tu_values_failure": 1, "tu_values_claim": 1}
 # The fields a finished lookup changes: a claim is taken only while they are as last read (_tu_answer_or_claim).
-_TU_OUTCOME = ("tu_values_last_attempt_at", "tu_values_fetched_at", "tu_values_failure.at")
+_TU_OUTCOME = ("tu_values_attempt.at", "tu_values_failure.at")
+# What a lookup from a submission reads: access, and the inputs (the two extractors above, mileage and year) (#555).
+_TU_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "dealership_id", "dealer_id", "vin", "license_disk_info", "license_number", "license_plate", "registration",
+    "license_disk_data", "mileage", "year_of_production", "year", "year_registered"), 1)}
+
+
+def _submission_inputs(sub: dict) -> tuple[str, str, int, int]:
+    """A car's lookup inputs: VIN, plate, mileage and year of manufacture."""
+    vin = _extract_vin_from_submission(sub) or ""
+    reg = _extract_reg_number_from_submission(sub) or ""
+    try:
+        mileage = int(sub.get("mileage") or 0)
+    except (TypeError, ValueError):
+        mileage = 0
+    try:
+        manufacture_year = int(sub.get("year_of_production") or sub.get("year") or sub.get("year_registered") or 0)
+    except (TypeError, ValueError):
+        manufacture_year = 0
+    return vin, reg, mileage, manufacture_year
+
+
+def _tu_key(vin: str, reg: str, mileage: int, manufacture_year: int, condition: str, payload: TUValuesRequest) -> str:
+    """The inputs of a lookup: a car's stored answer is reused only for the same ones (#553)."""
+    return "|".join(map(str, (vin, reg, mileage, manufacture_year, condition, payload.guide_year, payload.guide_month)))
 
 
 def _get_path(doc: dict, path: str) -> Any:
@@ -206,11 +227,11 @@ def _get_path(doc: dict, path: str) -> Any:
 def _stored_tu_answer(state: dict, key: str, auto: bool, failed_meanwhile: bool) -> Optional[dict]:
     """The stored answer to reuse instead of a paid lookup, or None to look up. Raises TU_DOWN for a failure that
     must not be retried yet. Only an answer for the same inputs (VIN, plate, mileage, year, condition) is reused."""
-    answered = state.get("tu_values_last_attempt_at") or state.get("tu_values_fetched_at")
+    attempt = state.get("tu_values_attempt") or {}
     # TransUnion already answered these inputs (a price, or none such as "not in the catalogue"): opening the car never
     # asks again; a Refresh asks again only after TU_REUSE_S.
-    if answered and state.get("tu_values_key") == key and (auto or _age_s(answered) < TU_REUSE_S):
-        return _stored_tu_reply(state)
+    if attempt.get("at") and attempt.get("key") == key and (auto or _age_s(attempt["at"]) < TU_REUSE_S):
+        return _stored_tu_reply(attempt)
     if failed_meanwhile:  # the lookup this request waited for failed: not paid for twice
         raise HTTPException(502, TU_DOWN)
     failure = state.get("tu_values_failure") or {}
@@ -276,28 +297,14 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     """
     sub = None
     if payload.submission_id:
-        sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0})
+        sub = await db.submissions.find_one({"id": payload.submission_id}, _TU_FIELDS)
         if not sub:
             raise HTTPException(404, "Submission not found")
         if not await owns(current, sub):
             raise HTTPException(403, "Not authorized")
 
     if sub is not None:
-        vin = _extract_vin_from_submission(sub) or ""
-        reg = _extract_reg_number_from_submission(sub) or ""
-        try:
-            mileage = int(sub.get("mileage") or 0)
-        except (TypeError, ValueError):
-            mileage = 0
-        try:
-            manufacture_year = int(
-                sub.get("year_of_production")
-                or sub.get("year")
-                or sub.get("year_registered")
-                or 0
-            )
-        except (TypeError, ValueError):
-            manufacture_year = 0
+        vin, reg, mileage, manufacture_year = _submission_inputs(sub)
     else:
         vin = typed_vin(payload.vin)  # never upper-cased before the check below (#456)
         reg = (payload.reg or "").strip().upper()
@@ -360,13 +367,20 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                                                    "result_description", "make", "model", "derivative", "year")},
                     "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
                     "quote_id": reused["id"], "dealership_id": reused.get("dealership_id"), "reused": True}
-    # The inputs of this lookup: a car's stored answer is reused only for the same ones (#553).
-    key = "|".join(map(str, (vin, reg, mileage, manufacture_year, condition, payload.guide_year, payload.guide_month)))
+    key = _tu_key(vin, reg, mileage, manufacture_year, condition, payload)
     state: dict = {}
     if sub is not None:
         stored, state = await _tu_answer_or_claim(payload.submission_id, key, payload.auto, claim_token)
         if stored:
             return stored
+        # Claimed, perhaps after waiting: the car as it is now must still be this user's to look up, with the same
+        # inputs, or nothing is sent (the claim is let go by the caller). The answer is stored under the inputs sent.
+        now = await db.submissions.find_one({"id": payload.submission_id}, _TU_FIELDS)
+        if not now or not await owns(current, now):
+            raise HTTPException(403, "Not authorized")
+        v2, r2, m2, y2 = _submission_inputs(now)
+        if _tu_key(typed_vin(v2), r2, m2, y2, condition, payload) != key:
+            raise HTTPException(409, "This car's details changed just now. Try again.")
     await tu_valuation.charge_lookup(current.get("id"))  # every fresh (paid) lookup, the detail refresh too
 
     kredo = get_kredo_client()
@@ -471,7 +485,11 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             "tu_values_result_code": result_code,
             "tu_values_result_description": result_description,
             "tu_values_last_attempt_at": fetched_at,
-            "tu_values_key": key,  # an answer, priced or not, is reused rather than paid for again (#553)
+            # This answer exactly as it came, keyed by its inputs: reused rather than paid for again (#553), and
+            # never mixed with an earlier answer's prices.
+            "tu_values_attempt": {"key": key, "at": fetched_at, "trade": trade, "retail": retail,
+                                  "list_price": list_price, "mm_code": mm_code, "result_code": result_code,
+                                  "result_description": result_description},
         }
         if any(v is not None for v in (trade, retail, list_price)):
             # Only a lookup that returned values replaces the stored ones; an empty or failed refresh no

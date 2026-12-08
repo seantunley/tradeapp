@@ -64,7 +64,7 @@ def test_an_unpriceable_car_is_not_looked_up_again_on_the_next_open(monkeypatch)
         again = (await tu(auto=True)).json()        # opened again at once
         refresh = (await tu()).json()               # a Refresh within 10 minutes: the same answer
         stored = await db.submissions.find_one({"id": "tu1"})
-        await db.submissions.update_one({"id": "tu1"}, {"$set": {"tu_values_last_attempt_at": ago(days=3)}})
+        await db.submissions.update_one({"id": "tu1"}, {"$set": {"tu_values_attempt.at": ago(days=3)}})
         later_open = (await tu(auto=True)).json()   # opened days later: still the stored answer
         n_before_refresh = len(calls)
         later_refresh = (await tu()).status_code    # the dealer's Refresh after 10 minutes does ask again
@@ -170,7 +170,7 @@ def test_a_lookup_that_finishes_between_the_read_and_the_claim_is_not_paid_for_a
     async def scenario(api, tokens, db):
         await car(db, "race-ok")
         await car(db, "race-fail")
-        racing(monkeypatch, {"tu_values_trade": 1.0, "tu_values_last_attempt_at": ago(seconds=1), "tu_values_key": KEY})
+        racing(monkeypatch, {"tu_values_attempt": {"key": KEY, "at": ago(seconds=1), "trade": 1.0}})
         ok = await lookup(api, tokens, "race-ok")()
         racing(monkeypatch, {"tu_values_failure": {"at": ago(seconds=1), "key": KEY, "count": 1}})
         failed = await lookup(api, tokens, "race-fail")()  # a Refresh: the lookup it raced failed, so no second call
@@ -209,7 +209,7 @@ def test_an_edited_plate_is_looked_up_once_and_simultaneous_inputs_each_get_thei
         second = await tu(auto=True)
         first = await first
         r["both"] = [first.status_code, first.json().get("reused"), second.status_code, second.json().get("reused")]
-        r["both key"] = (await db.submissions.find_one({"id": "both"}))["tu_values_key"]
+        r["both key"] = (await db.submissions.find_one({"id": "both"}))["tu_values_attempt"]["key"]
         return r
 
     r = run(monkeypatch, scenario)
@@ -218,6 +218,53 @@ def test_an_edited_plate_is_looked_up_once_and_simultaneous_inputs_each_get_thei
     assert r["both"] == [200, None, 200, None]
     assert plates == ["CA123456", "CA999999", "CA123456", "CA777777"]
     assert r["both key"] == KEY.replace("CA123456", "CA777777")
+
+
+def test_a_no_price_answer_for_new_inputs_is_replayed_as_it_came_not_with_the_old_prices(monkeypatch):
+    """Priced for plate A, plate changed to B, B has no price: asking for B again replays B's answer (no prices, B's
+    time), with no second charge, and the car keeps A's valuation as its last good one (#571 review)."""
+    calls = supplier(monkeypatch, [PRICED, MSG039])
+
+    async def scenario(api, tokens, db):
+        await car(db, "ab")
+        tu = lookup(api, tokens, "ab")
+        a = (await tu(auto=True)).json()
+        await db.submissions.update_one({"id": "ab"}, {"$set": {"license_plate": "CA999999"}})
+        b = (await tu(auto=True)).json()
+        n = len(calls)
+        replays = [(await tu(auto=True)).json(), (await tu()).json()]  # opened again, and a Refresh within 10 min
+        return a, b, n, replays, len(calls), await db.submissions.find_one({"id": "ab"})
+
+    a, b, n, replays, n_after, doc = run(monkeypatch, scenario)
+    assert a["trade"] == 250000.0 and b["trade"] is None and b["result_code"] == "MSG039" and n == 2
+    for r in replays:
+        assert r["reused"] is True
+        assert {k: r[k] for k in ("trade", "retail", "list_price", "result_code", "fetched_at", "last_attempt_at")} == \
+            {k: b[k] for k in ("trade", "retail", "list_price", "result_code", "fetched_at", "last_attempt_at")}
+    assert n_after == 2                                   # no extra charge
+    assert doc["tu_values_trade"] == 250000.0             # the last good valuation is kept, separately
+    assert doc["tu_values_attempt"]["key"] == KEY.replace("CA123456", "CA999999")
+
+
+def test_the_car_is_checked_again_once_claimed(monkeypatch):
+    """The car changes or moves while a lookup waits for its claim: nothing is sent and the claim is let go."""
+    calls = supplier(monkeypatch, [PRICED])
+
+    async def scenario(api, tokens, db):
+        await car(db, "moved")
+        await car(db, "edited")
+        racing(monkeypatch, {"license_plate": "CA555555"})
+        edited = await lookup(api, tokens, "edited")()
+        racing(monkeypatch, {"dealership_id": "DB"})
+        moved = await lookup(api, tokens, "moved")()
+        docs = [await db.submissions.find_one({"id": i}) for i in ("edited", "moved")]
+        return edited.status_code, edited.json()["detail"], moved.status_code, docs
+
+    edited, detail, moved, docs = run(monkeypatch, scenario)
+    assert edited == 409 and "Kredo" not in detail
+    assert moved == 403
+    assert calls == []
+    assert all("tu_values_claim" not in d for d in docs)
 
 
 def test_the_fetching_poll_reads_only_the_market_values(monkeypatch):
@@ -230,13 +277,13 @@ def test_the_fetching_poll_reads_only_the_market_values(monkeypatch):
     loading = {"status": "loading", "fetched_at": datetime.now(timezone.utc).isoformat()}
 
     async def scenario(api, tokens, db):
-        await car(db, "mv1", market_values=loading, photos={"front": "data:image/jpeg;base64," + "A" * 400_000})
+        # a heavy record (wherever its photos live, #546): the poll carries none of it
+        await car(db, "mv1", market_values=loading, notes="A" * 400_000, tu_values_raw={"big": "B" * 100_000})
         small = await api.get("/api/submissions/mv1/market-values", headers=auth(tokens["a"]))
-        full = await api.get("/api/submissions/mv1", headers=auth(tokens["a"]))
         other = await api.get("/api/submissions/mv1/market-values", headers=auth(tokens["b"]))
-        return small, full, other
+        return small, other
 
-    small, full, other = run(monkeypatch, scenario)
+    small, other = run(monkeypatch, scenario)
     assert small.status_code == 200 and small.json() == {"market_values": loading}
-    assert len(small.content) < 200 and len(full.content) > 400_000
+    assert len(small.content) < 200
     assert other.status_code == 403
