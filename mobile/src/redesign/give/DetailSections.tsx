@@ -13,7 +13,7 @@ import { TransUnionLogo } from "../TransUnionLogo";
 import { C, useTokens } from "../tokens";
 import { Label, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
-import type { SiteSummary } from "../vehicle/useMarket";
+import { countText, type SiteSummary } from "../vehicle/useMarket";
 import { BAND_LABELS, bandOf, fuelOf, transOf, yearOf } from "./filters";
 import { reconTotal } from "./view";
 
@@ -224,7 +224,7 @@ export function Listings({ sites }: { sites: SiteSummary[] }) {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
               <Text style={[body(400), s.l13, { color: C.sand }]}>
-                {x.loading ? "Looking…" : x.count != null ? `${x.count} exact match${x.count === 1 ? "" : "es"}${x.price ? ` · median ${randK(x.price)}` : ""}` : "No figures yet"}
+                {x.loading ? "Looking…" : x.count != null ? `${countText(x)}${x.price ? ` · median ${randK(x.price)}` : ""}` : "No figures yet"}
               </Text>
             </View>
           </View>

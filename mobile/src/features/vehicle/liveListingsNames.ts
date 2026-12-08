@@ -2,6 +2,7 @@
 // AutoTrader "Corolla". Uses the curated site catalogues; Cars.co.za uses the same display names as WeBuyCars.
 import { guessAtModel, resolveAtMake } from "@/src/data/autotraderCatalogue";
 import { guessWbcModel, resolveWbcMake } from "@/src/data/webuycarsCatalogue";
+import { modelLabel } from "@/src/utils/carName";
 
 export type ListingsSite = "autotrader" | "webuycars" | "carscoza";
 
@@ -24,7 +25,7 @@ export function siteNames(
   site: ListingsSite, rawMake?: string | null, rawModel?: string | null, rawDerivative?: string | null,
 ): { make: string; model: string } | null {
   const make0 = clean(rawMake);
-  const model0 = clean(rawModel);
+  const model0 = modelLabel(clean(rawModel), clean(rawDerivative)); // titles' rules (#662): one source
   if (!make0 || !model0) return null;
   const at = site === "autotrader";
   const make = (at ? resolveAtMake(make0) : resolveWbcMake(make0)) || titleCase(make0);

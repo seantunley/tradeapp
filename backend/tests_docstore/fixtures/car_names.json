@@ -1,0 +1,110 @@
+{
+ "about": "#662: car names shared by backend core/car_name.py and app src/utils/carName.ts: [year, make, model, derivative, expected name]",
+ "cases": [
+  [
+   2021,
+   "SUZUKI",
+   "JIMNY",
+   "JIMNY 1.5 GLX",
+   "2021 SUZUKI JIMNY 1.5 GLX"
+  ],
+  [
+   2021,
+   "Ford",
+   "RANGER 2007 - 2022",
+   "RANGER 2.0D BI-TURBO WILDTRAK A/T P/U D/C",
+   "2021 Ford RANGER 2.0D BI-TURBO WILDTRAK A/T P/U D/C"
+  ],
+  [
+   2020,
+   "Toyota",
+   "Hilux",
+   "2.8 GD-6 Raider",
+   "2020 Toyota Hilux 2.8 GD-6 Raider"
+  ],
+  [
+   2021,
+   "Ford",
+   "RANGER 2007 - 2022",
+   null,
+   "2021 Ford RANGER"
+  ],
+  [
+   2021,
+   "Abarth",
+   "124",
+   "ABARTH 124 1.4T SPIDER",
+   "2021 Abarth 124 1.4T SPIDER"
+  ],
+  [
+   2019,
+   "Volkswagen",
+   "POLO PLAYA / POLO",
+   "POLO 2.0 GTI DSG (147KW)",
+   "2019 Volkswagen POLO 2.0 GTI DSG (147KW)"
+  ],
+  [
+   2019,
+   "Volkswagen",
+   "POLO PLAYA / POLO",
+   "POLO PLAYA 1.4",
+   "2019 Volkswagen POLO PLAYA 1.4"
+  ],
+  [
+   2019,
+   "Mercedes-Benz",
+   "E CLASS 2002 - ON / CLS",
+   "CLS 350",
+   "2019 Mercedes-Benz CLS 350"
+  ],
+  [
+   2019,
+   "Mercedes-Benz",
+   "E CLASS 2002 - ON / CLS",
+   "E 200 AVANTGARDE",
+   "2019 Mercedes-Benz E 200 AVANTGARDE"
+  ],
+  [
+   2019,
+   "Volkswagen",
+   "POLO PLAYA / POLO",
+   null,
+   "2019 Volkswagen POLO PLAYA / POLO"
+  ],
+  [
+   2020,
+   "Abarth",
+   "500/695",
+   "ABARTH 595 1.4T TURISMO",
+   "2020 Abarth 595 1.4T TURISMO"
+  ],
+  [
+   2020,
+   "Alfa Romeo",
+   "BRERA/4C",
+   "4C COUPE",
+   "2020 Alfa Romeo 4C COUPE"
+  ],
+  [
+   2022,
+   "BAIC",
+   "BEIJING X55",
+   "X55 1.5T DYNAMIC A/T",
+   "2022 BAIC BEIJING X55 1.5T DYNAMIC A/T"
+  ],
+  [
+   2019,
+   "DFSK",
+   "DFSK",
+   "DFSK 1.3 MINIBUS (6 SEAT)",
+   "2019 DFSK 1.3 MINIBUS (6 SEAT)"
+  ],
+  [
+   2021,
+   "BMW",
+   "3 SERIES",
+   "320i M SPORT",
+   "2021 BMW 3 SERIES 320i M SPORT"
+  ]
+ ]
+}

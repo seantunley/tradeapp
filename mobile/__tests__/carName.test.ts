@@ -1,5 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
+import fs from "fs";
+import path from "path";
 
+import { siteNames } from "@/src/features/vehicle/liveListingsNames";
 import { carName, modelLabel } from "@/src/utils/carName";
 
 describe("car names (#529)", () => {
@@ -27,5 +30,18 @@ describe("car names (#529)", () => {
     expect(carName(2021, "Ford", "RANGER 2007 - 2022")).toBe("2021 Ford RANGER");
     expect(carName(null, "BMW", "X5", "X50I")).toBe("BMW X5 X50I"); // a different word, not the model repeated
     expect(carName(2021, "Abarth", "124", "ABARTH 124 1.4T SPIDER")).toBe("2021 Abarth 124 1.4T SPIDER");
+  });
+});
+
+describe("the shared cases (#662)", () => {
+  // The cases the backend checks too (backend/tests_docstore/fixtures/car_names.json): one set of naming rules.
+  const file = path.join(__dirname, "..", "..", "backend", "tests_docstore", "fixtures", "car_names.json");
+  const cases: [number | null, string, string, string | null, string][] = JSON.parse(fs.readFileSync(file, "utf8")).cases;
+  it.each(cases)("%s %s %s / %s", (year, make, model, derivative, expected) => {
+    expect(carName(year, make, model, derivative)).toBe(expected);
+  });
+  it("a model naming two is the one the derivative names; the listings picker uses the same rule", () => {
+    expect(modelLabel("POLO PLAYA / POLO", "POLO 2.0 GTI DSG")).toBe("POLO");
+    expect(siteNames("webuycars", "Volkswagen", "POLO PLAYA / POLO", "POLO 2.0 GTI DSG (147KW)")?.model).toBe("Polo");
   });
 });

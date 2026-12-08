@@ -384,3 +384,19 @@ def test_comparables_passes_on_why_a_site_couldnt_be_read(monkeypatch):
     assert out["status"] == "unavailable" and "refused" in out["message"] and out["listings"] == []
     monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "false")
     assert asyncio.run(ll.comparables("autotrader", "Suzuki", "Jimny", "1.5 GLX", 2021, C))["status"] == "disabled"
+
+
+def test_an_advert_that_states_our_trim_but_no_engine_size_is_a_close_match():
+    """#662: AutoTrader writes a 2019 Polo "2.0 GTI DSG" as "GTI" (16 such adverts, 4 of them 2019, read 8 Dec 2026).
+    Our trim words without an engine size are a close match ("wider", `unconfirmed` naming the engine): never exact,
+    never in the default figures, but counted and shown as close. Another trim, or an engine word alone, stays out."""
+    car = ll.describe("POLO 2.0 GTI DSG (147KW)", "Volkswagen", "Polo", "POLO PLAYA / POLO")
+    c = ll.Criteria(2018, 2026, "Petrol", "Automatic")
+    ad = lambda variant: ll._listing(year=2019, variant=variant, price=380000, mileage=60000, colour="Red",  # noqa: E731
+                                     location="Pretoria", fuel="Petrol", transmission="Automatic", site="autotrader",
+                                     url="https://www.autotrader.co.za/car-for-sale/volkswagen/polo/1")
+    got = ll.with_trim(ad("GTI"), "Volkswagen", "Polo", car, c)
+    assert (got["match"], got["exact"], "engine" in got["unconfirmed"]) == ("wider", False, True)
+    assert ll.with_trim(ad("2.0 GTI"), "Volkswagen", "Polo", car, c)["match"] == "exact"  # engine stated: exact
+    for other in ("1.0 TSI Comfortline", "Comfortline", "TSI", "1.4 GTI"):
+        assert ll.with_trim(ad(other), "Volkswagen", "Polo", car, c)["match"] is None, other
