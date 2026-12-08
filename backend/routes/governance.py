@@ -91,11 +91,12 @@ async def admin_audit(
 
 
 async def _viewed(event: str, summary: str, collection: str, filters: dict) -> None:
+    """The question is the view (its filters, as given, hashed into the view's key); the entry keeps only the filter
+    names and their masked, cut-short values, never the search text (business_events.kept_filters)."""
     from core import business_events
     used = {k: v for k, v in filters.items() if v}
-    view = "&".join(f"{k}={used[k]}" for k in sorted(used))
     await business_events.viewed(event, summary + (f" ({', '.join(sorted(used))})" if used else ""), collection, None,
-                                 view=view, filters=used)
+                                 view=used, filters=business_events.kept_filters(used))
 
 
 EXPORT_MAX = 10000

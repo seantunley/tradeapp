@@ -519,10 +519,18 @@ async def get_order(
     if current.get("role") != "admin" and row.get("user_id") != current["id"]:
         raise HTTPException(403, "You cannot access this order")
     if (row.get("status") or "") == "completed":  # the order carries the report's contents (#283)
-        await business_events.viewed("viewed.paid_report", f"Opened a paid VIN report: {row.get('report_type') or 'report'}",
-                                     "vin_report_orders", order_id, dealership_id=row.get("dealership_id"),
-                                     reports=[row.get("report_type")])
+        await _order_viewed(row, "order")
     return {"order": _for(current, row)}
+
+
+async def _order_viewed(row: dict, shown: str) -> None:
+    """A completed VIN report order opened (#283): as the order with its contents, or as a document. The order id is
+    the report's identity; `shown` keeps the order, the PDF, the original and the certificate apart (#372 review)."""
+    kind = row.get("report_type") or "report"
+    what = "" if shown == "order" else f" as a PDF ({shown})"
+    await business_events.viewed("viewed.paid_report", f"Opened a paid VIN report{what}: {kind}", "vin_report_orders",
+                                 row.get("id"), view={"as": shown}, reports=[f"{kind}:{row.get('id') or ''}"],
+                                 dealership_id=row.get("dealership_id"))
 
 
 # ---------------------------------------------------------------------------
@@ -548,9 +556,6 @@ async def get_order_pdf(
         raise HTTPException(403, "You cannot access this order")
     if (row.get("status") or "") != "completed":
         raise HTTPException(400, "Report is not ready yet.")
-    await business_events.viewed("viewed.paid_report", f"Opened a paid VIN report as a PDF: {row.get('report_type') or 'report'}",
-                                 "vin_report_orders", order_id, view="pdf", dealership_id=row.get("dealership_id"),
-                                 reports=[row.get("report_type")])
 
     # The ownership report: always TradeAPP's own render of the stored vendor PDF and JSON, never the vendor's
     # branded PDF (#390). An admin may open the original with ?original=1. No submission, so no tyre estimate or
@@ -572,6 +577,8 @@ async def get_order_pdf(
         async def may(fresh: dict) -> bool:
             return bool(again) and again.get("user_id") == fresh.get("id")
         await recheck_after_render(current, admin, may, row.get("result_data"), (again or {}).get("result_data"))
+        # Recorded once the document is built and the caller checked again: a failed build is not a view.
+        await _order_viewed(row, "certificate" if certificate else "original" if original and admin else "pdf")
         fn = f"ownership-report_{row.get('vin') or order_id[:8]}.pdf"
         return Response(
             content=pdf_bytes,
@@ -600,6 +607,7 @@ async def get_order_pdf(
     async def may(fresh: dict) -> bool:
         return bool(again) and again.get("user_id") == fresh.get("id")
     await recheck_after_render(current, current.get("role") == "admin", may, row, again)
+    await _order_viewed(row, "pdf")  # once the PDF is built and the caller checked again
     fn_report = (row.get("report_type") or "report").replace("_", "-")
     fn = f"vin-report_{fn_report}_{row.get('vin') or order_id[:8]}.pdf"
     return Response(
