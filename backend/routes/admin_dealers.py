@@ -479,6 +479,12 @@ async def admin_upload_dealer_photos(
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
+    # A new picture must be a whole image before anything changes (#587 review): the stored original is what the way
+    # back restores and certifies, so a damaged upload never replaces a good one.
+    from core import user_photos as _pictures
+    for name, value in (("profile picture", payload.profile_pic), ("cover photo", payload.cover_photo)):
+        if value and not await asyncio.to_thread(_pictures._image_ok, value):
+            raise HTTPException(422, f"The {name} isn't a picture that can be used. Upload a JPEG, PNG, WebP or GIF.")
     updates: dict = {}
     folder = f"fourbuy/dealers/{dealer_id}"
     if payload.profile_pic is not None:

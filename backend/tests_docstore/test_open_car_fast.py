@@ -541,3 +541,37 @@ def test_a_picture_the_way_back_cant_check_fails_it_closed_and_the_move_keeps_go
     assert ua_store == {"profile_pic": PROFILE, "cover_photo": COVER}  # never overwritten by empty or damaged
     assert ub_store == {"profile_pic": NEWER, "cover_photo": COVER}  # a whole newer picture is stored
     assert not {"profile_pic", "cover_photo"} & (set(ua_rec) | set(ub_rec))  # the records hold no pictures again
+
+
+def test_only_whole_pictures_become_stored_originals_and_a_damaged_one_certifies_nothing(monkeypatch):
+    """#587 re-review: a malformed admin upload is refused before anything changes, so a good stored original stays;
+    a damaged stored original (written before this check) can't be restored or certified, so the way back fails closed;
+    and a different web link on a record never replaces a stored original on a move (it stays, for reconciling)."""
+    PROFILE, COVER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200))
+    NOT_IMAGE, LINK = "data:image/jpeg;base64,YWJj", "https://images.example.com/legacy.jpg"
+
+    async def scenario(api, tokens, db):
+        from core import user_photos
+        adm = auth(tokens["admin"])
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await user_photos.move_existing()
+        refused = await api.post("/api/admin/dealers/ub/photos", headers=adm, json={"profile_pic": NOT_IMAGE})
+        kept = await user_photos.originals("ub")
+        # A damaged original from before this check: stored as text, and the record holds the very same value.
+        await db.user_media.update_one({"id": "ub"}, {"$set": {"cover_photo": {"text": NOT_IMAGE}}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"cover_photo": NOT_IMAGE}})
+        gaps = await user_photos.uncovered()
+        back = await user_photos.restore_inline()
+        # A different web link on the record over a stored original: the move keeps both as they are.
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": LINK}, "$unset": {"cover_photo": ""}})
+        await db.user_media.update_one({"id": "ub"}, {"$unset": {"cover_photo": ""}})
+        await user_photos.move_existing()
+        return (refused.status_code, kept, gaps, back, await user_photos.originals("ub"),
+                await db.users.find_one({"id": "ub"}, {"_id": 0, "profile_pic": 1}))
+
+    refused, kept, gaps, back, after, record = run(monkeypatch, scenario)
+    assert refused == 422 and kept == {"profile_pic": PROFILE, "cover_photo": COVER}  # nothing changed
+    assert "user:ub" in gaps  # a damaged original certifies nothing
+    assert "user:ub" in back["failed"] and "user:ub" in back["uncovered"]  # fail closed: the script exits 1
+    assert after == {"profile_pic": PROFILE}  # the stored original stays
+    assert record == {"profile_pic": LINK}  # the link stays on the record, flagged for reconciling

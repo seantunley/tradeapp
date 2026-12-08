@@ -37,6 +37,11 @@ async def save(user_id: str, **media) -> None:
     media = {f: v for f, v in media.items() if f in FIELDS}
     if not media:
         return
+    # Only a whole image, or a web link kept as a reference, becomes a stored original (#587 review): the way back
+    # restores and certifies what is stored, so nothing else may ever be stored.
+    bad = await asyncio.to_thread(lambda: [f for f, v in media.items() if v not in (None, "") and not _storable(v)])
+    if bad:
+        raise ValueError(f"not a picture that can be stored: {', '.join(bad)}")
     await ps.tables()
     prepared = await asyncio.to_thread(_prepare, media)
     async with docstore.transaction(db):
@@ -86,6 +91,16 @@ def _image_ok(v: str) -> bool:
         return False  # not a whole image: the caller treats it as damaged (restores the original, never certifies it)
 
 
+def _is_link(v) -> bool:
+    return isinstance(v, str) and v.startswith(("https://", "http://"))
+
+
+def _storable(v) -> bool:
+    """What may be a stored original: a whole image, or a web link kept as a reference (a legacy picture hosted
+    elsewhere: preserved as the reference it is, never certified as image bytes)."""
+    return _is_link(v) or _image_ok(v)
+
+
 OK, REPLACE, UNVERIFIABLE = "ok", "replace", "unverifiable"
 
 
@@ -96,12 +111,18 @@ def judge(value, original) -> str:
     checked here, so the way back fails closed for it rather than certify or overwrite it). CPU-bound for a data URL
     that isn't the original: run it in a worker thread."""
     if original and value == original:
-        return OK
+        return OK  # the original is checked where it is relied on: stored_ok (the way back) and save (every write)
     if not isinstance(value, str) or not value:
         return REPLACE
-    if value.startswith(("https://", "http://")):
+    if _is_link(value):
         return UNVERIFIABLE
     return OK if _image_ok(value) else REPLACE
+
+
+def stored_ok(originals_: dict) -> list:
+    """The stored originals that aren't storable (a damaged image, or anything but a whole image or a link): the way
+    back fails closed on them rather than restore or certify them (#587 review). CPU-bound: run it in a thread."""
+    return [f for f, v in originals_.items() if not _storable(v)]
 
 
 async def judged(values: dict, originals_: dict, fields=FIELDS) -> dict:
@@ -172,10 +193,18 @@ async def _move_one(user_id: str) -> bool:
     await ps.tables()
     before = await originals(user_id)
     verdict = await judged(media, before, tuple(media))
-    keep = {f: v for f, v in media.items() if verdict[f] != REPLACE and v != before.get(f)}  # newer: store it
+    # A web link that isn't the stored picture can't be checked: it never replaces a stored original; it stays on the
+    # record, flagged, for someone to reconcile. With no original it is stored, as the reference it is.
+    conflict = [f for f, v in media.items() if verdict[f] == UNVERIFIABLE and before.get(f)]
+    keep = {f: v for f, v in media.items()
+            if verdict[f] != REPLACE and v != before.get(f) and f not in conflict}  # a whole newer picture: stored
     stays = [f for f, v in media.items() if verdict[f] == REPLACE and v not in (None, "") and not before.get(f)]
     if stays:
         logger.warning("picture move: %s keeps %s on the record (damaged, and no stored original)", user_id, stays)
+    if conflict:
+        logger.warning("picture move: %s keeps %s on the record: a web link that isn't the stored picture; "
+                       "reconcile it by hand", user_id, conflict)
+    stays += conflict
     gone = [f for f in media if f not in stays]
     if not gone:
         return False
@@ -223,6 +252,8 @@ async def restore_inline(batch: int = 50) -> dict:
         for user_id in ids:
             try:
                 stored = await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0}), strict=True)
+                if bad := await asyncio.to_thread(stored_ok, stored):  # never restore or certify a damaged original
+                    raise RuntimeError(f"picture restore: {user_id}'s stored {bad} isn't a whole picture")
                 await docstore.prepare(db, ["users"])
                 async with docstore.transaction(db):
                     rec = (await db.users.find_locked({"id": user_id}) or [None])[0]
@@ -255,6 +286,8 @@ async def restore_inline(batch: int = 50) -> dict:
             for part in entry["bundle"]:
                 for doc in part.get("documents") or [] if part.get("collection") == "users" else []:
                     stored = await _rebuild(manifests.get(doc.get("id")), strict=True)
+                    if bad := await asyncio.to_thread(stored_ok, stored):
+                        raise RuntimeError(f"picture restore: a trashed user's stored {bad} isn't a whole picture")
                     verdict = await judged(doc, stored, tuple(stored))  # as live
                     if UNVERIFIABLE in verdict.values():
                         raise RuntimeError("picture restore: a trashed user holds a web link that isn't its picture")
@@ -280,7 +313,10 @@ async def uncovered() -> list:
 
     async def short(rec: dict, m: dict) -> bool:
         named = tuple(f for f in FIELDS if m.get(f))
-        verdict = await judged(rec, await _rebuild(m, named), named)
+        stored = await _rebuild(m, named)
+        if await asyncio.to_thread(stored_ok, stored):  # a damaged stored original certifies nothing
+            return True
+        verdict = await judged(rec, stored, named)
         return any(v != OK for v in verdict.values())
     out = []
     for m in await db[COLL].find({}, {"_id": 0}).to_list(None):
