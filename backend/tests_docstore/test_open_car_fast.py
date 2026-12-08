@@ -379,3 +379,36 @@ def test_the_destructive_move_needs_the_recorded_cutover(monkeypatch):
     codes, unconfirmed, moved, confirmed, back, still = run(monkeypatch, scenario)
     assert codes == [1, 0, 1, 0] and not unconfirmed and confirmed and moved == {} and back == {"photos": PHOTOS}
     assert not still  # the rollback withdrew the confirmation
+
+
+def test_people_pictures_follow_the_person_and_the_relationship(monkeypatch):
+    """#587 review: a covering dealer's picture is shown with a car only while their cover is on it; a person moved to
+    the trash takes their pictures with them (whoever deletes them), keeps the bytes while they can be restored, and
+    loses them when purged; an admin can't give pictures to a deleted dealer (no manifest without its person)."""
+    async def scenario(api, tokens, db):
+        import trash
+        from core import photo_store, user_photos
+        from core.storage import BLOBS
+        b, adm = auth(tokens["b"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": _img("JPEG", "olive", (600, 600))}})
+        await db.cover_offers.insert_one({"id": "cov-1", "submission_id": "sub-b", "agent_user_id": "ua", "status": "active",
+                                          "price_zar": 100000, "dealership_id": "DA"})
+        await user_photos.move_existing()
+        link = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["covers"][0]["agent_profile_pic"]
+        codes = [(await api.get(link)).status_code]
+        await db.cover_offers.delete_one({"id": "cov-1"})  # the cover is gone: so is the reason to show the picture
+        codes.append((await api.get(link)).status_code)
+        keys = photo_store._keys(await db.user_media.find_one({"id": "ua"}, {"_id": 0}))
+        entry = await trash.move_to_trash(db, "users", {"id": "ua"}, label="ua", reason="test")
+        in_trash = [await db.user_media.count_documents({"id": "ua"}), await photo_store.sweep(), keys <= await BLOBS.keys()]
+        refused = (await api.post("/api/admin/dealers/ua/photos", headers=adm, json={"profile_pic": FRONT})).status_code
+        orphan = await db.user_media.count_documents({"id": "ua"})
+        await trash.purge(db, entry["id"], "test")
+        await photo_store.sweep()
+        purged = keys & await BLOBS.keys()
+        return codes, in_trash, refused, orphan, purged
+
+    codes, in_trash, refused, orphan, purged = run(monkeypatch, scenario)
+    assert codes == [200, 404]  # shown with the car only while the cover is on it
+    assert in_trash == [0, 0, True]  # manifest to the trash with the person; its bytes kept while restorable
+    assert refused == 404 and orphan == 0 and purged == set()  # no manifest for a deleted dealer; purged: bytes gone

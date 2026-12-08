@@ -501,6 +501,10 @@ async def admin_upload_dealer_photos(
     await docstore.prepare(db, ["users", user_photos.COLL, "photo_blobs"])
     from core import photo_store
     async with docstore.transaction(db):
+        # The dealer's row locked first (#587 review): a delete at the same moment either finishes before (then this is
+        # refused, so no manifest is left without its person) or waits and takes these pictures to the trash with them.
+        if not await db.users.find_locked({"id": dealer_id, "role": "dealer"}):
+            raise HTTPException(404, "Dealer not found")
         await user_photos.save(dealer_id, **updates)
         # On the record too in the compatible phase of the cutover (photo_store.off_record unset, #552 review).
         await db.users.update_one({"id": dealer_id}, {"$unset": {f: "" for f in updates}} if photo_store.off_record()

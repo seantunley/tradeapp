@@ -255,7 +255,9 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              # the same record's photos, through the same allowlist, loaded after the car opens (#513)
              ("GET", "/api/submissions/{sub_id}/media"),
              # one of those photos, by its link (#546): only an allowlisted photo's display copy, never the disc
-             ("GET", "/api/submissions/{sub_id}/photos/{digest}")}
+             ("GET", "/api/submissions/{sub_id}/photos/{digest}"),
+             # the submitter's pictures by their links (#585): the real images the record's allowlist gives
+             ("GET", "/api/submissions/{sub_id}/people/{user_id}/photos/{digest}")}
 
 # Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
