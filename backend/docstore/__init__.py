@@ -334,12 +334,13 @@ def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
 
 def _read_col(proj, flt, sort, args: list) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
-    so excluded fields (photos, stored PDFs) never leave the database; an inclusion of a nested path ("reports.x.y")
-    keeps only that path (#550). Paths the filter or sort read are always kept, and _project still runs on the result,
-    so callers get the same values (key order follows jsonb)."""
+    so excluded top-level fields (photos, stored PDFs) never leave the database. Fields the filter or sort read are
+    always kept, and _project still runs on the result, so callers get the same values (key order follows jsonb)."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
+    # An inclusion keeps only the paths it names, nested ones too ("reports.x.y", #550), plus the paths the filter
+    # and sort read; an exclusion drops only what lies outside the top-level fields the filter or sort read.
     read = _filter_paths(flt) | {p for p, _ in sort or ()} | {"_id"}
     keep = {p.split(".")[0] for p in read}
     if any(fields.values()):

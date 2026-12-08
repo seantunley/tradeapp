@@ -215,12 +215,16 @@ def start_ownership_rederive(background: set) -> None:
 
 # The weekly check of stored reports (owner, 8 Dec 2026, PR #572): neither the poll nor the start-up worker opens a
 # stamped report, so this does, slowly. A sweep starts a week after the last one started and walks every stamped
-# report in id order, at most VERIFY_BATCH per run, one run every VERIFY_EVERY_S (economy mode: at the shared
-# wake-up only, so the database still sleeps). Its checkpoint is a row in db.migrations, so a restart carries on.
+# report in id order, one run every VERIFY_EVERY_S (economy mode: at the shared wake-up only, so the database still
+# sleeps). A run stops at whichever comes first: VERIFY_BATCH reports opened, VERIFY_SCAN completed reports looked at
+# (unstamped ones are passed over, but each counts, so many of them can't make a run long), or VERIFY_BUDGET_S. Its
+# checkpoint, the last id looked at, is a row in db.migrations, so the next run and a restart carry on from there.
 # ponytail: economy mode runs 4 batches a day, so a sweep covers about 1,400 reports a week; raise VERIFY_BATCH past
 # that. Two servers at once may check the same batch twice (read-only, harmless).
 VERIFY_JOB = "cartrust_report_check"
 VERIFY_BATCH = 50
+VERIFY_SCAN = 500
+VERIFY_BUDGET_S = 30.0
 VERIFY_EVERY_S = 3600
 VERIFY_SWEEP_S = 7 * 24 * 3600
 _VERIFY_JOBS = (
@@ -246,29 +250,37 @@ def _damage(report: dict) -> Optional[str]:
 
 
 async def verify_stored_reports(now: Optional[float] = None) -> dict:
-    """One run of the weekly check: up to VERIFY_BATCH stored reports from the checkpoint, each read on its own with
-    only what checking it needs, opened and fingerprinted. A damaged one is logged as an error (the System Log, for
-    admins) and returned; nothing is changed and no dealer sees anything different. Returns {"checked", "damaged":
-    [(collection, id, why)], "done"}."""
+    """One run of the weekly check, from the checkpoint, within its bounds (VERIFY_BATCH opened, VERIFY_SCAN looked at,
+    VERIFY_BUDGET_S): each stamped report read on its own with only what checking it needs, opened and fingerprinted.
+    A damaged one is logged as an error (the System Log, for admins) and returned; nothing is changed and no dealer
+    sees anything different. Returns {"checked", "examined", "damaged": [(collection, id, why)], "done"}."""
     now = time.time() if now is None else now
+    deadline = time.monotonic() + VERIFY_BUDGET_S
     state = await db.migrations.find_one({"id": VERIFY_JOB}, {"_id": 0}) or {}
     checkpoint = state.get("checkpoint")
     if checkpoint is None:  # no sweep under way: the next starts a week after the last one started
         if now - float(state.get("started") or 0) < VERIFY_SWEEP_S:
-            return {"checked": 0, "damaged": [], "done": True}
+            return {"checked": 0, "examined": 0, "damaged": [], "done": True}
         checkpoint, state["started"] = {}, now
-    checked, damaged = 0, []
+    checked = examined = 0
+    damaged: list = []
+
+    def room() -> bool:
+        return checked < VERIFY_BATCH and examined < VERIFY_SCAN and time.monotonic() < deadline
     for name, query, path in _VERIFY_JOBS:
         last = checkpoint.get(name) or ""
         stamp = f"{path}.ownership_derivation.v"
-        while last != "done" and checked < VERIFY_BATCH:
+        while last != "done" and room():
             page = await db[name].find({**query, "id": {"$gt": last}}, {"_id": 0, "id": 1, stamp: 1}).sort("id", 1) \
-                .limit(VERIFY_BATCH - checked).to_list(None)
+                .limit(min(VERIFY_BATCH - checked, VERIFY_SCAN - examined)).to_list(None)
             if not page:
                 last = "done"
                 break
             for row in page:
+                if not room():
+                    break  # out of time: the checkpoint is the last report looked at
                 last = row["id"]
+                examined += 1
                 if _at(row, stamp) != OWNERSHIP_DERIVATION_VERSION:
                     continue  # never derived by this version: the start-up worker and the poll derive it
                 checked += 1
@@ -281,7 +293,7 @@ async def verify_stored_reports(now: Optional[float] = None) -> dict:
                     logger.error("cartrust: the stored ownership report on %s %s is damaged: %s. Order the report "
                                  "again or restore it; dealers still see its ownership as stored.", name, last, why)
         checkpoint[name] = last
-        if checked >= VERIFY_BATCH:
+        if not room():
             break
     done = all(checkpoint.get(n) == "done" for n, _q, _p in _VERIFY_JOBS)
     await db.migrations.update_one({"id": VERIFY_JOB}, {"$set": {
@@ -289,7 +301,7 @@ async def verify_stored_reports(now: Optional[float] = None) -> dict:
         **({"finished": now} if done else {})}}, upsert=True)
     if done:
         logger.info("cartrust: weekly check of stored ownership reports finished")
-    return {"checked": checked, "damaged": damaged, "done": done}
+    return {"checked": checked, "examined": examined, "damaged": damaged, "done": done}
 
 
 def start_report_check(background: set) -> Optional[asyncio.Task]:

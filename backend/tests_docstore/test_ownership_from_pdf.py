@@ -367,9 +367,47 @@ def test_the_weekly_check_flags_damaged_reports_in_capped_batches_reading_only_i
     flagged = [d for r in runs for d in r["damaged"]]
     assert [(c, i) for c, i, _ in flagged] == [("submissions", "car-1"), ("submissions", "car-3")]
     assert "PDF can't be opened" in flagged[0][2] and "fingerprint" in flagged[1][2]
-    assert [a for a in errors if a and a[0] == "submissions"] == [("submissions", "car-1"), ("submissions", "car-3")]
+    # each logged once per sweep; the next sweep (a week later) finds car-1 again in its first batch
+    assert [a for a in errors if a and a[0] == "submissions"] == [("submissions", "car-1"), ("submissions", "car-3"),
+                                                                  ("submissions", "car-1")]
     assert later["checked"] == 2 and not later["done"]                    # a week later the next sweep starts
+    assert [d[1] for d in later["damaged"]] == ["car-1"]
     assert untouched                                                      # nothing written to any report
+
+
+@NEEDS_DB
+def test_the_weekly_check_is_bounded_by_reports_looked_at_and_time_however_many_are_unstamped(monkeypatch):
+    """#572 review: many completed reports not yet derived (passed over by the check) still count towards a run's
+    bound, VERIFY_SCAN, and a run stops at VERIFY_BUDGET_S; each run carries on from the last report it looked at,
+    reads only ids and stamps for the ones it passes over, and the sweep still reaches the stamped report at the end."""
+    from routes import cartrust_reports as cr
+    monkeypatch.setattr(cr, "VERIFY_BATCH", 2)
+    monkeypatch.setattr(cr, "VERIFY_SCAN", 3)
+    seen = loads(monkeypatch)
+    unstamped = {f"car-{n}": sealed_report(REAL_SHAPE, pdf(ROWS)) for n in range(8)}  # car-0 .. car-7: never derived
+    stamped = sealed_report(REAL_SHAPE, pdf(ROWS))
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "car-9", "reports": {"kredo_cartrust": stamped}})
+        await cr.rederive_stored_ownership()  # car-9 stamped
+        await db.submissions.insert_many([{"id": k, "reports": {"kredo_cartrust": r}} for k, r in unstamped.items()])
+        monkeypatch.setattr(cr, "VERIFY_BUDGET_S", 0)
+        out_of_time = await cr.verify_stored_reports(now=1_000_000.0)    # no time: looks at nothing, keeps its place
+        monkeypatch.setattr(cr, "VERIFY_BUDGET_S", 30.0)
+        runs, opened = [], []
+        for _ in range(5):
+            seen.clear()
+            runs.append(await cr.verify_stored_reports(now=1_000_000.0))
+            opened.append([k for k, r in {**unstamped, "car-9": stamped}.items()
+                           if any(r["pdf_b64"] in raw for raw in seen)])
+        return out_of_time, runs, opened
+
+    out_of_time, runs, opened = run(monkeypatch, scenario)
+    assert (out_of_time["examined"], out_of_time["done"]) == (0, False)
+    assert [r["examined"] for r in runs] == [3, 3, 3, 0, 0]               # never more than VERIFY_SCAN a run
+    assert [r["checked"] for r in runs] == [0, 0, 1, 0, 0]
+    assert [r["done"] for r in runs] == [False, False, False, True, True]  # the 4th finds nothing after car-9
+    assert opened == [[], [], ["car-9"], [], []]                          # passed-over reports' PDFs never read
 
 
 def test_status_and_count_use_one_evidence_rule():
