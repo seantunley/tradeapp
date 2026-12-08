@@ -39,16 +39,15 @@ const sand = [TYPE.textSm, { color: C.sand }];
 
 /** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure. */
 function useQueue(scope: string) {
-  const [ids, setIds] = useState<string[]>([]);
+  const [queue, setQueue] = useState<{ scope: string; ids: string[] }>({ scope, ids: [] });
   useEffect(() => {
     let live = true;
-    setIds([]);
     apiFetch("/api/cover/submissions")
-      .then((r: any) => { if (live) setIds((r?.submissions ?? []).map((c: any) => c.id)); })
+      .then((r: any) => { if (live) setQueue({ scope, ids: (r?.submissions ?? []).map((c: any) => c.id) }); })
       .catch(() => {}); // Previous / Next simply don't show: the car itself loads on its own
     return () => { live = false; };
   }, [scope]);
-  return ids;
+  return queue.scope === scope ? queue.ids : []; // another scope's list never shows while this one loads
 }
 
 /** A report the seller ordered, as a PDF the server builds for this agent (vehicle_reports: the agent's own copy). */

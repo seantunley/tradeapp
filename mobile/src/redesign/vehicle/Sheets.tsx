@@ -87,7 +87,7 @@ export function ReportSheet({ report, car, vin, onClose, onOpenPdf }: {
       <View style={{ gap: 12 }}>
         <Text style={sand}>{[car, vin].filter(Boolean).join(" · ")}</Text>
         {report?.result_data ? <ReportResultBody data={report.result_data} skin={{ colors: FEED_COLORS, styles: reportStyles }} />
-          : <Text style={sand}>This report was ordered but its result isn't attached yet.</Text>}
+          : <Text style={sand}>This report was ordered but its result isn&apos;t attached yet.</Text>}
       </View>
     </Sheet>
   );
