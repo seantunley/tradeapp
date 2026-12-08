@@ -21,7 +21,7 @@ def _app(monkeypatch, subs=None):
 
     class FakeSubs:
         async def update_one(self, flt, update):
-            written.append(update["$set"])
+            written.append({**update["$set"], "_filter": flt})
             return Done()
 
         async def find_one(self, flt, *a, **k):
@@ -47,7 +47,7 @@ def test_market_value_lookup_reuse_and_backoff(monkeypatch):
     kredo, _ = _app(monkeypatch)
     started = []
 
-    async def fake_fetch(sub_id):
+    async def fake_fetch(sub_id, failures=0, claimed_at=None):
         started.append(sub_id)
         return {"status": "ok"}
 
@@ -71,8 +71,8 @@ def test_a_failed_market_value_lookup_is_not_re_called_on_open_within_its_back_o
     kredo, written = _app(monkeypatch)
     started = []
 
-    async def fake_fetch(sub_id):
-        started.append(sub_id)
+    async def fake_fetch(sub_id, failures=0, claimed_at=None):
+        started.append((sub_id, failures))
         return {"status": "ok"}
 
     monkeypatch.setattr(kredo, "_run_market_values_fetch", fake_fetch)
@@ -93,15 +93,15 @@ def test_a_failed_market_value_lookup_is_not_re_called_on_open_within_its_back_o
         return out
 
     out = asyncio.run(scenario())
-    assert sorted(started) == ["one-due", "two-due"]
+    assert sorted(started) == [("one-due", 1), ("two-due", 2)]  # each fetch is told how many failed before it
     assert all(out[k]["status"] == "error" for k in ("fresh-fail", "old-style", "two-wait", "three-wait", "four-cap"))
     # the claim keeps the count, so the next failure waits longer
     assert [w["market_values"].get("failures") for w in written] == [1, 2]
 
 
 def test_each_failure_in_a_row_is_counted(monkeypatch):
-    kredo, written = _app(monkeypatch, {"s": {"id": "s", "mileage": 1000, "make_name": "VW",
-                                              "market_values": {"status": "loading", "fetched_at": ago(1), "failures": 2}}})
+    # The car as #555 reads it for the fetch (no market_values): the count comes from the claim, not the record.
+    kredo, written = _app(monkeypatch, {"s": {"id": "s", "mileage": 1000, "make_name": "VW"}})
 
     async def identifiers(sub):
         return "VW", "Polo", "2020", "1.0 TSI"
@@ -112,7 +112,9 @@ def test_each_failure_in_a_row_is_counted(monkeypatch):
 
     monkeypatch.setattr(kredo, "_resolve_kredo_identifiers", identifiers)
     monkeypatch.setattr(kredo, "get_kredo_client", Down)
-    mv = asyncio.run(kredo._run_market_values_fetch("s"))
+    mv = asyncio.run(kredo._run_market_values_fetch("s", 2, "claim-time"))
     assert mv["status"] == "error" and mv["failures"] == 3
     assert "Kredo" not in mv["error"]  # dealers see it: no supplier name
     assert written[-1]["market_values"]["failures"] == 3
+    # written only while its own placeholder is the one on record
+    assert written[-1]["_filter"] == {"id": "s", "market_values.fetched_at": "claim-time"}

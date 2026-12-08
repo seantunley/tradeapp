@@ -18,7 +18,7 @@ import { useVehicleCore, tuState } from "@/src/features/vehicle/hooks/useVehicle
 import { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 
 const CAR = { id: "car1", vin: "WVWZZZ1KZAW000001", dealership_id: "DA" };
-const page = () => {
+const usePage = () => {
   const core = useVehicleCore();
   return { ...core, ...useVehicleIdentity(core) };
 };
@@ -52,7 +52,7 @@ test("the Fetching card polls the small market-values read and stops when the va
 
 test("a car TransUnion can't price is shown from its stored answer, with no lookup", async () => {
   mockFetch.mockImplementation(async () => ({}));
-  const { result, unmount } = await renderHook(page);
+  const { result, unmount } = await renderHook(usePage);
   await act(async () => {
     result.current.setSub({ ...CAR, tu_values_last_attempt_at: "2026-12-01T09:00:00+00:00", tu_values_result_code: "MSG039" } as never);
   });
@@ -67,7 +67,7 @@ test("a car with no answer yet gets one lookup marked auto, and a failure is not
     if (p === "/api/kredo/tu-values") throw Object.assign(new Error("TransUnion values are unavailable right now."), { status: 503 });
     return {};
   });
-  const { result, unmount } = await renderHook(page);
+  const { result, unmount } = await renderHook(usePage);
   await act(async () => { result.current.setSub({ ...CAR } as never); });
   await act(async () => { await jest.advanceTimersByTimeAsync(20000); });
   const lookups = mockFetch.mock.calls.filter(([p]) => p === "/api/kredo/tu-values");

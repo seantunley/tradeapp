@@ -249,7 +249,9 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
              ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),
              # the same record's photos, through the same allowlist, loaded after the car opens (#513)
-             ("GET", "/api/submissions/{sub_id}/media")}
+             ("GET", "/api/submissions/{sub_id}/media"),
+             # its market values, through the same allowlist, for the "Fetching" card's poll (#551)
+             ("GET", "/api/submissions/{sub_id}/market-values")}
 
 # Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.

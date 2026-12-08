@@ -2,9 +2,11 @@
 or paid call is made.
 
 TransUnion (a paid lookup per call): an answer without a price ("not in the catalogue") is stored and opening the car
-again doesn't pay for it again; two opens at once pay once; a retry can't pay twice (after an answer it gets that
-answer, after a failure it waits for the back-off). Market values: the "Fetching" card's poll reads only the market
-values, never the whole record, and never calls the supplier."""
+again doesn't pay for it again; two opens at once pay once; a lookup that finishes (or fails) between another
+request's read and its claim isn't paid for again; a retry can't pay twice (after an answer it gets that answer, after
+a failure it waits for the back-off); an answer is reused only for the same inputs, so an edited plate is looked up
+once and two lookups for different inputs each get their own. Market values: the "Fetching" card's poll reads only
+the market values, never the whole record, and never calls the supplier."""
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -22,7 +24,7 @@ def ago(**kw):
     return (datetime.now(timezone.utc) - timedelta(**kw)).isoformat()
 
 
-def supplier(monkeypatch, replies, delay=0.0):
+def supplier(monkeypatch, replies, delay=0.0, plates=None):
     """The TransUnion lookup, faked: each call takes the next reply (the last one repeats); an exception is raised."""
     from routes import market_values
     calls = []
@@ -30,6 +32,8 @@ def supplier(monkeypatch, replies, delay=0.0):
     class Supplier:
         async def tu_values(self, **kw):
             calls.append(kw["vin_number"])
+            if plates is not None:
+                plates.append(kw["reg_number"])
             await asyncio.sleep(delay)
             reply = replies.pop(0) if len(replies) > 1 else replies[0]
             if isinstance(reply, Exception):
@@ -127,6 +131,93 @@ def test_a_retry_cannot_pay_twice(monkeypatch):
     assert r["30 min later"] == (502, 2)
     assert r["refresh"] == (200, 3)
     assert "tu_values_failure" not in r["after"] and r["after"]["tu_values_trade"] == 250000.0
+
+
+KEY = f"{VIN}|CA123456|1000|2020|G|None|None"  # the car's lookup inputs, as routes/market_values keys them
+
+
+def racing(monkeypatch, finish):
+    """The lookup guard's first read of the car, then another request's lookup finishing (`finish` written) before this
+    one claims: the window the claim's condition must close (#571 review)."""
+    from routes import market_values
+    real = market_values.db
+    raced = []
+
+    class Subs:
+        async def find_one(self, flt, projection=None, *a, **k):
+            doc = await real.submissions.find_one(flt, projection, *a, **k)
+            if projection is market_values._TU_STATE and not raced:
+                raced.append(1)
+                await real.submissions.update_one({"id": flt["id"]}, {"$set": finish})
+            return doc
+
+        def __getattr__(self, name):
+            return getattr(real.submissions, name)
+
+    class Db:
+        submissions = Subs()
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(market_values, "db", Db())
+    return raced
+
+
+def test_a_lookup_that_finishes_between_the_read_and_the_claim_is_not_paid_for_again(monkeypatch):
+    calls = supplier(monkeypatch, [PRICED])
+
+    async def scenario(api, tokens, db):
+        await car(db, "race-ok")
+        await car(db, "race-fail")
+        racing(monkeypatch, {"tu_values_trade": 1.0, "tu_values_last_attempt_at": ago(seconds=1), "tu_values_key": KEY})
+        ok = await lookup(api, tokens, "race-ok")()
+        racing(monkeypatch, {"tu_values_failure": {"at": ago(seconds=1), "key": KEY, "count": 1}})
+        failed = await lookup(api, tokens, "race-fail")()  # a Refresh: the lookup it raced failed, so no second call
+        return ok.status_code, ok.json(), failed.status_code, [await db.submissions.find_one({"id": i})
+                                                               for i in ("race-ok", "race-fail")]
+
+    ok_code, ok, failed_code, docs = run(monkeypatch, scenario)
+    assert ok_code == 200 and ok["reused"] is True and ok["trade"] == 1.0
+    assert failed_code == 502
+    assert calls == []
+    assert all("tu_values_claim" not in d for d in docs)
+
+
+def test_an_edited_plate_is_looked_up_once_and_simultaneous_inputs_each_get_their_own_answer(monkeypatch):
+    plates = []
+    calls = supplier(monkeypatch, [PRICED], delay=1.5, plates=plates)
+
+    async def scenario(api, tokens, db):
+        r = {}
+        # The plate is corrected after an answer: the old answer isn't reused for the new plate, the new one is.
+        await car(db, "edit")
+        tu = lookup(api, tokens, "edit")
+        await tu(auto=True)
+        r["first"] = len(calls)
+        await db.submissions.update_one({"id": "edit"}, {"$set": {"license_plate": "CA999999"}})
+        r["edited"] = [(await tu(auto=True)).json().get("reused"), (await tu(auto=True)).json().get("reused")]
+        r["edited calls"] = len(calls)
+
+        # Two lookups at once for different inputs: the plate changes while the first is with the supplier. The second
+        # waits, then pays for its own plate rather than taking the first one's answer.
+        await car(db, "both")
+        tu = lookup(api, tokens, "both")
+        first = asyncio.create_task(tu(auto=True))
+        await asyncio.sleep(0.3)
+        await db.submissions.update_one({"id": "both"}, {"$set": {"license_plate": "CA777777"}})
+        second = await tu(auto=True)
+        first = await first
+        r["both"] = [first.status_code, first.json().get("reused"), second.status_code, second.json().get("reused")]
+        r["both key"] = (await db.submissions.find_one({"id": "both"}))["tu_values_key"]
+        return r
+
+    r = run(monkeypatch, scenario)
+    assert r["first"] == 1
+    assert r["edited"] == [None, True] and r["edited calls"] == 2
+    assert r["both"] == [200, None, 200, None]
+    assert plates == ["CA123456", "CA999999", "CA123456", "CA777777"]
+    assert r["both key"] == KEY.replace("CA123456", "CA777777")
 
 
 def test_the_fetching_poll_reads_only_the_market_values(monkeypatch):
