@@ -1,0 +1,29 @@
+"""GET /api/changes: has anything this caller's lists show changed? (#332; core/live_changes.py)
+
+No database read, so polling it never wakes the database. The token's signature and expiry are checked, and its
+session claims against the copy the caller's last ordinary request left (live_changes.remember). Without a current
+copy (a restart, a revoked or changed account), the answer is `{"version": null}`: the app then relies on reloading
+on focus until its next ordinary request. The version is opaque and covers only the caller's own audiences."""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Header, HTTPException, Response
+
+from core import jwt_keys, live_changes
+from core.auth import SESSION_ENDED
+
+router = APIRouter()
+
+
+@router.get("/changes")
+async def changes(response: Response, authorization: Optional[str] = Header(None)) -> dict:
+    token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
+    try:
+        claims = jwt_keys.decode(token) if token else None  # signature and expiry
+    except Exception:  # silent-ok: a token that doesn't decode is answered 401 (the session ended) just below
+        claims = None
+    if not claims or claims.get("typ") or claims.get("type") or type(claims.get("sv")) is not int:
+        raise HTTPException(401, SESSION_ENDED)
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return {"version": live_changes.version_for(claims)}

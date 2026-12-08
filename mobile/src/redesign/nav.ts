@@ -18,14 +18,21 @@ export const MENU: NavItem[] = [
 
 export const TABS: NavItem[] = [MENU[0], MENU[3], MENU[2], MENU[4], item("more", "More", "/more")];
 
-/** The phone's "More" list (owner's decision); Sign out is added by the screen. */
-export const MORE_LIST = [
-  { label: "Get cover", to: "/get-cover" },
-  { label: "VIN reports", to: "/vin-reports" },
-  { label: "Rewards", to: "/rewards" },
-  { label: "Profile", to: "/profile" },
-  { label: "Support", to: "/support" },
-] as const;
+/** The phone's "More" list, in the prototype's order and icons (app.js vMore, #485); Sign out is added by the screen. */
+export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
+  { label: "Get cover", to: "/get-cover", icon: "getCover" },
+  { label: "VIN reports", to: "/vin-reports", icon: "info" },
+  { label: "Rewards", to: "/rewards", icon: "rewards" },
+  { label: "Profile", to: "/profile", icon: "user" },
+  { label: "Support & FAQs", to: "/support", icon: "help" },
+  { label: "Privacy policy", to: "/privacy", icon: "submissions" },
+  { label: "Why TradeAPP", to: "/why", icon: "check" },
+];
+
+/** A menu as the server's switched-on modules allow (src/utils/features): no Rewards while it is off (#440). */
+export function shownWith<T extends { to: string }>(items: readonly T[], features: { rewards: boolean }): T[] {
+  return items.filter((i) => features.rewards || i.to !== "/rewards");
+}
 
 const SECTIONS: [string, NavKey][] = [
   ["/get-cover", "getCover"],

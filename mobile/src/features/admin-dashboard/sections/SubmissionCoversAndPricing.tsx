@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -31,7 +32,7 @@ export function SubmissionCoversAndPricing({ screen }: { screen: WebAdminDashboa
                         ? "27" + phoneDigits.slice(1)
                         : phoneDigits;
                     const waMessage = encodeURIComponent(
-                      `Hi ${c.agent_name || "there"}, regarding your cover of R${c.price_zar.toLocaleString()} on ${selected?.reference || "our vehicle"} (${[selected?.make_name, selected?.derivative_name || selected?.model_name].filter(Boolean).join(" ")}).`
+                      `Hi ${c.agent_name || "there"}, regarding your cover of R${c.price_zar.toLocaleString()} on ${selected?.reference || "our vehicle"} (${[selected?.make_name, selected?.derivative_name || modelLabel(selected?.model_name)].filter(Boolean).join(" ")}).`
                     );
                     const waUrl = waNumber ? `https://wa.me/${waNumber}?text=${waMessage}` : null;
                     return (

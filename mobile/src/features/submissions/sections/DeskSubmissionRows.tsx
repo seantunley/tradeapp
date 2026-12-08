@@ -1,3 +1,4 @@
+import { carName } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,9 +25,7 @@ export function DeskSubmissionRows({ view }: { view: DashboardScreenVM }) {
                   !item.year || !item.make_name || !item.model_name;
                 const titleTop = detailsMissing
                   ? "Vehicle details missing"
-                  : [item.year, item.make_name, item.model_name]
-                      .filter(Boolean)
-                      .join(" ");
+                  : carName(item.year, item.make_name, item.model_name);
                 const titleBottom =
                   item.derivative_name && item.model_name
                     ? item.derivative_name
@@ -432,7 +431,7 @@ export function DeskSubmissionRows({ view }: { view: DashboardScreenVM }) {
                               value="Open vehicle to view"
                             />
                             <WebQuickKV
-                              label="AI analysis"
+                              label="Market estimate"
                               value="Open vehicle to view"
                             />
                           </View>

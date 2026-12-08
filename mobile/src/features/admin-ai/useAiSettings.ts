@@ -8,8 +8,8 @@
  * which asks for one and retries. A provider/model change names the settings revision it was made from: if another
  * admin changed them meanwhile the server says so (409) and the page reloads.
  *
- * The subscription serves only the admin who connected it: their own AI requests use their ChatGPT plan, and
- * everyone else stays on the API key (OpenAI's terms; the status says whose account it serves).
+ * On development servers the subscription serves every user's AI requests on the connecting admin's ChatGPT plan
+ * (owner's decision, 5 December 2026); production always uses the API key (the status says whose plan it is).
  *
  * The sign-in is OpenAI's device-code flow: Start returns a code, the admin enters it at OpenAI in any browser,
  * and this polls /chatgpt/complete at the pace the server sets. A failed poll is retried with backoff until the
@@ -183,7 +183,7 @@ export function useAiSettings() {
   const startSignIn = useCallback(
     () =>
       confirm("Sign in with ChatGPT",
-        "Your own AI requests will run on the ChatGPT plan you sign in with. Everyone else stays on the OpenAI API key.",
+        "Every user's AI requests on this development server will run on the ChatGPT plan you sign in with. Production always uses the OpenAI API key.",
         "Start", "start", async () => {
           const r = await apiFetch("/api/admin/ai/chatgpt/start", { method: "POST" });
           await load();

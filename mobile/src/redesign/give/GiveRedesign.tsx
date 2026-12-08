@@ -1,27 +1,34 @@
-/** Give cover (05): browse on desktop (1024 and wider, web) or phone; a car opens its detail over the list. */
+/**
+ * Give cover (Car Feed #478). Desktop (web, 960 and wider): the trading table, a row opening beside it with the cover
+ * form. Phone: the one-car-per-screen feed, Place cover opening the cover sheet. Details opens the car's full detail
+ * over either.
+ */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
 
+import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { COLUMN } from "../tokens";
+import { useDesk } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
 import type { GiveCar } from "./filters";
 import { GiveDesktop } from "./GiveDesktop";
 import { GiveMobile } from "./GiveMobile";
+import { OpenCar, PlaceSheet } from "./OpenCar";
 import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
 
 export function GiveRedesign() {
   const g = useGiveCover();
-  const { width } = useWindowDimensions();
-  const wide = Platform.OS === "web" && width >= COLUMN.wideFrom;
+  const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
   const [openCar, setOpenCar] = useState<GiveCar | null>(null);
+  // The car open beside the desktop table, and the car in the phone's Place cover sheet.
+  const [sel, setSel] = useState<GiveCar | null>(null);
+  const [place, setPlace] = useState<GiveCar | null>(null);
   // Cars given or declined since the detail opened: Previous / Next skip them before the reload drops them.
   const [done, setDone] = useState<string[]>([]);
   // Each opening of the detail is a session; its loads and writes are ignored once another starts.
@@ -31,34 +38,64 @@ export function GiveRedesign() {
   if (seenScope !== scope) {
     setSeenScope(scope);
     setOpenCar(null);
+    setSel(null);
+    setPlace(null);
     setDone([]);
     setOpened((n) => n + 1);
+  }
+  // Another list: the car open beside the table belonged to the last one.
+  const [seenTab, setSeenTab] = useState(g.tab);
+  if (seenTab !== g.tab) {
+    setSeenTab(g.tab);
+    setSel(null);
   }
   const queue = useMemo(() => g.res.filter((c) => !done.includes(c.id)), [g.res, done]);
   const latest = useRef(queue);
   useEffect(() => { latest.current = queue; });
   const car = openCar ? queue.find((c) => c.id === openCar.id) ?? openCar : null;
+  const selCar = sel ? queue.find((c) => c.id === sel.id) ?? sel : null;
+  const session = `${scope}#${opened}`;
 
   const open = (c: GiveCar) => { setDone([]); setOpenCar(c); setOpened((n) => n + 1); };
   const close = () => { setOpenCar(null); setDone([]); setOpened((n) => n + 1); g.reload(); };
-  /** Move on from the car just given or declined, in the queue as it is now (not when the write started). */
-  const processed = (id: string, message: string) => {
-    g.flash(message);
+  /** The car after `id` in the queue as it is now (not when the write started). */
+  const after = (id: string) => {
     const q = latest.current;
     const i = q.findIndex((c) => c.id === id);
-    const next = i < 0 ? null : q[i + 1] ?? q[i - 1] ?? null;
+    return i < 0 ? null : q[i + 1] ?? q[i - 1] ?? null;
+  };
+  /** Move on from the car just given or declined in the detail. */
+  const processed = (id: string, message: string) => {
+    g.flash(message);
+    const next = after(id);
     if (next) {
       setDone((d) => [...d, id]);
       setOpenCar(next);
       g.reload();
     } else close();
   };
-  const Screen = wide ? GiveDesktop : GiveMobile;
+  /** The same beside the desktop table: the next car opens there. */
+  const processedRow = (id: string, message: string) => {
+    g.flash(message);
+    const next = after(id);
+    setDone((d) => [...d, id]);
+    setSel(next);
+    setOpened((n) => n + 1);
+    g.reload();
+  };
+  const select = (c: GiveCar) => { setSel(c); setOpened((n) => n + 1); };
   return (
     <>
-      <Screen g={g} open={open} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} />
-      <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => { setPing(null); const found = g.res.find((x) => x.id === c.id); if (found) open(found); }} />
-      <CarDetailView cars={queue} car={car} session={`${scope}#${opened}`} tab={g.tab} wide={wide}
+      {wide ? (
+        <GiveDesktop g={g} open={open} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} selId={selCar?.id ?? null} onSelect={select}
+          rail={selCar ? <OpenCar key={`${session}:${selCar.id}`} car={selCar} tab={g.tab} session={session} onDetails={open} onProcessed={processedRow} onClose={() => setSel(null)} /> : null} />
+      ) : (
+        <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />
+      )}
+      <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => { setPing(null); const found = g.res.find((x) => x.id === c.id); if (found) (wide ? select : open)(found); }} />
+      <PlaceSheet car={place} session={session} onClose={() => setPlace(null)}
+        onProcessed={(_id, message) => { toast.success(message); g.reload(); }} />
+      <CarDetailView cars={queue} car={car} session={session} tab={g.tab} wide={wide}
         onPick={setOpenCar} onClose={close} onProcessed={processed} />
     </>
   );

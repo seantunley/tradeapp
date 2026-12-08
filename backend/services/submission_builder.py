@@ -232,6 +232,7 @@ async def _build_submission_doc(
         ),
         # Identity
         "vin": payload.vin or "TBC",
+        "license_number": ("".join((payload.license_number or "").split()).upper() or None),  # #331 quote check
         "engine_number": payload.engine_number or "TBC",
         "colour": payload.colour,
         "license_disk_data": license_disk_uploaded,
