@@ -2,6 +2,7 @@
 carries no offer, cover or summary figures: the valuation comes first and drives the covers (owner, 7 December 2026)."""
 from __future__ import annotations
 
+from core.car_name import car_name
 from datetime import datetime
 
 from reportlab.lib import colors as rl_colors
@@ -24,7 +25,7 @@ def add_header(ctx: PdfContext) -> None:
     # ============ REPORT CARD ============
     # The vehicle, the reference and who asked for the valuation, once (they used to be printed twice, #489).
     year = sub.get("year_registered") or sub.get("year") or sub.get("year_of_production") or ""
-    title_line = " ".join(str(x) for x in [year, sub.get("make_name"), sub.get("model_name")] if x)
+    title_line = car_name(year, sub.get("make_name"), sub.get("model_name"))
     derivative = (sub.get("derivative_name") or "").strip()
     spec_line = "  ·  ".join(str(x) for x in [
         f"{int(sub.get('mileage') or 0):,} km" if sub.get("mileage") else None,

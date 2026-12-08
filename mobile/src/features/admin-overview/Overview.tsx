@@ -1,3 +1,4 @@
+import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Car, CircleCheck, Download, Gift, Inbox, RefreshCw } from "lucide-react-native";
@@ -206,7 +207,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           ) : homeIncomingRows.length ? (
             homeIncomingRows.map((r) => {
               const wait = waited(r.submitted_at || r.created_at, nowMs);
-              const car = [r.year, r.make_name, r.model_name].filter(Boolean).join(" ") || r.reference || "Vehicle";
+              const car = carName(r.year, r.make_name, r.model_name) || r.reference || "Vehicle";
               const sub = [
                 r.derivative_name,
                 typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",

@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { GiveRedesign } from "@/src/redesign/give/GiveRedesign";
 import { manualMonitoring } from "@/src/features/operations/economy";
@@ -195,7 +196,7 @@ function LegacyGiveCover() {
     setDeclinedSubs((prev) =>
       prev.some((s) => s.id === sub.id) ? prev : [decliedRow, ...prev]
     );
-    const label = [sub.reference, sub.make_name, sub.derivative_name || sub.model_name]
+    const label = [sub.reference, sub.make_name, sub.derivative_name || modelLabel(sub.model_name)]
       .filter(Boolean)
       .join(" · ");
     setUndoState({ subId: sub.id, label });

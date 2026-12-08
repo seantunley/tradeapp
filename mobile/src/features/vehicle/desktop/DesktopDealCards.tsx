@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { Pressable } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -191,7 +192,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                   {sub.reference ? `${sub.reference} · ` : ""}
                   {sub.year ? `${sub.year} ` : ""}
                   {sub.make_name ? `${sub.make_name} ` : ""}
-                  {sub.model_name || ""}
+                  {modelLabel(sub.model_name)}
                   {typeof sub.mileage === "number"
                     ? ` · ${sub.mileage.toLocaleString("en-ZA")} km`
                     : ""}

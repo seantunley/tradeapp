@@ -26,6 +26,7 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
+from core.car_name import car_name
 import uuid
 
 from pymongo.errors import DuplicateKeyError
@@ -626,8 +627,7 @@ class CoverDeclineIn(BaseModel):
 
 
 def _car_title(sub: dict) -> str:
-    return " ".join(str(sub[k]) for k in ("year", "make_name", "model_name") if sub.get(k)) or \
-        sub.get("reference") or "a vehicle"
+    return car_name(sub.get("year"), sub.get("make_name"), sub.get("model_name")) or sub.get("reference") or "a vehicle"
 
 
 @router.post("/submissions/{sub_id}/covers/{cover_id}/decline")

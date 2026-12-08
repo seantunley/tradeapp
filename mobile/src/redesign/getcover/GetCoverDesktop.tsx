@@ -3,6 +3,7 @@
  * a handheld scanner, a photo), Enter it yourself, and Current covers with the live feed column. No R50: billing is
  * removed (#209). The scan link, the lists and the hand-over to Submit are the ones the app already had.
  */
+import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -255,7 +256,7 @@ function GetCover() {
     ) },
     { key: "car", label: "Car", flex: 2.2, render: (c) => (
       <View style={{ gap: 2 }}>
-        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{[c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ")}</Text>
+        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name)}</Text>
         <Text style={[TYPE.textSm, { color: C.sand }]}>{[c.license_number, c.reference].filter(Boolean).join(" · ")}</Text>
       </View>
     ) },

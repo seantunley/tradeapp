@@ -3,6 +3,7 @@
 // modal is gone: a car is valued at its TransUnion trade value (#331). Fully
 // controlled by the parent, which owns the submit handler.
 // -----------------------------------------------------------------------------
+import { modelLabel } from "@/src/utils/carName";
 import React from "react";
 import { View, Text, Pressable, StyleSheet, TextInput, ActivityIndicator } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
@@ -49,7 +50,7 @@ export function DeclineModal({
             <Text style={styles.reportModalTitle}>Cannot Offer</Text>
           </View>
           <Text style={styles.reportModalReport}>
-            {sub.year} {sub.make_name} {sub.derivative_name || sub.model_name}
+            {sub.year} {sub.make_name} {sub.derivative_name || modelLabel(sub.model_name)}
           </Text>
           <Text style={[styles.reportModalBody, { marginTop: spacing.sm }]}>
             This dealer will be notified:
