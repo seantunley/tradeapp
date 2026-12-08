@@ -1,4 +1,5 @@
 /** Give cover car detail: a pop-up on the desktop (#6c), full screen on the phone (#6d). Give or decline moves on. */
+import { carName } from "@/src/utils/carName";
 import React, { useState } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -73,7 +74,7 @@ export function CarDetailView({ cars, car, session, tab, wide, onPick, onClose, 
   const insets = useSafeAreaInsets();
   const d = useCarDetail(car?.id ?? null, session);
   const market = useMarket(d.sub, !!d.sub);
-  const title = car ? [yearOf(car), car.make_name, car.model_name, car.derivative_name].filter(Boolean).join(" ") : "";
+  const title = car ? carName(yearOf(car), car.make_name, car.model_name, car.derivative_name) : "";
   const closes = car ? timeLeft(car, now) : "";
   const declined = d.mine?.status === "declined"; // the owner declined this dealer's cover (#442)
   const label = declined ? `Give another price · ${rand(d.val)}`

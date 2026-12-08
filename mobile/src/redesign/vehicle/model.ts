@@ -1,4 +1,5 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
+import { carName } from "@/src/utils/carName";
 import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
@@ -29,7 +30,7 @@ export function stageOf(sub: any, _coverCount?: number): Stage {
 }
 
 export const titleOf = (sub: any) =>
-  [sub?.year_registered ?? sub?.year, sub?.make_name, sub?.model_name, sub?.derivative_name].filter(Boolean).join(" ");
+  carName(sub?.year_registered ?? sub?.year, sub?.make_name, sub?.model_name, sub?.derivative_name);
 
 /** The four 1-10 condition ratings as one word, on the scale the TransUnion lookup uses (kredo_support.py). */
 export function conditionLabel(sub: any): string | null {
