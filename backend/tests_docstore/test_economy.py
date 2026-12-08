@@ -224,6 +224,38 @@ def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch, early):
     assert ml.ops_jobs.reading(ml.JOB)["interval_seconds"] <= DAY + early  # the cockpit's next run is the real one
 
 
+@pytest.mark.parametrize("early", [0.0, 0.05])
+def test_a_daily_job_on_job_loop_runs_once_a_day_in_economy_mode(monkeypatch, early):
+    """The shared job runner (access-request retention, the daily audit check) waits economy.interval(every_s):
+    once a day on a shared wake-up, and once only when its sleep ends 50 ms early."""
+    import asyncio
+    import logging
+    from core import job_loop
+
+    clock = {"now": 1796169600 + 1234}
+    passes = []
+
+    class Stop(Exception):
+        pass
+
+    async def once():
+        passes.append(clock["now"])
+
+    async def fake_wait(seconds, *events):
+        clock["now"] += seconds - early
+        if clock["now"] >= passes[0] + 3 * DAY or len(passes) > 20:  # bounded: a repeat-run bug fails, not hangs
+            raise Stop
+        return False
+
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    monkeypatch.setattr(economy.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(job_loop, "_wait", fake_wait)
+    with pytest.raises(Stop):
+        asyncio.run(job_loop.run_tracked("t_daily", DAY, once, logging.getLogger("t.daily")))
+    assert len(passes) == 1 + 3  # the start-up pass, then one a day (was four a day)
+    assert [b - a for a, b in zip(passes[1:], passes[2:])] == pytest.approx([DAY, DAY])
+
+
 def test_refusal_warnings_reach_the_system_log_hourly_in_economy_mode(monkeypatch, caplog):
     """Bots refused at the edge of a public development address must not keep the database awake: each warning is a
     system-log write. Outside economy mode it stays once a minute; the counts are kept either way."""
