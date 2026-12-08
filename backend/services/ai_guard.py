@@ -13,6 +13,7 @@ ponytail: in-flight and breaker state are per server; a shared breaker is needed
 from __future__ import annotations
 
 import contextlib
+from core.util import in_sast  # every time shown is SAST (#671)
 import os
 import time
 from typing import Optional
@@ -66,7 +67,7 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
     state = _breaker.get(provider) or {}
     if float(state.get("open_until") or 0) > time.time():
         raise AiUnavailable(f"the AI provider is paused after repeated failures or a usage limit; it is retried "
-                            f"automatically after {time.strftime('%H:%M', time.localtime(state['open_until']))}.")
+                            f"automatically after {in_sast(state['open_until']):%H:%M} SAST.")
     if _in_flight >= MAX_IN_FLIGHT:
         raise AiUnavailable("too many AI requests are running right now. Try again in a moment.")
     _in_flight += 1  # reserved now, released in finally whatever happens below

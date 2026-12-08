@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.car_name import model_label
+from core.util import sast_date, sast_datetime  # every time shown is SAST (#671)
 import asyncio
 from typing import Any
 
@@ -86,7 +87,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
         Paragraph(f"<b>{sub.get('year') or ''} {sub.get('make_name') or ''} {model_label(sub.get('model_name'))}</b>", body),
         Paragraph(f"<b>Reference:</b> {sub.get('reference') or sub.get('id', '')[:8]}", small),
         Paragraph(
-            f"<b>Report Date:</b> {(order.get('delivered_at') or order.get('ordered_at') or '')[:10]}",
+            f"<b>Report Date:</b> {sast_date(order.get('delivered_at') or order.get('ordered_at'))}",  # SAST (#671)
             small,
         ),
     ]]
@@ -206,7 +207,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
         prov_bits = []
         if data.get("captured_at"):
             prov_bits.append(
-                f"Captured {str(data['captured_at'])[:19].replace('T', ' ')} UTC"
+                f"Captured {sast_datetime(data['captured_at'], str(data['captured_at'])[:19])}"  # SAST (#671)
             )
         # Feb 2027 — source vendor and deep-link intentionally omitted
         # from the exported PDF at the client's request.

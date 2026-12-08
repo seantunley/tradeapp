@@ -52,7 +52,7 @@ def _text(pdf: bytes) -> str:
         pages = [p.extract_text() or "" for p in doc.pages]
     text = "\n\f\n".join(pages)
     # The render time and "N months ago" depend on today: the only things allowed to differ between runs.
-    text = re.sub(r"Issued \d{1,2} [A-Z][a-z]{2} 20\d\d at \d\d:\d\d UTC", "Issued <now>", text)
+    text = re.sub(r"Issued \d{1,2} [A-Z][a-z]{2} 20\d\d at \d\d:\d\d SAST", "Issued <now>", text)
     return re.sub(r"\b\d+ (day|week|month|year)s? ago\b", "<ago>", text)
 
 
