@@ -215,6 +215,56 @@ def test_rows_from_before_the_column_read_correctly_and_are_backfilled():
 
 
 @db_only
+def test_a_busy_old_table_is_used_at_once_without_the_column_and_the_next_start_adds_it(monkeypatch, caplog):
+    """#594: a long transaction holds a table made before #549. First use gives up on raw_only's column and trigger
+    within COMMIT_ORDER_LOCK_TIMEOUT_MS (logged), instead of waiting for ever with every query queued behind it;
+    reads (a NUL and an exponent row still read whole) and writes work without the column, which no SQL names; the
+    next start, with nothing in the way, adds both and reads use them."""
+    import logging
+    from docstore import AsyncIOMotorClient, _project
+    monkeypatch.setattr(docstore, "COMMIT_ORDER_LOCK_TIMEOUT_MS", 300)
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        try:
+            await _old_table(db, DOCS)
+            pool = await client._pool.get()
+            reader = await pool.acquire()
+            tx = reader.transaction()
+            await tx.start()
+            try:
+                await reader.execute(f"SELECT count(*) FROM {db.subs._tbl}")  # a long transaction holding the table
+                started = asyncio.get_running_loop().time()
+                got = await asyncio.wait_for(db.subs.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None), 5)
+                waited = asyncio.get_running_loop().time() - started
+                await db.subs.insert_one({"id": "g", "big": 2e30})
+                await db.subs.update_one({"id": "f"}, {"$set": {"note": "x\x00y"}})
+                written = await db.subs.find({"id": {"$in": ["f", "g"]}}, {"_id": 0}).sort("id", 1).to_list(None)
+                without = db.subs._has_raw_only
+            finally:
+                await tx.rollback()
+                await pool.release(reader)
+            later = db.subs
+            later._ready = False                          # as the next start sees it, with nothing in the way
+            again = await later.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)
+            flags, bad = await _flags(db, "subs")
+            return got, waited, written, without, later._has_raw_only, again, flags, bad
+        finally:
+            await _drop(client, db)
+
+    with caplog.at_level(logging.ERROR, logger="docstore"):
+        got, waited, written, without, with_it, again, flags, bad = asyncio.run(go())
+    expected = [_project(dict(d), LIST_EXCLUDE) for d in DOCS]
+    assert waited < 3 and got == expected                              # gave up on the lock; same results
+    assert any("could not add the raw_only column" in r.getMessage() for r in caplog.records)
+    assert without is False
+    assert written == [{"id": "f", "note": "x\x00y"}, {"id": "g", "big": 2e30}]  # NUL and exponent kept exactly
+    assert with_it is True and set(flags.values()) == {None}            # the next start added column and trigger
+    assert again == expected[:5] + written                              # read through coalesce(raw_only, ...) now
+
+
+@db_only
 def test_a_write_during_the_backfill_keeps_the_flag_right():
     """Review of #568: an older writer changes a row (to hold a NUL) while the backfill is setting that same row. The
     backfill waits for the writer's lock and the trigger works the flag out from the row as committed."""
