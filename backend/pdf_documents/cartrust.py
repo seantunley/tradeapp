@@ -3,6 +3,7 @@ our layout with no vendor name or branding, plus the car's tyre estimate and rec
 are still current."""
 from __future__ import annotations
 
+from core.car_name import model_label
 from xml.sax.saxutils import escape
 
 from pdf_safety import white_label
@@ -139,7 +140,7 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     # --- Header --------------------------------------------------------
     ref = sub.get("reference") or ""
     veh_line = " ".join(str(x) for x in [
-        sub.get("year"), sub.get("make_name"), sub.get("derivative_name") or sub.get("model_name")
+        sub.get("year"), sub.get("make_name"), sub.get("derivative_name") or model_label(sub.get("model_name"))
     ] if x)
     story.append(Paragraph("Ownership Report", h1))
     story.append(text(report_text(f"{ref} · {veh_line}".strip(" ·")), small))

@@ -2,6 +2,7 @@
  * The open car beside the desktop table (Car Feed #478, app.js giveBody's open row): photos, the facts, and the cover
  * form with the gauge, or what stands instead (your cover, a declined car, out of the feed). Giving asks first.
  */
+import { carName } from "@/src/utils/carName";
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -21,7 +22,7 @@ import type { Tab } from "./useGiveCover";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { takesCovers } from "./view";
 
-export const carTitle = (c: GiveCar | null) => (c ? [yearOf(c), c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ") : "");
+export const carTitle = (c: GiveCar | null) => (c ? carName(yearOf(c), c.make_name, c.model_name, c.derivative_name) : "");
 
 function Photos({ sub, title }: { sub: any; title: string }) {
   const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label })).filter((p) => p.uri);
