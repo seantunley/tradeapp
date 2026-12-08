@@ -520,6 +520,16 @@ async def seed_data():
         except Exception:
             logger.exception("raw_only backfill stopped (reads unchanged, only slower); resumed next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_raw_only_backfill(), name="raw-only-backfill"))
+
+    async def _list_until_backfill():  # #556: cars written before list_until existed, in small batches; speed only
+        try:
+            from core.deals import backfill_list_until
+            n = await backfill_list_until()
+            if n:
+                logger.info("list_until set on %d existing cars", n)
+        except Exception:
+            logger.exception("list_until backfill stopped (My submissions unchanged, only reads more); resumed next start")
+    _BACKGROUND_TASKS.add(asyncio.create_task(_list_until_backfill(), name="list-until-backfill"))
     # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
     from core import notify_outbox
     outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
@@ -537,6 +547,8 @@ async def seed_data():
     register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
     from routes import cartrust_reports as _cartrust_reports  # the weekly check of stored ownership reports (#572)
     _cartrust_reports.start_report_check(_BACKGROUND_TASKS)  # registered by job_loop.start
+    from routes import report_ai as _report_ai  # an ownership report's tyre estimate and recall check (#633)
+    _report_ai.start(_BACKGROUND_TASKS)  # registered by job_loop.start
 
     _report_configuration()
 

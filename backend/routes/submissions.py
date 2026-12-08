@@ -21,7 +21,7 @@ from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
-from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket
+from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import now_utc
 from models.submission import VehicleSubmission
@@ -80,7 +80,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     doc.update(await _valued(doc, payload.tu_quote_id, current))
-    media = await _media(doc, current)  # the photos live beside the record, not in it (#546)
+    media = await _prepared_media(doc, current)  # the photos live beside the record, not in it (#546, #591)
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -152,6 +152,19 @@ async def _body_within(request: Request, limit: int) -> bytes:
         if len(body) > limit:
             raise too_large
     return bytes(body)
+
+
+async def _prepared_media(doc: dict, current: dict) -> dict:
+    """_media, and the new record's recon lines' photos (#591), prepared for core.photo_store before the write's
+    transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
+    knows them); the lines keep them too in the compatible phase, as _media's fields do."""
+    media = await _media(doc, current)
+    if photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON))):
+        recon = await photo_store.prepare_recon(doc[photo_store.RECON])
+        if photo_store.off_record():
+            doc[photo_store.RECON] = photo_store.recon_without_photos(doc[photo_store.RECON])
+        media = {**media, "set": {**media["set"], **recon["set"]}, "blobs": {**media["blobs"], **recon["blobs"]}}
+    return media
 
 
 async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
@@ -282,7 +295,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    media = await _media(doc, current)
+    media = await _prepared_media(doc, current)
     try:
         async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
             await db.submissions.insert_one(doc)
@@ -335,16 +348,35 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     }
 
 
-# Large fields no list screen shows (photos, embedded PDFs, vendor payloads, AI write-ups): left out of list reads,
-# in SQL, so a list doesn't load megabytes per car (CORE-11, #160). Rows show the small `thumbnail` instead. The
-# detail endpoint still returns everything.
-_LIST_EXCLUDE = {
-    "_id": 0, "photos": 0, "reports.kredo_cartrust.pdf_b64": 0, "reports.kredo_cartrust.callback_payload": 0,
-    "reports.kredo_cartrust.certificate_b64": 0,
-    "market_values.pdf_base64": 0, "license_disk_data": 0, "license_disk_photo": 0,
-    "bimmer_spec": 0, "mb_spec": 0, "outvin_spec": 0, "landrover_osh": 0, "porsche_vin_decode": 0,
-    "ferrari_vin_decode": 0, "market_analysis": 0, "vehicle_insights": 0, "tyre_estimate": 0, "ad_blurb": 0,
-}
+# The fields the list screens show or the lists work out (#556): the dealer's Submissions, Home, Get cover and History,
+# and the admin cockpit and history. Only these are read, trimmed in SQL, so a list never loads photos, stored reports,
+# supplier payloads or write-ups (CORE-11, #160). Rows show the small `thumbnail`. The detail endpoint has the rest.
+_LIST_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name",
+    "mileage", "colour", "vin", "fuel_type", "transmission", "body_type", "mm_code", "tu_values_mm_code",
+    "license_number", "unseen", "license_disk_status", "condition", "overall_condition", "mechanical_condition",
+    "cosmetic_condition", "interior_condition", "exterior_condition", "history_condition", "service_history",
+    "status", "deal", "retracted", "retracted_at", "replaced_by_ref", "replaces_ref", "version", "resubmit_in_progress",
+    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at",
+    "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
+    "tu_values_retail", "reconditioning_total_zar",
+    "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
+    "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail"), 1)}
+
+
+# What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
+# (#556, review of #574). Exact by construction, whatever form a stored date is in.
+_BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at",
+                                             "declined_at"), 1)}
+
+
+def _when(value) -> Optional[datetime]:
+    """A stored date as compute_bucket reads it (ISO; no time zone means UTC), or None when it can't be read."""
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def _warn_if_capped(rows: list, cap: int, what: str) -> None:
@@ -372,7 +404,16 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         ]}
     else:
         query = {"dealer_id": current["id"]}
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(MY_CAP + 1)
+    # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
+    # out by every write through docstore and used only while the read finds it still matches the car's fields), so
+    # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
+    # decides (a car whose list_until can't be used is judged by its dates), then the cars it shows are read in full;
+    # the recon items only for the total's fallback.
+    dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
+    shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+    subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
+                                     {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
+        "created_at", -1).to_list(MY_CAP + 1) if shown else []
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
     _warn_if_capped(subs, MY_CAP, "My Evaluations")
@@ -534,6 +575,7 @@ async def recent_submissions_ticker(
 async def submission_history(
     q: Optional[str] = None,
     status: Optional[Literal["all", "pending", "priced", "declined"]] = "all",
+    since: Optional[datetime] = None,
     current: dict = Depends(get_current_user),
 ):
     """Full submission history including archived records.
@@ -542,6 +584,8 @@ async def submission_history(
     - Admins see submissions from every dealer.
     - `q` searches (case-insensitive contains) across reference, make, model, VIN.
     - `status` filters by workflow status (all|pending|priced|declined).
+    - `since` (#556): only cars loaded from then on (a day earlier, for any time zone), for a screen showing a
+      timeframe; `oldest` then says when the first car of all was loaded, for choosing other months.
     """
     if current["role"] == "admin":
         query: dict = {}
@@ -556,8 +600,19 @@ async def submission_history(
             query = {"dealer_id": current["id"]}
     if status and status != "all":
         query["status"] = status
+    oldest = None
+    if since:
+        # Every car's date is read first (small); a car whose date can't be read, or is missing, is always kept, so the
+        # app decides on it as before: nothing goes missing for a date in an odd form (review of #574).
+        at = (since if since.tzinfo else since.replace(tzinfo=timezone.utc)) - timedelta(days=1)
+        dates = [(d, _when(d.get("created_at")))
+                 for d in await db.submissions.find(query, {"_id": 0, "id": 1, "created_at": 1}).to_list(None)]
+        known = [w for _, w in dates if w]
+        oldest = min(known).isoformat() if known else None  # the first car with a readable date, as a valid date
+        ids = [d["id"] for d, w in dates if d.get("id") and (w is None or w >= at)]
+        query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None  # still the scope; none: nothing to read
 
-    subs = await db.submissions.find(query, _LIST_EXCLUDE).sort("created_at", -1).to_list(4000)
+    subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).to_list(4000) if query is not None else []
     _warn_if_capped(subs, 4000, "History")
 
     results = []
@@ -587,7 +642,7 @@ async def submission_history(
             s["company_name"] = co.get("company_name") or ""
 
     await _enrich_submissions_with_covers(results)
-    return {"submissions": results, "total": len(results)}
+    return {"submissions": results, "total": len(results), **({"oldest": oldest} if since else {})}
 
 
 # The heavy parts of a car (#513): its photos, licence disc photo and the submitter's pictures. The record never carries
@@ -625,6 +680,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
     # before; once the photos are off the records it is light whatever is asked.
     sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
+    # Recon lines whose photos moved to the store show their display copies, to every app, old and new (#591); a cover
+    # agent's allowlist below checks each one.
+    sub = await photo_store.with_recon(sub)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -693,14 +751,19 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     """A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the
     submitter's pictures (shown to every viewer, SD-7), with get_submission's access check. A cover agent from another
     dealership gets them through the same allowlist as the record (real images only, never the disc). `original=1`
-    gives the photos as uploaded, for Edit & Re-submit: never to a cover agent. Nothing is enriched or written."""
+    gives the photos as uploaded, for Edit & Re-submit: never to a cover agent; with the recon lines, their photos as
+    uploaded too (#591). Nothing is enriched or written."""
     sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                            **({photo_store.RECON: 1} if original else {}),
                                             **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
     pictures = await _submitter_pictures(sub)
     if original and not agent:
-        return {"media": {**await photo_store.originals(sub_id), **inline, **pictures}}
+        stored = await photo_store.originals(sub_id)
+        if isinstance(sub.get(photo_store.RECON), list):  # the recon lines with their photos as uploaded (#591)
+            stored[photo_store.RECON] = (await photo_store.with_recon(sub, original=True))[photo_store.RECON]
+        return {"media": {**stored, **inline, **pictures}}
     # Photo links (#546): each display copy is its own file at a hashed URL, cached by the viewer's browser; a cover
     # agent's links are made for the allowlisted photos only (photo_store.links), and serve only those.
     stored = await photo_store.links(sub_id, _photo_signer(current), ("photos",) if agent else photo_store.FIELDS,

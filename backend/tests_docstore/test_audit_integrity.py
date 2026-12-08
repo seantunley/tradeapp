@@ -74,7 +74,7 @@ def test_maintenance_is_the_one_door_and_is_itself_recorded(monkeypatch):
         removed = await audit_integrity.remove_entries(db, {"entity_id": "t2"}, "retention: test")
         entry = await db.audit_events.find_one({"entity_id": "t1"})
         async with audit_integrity.maintenance(db, "redaction: test"):
-            await audit_integrity.rewrite_entry(db, entry["id"], {"note": "redacted"}, "redaction: test")
+            await audit_integrity.rewrite_entry(db, entry["id"], {"summary": "redacted"}, "redaction: test")
         events = await db.audit_events.find({"event": "audit.maintenance"}, {"_id": 0}).to_list(None)
         await audit_integrity.seal(db, LATER)
         result = await audit_integrity.verify(db)
@@ -528,11 +528,11 @@ def test_in_production_an_unsigned_trail_is_never_reported_as_verified(monkeypat
     assert elsewhere["status"] == "ok" and elsewhere["production_ready"] is False   # fine for development, and said
     assert production["status"] == "incomplete" and production["ok"] is False
     assert any("not signed" in p for p in production["problems"])
-    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 3
+    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 2
     assert [g.split(":")[0] for g in state["production_gaps"]] == [
-        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)",
-        "AUDIT_GUARD_REQUIRED is not set"]
-    assert len(gaps_with_guard) == 2   # setting it closes that one; the other two need the key and the separate role
+        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)"]
+    # the owner chose to warn, not refuse to start (#325): AUDIT_GUARD_REQUIRED is not a gap either way
+    assert gaps_with_guard == state["production_gaps"]
 
 
 def test_sealing_says_when_entries_are_still_too_new_so_the_job_comes_back_for_them(monkeypatch):
@@ -693,3 +693,251 @@ def test_with_the_separate_owner_role_of_325_the_database_itself_refuses_a_chang
     assert refused == [True, True, True] and inserted
     assert not any("database role" in g for g in gaps)   # that gap is closed under this role
     assert before is True and after is True              # the test's own (owner) role is reported as able to change rows
+
+
+ID3 = 't3 "quoted" \\u0000 C:\\temp'  # an id with a quote, a backslash and the literal text backslash-u0000
+
+
+def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_the_narrow_functions(monkeypatch):
+    """#325, owner's decision (5 December 2026): the app's role holds SELECT and INSERT, and EXECUTE on two functions
+    owned by the owner role. Through them it can delete an entry and blank its personal fields, inside maintenance,
+    with the seal marked and signed again; it can't change what happened, who did it or when, can't touch the record
+    of maintenance, can't re-chain a seal, and can't use them outside maintenance."""
+    import json as _json
+    import uuid as _uuid
+
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "t1", "tags": ["a"], "about": {"colour": "red"}})
+        await db.things.insert_one({"id": "t2"})
+        # #373 third review: an entry full of escapes must still be redacted and removed, and a NUL told from its text
+        await db.things.insert_one({"id": ID3, "note": 'he said "hello" in C:\\temp\\new', "text": "\\u0000 is text",
+                                    "nul": "a\x00b", "soh": "c\x01d", "tab": "x\ty", "accent": "caf\u00e9"})
+        await audit_integrity.seal(db, LATER)
+        entries = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2", ID3]}}).to_list(None)}
+        seals = {s["id"]: s for s in await db.audit_seals.find({}).to_list(None)}
+        e1, e2, e3 = entries["t1"], entries["t2"], entries[ID3]
+        schema = f'"{db._schema}"'
+        role = f"tradeapp_rt_{_uuid.uuid4().hex[:8]}"
+        pool = await db.client._pool.get()
+        async with pool.acquire() as admin:
+            await admin.execute(f'CREATE ROLE "{role}" NOLOGIN')
+            await admin.execute(f'GRANT USAGE ON SCHEMA {schema} TO "{role}"')
+            for t in (db.audit_events._tbl, db.audit_seals._tbl):
+                await admin.execute(f'GRANT SELECT, INSERT ON {t} TO "{role}"')
+            for sig in ("tradeapp_audit_remove(text[], text[])", "tradeapp_audit_redact(text, text, text)"):
+                await admin.execute(f'GRANT EXECUTE ON FUNCTION {schema}.{sig} TO "{role}"')
+        reason = "test of the functions"  # the maintenance reason the role sets; every mark must carry it
+        removed_seal = audit_integrity._resigned(seals[e2["id"]], {"removed": {"at": LATER.isoformat(), "reason": reason}})
+        doc1 = e1["document"]  # the inserted record as the entry keeps it
+        redacted = {**e1, "document": {**doc1, "about": {"colour": "[REDACTED]"}}}  # blanked, as a redaction does
+        missing = next(f for f in ("changes", "details", "summary") if f not in e1)  # a redactable field e1 never had
+
+        def rewritten(entry, mark):
+            return audit_integrity._resigned(seals[e1["id"]], {"digest": audit_integrity.digest(entry), "rewritten": mark})
+        good_seal = rewritten(redacted, {"at": LATER.isoformat(), "reason": reason})
+        rechained = audit_integrity._resigned(seals[e1["id"]], {"chain": "0" * 64, "rewritten": {"at": "x", "reason": "x"}})
+        doc3 = e3["document"]
+        redacted3 = {**e3, "document": {**doc3, "note": "[REDACTED]"}}
+        seal3 = audit_integrity._resigned(seals[e3["id"]], {"digest": audit_integrity.digest(redacted3),
+                                                            "rewritten": {"at": LATER.isoformat(), "reason": reason}})
+        import docstore
+        raw = docstore.values._dump
+
+        async def attempt(conn, sql, *args, door=True):
+            try:
+                async with conn.transaction():
+                    if door:
+                        await conn.execute("SELECT set_config('tradeapp.audit_maintenance', $1, true)", reason)
+                    await conn.fetchval(sql, *args)
+                    return "done"
+            except Exception as e:
+                return "refused" if ("42501" in repr(getattr(e, "sqlstate", "")) or "permission denied" in str(e)
+                                     or "never" in str(e) or "may only" in str(e) or "only inside" in str(e)
+                                     or "may change only" in str(e) or "must be owner" in str(e)) else f"error: {e}"
+
+        out = {}
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(f'SET ROLE "{role}"')
+                rm = f"SELECT {schema}.tradeapp_audit_remove($1::text[], $2::text[])"
+                rd = f"SELECT {schema}.tradeapp_audit_redact($1, $2, $3)"
+                out["plain delete"] = await attempt(conn, f"DELETE FROM {db.audit_events._tbl}")
+                out["remove outside maintenance"] = await attempt(conn, rm, [e2["id"]], [removed_seal], door=False)
+                out["redact who did it"] = await attempt(conn, rd, e1["id"], raw({**e1, "actor_id": "someone-else"}), good_seal)
+                out["re-chain a seal"] = await attempt(conn, rd, e1["id"], raw(redacted), rechained)
+                # #373 review: bypass attempts by a role that can set the door (the setting is not authorization)
+                out["a NUL in what it was about"] = await attempt(
+                    conn, rd, e1["id"], raw({**redacted, "collection": e1["collection"] + "\x00"}), good_seal)
+                out["write a new value"] = await attempt(
+                    conn, rd, e1["id"], raw({**e1, "document": {**doc1, "about": {"colour": "blue"}}}), good_seal)
+                out["add details"] = await attempt(conn, rd, e1["id"], raw({**redacted, "details": {"note": "added"}}), good_seal)
+                out["mark scrubbed with text"] = await attempt(conn, rd, e1["id"], raw({**redacted, "sec03_scrubbed": "yes"}), good_seal)
+                out["seal marked with another reason"] = await attempt(
+                    conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": "another"}))
+                out["seal mark with more in it"] = await attempt(
+                    conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": reason, "by": "x"}))
+                out["seal marked a year ago"] = await attempt(
+                    conn, rd, e1["id"], raw(redacted),
+                    rewritten(redacted, {"at": (LATER - timedelta(days=365)).isoformat(), "reason": reason}))
+                # #373 second review: no value may appear where there was none (fails closed on a missing old value),
+                # and the only marker is [REDACTED]
+                for label, value in (("a string", "x"), ("a number", 5), ("null", None), ("the marker", "[REDACTED]")):
+                    out[f"nested key added as {label}"] = await attempt(
+                        conn, rd, e1["id"], raw({**redacted, "document": {**doc1, "about": {**doc1["about"], "new": value}}}), good_seal)
+                    out[f"array grown by {label}"] = await attempt(
+                        conn, rd, e1["id"], raw({**redacted, "document": {**doc1, "tags": [*doc1["tags"], value]}}), good_seal)
+                    out[f"missing field added as {label}"] = await attempt(
+                        conn, rd, e1["id"], raw({**redacted, missing: value}), good_seal)
+                out["another bracketed marker"] = await attempt(
+                    conn, rd, e1["id"], raw({**redacted, "document": {**doc1, "about": {"colour": "[anything I like]"}}}), good_seal)
+                # the app's role can't change the table, its triggers or the functions themselves
+                for label, ddl in (
+                        ("disable the trigger", f"ALTER TABLE {db.audit_events._tbl} DISABLE TRIGGER USER"),
+                        ("drop the trigger", f"DROP TRIGGER tradeapp_audit_guard ON {db.audit_events._tbl}"),
+                        ("alter the table", f"ALTER TABLE {db.audit_events._tbl} ADD COLUMN x text"),
+                        ("replace a function", f"CREATE OR REPLACE FUNCTION {schema}.tradeapp_audit_redact(entry_id text, "
+                                               "new_raw text, seal_raw text) RETURNS boolean LANGUAGE sql AS 'SELECT true'"),
+                        ("add an overload", f"CREATE FUNCTION {schema}.tradeapp_audit_redact(entry_id text) RETURNS boolean "
+                                            "LANGUAGE sql AS 'SELECT true'"),
+                        ("change a function", f"ALTER FUNCTION {schema}.tradeapp_audit_redact(text, text, text) SECURITY INVOKER")):
+                    out[label] = await attempt(conn, ddl, door=False)
+                # escapes: a NUL swapped for its text, or the text for a NUL, is a change; quotes and backslashes are not
+                out["a NUL put in place of its text in what it was about"] = await attempt(
+                    conn, rd, e3["id"], raw({**redacted3, "entity_id": ID3.replace("\\u0000", "\x00")}), seal3)
+                out["the text put in place of a NUL in a value"] = await attempt(
+                    conn, rd, e3["id"], raw({**redacted3, "document": {**redacted3["document"], "nul": "a\\u0000b"}}), seal3)
+                out["a NUL put in place of a U+0001 in a value"] = await attempt(
+                    conn, rd, e3["id"], raw({**redacted3, "document": {**redacted3["document"], "soh": "c\x00d"}}), seal3)
+                out["blank a value in an entry full of escapes"] = await attempt(conn, rd, e3["id"], raw(redacted3), seal3)
+                out["blank a value"] = await attempt(conn, rd, e1["id"], raw(redacted), good_seal)
+                out["remove an entry"] = await attempt(conn, rm, [e2["id"]], [removed_seal])
+                await conn.execute("RESET ROLE")
+                now3 = await db.audit_seals.find_one({"id": e3["id"]})  # its seal as the redaction above left it
+                await conn.execute(f'SET ROLE "{role}"')
+                out["remove an entry full of escapes"] = await attempt(
+                    conn, rm, [e3["id"]], [audit_integrity._resigned(now3, {"removed": {"at": LATER.isoformat(), "reason": reason}})])
+                await conn.execute("RESET ROLE")
+        finally:
+            async with pool.acquire() as admin:
+                await admin.execute(f'DROP OWNED BY "{role}"')
+                await admin.execute(f'DROP ROLE "{role}"')
+        async with audit_integrity.maintenance(db, "trying to remove the record of maintenance"):
+            m = await db.audit_events.find_one({"event": "audit.maintenance"})
+            try:
+                await docstore._TX_CONN.get().fetchval(rm, [m["id"]], [None])
+                out["remove maintenance record"] = "done"
+            except Exception as e:
+                out["remove maintenance record"] = "refused" if "never removed" in str(e) else f"error: {e}"
+        left = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2", ID3]}}, {"_id": 0}).to_list(None)}
+        return out, left, _json.loads(_json.dumps(await db.audit_seals.find_one({"id": e2["id"]}, {"_id": 0}), default=str))
+
+    out, left, seal2 = run(monkeypatch, scenario)
+    assert out == {"plain delete": "refused", "remove outside maintenance": "refused", "redact who did it": "refused",
+                   "re-chain a seal": "refused", "a NUL in what it was about": "refused", "write a new value": "refused",
+                   "add details": "refused", "mark scrubbed with text": "refused", "seal marked with another reason": "refused",
+                   "seal mark with more in it": "refused", "seal marked a year ago": "refused",
+                   **{f"{what} {label}": "refused" for what in ("nested key added as", "array grown by", "missing field added as")
+                      for label in ("a string", "a number", "null", "the marker")},
+                   "another bracketed marker": "refused",
+                   **{label: "refused" for label in ("disable the trigger", "drop the trigger", "alter the table",
+                                                     "replace a function", "add an overload", "change a function")},
+                   "a NUL put in place of its text in what it was about": "refused",
+                   "the text put in place of a NUL in a value": "refused", "a NUL put in place of a U+0001 in a value": "refused",
+                   "blank a value in an entry full of escapes": "done", "remove an entry full of escapes": "done",
+                   "blank a value": "done", "remove an entry": "done", "remove maintenance record": "refused"}
+    assert list(left) == ["t1"] and left["t1"]["document"]["about"] == {"colour": "[REDACTED]"}
+    assert left["t1"]["collection"] == "things" and left["t1"]["document"]["tags"] == ["a"]
+    assert seal2["removed"]["reason"] == "test of the functions"
+
+
+def test_the_functions_identity_owner_settings_and_callers_are_checked_and_put_back(monkeypatch):
+    """#373 review: check_guard reads each function's exact arguments, owner, search_path, SECURITY DEFINER and who may
+    call it, so a tampered function is reported; install_guard puts it back (overload dropped, grants revoked)."""
+    import uuid as _uuid
+
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "t1"})
+        assert await audit_integrity.install_guard(db)
+        before = await audit_integrity.check_guard(db)
+        schema = f'"{db._schema}"'
+        sig = f"{schema}.tradeapp_audit_redact(text, text, text)"
+        role = f"tradeapp_rt_{_uuid.uuid4().hex[:8]}"
+        tampers = {
+            "search_path": f"ALTER FUNCTION {sig} SET search_path = public",
+            "PUBLIC": f"GRANT EXECUTE ON FUNCTION {sig} TO PUBLIC",
+            "not the expected one": f"ALTER FUNCTION {sig} SECURITY INVOKER",
+            "functions are named": f"CREATE FUNCTION {schema}.tradeapp_audit_redact(entry_id text) RETURNS boolean "
+                                   "LANGUAGE sql AS 'SELECT true'",
+            "may call": f'GRANT EXECUTE ON FUNCTION {sig} TO "{role}"',
+            "not by the audit table's owner": f'ALTER FUNCTION {sig} OWNER TO "{role}"',
+        }
+        seen = {}
+        pool = await db.client._pool.get()
+        async with pool.acquire() as admin:
+            await admin.execute(f'CREATE ROLE "{role}" NOLOGIN')
+        try:
+            for label, sql in tampers.items():
+                async with pool.acquire() as admin:
+                    await admin.execute(sql)
+                problems = await audit_integrity.check_guard(db)
+                await audit_integrity.install_guard(db)
+                seen[label] = (any(label in p for p in problems), await audit_integrity.check_guard(db))
+        finally:
+            async with pool.acquire() as admin:
+                await admin.execute(f'DROP OWNED BY "{role}"')
+                await admin.execute(f'DROP ROLE "{role}"')
+        return before, seen
+
+    before, seen = run(monkeypatch, scenario)
+    assert before == []
+    assert seen == {label: (True, []) for label in seen} and len(seen) == 6, seen
+
+
+def test_a_redaction_only_removes_or_marks_values_never_writes_new_ones():
+    from core.audit_integrity import _masked
+    old = {"OwnerID": "8001015009087", "name": "Jane", "nested": {"a": 1, "b": [1, 2, 3]}, "keep": "x"}
+    new = {"OwnerID": "[REDACTED]", "name": "J***", "nested": {"a": 1, "b": [1, 2], "c": "added"}, "keep": "x"}
+    assert _masked(old, new) == {"OwnerID": "[REDACTED]", "name": "[REDACTED]", "nested": {"a": 1, "b": [1, 2]}, "keep": "x"}
+    assert _masked("a long value", "a long… [12 characters]") == "[REDACTED]"   # cut short with a note: hidden whole
+    assert _masked("Jane", "[token]") == "[REDACTED]"  # the one marker the trail accepts
+    assert _masked(True, 1) == "[REDACTED]" and _masked("x", None) is None and _masked([1], [1, 2]) == "[REDACTED]"
+
+
+def test_the_functions_read_stored_text_losslessly_keeping_every_escape_and_telling_a_nul_from_its_text(monkeypatch):
+    """#373 third review. The functions compare entries as the app reads them. Ordinary escapes (quotes, backslashes,
+    \\uXXXX, tabs) must stay valid; a real NUL, the literal text backslash-u0000 and a real U+0001 must stay distinct;
+    and two texts must compare equal exactly when the app would read the same value from them."""
+    import json as _json
+    from core import audit_integrity
+
+    def coded(v):  # what _parsed should produce: U+0001 doubled, then NUL as U+0001 "0"
+        if isinstance(v, str):
+            return v.replace("\x01", "\x01\x01").replace("\x00", "\x010")
+        if isinstance(v, list):
+            return [coded(x) for x in v]
+        if isinstance(v, dict):
+            return {coded(k): coded(x) for k, x in v.items()}
+        return v
+
+    values = ['he said "hello"', "C:\\temp\\new", "\\u0000", "\\\\u0000", "a\x00b", "\\\x00", "\x01", "\x01\x00",
+              "\x010", "\x00\x01", "caf\u00e9 \U0001f697", "tab\there\nnewline", "\\\"", "", "\\u0001", "0\x00"]
+    docs = [{"v": v} for v in values] + [{"k\x00": 1}, {"k\\u0000": 1}, {"nested": [{"q": '"\\\x00'}]}]
+
+    async def scenario(db, governance):
+        pool = await db.client._pool.get()
+        out = []
+        async with pool.acquire() as c:
+            for d in docs:
+                for text in (_json.dumps(d), _json.dumps(d, ensure_ascii=False).replace("\x01", "\\u0001")):
+                    got = await c.fetchval(f"SELECT ({audit_integrity._parsed('$1::text')})::text", text)
+                    out.append((d, _json.loads(got)))
+        return out
+
+    seen = run(monkeypatch, scenario)
+    assert len(seen) == 2 * len(docs)
+    for d, got in seen:
+        assert got == coded(d), (d, got)            # valid, and exactly the app's value, coded
+    codes = {_json.dumps(got, sort_keys=True) for _, got in seen}
+    assert len(codes) == len(docs)                   # one-to-one: distinct values never compare equal

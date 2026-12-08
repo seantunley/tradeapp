@@ -38,7 +38,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/audit` | admin | `errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286). |
+| GET | `/api/admin/audit` | admin | `errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286). Reading it is itself recorded (#283), once per se |
 | GET | `/api/admin/audit/events` | admin | The named business events (#282), grouped, for the audit screen's filter. |
 | GET | `/api/admin/audit/export.csv` | admin |  |
 | GET | `/api/admin/audit/integrity` | admin | Is the trail append-only at the database (read from the triggers actually there), is sealing running, are seals signed with a key, and what did the last verific |
@@ -304,10 +304,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/drafts` | signed in |  |
+| GET | `/api/drafts` | signed in | The dealer's drafts, newest first, without their photos, disc or recon lines (#590): the lists show a label and a date, and opening a draft reads it whole. Trim |
 | POST | `/api/drafts` | signed in | Create or update a submission draft for the current dealer. |
 | DELETE | `/api/drafts/{draft_id}` | signed in |  |
-| GET | `/api/drafts/{draft_id}` | signed in |  |
+| GET | `/api/drafts/{draft_id}` | signed in | One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted it only. Every app reads it as before. |
 
 ## history
 
