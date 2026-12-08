@@ -46,6 +46,7 @@ HOLDERS = {"submissions": "reports.kredo_cartrust",
 FILES = {"pdf_b64": ("pdf_key", field_crypto.CARTRUST_PDF, "cartrust/pdf"),
          "certificate_b64": ("certificate_key", field_crypto.CARTRUST_CERT, "cartrust/certificate")}
 TYPE = "application/pdf"
+TABLES = ("photo_blobs",)  # core.storage.PostgresBlobs.COLL: a write's transaction stores there; made before it
 MAX_SEALED = MAX_PDF_BYTES + 64   # a sealed file: the PDF plus "fe1:<key id>:", the nonce and the tag
 MOVE_BATCH = 20
 

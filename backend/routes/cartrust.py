@@ -774,7 +774,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
-                                "cartrust_unmatched_callbacks"))
+                                "cartrust_unmatched_callbacks", *cartrust_files.TABLES))
 
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
@@ -1145,6 +1145,7 @@ async def _retry_certificate(key: str, payload: dict, signed_at: Optional[float]
                               {"$set": {"certificate.state": "void", "certificate.lease_until": None}})
         return  # re-ordered, failed, another VIN, or a certificate arrived meanwhile: nothing to fetch
     certificate, error, may_pass = await _fetch_certificate(payload, target["id"], time.monotonic())
+    await docstore.prepare(db, (target["coll"], *cartrust_files.TABLES))  # before the transaction uses them
     async with docstore.transaction(db):
         held = await coll.update_one(
             {"_id": key, "certificate.state": "pending", "certificate.lease_token": token,
