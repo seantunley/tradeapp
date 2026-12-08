@@ -18,18 +18,19 @@ one on a queue of at most SERVER_QUEUE and returns at once; one writer (start_wr
 shutdown) inserts them, each within WRITE_TIMEOUT_S. A full queue, a slow or failing database: the row is dropped
 and counted (dropped, shown with the figures), never waited for.
 
-Counts are SQL counts; the median is taken from the latest MEDIAN_SAMPLE reads of each window (so a request never
-loads more than that). purge() deletes events older than KEEP_DAYS and spent quota rows, every PURGE_EVERY_SECONDS
+Counts are SQL counts, one grouped query for every window and name (#612); the median is taken from the latest
+MEDIAN_SAMPLE reads of each window (so a request never loads more than that). purge() deletes events older than
+KEEP_DAYS and spent quota rows, every PURGE_EVERY_SECONDS
 from start-up (start()), whether or not events arrive."""
 from __future__ import annotations
 
 import asyncio
 
-from core import economy  # the shared wake-up in economy mode
 import logging
 import statistics
 import time
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
@@ -37,6 +38,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 import docstore
+from docstore.query import string_key
 from core.auth import get_current_user, require_admin
 from core.db import db
 
@@ -93,7 +95,7 @@ async def _write_decodes(queue: asyncio.Queue) -> None:
         except asyncio.CancelledError:
             dropped += 1  # stopped mid-write (shutdown): this row is lost too
             raise
-        except Exception:
+        except Exception:  # silent-ok: _write_failed counts the lost row and logs it (at most once a minute)
             _write_failed()
         finally:
             queue.task_done()
@@ -165,18 +167,14 @@ def start(background: set) -> None:
     """At start-up: the server decode writer, and purge now and every PURGE_EVERY_SECONDS."""
     start_writer()  # stopped by server.py's shutdown (stop_writer)
 
-    async def run():
-        while True:
-            try:
-                gone = await purge()
-                if gone:
-                    logger.info("Scan events purged: %d", gone)
-            except Exception:
-                logger.exception("Scan event purge failed; it runs again later")
-            await asyncio.sleep(economy.interval(PURGE_EVERY_SECONDS))
-    task = asyncio.create_task(run(), name="scan-event-purge")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    from core import job_loop
+
+    async def once():
+        gone = await purge()
+        if gone:
+            logger.info("Scan events purged: %d", gone)
+    # a tracked job (core/job_loop.py): in economy mode it runs at the shared wake-up
+    job_loop.start("scan_event_purge", PURGE_EVERY_SECONDS, once, background, logger)
 
 
 def _median(rows: list) -> Optional[int]:
@@ -184,10 +182,34 @@ def _median(rows: list) -> Optional[int]:
     return round(statistics.median(times)) if times else None
 
 
-async def _window(days: int, now: datetime) -> dict:
+async def _counts(starts: list) -> list:
+    """Every window's event counts in one grouped query (#612): for each window start in `starts`, a Counter by
+    (origin, platform, result, pass). Postgres counts and groups (docstore has no grouped count, so this is the raw
+    SQL path routes/governance._page uses); the rows back are the distinct combinations, a few hundred at most.
+    The same rows as count_documents with {"at": {"$gte": start}, field: value, ...}: `at` compared byte-wise like
+    docstore's string ranges (string_key, the B-tree index on `at`), and every grouped field is a plain string or
+    absent (written only by this module, each one checked)."""
+    coll = db.scan_events
+    at = string_key("at")
+    sql = ("SELECT doc ->> 'origin', doc ->> 'platform', doc ->> 'result', doc ->> 'pass', "
+           + ", ".join(f"count(*) FILTER (WHERE {at} >= ${i})" for i in range(1, len(starts) + 1))
+           + f" FROM {coll._tbl} WHERE {at} >= ${len(starts) + 1} GROUP BY 1, 2, 3, 4")
+    async with docstore._pooled(await coll._conn_pool()) as conn:
+        rows = await conn.fetch(sql, *starts, min(starts))
+    return [Counter({(r[0], r[1], r[2], r[3]): r[4 + i] for r in rows if r[4 + i]}) for i in range(len(starts))]
+
+
+async def _window(days: int, now: datetime, grouped: Counter) -> dict:
+    """One window's figures; `grouped` is its counts from _counts."""
     since = {"at": {"$gte": (now - timedelta(days=days)).isoformat()}}
-    counts = {p: {r: await db.scan_events.count_documents({**since, "platform": p, "result": r}) for r in RESULTS}
-              for p in PLATFORMS}
+    app, server, passes = Counter(), Counter(), Counter()
+    for (origin, platform, result, pass_), n in grouped.items():
+        app[platform, result] += n
+        if origin == "server":
+            server[result] += n
+            if result == "barcode":
+                passes[pass_] += n
+    counts = {p: {r: app[p, r] for r in RESULTS} for p in PLATFORMS}
     sample = await db.scan_events.find({**since, "platform": {"$in": list(PLATFORMS)}, "result": {"$in": READS},
                                         "ms_to_result": {"$ne": None}},
                                        {"_id": 0, "ms_to_result": 1, "platform": 1},
@@ -201,18 +223,18 @@ async def _window(days: int, now: datetime) -> dict:
     return {"days": days, **summary(by_result, sample), "by_result": by_result,
             "median_sample": len(sample), "median_capped": len(sample) >= MEDIAN_SAMPLE,
             "by_platform": {p: summary(counts[p], [r for r in sample if r.get("platform") == p]) for p in PLATFORMS},
-            "server": await _server(since)}
+            "server": await _server(since, server, passes)}
 
 
-async def _server(since: dict) -> dict:
+async def _server(since: dict, results: Counter, passes: Counter) -> dict:
     """The server's photo decodes in a window: by result; by the barcode pass that read them (every pass the decoder
     has, in the order tried, 0 where it read none: a pass that stays at 0 can go); the median decode time of the
     latest MEDIAN_SAMPLE photos the reader worked on (read or genuinely not read: a refusal or "busy" takes no time
     worth measuring), with how many it covers; and the rows this process couldn't write."""
     from routes.licence_disc import PASSES
     mine = {**since, "origin": "server"}
-    by_result = {r: await db.scan_events.count_documents({**mine, "result": r}) for r in SERVER_RESULTS}
-    by_pass = {p: await db.scan_events.count_documents({**mine, "result": "barcode", "pass": p}) for p in PASSES}
+    by_result = {r: results[r] for r in SERVER_RESULTS}
+    by_pass = {p: passes[p] for p in PASSES}
     sample = await db.scan_events.find({**mine, "result": {"$in": ["barcode", "ocr", "no_read"]}, "decode_ms": {"$ne": None}},
                                        {"_id": 0, "decode_ms": 1}, sort=[("at", -1)], limit=MEDIAN_SAMPLE).to_list(MEDIAN_SAMPLE)
     times = [r["decode_ms"] for r in sample if isinstance(r.get("decode_ms"), int)]
@@ -227,4 +249,6 @@ async def scan_metrics(response: Response, _admin: dict = Depends(require_admin)
     response.headers["Cache-Control"] = "private, no-store"
     now = datetime.now(timezone.utc)
     # median_sample_limit: each median is taken over at most this many of the latest rows (median_capped says when).
-    return {"median_sample_limit": MEDIAN_SAMPLE, "windows": [await _window(days, now) for days in WINDOWS]}
+    grouped = await _counts([(now - timedelta(days=days)).isoformat() for days in WINDOWS])
+    return {"median_sample_limit": MEDIAN_SAMPLE,
+            "windows": [await _window(days, now, counts) for days, counts in zip(WINDOWS, grouped)]}

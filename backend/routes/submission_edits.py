@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import docstore
-from core import notify_outbox
+from core import business_events, notify_outbox
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
 from core.cover_view import without_vendor_report
+from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
@@ -55,7 +56,7 @@ async def update_submission_deal(
             "Only managers on this dealership can update the deal tracking. Please ask your admin to enable manager access.",
         )
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields())  # the access check only (#555)
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -79,7 +80,7 @@ def cover_state_lock(sub_id: str) -> str:
 
 async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     """The deal update itself: read under the lock, check, write."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Submission not found")
     prev = sub.get("deal") or {}
@@ -197,6 +198,16 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     if res.matched_count == 0:
         raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")
     await _settle_covers(sub, prev, deal)
+    if deal.get("done") != prev.get("done") or (deal.get("buyer") or {}) != (prev.get("buyer") or {}) \
+            or deal.get("sold") != prev.get("sold"):  # the outcome itself changed, not only a figure beside it
+        outcome = ("no deal" if deal.get("done") is False else "outcome reopened" if deal.get("done") is None
+                   else f"bought, sold to {(deal.get('buyer') or {}).get('kind') or 'a buyer not yet chosen'}")
+        await business_events.emit(
+            "submission.deal_recorded", f"{sub.get('reference') or sub_id}: {outcome}", "submissions", sub_id,
+            dealership_id=sub.get("dealership_id"), done=deal.get("done"), sold=deal.get("sold"),
+            buyer_kind=(deal.get("buyer") or {}).get("kind"), cover_id=(deal.get("buyer") or {}).get("cover_id"),
+            no_deal_reason=deal.get("no_deal_reason"), purchase_price_zar=deal.get("purchase_price_zar"),
+            sale_price_zar=deal.get("sale_price_zar"))
     profit = _compute_deal_profit(deal)
     return {"ok": True, "deal": deal, "profit": profit}
 
@@ -287,7 +298,12 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
                                            {"$set": {"status": "accepted"}})
     if not won.modified_count:  # checked above under the same lock; anything else rolls the whole change back
         raise HTTPException(409, "That cover has closed. Refresh and choose again.")
-    winner = await db.cover_offers.find_one({"id": now}, {"_id": 0, "agent_user_id": 1, "price_zar": 1})
+    winner = await db.cover_offers.find_one({"id": now}, {"_id": 0, "agent_user_id": 1, "price_zar": 1, "agent_dealership_id": 1})
+    await business_events.emit(
+        "cover.accepted", f"Cover of {business_events.rand((winner or {}).get('price_zar'))} accepted on {sub.get('reference') or sub_id}",
+        "cover_offers", now, dealership_id=(winner or {}).get("agent_dealership_id"), submission_id=sub_id,
+        owner_dealership_id=sub.get("dealership_id"), price_now=(winner or {}).get("price_zar"),
+        sale_price_zar=deal.get("sale_price_zar"))
     if not winner or not winner.get("agent_user_id"):
         return
     title = " ".join(str(sub[k]) for k in ("year", "make_name", "model_name") if sub.get(k))
@@ -332,7 +348,8 @@ async def patch_submission_identity(
     payload: PatchIdentityPayload,
     current: dict = Depends(get_current_user),
 ):
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(  # what the checks below read (#555)
+        "vin", "engine_number", "license_number", "license_disk_info"))
     if not sub:
         raise HTTPException(404, "Submission not found")
 

@@ -18,14 +18,12 @@ Sunday) by email and by push. It is off unless switched on (owner's decision, 3 
 """
 from __future__ import annotations
 
-import asyncio
-
-from core import economy  # the shared wake-up in economy mode
 import html
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from core.auth import WITHOUT_PHOTOS
 from core.db import db
 from core.util import SAST
 
@@ -54,7 +52,7 @@ def week_of(key: str) -> tuple[datetime, datetime]:
 async def _recipient(user_id) -> Optional[dict]:
     """The person as they are now, if they should still get the summary; None otherwise."""
     from core.tenancy import attach_group, live
-    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    user = await db.users.find_one({"id": user_id}, WITHOUT_PHOTOS)
     if not user or user.get("role") != "dealer" or not live(user) or user.get("security_locked_at"):
         return None
     if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
@@ -195,13 +193,5 @@ async def queue_weekly(now: Optional[datetime] = None) -> int:
 def start(background: set) -> None:
     """Check every ten minutes; it queues only from Monday 07:00 to the end of Wednesday (SAST), once per person per
     week and channel."""
-    async def run():
-        while True:
-            try:
-                await queue_weekly()
-            except Exception:
-                logger.exception("Weekly summary run failed; it runs again shortly")
-            await asyncio.sleep(economy.interval(CHECK_EVERY_SECONDS))
-    task = asyncio.create_task(run(), name="weekly-summary")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    from core import job_loop
+    job_loop.start("weekly_summary", CHECK_EVERY_SECONDS, queue_weekly, background, logger)  # economy: the shared wake-up

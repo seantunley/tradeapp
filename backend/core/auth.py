@@ -1,6 +1,9 @@
 """Passwords, sign-in tokens, the current user and the permission checks (admin, manager, cover agent)."""
 from __future__ import annotations
 
+import logging
+import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -122,7 +125,7 @@ def recent_strong_auth(token: str) -> bool:
     password fallback."""
     try:
         claims = jwt_keys.decode(token)
-    except Exception:
+    except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
     return fresh and (test_session_ok(claims) or bool(SECOND_FACTORS & set(claims.get("amr") or [])))
@@ -194,6 +197,42 @@ def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> s
     return jwt_keys.encode(payload)
 
 
+# A photo link's grant (#546) lives PHOTO_GRANT_HOURS to twice that: its expiry is rounded up to a whole period, so
+# the same photo has the same URL all period and the viewer's browser cache keeps working. A leaked link works until
+# then (never past the session's own end, nor past a sign-out or password change: it is checked as the session is).
+PHOTO_GRANT_HOURS = int(os.environ.get("PHOTO_GRANT_HOURS", "12"))
+
+
+def sign_photo_grant(path: str, session: dict, user: dict) -> str:
+    """A download grant (see sign_download_grant) for one photo path, stable for a period. It carries the acting
+    dealership the session read the car under (a group manager), so the photo is checked in the same scope."""
+    period = PHOTO_GRANT_HOURS * 3600
+    exp = (int(time.time()) // period + 2) * period
+    if isinstance(session.get("exp"), (int, float)):
+        exp = min(exp, int(session["exp"]))
+    payload = {"sub": user["id"], "typ": "download", "path": path, "iat": session.get("iat", 0), "sv": session["sv"],
+               "exp": exp}
+    for k in ("pwv", "acting"):
+        if session.get(k):
+            payload[k] = session[k]
+    return jwt_keys.encode(payload)
+
+
+# uvicorn's access log prints every request's path and query string: a photo or download grant there would sit in the
+# logs as a working link until it expires (#561 review). It is printed as `access_token=…` instead.
+_GRANT_IN_URL = re.compile(r"((?:access_)?token=)[^&\s\"']+")
+
+
+class _NoGrantsInAccessLog(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_GRANT_IN_URL.sub(r"\1…", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_NoGrantsInAccessLog())
+
+
 async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                            writing: bool = False) -> dict:
     return (await _session_from_token(token, url_path=url_path, acting=acting, writing=writing))[0]
@@ -219,6 +258,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     if decoded.get("typ") == "download":
         if url_path is None or decoded.get("path") != url_path:
             raise HTTPException(401, "This link is not valid here. Open the document again from the app.")
+        acting = decoded.get("acting") or acting  # a photo grant keeps the scope it was issued in (sign_photo_grant)
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
@@ -243,8 +283,14 @@ async def reload_user(user: dict) -> dict:
     return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
 
 
+# A user row without the account's two photos (base64, up to ~0.7 MB together; every other field is under 1 KB).
+# The request's user is read this way, so the photos stay in Postgres (docstore drops them in SQL); the few
+# screens that show them read them themselves (GET /auth/me, a car's submitter, its covers) (#548).
+WITHOUT_PHOTOS = {"_id": 0, "profile_pic": 0, "cover_photo": 0}
+
+
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
-    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
+    user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS)
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, SESSION_ENDED)

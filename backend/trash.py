@@ -36,6 +36,17 @@ TRASH = governance.TRASH_COLLECTION
 TRASH_RETENTION_DAYS = int(os.environ.get("TRASH_RETENTION_DAYS", "0"))
 
 
+_MEDIA_OF = {"submissions": "submission_media", "users": "user_media"}  # core.photo_store.MEDIA / USER_MEDIA
+
+
+async def _hold_photo_sweep() -> None:
+    """Hold the photo store's sweep lock until this transaction ends (#552 review): moving a photo manifest between
+    live and the trash is a reference transfer, so it is ordered with the sweep (which reads live and trash under the
+    same lock) and never seen half done. Taken after the rows are locked, as every photo write takes it."""
+    from core.photo_store import SWEEP_LOCK
+    await docstore.lock(SWEEP_LOCK)
+
+
 class RestoreConflict(Exception):
     """A document with the same id (or a unique field such as an email) already exists."""
 
@@ -49,6 +60,12 @@ async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason
         docs = await db[collection].find_locked(filter)  # locked: a concurrent edit waits, then finds it gone
         if not docs:
             return None
+        # A car's photos and a person's pictures go with them, whoever deletes them (core.photo_store's manifests,
+        # #546/#585): never left behind, and restored with them.
+        media = _MEDIA_OF.get(collection)
+        if media:
+            related = [*(related or []), (media, {"id": {"$in": [d.get("id") for d in docs if d.get("id")]}})]
+            await _hold_photo_sweep()
         bundle = [{"collection": collection, "documents": docs}]
         for coll, flt in related or []:
             rel = await db[coll].find_locked(flt)
@@ -90,6 +107,8 @@ async def restore(db, trash_id: str) -> Optional[dict]:
         if not found:
             return None
         entry = found[0]
+        if any(p["collection"] in _MEDIA_OF.values() for p in entry["bundle"]):
+            await _hold_photo_sweep()  # a photo manifest moves from the trash to live: never mid-sweep
         for part in entry["bundle"]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):
@@ -145,7 +164,7 @@ async def retention_loop(db) -> None:
                     await purge(db, e["id"], f"older than the {TRASH_RETENTION_DAYS}-day retention period")
             try:
                 backlog = await asyncio.wait_for(db[TRASH].count_documents({"deleted_at": {"$lt": cutoff}}), timeout=2)
-            except Exception:
+            except Exception:  # silent-ok: a missing backlog measurement doesn't fail a successful sweep
                 pass  # a missing measurement does not make a successful sweep fail
         except Exception as exc:
             error = type(exc).__name__

@@ -40,6 +40,7 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
@@ -59,6 +60,15 @@ router = APIRouter()
 # Store each background market-values fetch here (keyed by submission
 # id) and remove it in the task's own done-callback.
 _IN_FLIGHT_MARKET_VALUES: dict[str, "asyncio.Task[dict]"] = {}
+
+# After the 1st, 2nd and 3rd failed market-values fetch in a row, opening the car calls Kredo again only once this
+# long has passed (5 min, 1 h, 24 h); after the 4th, only the dealer's Refresh does (#551).
+MV_RETRY_AFTER_S = (300, 3600, 86400)
+
+# What the background market-values fetch reads of the car (#555): what it sends, and the failures in a row that its
+# back-off counts (market_values.failures, #551/#571).
+_MV_FETCH_FIELDS = car_fields("mileage", "make_name", "model_name", "derivative_name", "year_of_production",
+                              "market_values.failures")
 
 
 def _select_kredo_model_by_year(candidates: list[str], year: int) -> Optional[str]:
@@ -264,7 +274,7 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
 
     Called from every GET /submissions/{id}. If we've already got a
     successful cached fetch, returns immediately. If the last attempt
-    errored recently we back off for 60s so we don't spam Kredo. If
+    errored we back off (MV_RETRY_AFTER_S) so an open doesn't pay Kredo again. If
     the value hasn't been fetched yet we set a `loading` placeholder,
     kick off the real fetch as a background task, and return the
     placeholder so the caller can respond fast — the frontend will
@@ -306,30 +316,36 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
         if sub["id"] in _IN_FLIGHT_MARKET_VALUES or (age is not None and age < 90):
             return existing
 
-    # Kredo can't identify this vehicle: retrying won't change that, so only a manual refresh tries again.
-    if existing.get("unresolvable") and not background:
-        return existing
-    # Back off on recent failure (60s).
-    if existing.get("status") == "error" and age is not None and age < 60:
-        return existing
+    failures = int(existing.get("failures") or (1 if existing.get("status") == "error" else 0))
+    if existing.get("status") == "error" and not background:
+        # Each Kredo call is paid, so opening a car never re-calls it straight after a failure (#551). Kredo can't
+        # identify this vehicle: only a manual refresh tries again. Otherwise the wait grows with each failure in a row
+        # (MV_RETRY_AFTER_S), and past the last step only the dealer's Refresh tries again.
+        if existing.get("unresolvable") or failures > len(MV_RETRY_AFTER_S):
+            return existing
+        if age is None or age < MV_RETRY_AFTER_S[failures - 1]:
+            return existing
 
-    # Set a loading placeholder immediately.
-    placeholder = {
-        "status": "loading",
-        "fetched_at": now_utc(),
-    }
-    await db.submissions.update_one({"id": sub["id"]}, {"$set": {"market_values": placeholder}})
+    # Claim the fetch with a loading placeholder, only if the record is still as read: of two opens at once, one
+    # calls Kredo and the other rides on it. The failure count carries over so the back-off keeps growing.
+    placeholder = {"status": "loading", "fetched_at": now_utc(), **({"failures": failures} if failures else {})}
+    prev_at = existing.get("fetched_at")
+    claim = await db.submissions.update_one(
+        {"id": sub["id"], "market_values.fetched_at": prev_at if prev_at else {"$exists": False}},
+        {"$set": {"market_values": placeholder}})
+    if not claim.matched_count:
+        return {"status": "loading", "fetched_at": placeholder["fetched_at"]}
     sub["market_values"] = placeholder
 
     # Kick off the real Kredo fetch as a background task so the caller
-    # returns fast. The frontend polls GET /submissions/{id} until the
+    # returns fast. The frontend polls GET /submissions/{id}/market-values until the
     # status transitions out of "loading". CRITICAL: we retain a
     # strong reference to the task in `_IN_FLIGHT_MARKET_VALUES` so
     # Python's asyncio doesn't garbage-collect it mid-flight (a
     # well-known 3.11+ pitfall that manifested as market values
     # getting stuck at "loading" forever on the admin cockpit).
     if not background:
-        task = asyncio.create_task(_run_market_values_fetch(sub["id"]))
+        task = asyncio.create_task(_run_market_values_fetch(sub["id"], failures, placeholder["fetched_at"]))
         _IN_FLIGHT_MARKET_VALUES[sub["id"]] = task
 
         def _cleanup(_t: "asyncio.Task[dict]", sid: str = sub["id"]) -> None:
@@ -340,16 +356,17 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
 
     # `background=True` code path — run synchronously (used by the
     # manual refresh endpoint so we can return the fresh result inline).
-    return await _run_market_values_fetch(sub["id"])
+    return await _run_market_values_fetch(sub["id"], failures, placeholder["fetched_at"])
 
 
-async def _run_market_values_fetch(sub_id: str) -> dict:
+async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: Optional[str] = None) -> dict:
     """The real Kredo Vehicle Values fetch. Reads the current submission
     fresh from Mongo so concurrent updates don't clobber each other,
     resolves the Kredo identifiers, hits `/value`, joins the flatfile row
     for M&M code + new_list_price, and writes the result back onto the
-    submission. Always returns the persisted `market_values` dict."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    submission. Always returns the persisted `market_values` dict. `failures`: failed fetches in a row before this one
+    (#551); `claimed_at`: the placeholder this fetch claimed."""
+    sub = await db.submissions.find_one({"id": sub_id}, _MV_FETCH_FIELDS)
     if not sub:
         return {"status": "error", "error": "Submission not found", "fetched_at": now_utc()}
 
@@ -419,6 +436,8 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
     # sees. We only ever stamp on `status == "ok"` so an error path
     # cannot wipe a previously-good cache. Smart PDF cache ETag will
     # flip on first write, triggering a one-shot regenerate per sub.
+    if mv.get("status") == "error":  # failures in a row, for the back-off in _ensure_market_values (#551)
+        mv["failures"] = failures + 1
     update_set: dict = {"market_values": mv}
     if mv.get("status") == "ok":
         update_set.update({
@@ -428,7 +447,10 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
             "tu_values_list_price": mv.get("new_list_price_zar"),
             "tu_values_fetched_at": mv.get("fetched_at"),
         })
-    await db.submissions.update_one({"id": sub_id}, {"$set": update_set})
+    # Written only while this fetch's placeholder is still the one on record: a fetch taken over (an orphan restarted, a
+    # Refresh) never overwrites the newer one.
+    await db.submissions.update_one({"id": sub_id, **({"market_values.fetched_at": claimed_at} if claimed_at else {})},
+                                    {"$set": update_set})
     return mv
 
 

@@ -31,16 +31,19 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import jwt as pyjwt
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 
 # Late-import from `server` — safe because by the time this module is
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
+import docstore
+from core import business_events
 from core import login_guard, mfa
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
-                       sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password)
+                       sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
+                       _resolve_user_from_token)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
@@ -408,6 +411,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
             "consumed_at": None,
             "request_ip": governance.request_ip(request) if request else None,
         })
+        await business_events.emit("auth.password_reset_requested", "Password reset link requested", "users", user["id"])
         base = _app_base_url_from_request(request)
         if not base:
             # No safe origin could be resolved — skip sending the email
@@ -491,19 +495,20 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
 
     new_hash = await asyncio.to_thread(hash_password, new_password)
-    await db.users.update_one(
-        {"id": user_id},
-        # A reset signs the account out everywhere (a stolen session stops working).
-        end_sessions({"$set": {
-            "password_hash": new_hash,
-            # Reset lockout state so a locked account can log in again
-            # immediately after a successful reset.
-            "failed_login_count": 0,
-            "account_locked_until": None,
-            "password_updated_at": datetime.now(timezone.utc).isoformat(),
-        }}),
-    )
-
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await db.users.update_one(
+            {"id": user_id},
+            # A reset signs the account out everywhere (a stolen session stops working).
+            end_sessions({"$set": {
+                "password_hash": new_hash,
+                # Reset lockout state so a locked account can log in again
+                # immediately after a successful reset.
+                "failed_login_count": 0,
+                "account_locked_until": None,
+                "password_updated_at": datetime.now(timezone.utc).isoformat(),
+            }}),
+        )
+        await business_events.emit("auth.password_reset", "Password reset with an e-mailed link; sessions ended", "users", user["id"])
     return {"status": "ok", "message": "Password updated. You can now sign in."}
 
 
@@ -523,9 +528,25 @@ async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends
 
 
 @router.post("/auth/logout")
-async def logout():
+async def logout(authorization: Optional[str] = Header(None)):
     """Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app
     holding a bearer token simply forgets it. No session needed: signing out must work with an expired one too."""
+    who, session = None, "none"
+    # The web app's cookie session arrives here as the same header: core.session_cookie turns the cookie into one
+    # before the request reaches a route, so a cookie-only sign-out is named like any other.
+    if authorization and authorization.startswith("Bearer "):
+        try:  # names who signed out on the audit trail, when the session can still say
+            who = await _resolve_user_from_token(authorization[7:])
+            session = "valid"
+        except HTTPException:  # expired, revoked or not a session: signing out is still allowed; recorded unnamed
+            session = "expired or invalid"
+        except Exception as e:
+            # Not the session's fault (the database, say). The person is still signed out, and the event says the
+            # name could not be read instead of passing them off as anonymous.
+            session = f"could not be read ({type(e).__name__})"
+            logger.warning("Sign-out: the session could not be read (%s); recorded without a name", type(e).__name__)
+    await business_events.emit("auth.logout", "Signed out" if who or session == "none" else f"Signed out; session {session}",
+                               "users", (who or {}).get("id"), dealership_id=(who or {}).get("dealership_id"), session=session)
     return {"ok": True}
 
 
@@ -586,7 +607,9 @@ async def me(current: dict = Depends(get_current_user)):
     current["is_manager"] = is_manager(current)
     current["is_cover_agent"] = is_cover_agent(current)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
-    return {"user": {k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here
+    # The photos the request's user is read without (core.auth.WITHOUT_PHOTOS, #548): the profile shows them.
+    current.update(await db.users.find_one({"id": current["id"]}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {})
+    return {"user":{k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here
 
 
 @router.get("/referral/lookup")
@@ -718,8 +741,12 @@ async def delete_my_account(
     # tokens) and TradeAPP can restore it from Data Governance → Trash.
     import trash
     reason = (payload.reason or "").strip()
-    await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
-                              reason="Deleted by the user" + (f": {reason}" if reason else ""))
+    await docstore.prepare(db, ("users", "trash"))
+    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        await trash.move_to_trash(db, "users", {"id": fresh["id"]}, label=f"User account {fresh.get('email')}",
+                                  reason="Deleted by the user" + (f": {reason}" if reason else ""))
+        await business_events.emit("account.deleted", "User deleted their own account (moved to the trash)", "users",
+                                   fresh.get("id"), dealership_id=fresh.get("dealership_id"), reason_given=bool(reason))
     logger.info("User %s deleted their account (moved to trash)", fresh.get("id"))
     return {
         "deleted": True,

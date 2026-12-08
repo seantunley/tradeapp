@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -13,13 +14,15 @@ from llm_compat import LlmChat, UserMessage, public_error
 
 from services import ai_schemas
 
-from core.auth import _epoch, account_refusal, get_current_user, home_dealership
-from core.cover_view import AI_PROMPT_VERSION
+from core.auth import _epoch, account_refusal, get_current_user, home_dealership, require_admin
+from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, MARKET_ESTIMATE_PROMPTS
 from core.config import logger
 from core.db import db
 from core.tenancy import require_owner
 from core.util import now_utc
-from services.market_analysis_context import _market_analysis_context
+from routes.live_listings import _catalogue_drive
+from services import live_listings
+from services.market_analysis_context import _market_analysis_context, enforce_evidence, market_evidence
 from core.vin import clean_vin
 
 router = APIRouter()
@@ -49,8 +52,10 @@ async def _require_ai_access(sub: dict, current: dict) -> None:
 def _recent_ai_result(cached: Optional[dict], current: dict, fp: str) -> Optional[dict]:
     """A result generated in the last 10 minutes is returned instead of paying for a new AI call (DEAL-7:
     every tap re-ran the model), but only while its inputs are still what it was built from (`input_fp`: the
-    submission and its delivered reports). Admins can always regenerate."""
-    if not cached or current.get("role") == "admin" or cached.get("input_fp") != fp:
+    submission and its delivered reports) and it came from the current prompt (an older one is never reused, #122).
+    Admins can always regenerate."""
+    if (not cached or current.get("role") == "admin" or cached.get("input_fp") != fp
+            or cached.get("prompt_version") != AI_PROMPT_VERSION):
         return None
     try:
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(cached.get("generated_at")))).total_seconds()
@@ -84,16 +89,19 @@ _AI_FIELDS = ("market_analysis", "market_analysis_at", "tyre_estimate", "tyre_es
 
 
 # Bookkeeping that changes without any AI input changing (the PDF cache, the list bucket, view counters, the
-# report list attached for display): left out, so downloading a PDF never makes a result look stale.
-_NOT_INPUTS = {"photos", "thumbnail", "_id", "report_orders_snapshot", "report_orders", "bucket", "updated_at",
-               "last_viewed_at", "view_count"}
+# report list attached for display): left out, so downloading a PDF never makes a result look stale. The photos and
+# the disc photo live off the record (core/photo_store); results stored before that are re-stamped when they move.
+_NOT_INPUTS = {"photos", "license_disk_photo", "thumbnail", "_id", "report_orders_snapshot", "report_orders", "bucket",
+               "updated_at", "last_viewed_at", "view_count"}
+AI_RESULTS = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb")
 
 
-def _fingerprint(sub: dict) -> str:
+def _fingerprint(sub: dict, skip=None) -> str:
     """The submission's AI inputs: the whole record (vehicle, condition, market and recon data, owner) except the
     AI results, the photos and bookkeeping. Any change to an input makes it differ."""
+    skip = _NOT_INPUTS if skip is None else skip
     data = {k: v for k, v in sub.items()
-            if k not in _AI_FIELDS and k not in _NOT_INPUTS and not k.startswith("pdf_cache")}
+            if k not in _AI_FIELDS and k not in skip and not k.startswith("pdf_cache")}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
@@ -121,8 +129,8 @@ async def _reports(sub: dict) -> dict:
     return {"report_orders": orders, "oem": newest}
 
 
-def _input_fp(sub: dict, reports: dict) -> str:
-    blob = _fingerprint(sub) + json.dumps(reports, sort_keys=True, default=str)
+def _input_fp(sub: dict, reports: dict, skip=None) -> str:
+    blob = _fingerprint(sub, skip) + json.dumps(reports, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
@@ -132,7 +140,24 @@ def _input_fp(sub: dict, reports: dict) -> str:
 _PROMPT_INPUTS = {
     "tyre_estimate": ("make_name", "model_name", "derivative_name", "year_of_production", "year", "tyre_condition"),
     "vehicle_insights": ("make_name", "model_name", "derivative_name", "year_of_production", "year", "mileage"),
+    # The market estimate (#371, owner 8 Dec 2026: read only the fields it needs): its dossier
+    # (_market_analysis_context), its adverts (live_listings.estimate_comparables: criteria, site names, and the
+    # catalogue drive by mm_code) and its evidence (TransUnion values), plus the delivered report orders (_result_fp).
+    "market_analysis": (
+        "make_name", "model_name", "derivative_name", "year_of_production", "year", "year_registered", "mileage",
+        "colour", "variant_manufacture_range", "fuel_type", "transmission", "mm_code", "mechanical_condition",
+        "cosmetic_condition", "interior_condition", "history_condition", "condition", "factory_warranty_status",
+        "factory_warranty", "maintenance_plan_status", "service_plan_status", "service_history", "last_service_date",
+        "last_service_mileage", "paint_evidence", "paint_quality", "accident_damage", "accident_damage_types",
+        "reconditioning_items", "reconditioning_total_zar", "tu_values_trade", "tu_values_retail",
+        "tu_values_fetched_at", "market_values", "reports", "bimmer_spec", "mb_spec", "outvin_spec", "landrover_osh"),
 }
+# The results built from the delivered report orders as well as their fields.
+_WITH_REPORTS = ("market_analysis",)
+# What the market estimate reads from the submission: its fields, who owns the car (the access check) and the stored
+# estimate (reuse, and the save's "nothing newer" check). Nothing else: no seller details, photos or other results.
+_MARKET_READ = {"_id": 0, **dict.fromkeys(("id", "dealership_id", "dealer_id", "market_analysis",
+                                          "market_analysis_at", *_PROMPT_INPUTS["market_analysis"]), 1)}
 
 
 def _prompt_inputs(key: str, sub: dict) -> dict:
@@ -140,11 +165,14 @@ def _prompt_inputs(key: str, sub: dict) -> dict:
 
 
 def _result_fp(key: str, sub: dict, reports: Optional[dict] = None) -> str:
-    """What a stored result of `key` was made from: its prompt's fields, or (any other result) the whole submission
-    and its reports."""
+    """What a stored result of `key` was made from: its prompt's fields (and, for the market estimate, the delivered
+    report orders), or (any other result) the whole submission and its reports."""
     if key not in _PROMPT_INPUTS:
         return _input_fp(sub, reports)
-    blob = json.dumps({"result": key, **_prompt_inputs(key, sub)}, sort_keys=True, default=str)
+    data = {"result": key, **_prompt_inputs(key, sub)}
+    if key in _WITH_REPORTS:
+        data["report_orders"] = reports["report_orders"]
+    blob = json.dumps(data, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
@@ -157,31 +185,93 @@ async def current_ai_results(view: dict) -> dict:
     and no AI result is shown; unreadable reports, and no result built from them is shown (market analysis, advert
     copy, a tyre estimate or recall check with an old whole-record fingerprint). A tyre estimate or recall check
     with its own fingerprint is not built from the reports (#537), so it stays, checked against its own fields."""
-    keys = [k for k in ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb") if isinstance(view.get(k), dict)]
+    keys = [k for k in AI_RESULTS if isinstance(view.get(k), dict)]
     if not keys:
         return view  # nothing to check: no reads
     stored = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "photos": 0})
     try:
-        fp = _input_fp(stored, await _reports(stored)) if stored else None
+        reports = await _reports(stored) if stored else None
     except HTTPException:
-        fp = None
+        reports = None
+    fp = _input_fp(stored, reports) if reports is not None else None
     for key in keys:
         result = view[key]
-        # A tyre estimate or recall check is current while its prompt's fields are unchanged (#537); one stored
-        # before that also while the whole record is (the fingerprint it was saved with).
-        current = {fp} | ({_result_fp(key, stored)} if stored and key in _PROMPT_INPUTS else set())
+        # A tyre estimate, recall check or market estimate is current while its own fields (and, for the estimate,
+        # the report orders) are unchanged (#537, #371); one stored before that also while the whole record is (the
+        # fingerprint it was saved with).
+        own = stored and key in _PROMPT_INPUTS and (key not in _WITH_REPORTS or reports is not None)
+        current = {fp} | ({_result_fp(key, stored, reports)} if own else set())
         current.discard(None)
         if fp is not None and "input_fp" not in result:
             view[key] = {**result, "inputs_unverified": True}
         elif result.get("input_fp") not in current:
             view.pop(key, None)
             view.pop(f"{key}_at", None)
+    # A market estimate from an older prompt may describe adverts nobody read (#122): none of its figures or text is
+    # shown, only that it is out of date. The dealer's Refresh makes a current one; nothing is re-run on its own.
+    ma = view.get("market_analysis")
+    if isinstance(ma, dict) and ma.get("prompt_version") not in MARKET_ESTIMATE_PROMPTS:
+        view["market_analysis"] = {"outdated": True}
+        view.pop("market_analysis_at", None)
+    return mark_aged(view)
+
+
+MARKET_ESTIMATE_MAX_AGE_DAYS = 30  # owner, 8 Dec 2026
+
+
+def mark_aged(view: dict, now: Optional[datetime] = None) -> dict:
+    """A current market estimate made over MARKET_ESTIMATE_MAX_AGE_DAYS ago is still shown, marked `aged`: the adverts
+    and values it rests on may have moved, so the app and the PDF say so and the dealer can tap Refresh. It is never
+    re-run on its own (a paid call). An unreadable or missing date is treated as aged. `age_days` (whole days, None
+    for an unreadable date) goes with it, so no screen works the age out for itself: every path agrees."""
+    ma = view.get("market_analysis")
+    if not isinstance(ma, dict) or ma.get("outdated") or "analysis" not in ma:
+        return view
+    try:
+        made = datetime.fromisoformat(str(ma.get("generated_at")))
+        age = ((now or datetime.now(timezone.utc)) - made).total_seconds()
+    except (TypeError, ValueError):
+        age = None
+    if age is None or age > MARKET_ESTIMATE_MAX_AGE_DAYS * 86400:
+        view["market_analysis"] = {**ma, "aged": True, "age_days": None if age is None else int(age // 86400)}
     return view
 
 
 async def _fp_now(key: str, sub: dict) -> str:
     """`key`'s fingerprint for the submission as it is now (reports read only for a result built from them)."""
-    return _result_fp(key, sub, None if key in _PROMPT_INPUTS else await _reports(sub))
+    return _result_fp(key, sub, None if key in _PROMPT_INPUTS and key not in _WITH_REPORTS else await _reports(sub))
+
+
+# A new market estimate never erases the one before it (owner, 8 Dec 2026: reports change, so it is made again, "but the
+# previous version stored"). The replaced estimate (result, prompt version and source, input fingerprint and summary,
+# when it was made) goes to its own small table, the last ESTIMATE_HISTORY_KEEP per car; no list or car read carries it,
+# only the admin's history read below.
+# Retention (#371 review): a kept estimate lives as long as its car, never longer. It holds no personal data (vehicle
+# facts, prices, counts, read times). Deleting the car moves its history to the trash with it (restored with it, purged
+# with that trash entry: TRASH_RETENTION_DAYS); a dealer account with cars can't be deleted, and a user deleting their
+# own account leaves the dealership's cars, so their history stays with them; the test-dealer purge script deletes it
+# with the cars.
+ESTIMATE_HISTORY = "market_estimate_history"
+ESTIMATE_HISTORY_KEEP = 10
+
+
+async def _keep_previous_estimate(sub_id: str, previous: dict) -> None:
+    """Inside _store's transaction: the estimate being replaced, kept; then only the newest ESTIMATE_HISTORY_KEEP."""
+    await db[ESTIMATE_HISTORY].insert_one({**previous, "id": str(uuid.uuid4()), "submission_id": sub_id,
+                                           "replaced_at": now_utc()})
+    rows = await db[ESTIMATE_HISTORY].find({"submission_id": sub_id}, {"_id": 0, "id": 1, "replaced_at": 1}) \
+        .to_list(None)  # at most KEEP + 1: pruned on every insert
+    rows.sort(key=lambda r: (str(r.get("replaced_at")), r["id"]), reverse=True)
+    if len(rows) > ESTIMATE_HISTORY_KEEP:
+        await db[ESTIMATE_HISTORY].delete_many({"id": {"$in": [r["id"] for r in rows[ESTIMATE_HISTORY_KEEP:]]}})
+
+
+@router.get("/admin/submissions/{sub_id}/market-estimates")
+async def market_estimate_history(sub_id: str, admin: dict = Depends(require_admin)):
+    """Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the
+    car itself). Nothing a dealer sees lists them."""
+    rows = await db[ESTIMATE_HISTORY].find({"submission_id": sub_id}, {"_id": 0}).to_list(ESTIMATE_HISTORY_KEEP + 1)
+    return {"estimates": sorted(rows, key=lambda r: str(r.get("replaced_at")), reverse=True)}
 
 
 async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
@@ -192,9 +282,9 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
     exist and be theirs to act on, with the same fingerprint (every input, _fingerprint); and no other generation
     of this result may have been saved meanwhile (a slower, older one never overwrites a newer one)."""
     key = next(iter(fields))  # the result being saved: "tyre_estimate", "market_analysis", ...
-    await docstore.prepare(db, ["users", "dealerships", "submissions"])
+    await docstore.prepare(db, ["users", "dealerships", "submissions", ESTIMATE_HISTORY])
     async with docstore.transaction(db):
-        me = (await db.users.find_locked({"id": current["id"]}) or [None])[0]
+        me =(await db.users.find_locked({"id": current["id"]}) or [None])[0]
         refused = account_refusal(me, await home_dealership(me, locked=True)) if me else HTTPException(401, "Signed out")
         # The session generation moves on with every sign-out and password change (#83): the same generation is the
         # same session, still allowed.
@@ -210,6 +300,8 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
             raise HTTPException(409, "The vehicle's details or reports changed while this was being made. Try again.")
         if any(fresh.get(k) != sub.get(k) for k in fields):
             raise HTTPException(409, "A newer result was saved while this one was being made. Reload to see it.")
+        if key == "market_analysis" and isinstance(fresh.get(key), dict):
+            await _keep_previous_estimate(fresh["id"], fresh[key])
         await db.submissions.update_one({"id": sub["id"]}, {"$set": fields})
     # Report writers don't take these locks, so a report can still commit in the instant between the check above and
     # this commit. Checked once more now: if so, the caller is told (409) instead of being handed a result that is
@@ -226,14 +318,18 @@ def _provenance(chat: LlmChat) -> dict:
 
 @router.post("/submissions/{sub_id}/market-analysis")
 async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)):
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+    """On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in
+    the last 10 minutes from the same fields is returned instead (_recent_ai_result), and the stored one is what every
+    page shows. Reads only the fields it needs (_MARKET_READ)."""
+    sub = await db.submissions.find_one({"id": sub_id}, _MARKET_READ)
     if not sub:
         raise HTTPException(404, "Submission not found")
     # Only the owning dealership or an admin: a cover agent from another dealership could otherwise run it
     # and overwrite the owner's stored analysis (DEAL-7).
     await _require_ai_access(sub, current)
-    ai_reports = await _reports(sub)  # one snapshot: the prompt uses it, the fingerprint hashes it
-    fp = _input_fp(sub, ai_reports)
+    # One snapshot: the prompt uses it, the fingerprint hashes it. No VIN is read, so no OEM report is looked up.
+    ai_reports = await _reports(sub)
+    fp = _result_fp("market_analysis", sub, ai_reports)
     cached = _recent_ai_result(sub.get("market_analysis"), current, fp)
     if cached:
         return cached
@@ -243,59 +339,54 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     # The delivered report orders (Kredo VIN history, accident data), from the one snapshot the fingerprint hashed.
     sub["report_orders_snapshot"] = ai_reports["report_orders"]
 
+    # Adverts that are exactly this car on AutoTrader and WeBuyCars: a recent search from the cache, else read now
+    # under the dealer's own live-listings rules (owner's Option A, #122). None readable: the estimate goes ahead.
+    sources: dict = {}  # each site's status, said in the estimate when it used no adverts
+    # The car's drive from the catalogue, by its own identity (#519), so a 4x4 and a 4x2 are never one car. Read once
+    # per estimate and stored with its evidence: the estimate is as of that drive (a later catalogue change doesn't
+    # re-run it; the dealer's Refresh does).
+    drive = await _catalogue_drive(sub)
+    live = await live_listings.estimate_comparables(sub, user_id=current.get("id") or "",
+                                                    dealership_id=current.get("dealership_id"), sources=sources,
+                                                    drive_code=drive)
     system_prompt = (
-        "You are a South African used-car market analyst. Your ONLY reference market is autotrader.co.za "
-        "(South Africa). Do not use cars.co.za, Kredo TrueTrade, dealer trade-guides, or any other source when "
-        "deriving retail — those may be listed in the dossier for context only. You reason as if you have "
-        "just opened the exact AutoTrader search URL provided in the dossier (same make, same derivative "
-        "keywords, same model-year run, same fuel type, same transmission, dealerrating>=3) and scanned the "
-        "full result set.\n\n"
-        "PRICING METHOD — follow this exactly:\n"
-        "1. Scan the ENTIRE AutoTrader result set for the search. This spans the full model-year run because "
-        "   the same derivative was produced across several years — you'll see cars from several years, at "
-        "   different mileages, all at once.\n"
-        "2. YEAR is a first-class pricing driver. Group the listings by year of production and understand the "
-        "   year-band price ladder before doing anything else — a same-derivative car one year newer is "
-        "   typically 8-12 % more expensive at the same mileage; one year older, 8-12 % cheaper. Extremes "
-        "   (5+ years apart) widen further. Use your knowledge of SA depreciation curves for this specific "
-        "   segment and make.\n"
-        "3. Find the sub-set of listings that share THIS vehicle's exact year of production — those are the "
-        "   PRIMARY comparables. If there are few or none in that year, extend one year in either direction "
-        "   and adjust upward/downward using the year ladder from step 2.\n"
-        "4. Within the primary-year comparables, apply mileage adjustment: listings whose mileage is within "
-        "   ±25 % of this vehicle's mileage are the closest competitors. Higher-mileage listings sit lower "
-        "   in the year's distribution, lower-mileage listings sit higher — a rough SA rule is R0.70–R1.20 "
-        "   per additional km beyond a same-year median, scaled by segment.\n"
-        "5. Set `retail_price_estimate_zar` = the market-appropriate retail for THIS car at THIS year and "
-        "   THIS mileage on AutoTrader — i.e. what the average AutoTrader dealer would list this exact car at "
-        "   today, positioned correctly in its year-and-mileage cell. Round to R1 000.\n"
-        "6. Compute `trade_price_estimate_zar` = round(retail * 0.85 / 1000) * 1000 — a strict 15 % margin "
-        "   below your retail estimate. This is what a TradeAPP dealer should pay.\n"
-        "7. Set `estimated_market_range_zar.low` and `.high` to the 10th and 90th percentile of the "
-        "   FULL AutoTrader distribution across the model-year run (not just the primary year), so the "
-        "   dealer sees the wider market context; `.typical` = your retail estimate for THIS year/mileage.\n"
-        "8. `recon_impact_zar` should be the reconditioning total from the dossier if present, otherwise 0. "
-        "   Deduct this from retail only if the dossier indicates the car is being sold as-is; otherwise the "
-        "   dealer absorbs it separately and retail is unchanged.\n\n"
+        "You are a South African used-car market analyst giving an ESTIMATE. You cannot browse the web, open "
+        "links or see adverts. Your only facts are the ones in the dossier: the vehicle (make, model, "
+        "derivative, year, mileage, condition, history), its TransUnion and Kredo values when present, and "
+        "live-listing figures when present (each labelled with the site and the time it was read). Never "
+        "claim or imply that you looked at listings, searched a site or saw adverts that are not in the "
+        "dossier, and never invent listing counts or prices.\n\n"
+        "METHOD:\n"
+        "1. Start from the TransUnion retail value when present; otherwise from your general knowledge of SA "
+        "   used-car prices for this make, derivative and year.\n"
+        "2. If the dossier has live-listing figures, weigh them as the observed asking-price spread (asking "
+        "   prices, not sale prices). Do not restate advert counts, prices or sites in your text: the app shows "
+        "   the adverts' figures itself.\n"
+        "3. Adjust for this car's year of production (a same-derivative car one year newer is typically "
+        "   8-12 % dearer at the same mileage), its mileage against the SA norm (~20 000 km a year), its "
+        "   condition and its history.\n"
+        "4. `retail_price_estimate_zar` = your estimated retail for THIS car, rounded to R1 000.\n"
+        "5. `trade_price_estimate_zar` = round(retail * 0.85 / 1000) * 1000: a strict 15 % margin below retail.\n"
+        "6. `estimated_market_range_zar`: `.low` and `.high` the plausible retail range for this derivative "
+        "   across its years (the live-listing min and max when present); `.typical` = your retail estimate.\n"
+        "7. `recon_impact_zar` = the reconditioning total from the dossier if present, otherwise 0. Deduct it "
+        "   from retail only if the dossier indicates the car is sold as-is.\n\n"
         "OUTPUT — return ONLY valid JSON (no markdown, no code fences) in this exact shape:\n"
         "{\n"
         '  "estimated_market_range_zar": {"low": <int>, "high": <int>, "typical": <int>},\n'
         '  "trade_price_estimate_zar": <int>,   // retail * 0.85, rounded to R1 000\n'
         '  "retail_price_estimate_zar": <int>,\n'
-        '  "year_positioning": "<1-2 sentences on how this vehicle\'s year of production sits inside the model-year run\'s AutoTrader price ladder — e.g. \'2020 examples list around R780k, our 2018 is 2 years older and typically 18 % lower which lands it near R640k before mileage\'>",\n'
-        '  "mileage_positioning": "<1-2 sentences on how this vehicle\'s mileage compares to the median for its year on AutoTrader, and the rand adjustment applied>",\n'
-        '  "listings_summary": "<2-3 sentences about how many similar vehicles are typically listed on autotrader.co.za for these filters and how price varies by year and mileage across the result set>",\n'
+        '  "year_positioning": "<1-2 sentences on how this vehicle\'s year of production affects its value>",\n'
+        '  "mileage_positioning": "<1-2 sentences on how this vehicle\'s mileage compares to the norm for its age, and the rand adjustment applied>",\n'
         '  "key_factors": ["<factor 1>", "<factor 2>", "<factor 3>", "<factor 4>"],\n'
         '  "margin_pct": 15,\n'
         '  "recon_impact_zar": <int>,\n'
-        '  "confidence": "low|medium|high",\n'
-        '  "disclaimer": "Retail benchmarked against the AutoTrader.co.za search results for the same derivative, positioned inside its year-of-production band and adjusted for mileage. Trade = retail − 15%."\n'
+        '  "confidence": "low|medium|high"\n'
         "}\n"
-        "Do NOT include a `kredo_alignment` field or reference Kredo values in the answer. If the dossier "
-        "contains Kredo trade/retail lines, treat them as advisory context only — they must not shift your "
-        "estimate away from what AutoTrader listings support for this year and mileage."
+        "Do NOT include a `kredo_alignment` field. Confidence is low when the dossier has neither TransUnion "
+        "values nor live-listing figures."
     )
-    prompt = _market_analysis_context(sub)
+    prompt = _market_analysis_context(sub, live)
 
     try:
         chat = LlmChat(
@@ -337,12 +428,20 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
         logger.warning("market_analysis: handled failure, continuing with: pass", exc_info=True)
         pass
 
+    # Held to what the server read, not what the model says (#122): the adverts' figures, the disclaimer and the
+    # confidence come from the evidence, which is stored with the estimate.
+    evidence = market_evidence(sub, live, sources, drive=drive)
     payload = {
-        "analysis": analysis,
+        "analysis": enforce_evidence(analysis, evidence),
         "generated_at": now_utc(),
         **_provenance(chat),
         "prompt_version": AI_PROMPT_VERSION,
+        "prompt_source": AI_PROMPT_SOURCE,
         "input_fp": fp,
+        # What it was made from, in brief, so a kept earlier estimate says so too (with `evidence`).
+        "inputs": {**{k: sub.get(k) for k in ("make_name", "model_name", "derivative_name", "year", "mileage")},
+                   "report_orders": len(ai_reports["report_orders"])},
+        "evidence": evidence,
     }
     await _store(sub, current, {"market_analysis": payload, "market_analysis_at": payload["generated_at"]}, fp)
     return payload
@@ -580,7 +679,7 @@ async def submission_ad_blurb(
         try:
             n = int(v)
             return f"{n:,} km"
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             return "km unknown"
 
     brief_lines = [

@@ -1,8 +1,9 @@
 """Give cover lists (#211, review #233): the "new since your last visit" baseline and the row caps."""
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
-from test_api_core import URL, auth, run  # noqa: F401  (URL: the skip marker below)
+from test_api_core import RECENT, URL, auth, run  # noqa: F401  (URL: the skip marker below)
 import pytest
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
@@ -91,3 +92,33 @@ def test_lists_say_when_they_are_cut(monkeypatch):
     assert one["truncated"] is False and [s["id"] for s in one["submissions"]] == ["sub-b"]
     assert two["truncated"] is True and two["limit"] == 1 and [s["id"] for s in two["submissions"]] == ["sub-b2"]
     assert mine["truncated"] is False and declined["truncated"] is False
+
+
+def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_covers(monkeypatch):
+    """#615: Give cover's table shows each car's TransUnion trade and retail values and how many covers stand on it,
+    the agent's own included. Declined covers don't count, and no other agent's price or name is in the row."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"tu_values_trade": 250000, "tu_values_retail": 290000}})
+        await db.submissions.insert_one({"id": "sub-c", "reference": "TA-11", "dealership_id": "DB", "dealer_id": "ub",
+                                         "status": "pending", "make_name": "VW", "model_name": "Golf",
+                                         "created_at": RECENT})
+        offer = {"agent_user_id": "uz", "price_zar": 123457, "created_at": RECENT, "updated_at": RECENT}
+        await db.cover_offers.insert_many([
+            {**offer, "id": "c1", "submission_id": "sub-c", "status": "active"},
+            {**offer, "id": "c2", "submission_id": "sub-c"},  # a cover from before statuses: standing
+            {**offer, "id": "c3", "submission_id": "sub-c", "status": "declined"},
+            {**offer, "id": "c4", "submission_id": "sub-b", "status": "declined"},
+        ])
+        h = auth(tokens["a"])
+        waiting = (await api.get("/api/cover/submissions", headers=h)).json()["submissions"]
+        await api.post("/api/submissions/sub-c/covers", headers=h, json={"price_zar": 240000})
+        given = (await api.get("/api/cover/mine", headers=h)).json()["submissions"]
+        return waiting, given
+
+    waiting, given = run(monkeypatch, scenario)
+    rows = {s["id"]: s for s in waiting}
+    assert (rows["sub-b"]["tu_values_trade"], rows["sub-b"]["tu_values_retail"]) == (250000, 290000)
+    assert rows["sub-b"]["open_cover_count"] == 0 and rows["sub-c"]["open_cover_count"] == 2
+    assert [(s["id"], s["open_cover_count"]) for s in given] == [("sub-c", 3)]  # the agent's own cover counts too
+    assert "123457" not in json.dumps(waiting + given) and "uz" not in json.dumps(waiting + given)

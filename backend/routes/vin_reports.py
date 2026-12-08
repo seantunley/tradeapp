@@ -29,6 +29,7 @@ import uuid
 from typing import Any, Optional
 
 import docstore
+from core import business_events
 from core.tenancy import write_guard
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -444,6 +445,9 @@ async def order_vin_report(
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
 
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
+    await business_events.emit("report.ordered", f"VIN report ordered for a {make}", "vin_report_orders", order_id,
+                               dealership_id=(row or {}).get("dealership_id"), kind="vin_report", make=make,
+                               status=(row or {}).get("status"))
     return {"order": _for(current, row)}
 
 

@@ -42,6 +42,11 @@ def _report_configuration() -> None:
         missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]
         if missing:
             logger.warning("%s is switched off: %s not set", name, ", ".join(missing))
+    from core import storage
+    if why := storage.configuration_problem():
+        logger.error("File storage: %s (#148)", why)
+    else:
+        logger.info("File storage: %s (#148)", "private R2 bucket" if storage.MEDIA_STORE == "r2" else "Postgres")
     if os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN"):
         logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
@@ -95,14 +100,49 @@ async def verify_catalogue() -> None:
     - Differs, but the bundled file is what the marker recorded: reloaded from it, atomically (a repair).
     - No marker (loaded before markers existed, e.g. imported from Emergent): adopted when it equals the bundled
       file. Otherwise it may be a newer catalogue uploaded there, so it is never replaced automatically; it is
-      flagged unverified and reported as an error at every start until an admin reloads it."""
-    from routes.vehicles import _replace_kredo_specs, catalogue_digest
-    loaded = await db.vehicle_specs.find({"spec_source": "kredo"}, {"_id": 0}).to_list(None)
-    digest = catalogue_digest(loaded)
+      flagged unverified and reported as an error at every start until an admin reloads it.
+    A normal start reads no rows: every trusted load also records db_checksum (count + checksum computed inside
+    Postgres, tied to the digest), and while it still matches, the catalogue is the trusted one. Only when it doesn't
+    (first start after it was added, or a real change) are the rows read and digested as above.
+
+    One REPEATABLE READ transaction under the reload lock (#543 review): the marker, the rows, their digest and the
+    checksum recorded all come from one snapshot, so a recorded checksum describes exactly the rows validated, and a
+    row changed meanwhile is caught by the next start. A reload waits for the check, and the check waits for a reload
+    and then starts afresh (docstore.transaction(lock=...)). Should anything still commit after the snapshot (a
+    reload in the instant between the snapshot and the lock, or a direct write), the check's writes fail to serialize
+    (compare-and-set) and it runs again; a check that writes nothing has only read one consistent, trusted state."""
+    import asyncpg
+    from pymongo.errors import DuplicateKeyError
+    for attempt in range(3):
+        try:
+            # Transaction-scoped lock, its first statement: a busy lock is waited for and the transaction started
+            # afresh, so the snapshot includes a reload that held it (safe behind a transaction-mode pooler).
+            async with docstore.transaction(db, isolation="repeatable_read", lock=CATALOGUE_LOCK):
+                return await _verify_catalogue_snapshot()
+        except (asyncpg.exceptions.SerializationError, asyncpg.exceptions.DeadlockDetectedError, DuplicateKeyError):
+            if attempt == 2:
+                raise
+            logger.info("Vehicle catalogue changed during its start-up check; checking again")
+
+
+CATALOGUE_LOCK = "vehicle-specs-reload"  # the lock every catalogue reload holds (routes.vehicles._replace_kredo_specs)
+
+
+async def _verify_catalogue_snapshot() -> None:
+    """verify_catalogue's decision and writes, inside its transaction."""
+    from routes.vehicles import KREDO, _replace_kredo_specs, catalogue_checksum, catalogue_digest
     marker = await db.catalogue_versions.find_one(CATALOGUE_MARKER)
-    if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
+    if (marker and marker.get("digest") and marker.get("db_checksum")
+            and marker["db_checksum"] == await catalogue_checksum(marker["digest"])):
         if marker.get("verified") is False:  # back to the trusted catalogue (e.g. repaired by hand)
             await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {"verified": True}, "$unset": OBSERVED})
+        return
+    loaded = await db.vehicle_specs.find(KREDO, {"_id": 0}).to_list(None)
+    digest = catalogue_digest(loaded)
+    if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
+        # Verified the slow way: record db_checksum (same snapshot as the rows) so the next start is cheap.
+        await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
+            "verified": True, "db_checksum": await catalogue_checksum(digest)}, "$unset": OBSERVED})
         return
     bundled = []
     if KREDO_SPECS_PATH.exists():
@@ -112,11 +152,11 @@ async def verify_catalogue() -> None:
     bundled_digest = catalogue_digest(bundled) if bundled else None
     if marker is None and digest == bundled_digest:
         await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
-            "rows": len(loaded), "digest": digest, "source": "bundled file (adopted at start-up)", "verified": True,
-            "loaded_at": now_utc()}}, upsert=True)
+            "rows": len(loaded), "digest": digest, "db_checksum": await catalogue_checksum(digest),
+            "source": "bundled file (adopted at start-up)", "verified": True, "loaded_at": now_utc()}}, upsert=True)
         return
     if marker and marker.get("digest") == bundled_digest:
-        _, inserted = await _replace_kredo_specs(bundled)
+        _, inserted, _ = await _replace_kredo_specs(bundled)
         logger.warning("Vehicle catalogue did not match its version marker (%s rows loaded, %s recorded); reloaded "
                        "%s rows from the bundled file.", len(loaded), marker.get("rows"), inserted)
         return
@@ -160,23 +200,6 @@ async def _first_security_operator() -> None:
 _BACKGROUND: set = set()  # strong references, so a running start-up task isn't garbage-collected
 
 
-async def _backfill_thumbnails(batch: int = 25) -> int:
-    """List rows show a small `thumbnail` made at submission time (#160); give one to submissions made before it
-    existed. Runs after start-up, `batch` at a time, so at most `batch` sets of full photos are ever in memory.
-    Idempotent: a row is only written while it still has no thumbnail. Returns how many rows it filled."""
-    from core.storage import thumbnail
-    done = 0
-    missing = {"thumbnail": {"$exists": False}}
-    while rows := await db.submissions.find(missing, {"_id": 1, "photos": 1}).limit(batch).to_list(batch):
-        for s in rows:
-            thumb = await asyncio.to_thread(thumbnail, s.get("photos"))
-            await db.submissions.update_one({"_id": s["_id"], **missing}, {"$set": {"thumbnail": thumb}})
-        done += len(rows)
-    if done:
-        logger.info("Thumbnails made for %d older submissions (#160)", done)
-    return done
-
-
 def _start_report_seal() -> None:
     """Ownership reports stored before #466 are sealed in the background (services/cartrust_store: bounded batches
     from a checkpoint; resumes on the next start). Start-up doesn't wait for it."""
@@ -190,13 +213,44 @@ def _start_report_seal() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
-def _start_thumbnail_backfill() -> None:
+def _start_photo_move() -> None:
+    """Photos still on submission records move to core/photo_store, with display copies and any missing list thumbnail
+    (#160), in the background. Idempotent; resumes on the next start."""
+    from core.config import APP_ENV
+    from core import photo_store
+    if APP_ENV == "test":  # tests run photo_store.move_existing themselves
+        return
+    if not photo_store.flag_set():  # the compatible phase of the cutover (#552 review): photos stay on records
+        logger.info("Photo move paused: PHOTOS_OFF_RECORD is not set (compatible phase, #546)")
+        return
+
     async def run():
         try:
-            await _backfill_thumbnails()
+            if not await photo_store.cutover_confirmed():  # drained, backed up, rehearsed: scripts/photos_cutover.py
+                logger.warning("Photo move waiting: PHOTOS_OFF_RECORD is set but the cutover isn't confirmed (#552)")
+                return
+            await photo_store.move_existing()
         except Exception:
-            logger.exception("Thumbnail backfill stopped; it resumes on the next start (#160)")
-    task = asyncio.create_task(run(), name="thumbnail-backfill")
+            logger.exception("Photo move stopped; it resumes on the next start (#546)")
+    task = asyncio.create_task(run(), name="photo-move")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+def _start_r2_sweep() -> None:
+    """Stored PDFs in R2 that no row names (pruned versions, cars purged from the trash) are deleted, in the
+    background, when R2 is configured (#148). Photos are swept by the photo move above."""
+    from core.config import APP_ENV
+    from core import storage, stored_documents
+    if APP_ENV == "test" or storage.documents() is None:  # tests call sweep_r2 themselves
+        return
+
+    async def run():
+        try:
+            await stored_documents.sweep_r2()
+        except Exception:
+            logger.exception("Stored PDF sweep in R2 stopped; it runs again on the next start (#148)")
+    task = asyncio.create_task(run(), name="r2-sweep")
     _BACKGROUND.add(task)
     task.add_done_callback(_BACKGROUND.discard)
 
@@ -204,11 +258,11 @@ def _start_thumbnail_backfill() -> None:
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
-    "access_requests", "ai_usage", "audit_events", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
-    "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
-    "market_listings",
-    "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
-    "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+    "access_requests", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
+    "catalogue_previews", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
+    "market_estimate_history", "market_listings",
+    "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "photo_blobs", "photo_uploads", "r2_copies", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
+    "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 
@@ -244,7 +298,10 @@ async def _seed_and_migrate():
     _start_report_seal()  # #466: ownership reports stored before sealing: sealed, links removed, in the background
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
-    _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
+    from core import photo_store
+    await photo_store.load_cutover()  # #552: writes go off-record only once the cutover is recorded
+    _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
+    _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
@@ -320,7 +377,7 @@ async def _seed_and_migrate():
 
     async def _bootstrap_from_kredo() -> None:
         """First-boot bootstrap only — assumes an EMPTY collection."""
-        from routes.vehicles import catalogue_digest
+        from routes.vehicles import catalogue_checksum, catalogue_digest
         rows = _read_kredo_specs()
         for r in rows:
             r["id"] = str(uuid.uuid4())
@@ -330,10 +387,11 @@ async def _seed_and_migrate():
         async with docstore.transaction(db):
             for i in range(0, len(rows), 2000):
                 await db.vehicle_specs.insert_many(rows[i:i + 2000])
+            digest = catalogue_digest(rows)
             await db.catalogue_versions.update_one(
                 {"_id": "vehicle_specs"},
-                {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "verified": True,
-                          "loaded_at": now_utc()}, "$unset": OBSERVED},
+                {"$set": {"rows": len(rows), "digest": digest, "db_checksum": await catalogue_checksum(digest),
+                          "source": "bundled file", "verified": True, "loaded_at": now_utc()}, "$unset": OBSERVED},
                 upsert=True,
             )
         logger.info(f"Bootstrap-seeded {len(rows)} vehicle_specs rows from Kredo flatfile")

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
@@ -147,14 +147,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const finishSignIn = async (data: { token: string | null; user: User }) => {
+  const finishSignIn = useCallback(async (data: { token: string | null; user: User }) => {
     await keepSession(data.token);
     setNotice(null);
     setUser(data.user);
     registerForPush();
-  };
+  }, [registerForPush]);
 
-  const login = async (email: string, password: string): Promise<SecondStep | null> => {
+  const login = useCallback(async (email: string, password: string): Promise<SecondStep | null> => {
     const data = await apiFetch("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
@@ -162,18 +162,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data.mfa_required) return { method: data.method, ticket: data.ticket };
     await finishSignIn(data);
     return null;
-  };
+  }, [finishSignIn]);
 
-  const passkeyLogin = async () => {
+  const passkeyLogin = useCallback(async () => {
     const { challenge_id, options } = await apiFetch("/api/auth/passkey/options", { method: "POST" });
     const credential = await getPasskey(options);
     await finishSignIn(await apiFetch("/api/auth/passkey/verify", {
       method: "POST",
       body: JSON.stringify({ challenge_id, credential }),
     }));
-  };
+  }, [finishSignIn]);
 
-  const register = async (payload: any) => {
+  const register = useCallback(async (payload: any) => {
     const data = await apiFetch("/api/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -181,9 +181,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await keepSession(data.token);
     setUser(data.user);
     registerForPush();
-  };
+  }, [registerForPush]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     // Release this device first, so a shared phone stops receiving the previous user's notifications. Uses the
     // token and secret remembered at registration, whatever the permission or the session is now. If it can't
     // be done now (offline), it is kept and retried at the next launch. Never blocks logout. A browser (#178) is
@@ -204,7 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
     await clearPendingPush(); // nor a kept notification tap: signing out on purpose drops it
     setUser(null);
-  };
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -215,8 +215,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // One stable object, so screens that read the session re-render only when it changes, not every time this
+  // provider's parent renders.
+  const value = useMemo(
+    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }),
+    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

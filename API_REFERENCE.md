@@ -1,8 +1,14 @@
 # TradeAPP API reference
 
-Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regenerate after changing endpoints. Interactive documentation: `<backend>/docs`.
+Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-189 operations. Access: public, signed in (any user), cover agent, admin, partner key.
+256 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+
+## access-requests
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/access-requests` | no session |  |
 
 ## admin/ads
 
@@ -11,36 +17,54 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | GET | `/api/admin/ads` | admin | List all 10 advertising slots (fills in empty placeholders). |
 | DELETE | `/api/admin/ads/{slot_number}` | admin | Clear a slot. Does NOT refund the dealer — advertising is a pre-paid placement; the slot simply drops out of the home rotation. |
 | GET | `/api/admin/ads/{slot_number}` | admin |  |
-| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. |
+| PUT | `/api/admin/ads/{slot_number}` | admin | Assign an advertiser to a slot for a given number of months. Editing an existing ACTIVE slot for the SAME dealership extends the run by the months given. |
+
+## admin/ai
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/ai` | admin |  |
+| PUT | `/api/admin/ai/anthropic/key` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/anthropic/remove` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/cancel` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/complete` | security operator |  |
+| POST | `/api/admin/ai/chatgpt/disconnect` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/retry-revoke` | security operator, recent step-up |  |
+| POST | `/api/admin/ai/chatgpt/start` | security operator, recent step-up |  |
+| GET | `/api/admin/ai/models` | admin |  |
+| PUT | `/api/admin/ai/settings` | security operator, recent step-up |  |
 
 ## admin/audit
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/audit` | admin |  |
+| GET | `/api/admin/audit` | admin | `errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286). |
+| GET | `/api/admin/audit/events` | admin | The named business events (#282), grouped, for the audit screen's filter. |
+| GET | `/api/admin/audit/export.csv` | admin |  |
+| GET | `/api/admin/audit/integrity` | admin | Is the trail append-only at the database (read from the triggers actually there), is sealing running, are seals signed with a key, and what did the last verific |
+| POST | `/api/admin/audit/verify` | admin | Verify the trail against its seals now. Every seal is checked unless `limit` asks for only the newest (the result is then "incomplete"). `anchor` is a value sav |
 | GET | `/api/admin/audit/{collection}/{entity_id}` | admin |  |
-
-## admin/billing
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| GET | `/api/admin/billing` | admin | Per-dealership summary of one month's charges, built from the same lines as the invoices. |
-| GET | `/api/admin/billing/debtors-report.pdf` | admin |  |
-| GET | `/api/admin/billing/overview` | admin |  |
-| POST | `/api/admin/billing/run-monthly-batch` | admin | Manual trigger for the same batch the scheduler runs on the 1st of every month. Handy for catching up if the app was down at month-end, or for an initial back-f |
-
-## admin/company-settings
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| GET | `/api/admin/company-settings` | admin |  |
-| PUT | `/api/admin/company-settings` | admin |  |
 
 ## admin/covers
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/covers` | admin | Platform-wide cover-offer ledger for the admin cockpit. |
+
+## admin/dealer-groups
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/dealer-groups` | admin |  |
+| POST | `/api/admin/dealer-groups` | admin |  |
+| DELETE | `/api/admin/dealer-groups/{group_id}` | admin |  |
+| PATCH | `/api/admin/dealer-groups/{group_id}` | admin |  |
+
+## admin/dealer-rating
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/dealer-rating` | admin | The shadow trial's scores (#584). Admins only; nothing here reaches a dealer. |
 
 ## admin/dealers
 
@@ -60,19 +84,26 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/dealerships` | admin | List every dealership with user + submission + billing stats. |
+| GET | `/api/admin/dealerships` | admin | List every dealership with its user and submission counts. |
 | POST | `/api/admin/dealerships` | admin | Create a brand-new empty dealership. The admin can then attach users to it via POST /api/admin/dealerships/{id}/users. Name must be unique (case-insensitive) to |
 | GET | `/api/admin/dealerships/{dealership_id}` | admin |  |
 | PATCH | `/api/admin/dealerships/{dealership_id}` | admin |  |
-| GET | `/api/admin/dealerships/{dealership_id}/billing-summary` | admin |  |
-| PATCH | `/api/admin/dealerships/{dealership_id}/billing-terms` | admin | Toggle whether a dealership operates on credit terms (`pay_in_arrears=True`) or prepaid-wallet terms (default). When on credit terms the wallet-depleted guard i |
-| POST | `/api/admin/dealerships/{dealership_id}/deposit-refund` | admin |  |
-| POST | `/api/admin/dealerships/{dealership_id}/invoices/generate` | admin |  |
-| GET | `/api/admin/dealerships/{dealership_id}/invoices/{invoice_id}.pdf` | admin |  |
-| POST | `/api/admin/dealerships/{dealership_id}/invoices/{invoice_id}/resend-email` | admin | Re-send an already-generated invoice by email to the accounts contact currently on file for the dealership. Useful if the contact changed, if the original deliv |
-| POST | `/api/admin/dealerships/{dealership_id}/payments` | admin | Record that money has been received. Strict allocation is required — the admin must pick either an invoice this payment settles, or explicitly flag the payment  |
-| GET | `/api/admin/dealerships/{dealership_id}/statement.pdf` | admin |  |
 | POST | `/api/admin/dealerships/{dealership_id}/users` | admin | Admin adds a new user to an existing dealership. |
+
+## admin/findings
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/findings` | admin | What the log scans found (#293), newest first. `status`: open (the default), acknowledged, or all. |
+| POST | `/api/admin/findings/scan` | admin | Run the log scans now instead of waiting for the next pass. |
+| GET | `/api/admin/findings/summary` | admin | Open findings counted by severity and by kind, and when the scan last ran: the cockpit's badge. |
+| POST | `/api/admin/findings/{finding_id}/acknowledge` | admin | A finding stays open until an admin acknowledges it with a note saying what was checked or done. |
+
+## admin/governance
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/governance/health` | admin | What has gone wrong with the trail and the logs themselves on this server since it started: audit events whose write failed (waiting, written late, lost), degra |
 
 ## admin/makes-catalogue
 
@@ -110,21 +141,36 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 |---|---|---|---|
 | GET | `/api/admin/report-orders` | admin | Platform-wide VIN-report orders ledger. |
 
+## admin/reports
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/reports` | admin |  |
+| GET | `/api/admin/reports/{name}` | admin | One report for a period (the last 7 days unless `since` and `until` are given, as YYYY-MM-DD or ISO). |
+| GET | `/api/admin/reports/{name}/export.csv` | admin |  |
+
 ## admin/reward-redemptions
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/reward-redemptions` | admin | Admin inbox — every voucher request across all dealerships. Filter by status (pending / fulfilled / rejected) or omit for all. |
-| POST | `/api/admin/reward-redemptions/{redemption_id}/fulfill` | admin |  |
-| POST | `/api/admin/reward-redemptions/{redemption_id}/reject` | admin |  |
+| GET | `/api/admin/reward-redemptions` | admin (Rewards switched on) | Admin inbox — every voucher request across all dealerships. Filter by status (pending / fulfilled / rejected) or omit for all. |
+| POST | `/api/admin/reward-redemptions/{redemption_id}/fulfill` | admin (Rewards switched on) |  |
+| POST | `/api/admin/reward-redemptions/{redemption_id}/reject` | admin (Rewards switched on) |  |
 
 ## admin/rewards
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/admin/rewards/grant` | admin | Admin credit / debit of a dealer's reward balance. Positive `points` adds a bonus, negative removes. Everything is written to the ledger with the admin's identi |
-| GET | `/api/admin/rewards/leaderboard` | admin | Rewards leaderboard. |
-| GET | `/api/admin/rewards/users` | admin | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
+| POST | `/api/admin/rewards/grant` | admin (Rewards switched on) | Admin credit / debit of a dealer's reward balance. Positive `points` adds a bonus, negative removes. Everything is written to the ledger with the admin's identi |
+| GET | `/api/admin/rewards/leaderboard` | admin (Rewards switched on) | Rewards leaderboard. |
+| GET | `/api/admin/rewards/users` | admin (Rewards switched on) | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
+
+## admin/staff
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/staff` | admin |  |
+| POST | `/api/admin/staff` | admin |  |
 
 ## admin/stats
 
@@ -142,7 +188,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
-| POST | `/api/admin/submissions/{sub_id}/price` | admin |  |
+| GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
 
 ## admin/system-logs
@@ -150,6 +196,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/system-logs` | admin |  |
+| GET | `/api/admin/system-logs/export.csv` | admin |  |
 
 ## admin/trash
 
@@ -164,16 +211,20 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| DELETE | `/api/admin/users/{user_id}/mfa` | admin | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
+| PUT | `/api/admin/users/{user_id}/dealer-group` | admin | Make a dealer user a group manager (or stop them being one). Takes effect on their next request. |
+| DELETE | `/api/admin/users/{user_id}/mfa` | admin (checked in the handler) | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
+| PUT | `/api/admin/users/{user_id}/security-operator` | admin |  |
 
 ## admin/vehicle-specs
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/admin/vehicle-specs/reseed` | admin | Explicit, admin-only reseed of the `vehicle_specs` collection from the bundled Kredo flat-file. |
-| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Accept a fresh TransUnion / Kredo flat-file XLSX from the admin cockpit, convert it in-process, persist the new `vehicle_specs_kredo.json`, and reseed the `vehi |
+| GET | `/api/admin/vehicle-specs/status` | admin | Whether the loaded catalogue is the one last loaded completely (shared by every server; #37 RR-20). While it is not, picking a vehicle from the catalogue is ref |
+| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Preview a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin cockpit: convert and check it, without changing the catalogue, and return what replaci |
+| POST | `/api/admin/vehicle-specs/upload-flatfile/confirm` | admin | Replace the catalogue with exactly the rows of a preview (upload-flatfile), by the admin who made it, within 30 minutes. When the preview had warnings, `acknowl |
 
 ## ads
 
@@ -181,61 +232,64 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 |---|---|---|---|
 | GET | `/api/ads/active` | signed in | Currently-active ads for the Home advertising tile. Any logged-in user can call this. |
 
-## agreement
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| POST | `/api/agreement/accept` | signed in |  |
-| GET | `/api/agreement/status` | signed in |  |
-
 ## app-config
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/app-config` | public | Public. Lets installed apps check whether they are still supported. |
+| GET | `/api/app-config` | no session | Public. Lets installed apps check whether they are still supported. |
 
 ## auth
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/auth/change-password` | signed in | Change your password: the current password first (limited like sign-in), then the password rules. Every other session ends and this device gets a new `token`. |
-| POST | `/api/auth/forgot-password` | public | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
-| POST | `/api/auth/login` | public |  |
+| POST | `/api/auth/change-password` | signed in | Change your password: the current password first (limited like sign-in), then the password rules. Every session ends, this one too: sign in again with the new p |
+| POST | `/api/auth/download-grant` | signed in | A five-minute link token for one document path, for opening it outside the app (in-app browser, file download). It ends with the session that asked for it. The  |
+| POST | `/api/auth/forgot-password` | no session | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
+| POST | `/api/auth/login` | no session |  |
+| POST | `/api/auth/logout` | no session | Signing out. The web app's session cookie (SEC-11) is expired on the way out (core.session_cookie); an app holding a bearer token simply forgets it. No session  |
 | DELETE | `/api/auth/me` | signed in | Self-service soft-delete of the caller's own user account. |
 | GET | `/api/auth/me` | signed in |  |
 | PATCH | `/api/auth/me` | signed in | Self-service profile editing is disabled. |
 | GET | `/api/auth/mfa` | signed in | Your factors: authenticator app, recovery codes left, passkeys, and whether your account needs one. |
-| POST | `/api/auth/mfa/enrol/confirm` | public | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
-| POST | `/api/auth/mfa/enrol/start` | public | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
-| DELETE | `/api/auth/mfa/totp` | signed in | Removes the authenticator app (not an admin's or manager's last factor). Needs a recent step-up (428); ends every other session and returns this device's new `token`. |
-| POST | `/api/auth/mfa/totp/confirm` | signed in | Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other session ends and this device gets a new `token`. Needs a recent step-up (428); a set-up from another session, older than 10 minutes, or from before the sessions were ended is refused (409). Rate limited per account. |
-| POST | `/api/auth/mfa/totp/setup` | signed in | A new pending authenticator secret. Needs a recent step-up (428). |
-| POST | `/api/auth/mfa/verify` | public | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys). |
-| POST | `/api/auth/passkey/options` | public | A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one. |
-| POST | `/api/auth/passkey/verify` | public |  |
+| POST | `/api/auth/mfa/enrol/confirm` | sign-in ticket | With the enrolment ticket: confirms the first authenticator app (rate limited per account), ends older sessions, returns a session and recovery codes. |
+| POST | `/api/auth/mfa/enrol/start` | sign-in ticket | An admin or manager with no second factor, straight after their password: set up an authenticator app. Rate limited per account. |
+| DELETE | `/api/auth/mfa/totp` | signed in, recent step-up | Removes the authenticator app (not an admin's or manager's last factor). Needs a recent step-up (428); ends every other session and returns this device's new `token`. |
+| POST | `/api/auth/mfa/totp/confirm` | signed in, recent step-up | Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other session ends and this device gets a new `token`. Needs a recent step-up (428); a set-up from another session, older than 10 minutes, or from before the sessions were ended is refused (409). Rate limited per account. |
+| POST | `/api/auth/mfa/totp/setup` | signed in, recent step-up | A new pending authenticator secret. Needs a recent step-up (428). |
+| POST | `/api/auth/mfa/verify` | sign-in ticket | Step two for an admin or manager: a code from their authenticator app, or a recovery code. Codes are limited like passwords, on their own key per account (5 in 15 minutes; 20 per address across all keys). |
+| POST | `/api/auth/passkey/options` | no session | A passkey sign-in challenge. Limited per address (5 unfinished in 15 minutes); each verify uses one. |
+| POST | `/api/auth/passkey/verify` | no session |  |
 | GET | `/api/auth/passkeys` | signed in |  |
-| DELETE | `/api/auth/passkeys/{passkey_id}` | signed in | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
-| POST | `/api/auth/passkeys/register/options` | signed in | Starts adding a passkey. Needs a recent step-up (428). |
+| POST | `/api/auth/passkeys/register/options` | signed in, recent step-up | Starts adding a passkey. Needs a recent step-up (428). |
 | POST | `/api/auth/passkeys/register/verify` | signed in |  |
-| POST | `/api/auth/register` | public | Public self-registration is disabled. |
-| POST | `/api/auth/reset-password` | public | Consume a reset token and set the new password. Enforces: • JWT signature + type + expiry • jti has not already been consumed (single-use) • Minimum password le |
+| DELETE | `/api/auth/passkeys/{passkey_id}` | signed in, recent step-up | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
+| POST | `/api/auth/register` | no session | Public self-registration is closed: always refused (403). |
+| POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
 | POST | `/api/auth/step-up` | signed in | Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token. |
 
-## billing
+## changes
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/billing/my` | signed in | Dealer-facing summary of one month's charges: exactly what that month's invoice will carry. Every submission is charged R50 incl. VAT when it is created; report |
-| GET | `/api/billing/my-invoice/{invoice_id}.pdf` | signed in | Dealer-scoped PDF stream — the caller can only view their own dealership's invoices. |
-| GET | `/api/billing/my-summary` | signed in |  |
+| GET | `/api/changes` | no session |  |
+
+## client-errors
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/client-errors` | no session |  |
 
 ## cover
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
-| GET | `/api/cover/mine` | cover agent | List every cover this pricing agent has placed, newest first. |
-| GET | `/api/cover/submissions` | cover agent | List submissions available for a pricing agent to price. |
+| GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
+| GET | `/api/cover/saved-searches` | cover agent |  |
+| POST | `/api/cover/saved-searches` | cover agent |  |
+| DELETE | `/api/cover/saved-searches/{sid}` | cover agent |  |
+| PATCH | `/api/cover/saved-searches/{sid}` | cover agent |  |
+| GET | `/api/cover/submissions` | cover agent | List submissions available for a pricing agent to price. `visit=1` (Give cover opened) records the visit; `last_visit_at` is the one before it, for "New since y |
 | GET | `/api/cover/submissions/{sub_id}` | cover agent |  |
 | DELETE | `/api/cover/submissions/{sub_id}/decline` | cover agent | Undo a decline (used by the client-side "Undo" toast after a swipe). Safe no-op if the decline was never persisted. |
 | POST | `/api/cover/submissions/{sub_id}/decline` | cover agent | Pricing agent swipes-to-decline a submission → it no longer appears in their `available to cover` list. This is a personal filter — the submission remains fully |
@@ -244,7 +298,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/dealer/recent-submissions-ticker` | signed in | Cross-dealer recent-submissions feed for the dealer-home ticker. |
+| GET | `/api/dealer/recent-submissions-ticker` | signed in | Cross-dealer recent-submissions feed for the dealer-home ticker. Other dealerships' entries are anonymous (no name, dealership or id): the feed shows market act |
 
 ## drafts
 
@@ -265,17 +319,23 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/kredo/cartrust/callback` | public | Webhook receiver for Kredo CarTrust PDF completions. |
+| POST | `/api/kredo/cartrust/callback` | signed webhook (HMAC, checked in the handler) | Webhook receiver for Kredo CarTrust PDF completions. |
 | POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
-| GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in | Stream the CarTrust PDF back to authorised callers. |
+| GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in, or a download grant for this path | Stream the CarTrust PDF back to authorised callers. ``?certificate=1`` (admins only, #471): the certificate Kredo sends beside the report. |
 | GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
 | GET | `/api/kredo/derivatives` | signed in |  |
 | GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
 | GET | `/api/kredo/models` | signed in |  |
-| POST | `/api/kredo/tu-values` | signed in | Fetch TransUnion trade + retail values via Kredo's TU Values passthrough. Preferred form:     { "submission_id": "<uuid>" } which resolves VIN / reg / mileage / |
+| POST | `/api/kredo/tu-values` | signed in | A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests (two tabs, a double tap) can't both pay: the second find |
 | POST | `/api/kredo/value` | signed in | Fetch a real Kredo valuation for a fully specified vehicle. |
 | POST | `/api/kredo/vin-history` | signed in | Fetch (or return cached) Kredo VIN history. |
 | GET | `/api/kredo/years` | signed in |  |
+
+## live-listings
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/live-listings` | signed in | `year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records them; they are normalised (Petrol, Diesel, Hybrid, El |
 
 ## my-dealership
 
@@ -283,20 +343,51 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 |---|---|---|---|
 | GET | `/api/my-dealership` | signed in | Return the currently-signed-in user's dealership record so the Profile screen can pre-fill the Company Invoice Details form. |
 | PATCH | `/api/my-dealership` | signed in | Dealer self-serves updates to their own dealership's invoice details (banking, contact, website, notes). |
-| GET | `/api/my-dealership/invoice-details.pdf` | signed in | Generate a clean, UN-BRANDED PDF summarising the dealership's invoice-issuing details so the dealer can attach it to correspondence with suppliers / customers. |
+| GET | `/api/my-dealership/invoice-details.pdf` | signed in, or a download grant for this path | Generate a clean, UN-BRANDED PDF summarising the dealership's invoice-issuing details so the dealer can attach it to correspondence with suppliers / customers. |
 
 ## notifications
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/notifications/preferences` | signed in | Return the caller's per-type push notification preferences. |
-| PUT | `/api/notifications/preferences` | signed in | Replace the caller's push notification preferences. |
+| PUT | `/api/notifications/preferences` | signed in | Change the caller's notification preferences: only the keys sent, each set on its own (review of #228), so two saves at once can't undo each other and stored ke |
+
+## operations
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/operations/alerts/replay-failed` | security operator, recent step-up | Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator only, with a reason; recorded with who and why in th |
+| GET | `/api/operations/database` | admin | Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables, replication, and size against the plan limit (OPS_D |
+| GET | `/api/operations/deployments` | admin |  |
+| GET | `/api/operations/encryption` | admin | What is encrypted, checked from here: the database connection's TLS, keys present (never their values), and certificate expiry for the public hosts. At-rest enc |
+| GET | `/api/operations/endpoints` | admin | Every API route seen in the window: rate, 4xx, 5xx, error rate, p50/p95/p99, last server error. With `key`, that route's per-minute series for the drill-down. |
+| GET | `/api/operations/flows` | admin | Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called. |
+| GET | `/api/operations/history` | admin | Stored minutes for the last `hours` (up to 7 days), in at most ~360 buckets (core/operations_store.history). |
+| GET | `/api/operations/incidents` | admin |  |
+| POST | `/api/operations/incidents/acknowledge` | admin | An operations operator (an admin granted `security_operator`, the one operator model) says someone is on it, with a note; recorded with who and when, and shown  |
+| POST | `/api/operations/incidents/close-retired` | security operator, recent step-up | Retire the server that raised this incident (it has stopped reporting): closes everything it raised. |
+| POST | `/api/operations/incidents/retire-stopped` | security operator, recent step-up | Retire the stopped servers the operator lists, closing all they raised (with the reason). |
+| GET | `/api/operations/incidents/{incident_id}/actions` | admin |  |
+| GET | `/api/operations/live` | no session |  |
+| GET | `/api/operations/operator-actions/{action_id}` | admin | Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer instead of a guess. 404: it never happened, so trying |
+| GET | `/api/operations/ready` | no session |  |
+| GET | `/api/operations/scan-metrics` | admin | Success = any read (live, photo, upload, ocr); manual and cancelled are not. The median counts reads only. |
+| GET | `/api/operations/security` | admin | Counts are exact. `events` is one page, newest first, ordered by (at, id) so findings with the same time are neither skipped nor repeated: pass `next_cursor` ba |
+| POST | `/api/operations/security/addresses/{ip}/release` | admin |  |
+| POST | `/api/operations/security/approvals` | admin | A second operator's approval for one operator to take one action on one admin account, valid 10 minutes, used once, and bound to this session of the approver's  |
+| POST | `/api/operations/security/events/{event_id}/close` | admin |  |
+| POST | `/api/operations/security/users/{user_id}/{action}` | admin | lock: block the account until unlocked. unlock: clear a lock and any hold. release: clear a hold. sign-out: end every session now (the user signs in again, with |
+| GET | `/api/operations/snapshot` | admin |  |
+| GET | `/api/operations/status` | no session |  |
+| GET | `/api/operations/thresholds` | admin |  |
+| PATCH | `/api/operations/thresholds` | security operator, recent step-up | Changes only the measures named; null puts one back to its default. |
+| GET | `/api/operations/topology` | admin | Every declared service (core.operations_catalogue) with its live or planned status, the edges between them, and the measured traffic on the API's outbound flows |
 
 ## partner
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/partner/v1/health` | public |  |
+| GET | `/api/partner/v1/health` | no session |  |
 | GET | `/api/partner/v1/usage/current-month` | partner key |  |
 | GET | `/api/partner/v1/vin-lookup/{vin}` | partner key | Return factory-options data for the given VIN. |
 
@@ -304,21 +395,35 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/partner-api/docs.pdf` | public | Public — anyone with the URL can download the integration guide. |
+| GET | `/api/partner-api/docs.pdf` | no session | Public — anyone with the URL can download the integration guide. |
+
+## photo-uploads
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/photo-uploads` | signed in | One vehicle photo, uploaded as soon as the dealer takes or picks it (#565): the image bytes as the request body (not base64 in JSON). Processed once, off the ev |
 
 ## public
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/public/license-disk/decode` | public | Public shim around the private license-disc decoder. |
-| POST | `/api/public/valuation` | public |  |
-| GET | `/api/public/valuation/{reference}/pdf` | public | Tokenised, expiring PDF download used inside WhatsApp messages. |
+| POST | `/api/public/license-disk/decode` | no session | Public shim around the private license-disc decoder. |
+| POST | `/api/public/valuation` | no session |  |
+| GET | `/api/public/valuation/{reference}/pdf` | no session | Tokenised, expiring PDF download used inside WhatsApp messages. |
+
+## push
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/push/events/{event_id}` | signed in | The details behind a notification, for its recipient only: a notification delivered late, or to a phone now signed in as someone else, shows nothing (#37 RR-7). |
+| POST | `/api/push/release` | no session | Logout from a device, without needing a session (which may have expired while the phone was offline): the device proves it is the one registered with the secret |
+| GET | `/api/push/web-key` | no session | The VAPID public key a browser subscribes with (#178); null when web push is switched off. |
 
 ## referral
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/referral/lookup` | public | PUBLIC endpoint — no auth required. Given a referral code, return a minimal safe payload the register/invitation screen can use to render "Referred by <name>" f |
+| GET | `/api/referral/lookup` | no session | PUBLIC endpoint — no auth required. Given a referral code, return a minimal safe payload the register/invitation screen can use to render "Referred by <name>" f |
 
 ## register-push
 
@@ -336,14 +441,30 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/rewards/me` | signed in | Dealer's own rewards summary: balance, next threshold, ledger and redemption history. |
-| POST | `/api/rewards/redeem` | signed in | Dealer submits a voucher redemption. Points are debited immediately (prevents double-redemption) — refunded if the admin later rejects. |
+| GET | `/api/rewards/me` | signed in (Rewards switched on) | Dealer's own rewards summary: balance, next threshold, ledger and redemption history. |
+| POST | `/api/rewards/redeem` | signed in (Rewards switched on) | Dealer requests a voucher: status pending until an admin fulfils it (or rejects it, refunding the points). The request and its points debit are one transaction, |
 
 ## root
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/` | public |  |
+| GET | `/api/` | no session |  |
+| GET | `/robots.txt` | no session |  |
+
+## scan-events
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/scan-events` | signed in |  |
+
+## scan-links
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/scan-links` | signed in |  |
+| GET | `/api/scan-links/{link_id}` | signed in | For polling: the status only. The disc is handed out by take, once. |
+| POST | `/api/scan-links/{link_id}/disc` | signed in |  |
+| POST | `/api/scan-links/{link_id}/take` | signed in | The disc, to exactly one request: scanned -> consumed in one atomic update that clears it in the row. Also names the dealership the link is for, so the Submit i |
 
 ## stats
 
@@ -374,20 +495,24 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | POST | `/api/submissions/{sub_id}/ad-blurb` | signed in |  |
 | GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Visible to (a) the submission owner's dealership, (b) admins, (c) the pricing agent who placed each cover. Not visible to other pri |
 | POST | `/api/submissions/{sub_id}/covers` | cover agent | Place OR update a binding cover offer. |
+| POST | `/api/submissions/{sub_id}/covers/{cover_id}/decline` | signed in | The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't decline for it, as an admin can't order its report |
 | PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |
 | PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
-| POST | `/api/submissions/{sub_id}/market-analysis` | signed in |  |
+| POST | `/api/submissions/{sub_id}/market-analysis` | signed in | On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in the last 10 minutes from the same fields is ret |
+| GET | `/api/submissions/{sub_id}/market-values` | signed in | Only the car's market values, for the "Fetching" card's poll (#551): a few hundred bytes instead of the whole record every 3 s. get_submission's access check an |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
-| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in | Downloadable profit-analysis PDF. Restricted to the owning dealership (dealer or their teammates) and admin. Pricing agents are blocked even if they have a quer |
-| GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
+| GET | `/api/submissions/{sub_id}/media` | signed in | A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the submitter's pictures (shown to every viewer, SD-7), with |
+| GET | `/api/submissions/{sub_id}/photos/{digest}` | signed in, or a download grant for this path | One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the record, on every request; a cover agent from anot |
+| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in, or a download grant for this path | Downloadable profit-analysis PDF (see _profit for who may have it). |
+| GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in, or a download grant for this path | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
 | POST | `/api/submissions/{sub_id}/reconditioning/{index}/supplier` | signed in | Attach (or detach) a supplier to a specific reconditioning line item on `sub_id`. Body: `{ "supplier_id": "..." }` to attach, or `{ "supplier_id": null }` to cl |
 | GET | `/api/submissions/{sub_id}/reports` | signed in |  |
 | POST | `/api/submissions/{sub_id}/reports` | signed in | Dealer orders a chargeable VIN report against a priced submission. |
-| GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
+| GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in, or a download grant for this path | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
 | POST | `/api/submissions/{sub_id}/resubmit` | signed in |  |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
-| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in |  |
+| GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path |  |
 | POST | `/api/submissions/{sub_id}/vehicle-insights` | signed in | GPT-5.2 pulls together publicly-known recalls, common failure modes, and things a dealer would want to check on this specific make / model / year before buying  |
 
 ## suppliers
@@ -399,6 +524,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | DELETE | `/api/suppliers/{sid}` | signed in | Soft-delete: sets `deleted_at`. Existing snapshots on submission reconditioning items keep the supplier's captured name / contact so the PDF still renders — but |
 | PUT | `/api/suppliers/{sid}` | signed in |  |
 
+## support
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/support/feedback` | signed in |  |
+
 ## unregister-push
 
 | Method | Path | Access | Summary |
@@ -409,8 +540,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/vehicles/license-disk/decode` | signed in | Decode a SA license-disc PDF-417 barcode from either a raw scanned string OR an uploaded photograph. |
-| GET | `/api/vehicles/options` | public | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
+| POST | `/api/vehicles/license-disk/decode` | signed in | The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the outcome, the barcode pass that read it, the time to  |
+| GET | `/api/vehicles/options` | session optional | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
 
 ## vin-reports
 
@@ -419,6 +550,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | GET | `/api/vin-reports/available` | signed in |  |
 | GET | `/api/vin-reports/makes` | signed in | Return a de-duplicated list of makes the platform knows about. |
 | GET | `/api/vin-reports/mine` | signed in | List the caller's own VIN report orders (newest first). |
-| POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report and (on successful vendor response) bill the caller their tier's flat fee. |
+| POST | `/api/vin-reports/order` | signed in | Order a VIN-linked report. Failed vendor calls are stored as `status=failed`. |
+| GET | `/api/vin-reports/request/{request_id}` | signed in | The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the same for another user's key. How the app settles |
 | GET | `/api/vin-reports/{order_id}` | signed in |  |
-| GET | `/api/vin-reports/{order_id}/pdf` | signed in |  |
+| GET | `/api/vin-reports/{order_id}/pdf` | signed in, or a download grant for this path |  |

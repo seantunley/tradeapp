@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
+import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -39,6 +40,25 @@ export async function endSession() {
     await fetch(`${BASE_URL}/api/auth/logout`, await withSession({ method: "POST" })).catch(() => undefined);
   }
 }
+
+// Error reports go straight to fetch, not through apiFetch, so a failing report can never report itself.
+// A refusal or a server error is a failed send (with its status), so reportError keeps the report and sends it again.
+// A report kept for later carries the session it happened in. If the session has changed by the time it is sent
+// (signed out, someone else signed in, another dealership), it goes with no session, so the server never names the
+// person signed in now on a report from someone else's screen.
+configureErrorReports(async (body, sameSession) => {
+  const captured = authGeneration();
+  // No session unless it is still the right one. "omit" also keeps the browser from adding the session cookie on its
+  // own: on the web the API is the same origin, where fetch sends cookies unless told not to.
+  const plain: RequestInit = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "omit" };
+  let init = plain;
+  if (sameSession) {
+    const withIt = await withSession(plain);
+    if (captured === authGeneration()) init = withIt;  // still the same session after the token was read
+  }
+  const res = await fetch(`${BASE_URL}/api/client-errors`, init);
+  if (!res.ok) throw Object.assign(new Error(`Error report refused (HTTP ${res.status})`), { status: res.status });
+}, Platform.OS, authGeneration);
 
 // Called when the server rejects the session (401) mid-use, so the app returns to the login screen
 // instead of every call failing. Registered by AuthProvider.
@@ -104,7 +124,17 @@ export async function apiFetch(path: string, { generation, ...options }: Request
   const headers = init.headers as Record<string, string>;
   const signedIn = !!headers["Authorization"] || COOKIE_SESSION;
   if (forRequest && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = forRequest;
-  const res = await fetch(`${BASE_URL}${path}`, init);
+  // Nothing fails silently (#290): a request that got no answer, or a server error, is reported to the server's
+  // System log whatever the calling screen does with it. Never the body or the query string.
+  const action = `${(options.method || "GET").toUpperCase()} ${path.split("?")[0]}`;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, init);
+  } catch (e: any) {
+    // the report belongs to the session the request was sent with, even if someone else has signed in since
+    if (e?.name !== "AbortError") reportError("request", e, { action, status: 0, session: asked });
+    throw e;
+  }
   const text = await res.text();
   let data: any = null;
   try {
@@ -118,6 +148,9 @@ export async function apiFetch(path: string, { generation, ...options }: Request
     if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login")) {
       onUnauthorized?.(data?.detail);
     }
+    if (res.status >= 500) {
+      reportError("request", data?.detail || `HTTP ${res.status}`, { action, status: res.status, requestId: res.headers?.get?.("x-request-id") || "", session: asked });
+    }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).data = data;
@@ -126,6 +159,7 @@ export async function apiFetch(path: string, { generation, ...options }: Request
     if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
     throw err;
   }
+  void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   return data;
 }
 

@@ -28,8 +28,11 @@ import time
 from collections import Counter, OrderedDict
 from urllib.parse import quote, urlencode, urlsplit
 
+from core.car_name import model_label
 from services import live_listings_net as net
 from services.live_listings_net import Busy, SiteUnavailable
+
+logger = logging.getLogger(__name__)
 
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
@@ -252,6 +255,8 @@ def webuycars_url(make: str, model: str, c: Criteria) -> str:
           "SortBy": "Price_Amount", "SortOrder": "ASC"}
     if c.fuel:
         qs["FuelType"] = json.dumps([c.fuel])
+    if c.transmission:
+        qs["Gearbox"] = json.dumps([c.transmission])
     return "https://www.webuycars.co.za/buy-a-car?" + urlencode(qs)
 
 
@@ -280,10 +285,15 @@ def parse_webuycars(data: dict, exact: bool = False) -> tuple[list[dict], Option
 
 
 async def _webuycars(make: str, model: str, c: Criteria) -> tuple[list[dict], int, bool]:
+    # The service answers at most 24 adverts per request, whatever `size` asks (checked 8 Dec 2026, #600), so its
+    # fuel and gearbox filters decide which 24 we read: without the gearbox, about half were the other gearbox and
+    # were dropped by fits(). Both are honoured (all 24 matched them on that check); fits() still applies them.
     body = {"to": 0, "size": 25 * MAX_PAGES, "filter_type": "all", "q": "", "Make": [make], "Model": [model],
             "Year_Gte": c.year_from, "Year_Lte": c.year_to}
     if c.fuel:
-        body["FuelType"] = [c.fuel]  # honoured; its gearbox filter isn't, so fits() applies that
+        body["FuelType"] = [c.fuel]
+    if c.transmission:
+        body["Gearbox"] = [c.transmission]
     raw = await net.fetch("webuycars", "POST", WBC_SEARCH, json=body,
                           headers={"Origin": "https://www.webuycars.co.za", "Referer": "https://www.webuycars.co.za/"})
     try:
@@ -384,8 +394,10 @@ _ATTRS: dict[str, tuple[tuple[re.Pattern, str], ...]] = {
     # word); Hi-Rider is Ford's raised 4x2 (#518), R/B (raised body) Toyota's.
     "drive": ((_rx(r"4x4|4wd|awd|all[\s-]?grip"), "4x4"),
               (_rx(r"4x2|2wd|fwd|rwd|hi[\s-]?rider|r/b|raised[\s-]?body"), "4x2")),
+    # SuperCab is also written "SUP/CAB" or "SUP CAB" (the catalogue) and "Sup/cab" (WeBuyCars, whose own body field
+    # then says "Single Cab": the variant is read first, so the cab it names wins).
     "body_type": ((_rx(r"d/?cab|d/c|dc|double[\s-]?cab"), "Double cab"), (_rx(r"s/?cab|s/c|sc|single[\s-]?cab"), "Single cab"),
-                  (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|super[\s-]?cab|club[\s-]?cab|king[\s-]?cab"),
+                  (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|sup(?:er)?[\s/-]?cab|club[\s-]?cab|king[\s-]?cab"),
                    "Extended cab"),
                   (_rx(r"hatch(?:back)?|h/b"), "Hatch"), (_rx(r"sedan|saloon"), "Sedan"), (_rx(r"coup[eé]"), "Coupe"),
                   (_rx(r"cabrio(?:let)?|convertible"), "Convertible"), (_rx(r"(?:station[\s-]?)?wagon|estate"), "Wagon"),
@@ -510,6 +522,92 @@ def _cached(key) -> dict | None:
     return None
 
 
+def criteria_for(sub: dict) -> Optional[Criteria]:
+    """The criteria the app searches with for a submission (mobile useMarket / LiveListingsResults): the
+    derivative's production years when known, else its year; its fuel and gearbox."""
+    rng = sub.get("variant_manufacture_range") or {}
+    yf, yt = _year(rng.get("min")), _year(rng.get("max"))
+    year = yf if yf and yt else _year(sub.get("year_of_production") or sub.get("year")) or yf
+    if not year:
+        return None
+    return Criteria(year, yt if yf and yt else year, normalise_fuel(sub.get("fuel_type")),
+                    normalise_transmission(sub.get("transmission")))
+
+
+ESTIMATE_SOURCES = ("autotrader", "webuycars")  # the market estimate never reads Cars.co.za (link only, #341)
+_UNBRACKETED = re.compile(r"\([^)]*\)")
+
+
+def _alnum(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def _words(s: str) -> set[str]:
+    return set(re.findall(r"\d+\.\d+|[a-z0-9]+", (s or "").lower())) - _NOISE
+
+
+def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
+    """The site's own make and model for the car. The app resolves them from its site catalogues, so a search it
+    made recently (cached: same criteria, the same make, every word of its model in our model or derivative, the
+    most specific first) names them. Otherwise our own names, title-cased without their bracketed codes, as the
+    app falls back to ("COROLLA (E210)" -> "Corolla"), and without the catalogue's production years ("RANGER 2007 -
+    2022" -> "Ranger": the development check of #371 found WeBuyCars had nothing for "Ranger 2007 - 2022")."""
+    make = _alnum(sub.get("make_name") or "")
+    ours = _words(f"{_UNBRACKETED.sub(' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
+    now, best = time.monotonic(), None
+    for (src, site_make, site_model, crit), (at, _) in list(_cache.items()):
+        theirs = _words(site_model)
+        if (src == source and now - at < CACHE_TTL_S and crit == c and _alnum(site_make) == make and theirs
+                and theirs <= ours and (best is None or len(theirs) > len(_words(best[1])))):
+            best = (site_make, site_model)
+    if best:
+        return best
+    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", model_label(sub.get(k))).split()).title()
+                             for k in ("make_name", "model_name"))
+    return make_name, model_name
+
+
+async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None,
+                               sources: Optional[dict] = None, drive_code: Optional[str] = None) -> list[dict]:
+    """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A), per site,
+    AutoTrader and WeBuyCars only: comparables()' exact set and nothing else (never its wider set, whose fuel or
+    gearbox is unconfirmed). An exact advert may leave the generation, drive or body unstated (#518): its summary
+    counts those as `unconfirmed`, and the estimate says so. `drive_code`: the catalogue's drive for the car, resolved
+    from the submission itself (routes.live_listings._catalogue_drive, #519). A recent search is reused from the
+    cache; otherwise the site is read now, through search(), so the dealer's own Live Listings rules apply (cache,
+    failed-search pause, budgets, per-site limits). A site that can't be read, or has no such advert, is left out:
+    the estimate then goes ahead without it. `sources`, when given, is filled with each site's status in words:
+    adverts used, no exact matches, no asking prices, switched off or couldn't be read (#371 review)."""
+    c = criteria_for(sub)
+    year = _year(sub.get("year_of_production") or sub.get("year"))
+    if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
+        return []
+
+    async def one(source):
+        make, model = site_names(sub, source, c)
+        # Adverts within ±3 years of the car's own year (owner's decision, #371).
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
+                                 user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "",
+                                 drive_code=drive_code)
+
+    out = []
+    status = sources if sources is not None else {}
+    for source, r in zip(ESTIMATE_SOURCES, await asyncio.gather(*(one(s) for s in ESTIMATE_SOURCES),
+                                                                  return_exceptions=True)):
+        site = SITE_NAMES[source]
+        if not isinstance(r, dict) or r.get("status") not in ("ok", "disabled"):
+            status[site] = "couldn't be read"
+        elif r["status"] == "disabled":
+            status[site] = "switched off"
+        elif not r["summary"]["count"]:
+            status[site] = "no adverts stating this car's exact trim"
+        else:
+            status[site] = "adverts used" if r["summary"].get("priced") else "no asking prices"
+            out.append({"source": r["source"], "site": r["site"], "fetched_at": r["fetched_at"],
+                        "summary": r["summary"]})
+    return out
+
+
 def _remember(key, fetched: dict) -> None:
     _cache[key] = (time.monotonic(), fetched)
     _cache.move_to_end(key)
@@ -601,6 +699,11 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             reason = ("it took too long" if isinstance(e, asyncio.TimeoutError)
                       else "the site refused our request" if refused else "its page couldn't be read")
             message = f"Couldn't read {SITE_NAMES[source]}'s results right now ({reason})."
+            # The dealer is told; so is the system log (#289), once an hour per site and cause: a site that changed
+            # its page fails every lookup, and that must reach an admin, not only the people looking.
+            from core.util import warn_once
+            warn_once(logger, f"live_listings:{source}:{type(e).__name__}",
+                      "Live listings: %s could not be read (%s)", SITE_NAMES[source], type(e).__name__)
             _failed[key] = (time.monotonic(), message)
             while len(_failed) > CACHE_MAX:
                 _failed.pop(next(iter(_failed)))

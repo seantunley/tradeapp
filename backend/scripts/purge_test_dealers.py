@@ -39,6 +39,8 @@ def _default(o):
 async def main() -> int:
     client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ.get("DB_NAME", "fourbuy")]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     # --- Figure out which dealership IDs to KEEP ---
     keep_ids: set[str] = set()
@@ -101,10 +103,17 @@ async def main() -> int:
     print(f"deleted report_orders:   {r.deleted_count}")
     r = await db.stored_documents.delete_many({"submission_id": {"$in": del_sub_ids}})  # their stored PDFs (#383)
     print(f"deleted stored_documents: {r.deleted_count}")
+    r = await db.market_estimate_history.delete_many({"submission_id": {"$in": del_sub_ids}})  # kept estimates (#371)
+    print(f"deleted estimate history: {r.deleted_count}")
     r = await db.reward_ledger.delete_many({"user_id": {"$in": del_user_ids}})
     print(f"deleted reward_ledger:   {r.deleted_count}")
     r = await db.reward_redemptions.delete_many({"user_id": {"$in": del_user_ids}})
     print(f"deleted reward_redemps:  {r.deleted_count}")
+    # Their photo manifests and pictures (core/photo_store, #546/#585); the bytes go with the next sweep.
+    r = await db.submission_media.delete_many({"id": {"$in": del_sub_ids}})
+    print(f"deleted submission_media: {r.deleted_count}")
+    r = await db.user_media.delete_many({"id": {"$in": del_user_ids}})
+    print(f"deleted user_media:      {r.deleted_count}")
     r = await db.submissions.delete_many({"dealership_id": {"$in": del_dealership_ids}})
     print(f"deleted submissions:     {r.deleted_count}")
     r = await db.users.delete_many(
@@ -140,4 +149,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    import governance  # this script's writes go on the audit trail under its own name (#297)
+    sys.exit(asyncio.run(governance.run_script("purge-test-dealers", main)))
