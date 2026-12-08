@@ -10,7 +10,7 @@ import { useEvent } from "expo";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
-import { apiFetch } from "@/src/api";
+import { apiFetch, listImageUri } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
 import { type RewardsSummary } from "@/src/features/home/RewardsTile";
@@ -25,7 +25,7 @@ export type DealOutcomes = {
     gross_profit_zar: number;
   };
 
-export type ActiveAd = { slot_number: number; image_base64: string; dealership_name?: string | null };
+export type ActiveAd = { slot_number: number; image_url?: string | null; image_base64?: string | null; dealership_name?: string | null };
 
 export type QuickAction = {
     key: string;
@@ -288,7 +288,7 @@ export function useHomeScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await apiFetch("/api/ads/active");
+        const r = await apiFetch("/api/ads/active?light=1"); // images by link, not in the list (#592)
         if (!cancelled && Array.isArray(r?.ads)) setActiveAds(r.ads);
       } catch { /* ignore — falls back to bundled sample ads */ }
     })();
@@ -303,7 +303,7 @@ export function useHomeScreen() {
         return {
           ...t,
           ads: activeAds.map((a) => ({
-            image: { uri: a.image_base64 },
+            image: { uri: listImageUri(a) ?? "" },
             label: a.dealership_name || undefined,
           })),
         };

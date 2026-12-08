@@ -23,7 +23,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
-import { apiFetch } from "@/src/api";
+import { apiFetch, listImageUri } from "@/src/api";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import { RefreshCw } from "lucide-react-native";
 import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
@@ -40,7 +40,8 @@ type AdSlot = {
   ends_at?: string | null;
   active: boolean;
   has_image: boolean;
-  image_base64?: string | null;
+  image_base64?: string | null; // the editor's slot: the original, to send back on save
+  image_url?: string | null; // the light list: the image by link (#592)
   updated_at?: string | null;
 };
 
@@ -112,7 +113,7 @@ export default function AdminAdvertisingScreen() {
   const [editing, setEditing] = useState<AdSlot | null>(null);
 
   const request = useCallback(
-    () => Promise.all([apiFetch("/api/admin/ads"), apiFetch("/api/admin/dealerships")]), []);
+    () => Promise.all([apiFetch("/api/admin/ads?light=1"), apiFetch("/api/admin/dealerships")]), []);
   const apply = useCallback(([adsRes, dsRes]: any[]) => {
     setSlots(adsRes.slots || []);
     setSpec(adsRes.spec || null);
@@ -326,8 +327,8 @@ function SlotCard({
       accessibilityLabel={`Slot ${slot.slot_number}. ${status.text}. Tap to edit.`}
     >
       <View style={styles.cardImgWrap}>
-        {slot.has_image && slot.image_base64 ? (
-          <Image source={{ uri: slot.image_base64 }} style={styles.cardImg} resizeMode="contain" />
+        {slot.has_image && listImageUri(slot) ? (
+          <Image source={{ uri: listImageUri(slot) ?? "" }} style={styles.cardImg} resizeMode="contain" />
         ) : (
           <View style={styles.cardImgEmpty}>
             <Ionicons name="image-outline" size={30} color={colors.textSecondary} />

@@ -453,6 +453,8 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
+    from core import ad_images
+    await ad_images.move_existing()  # #592: advertising images too, before the sweep
     swept = await sweep()
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
@@ -562,4 +564,7 @@ async def restore_inline(batch: int = MOVE_BATCH) -> dict:
                 failed.append(sub_id)
         last = ids[-1]
     trash, trash_failed = await _restore_trashed()
-    return {"restored": restored, "trash": trash, "failed": failed + trash_failed, "uncovered": await uncovered()}
+    from core import ad_images
+    ads = await ad_images.restore_inline()  # #592: advertising images back on their slots too
+    return {"restored": restored, "trash": trash, "ads": ads["restored"] + ads["trash"],
+            "failed": failed + trash_failed + ads["failed"], "uncovered": await uncovered() + ads["uncovered"]}

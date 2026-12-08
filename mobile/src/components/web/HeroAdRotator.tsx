@@ -34,10 +34,12 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { listImageUri } from "@/src/api";
 
 export interface ActiveAd {
   slot_number: number;
-  image_base64: string;
+  image_url?: string | null; // light list (#592); older servers send image_base64
+  image_base64?: string | null;
   dealership_name?: string | null;
   ends_at?: string | null;
 }
@@ -181,7 +183,7 @@ export default function HeroAdRotator({ activeAds }: Props) {
           style={StyleSheet.absoluteFill}
         >
           <Image
-            source={{ uri: currentSlot.image_base64 }}
+            source={{ uri: listImageUri(currentSlot) ?? "" }}
             style={styles.image}
             resizeMode="contain"
             accessibilityLabel={
@@ -198,7 +200,7 @@ export default function HeroAdRotator({ activeAds }: Props) {
           {...({ "aria-hidden": "true" } as any)}
         >
           <Image
-            source={{ uri: nextSlot.image_base64 }}
+            source={{ uri: listImageUri(nextSlot) ?? "" }}
             style={styles.image}
             resizeMode="contain"
           />

@@ -187,6 +187,10 @@ export function buildAssetUrl(path: string): string {
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+/** An image a light list names by link (`image_url`, an API path with its grant, #592), or carries inline. */
+export const listImageUri = (x: { image_url?: string | null; image_base64?: string | null }) =>
+  (x.image_url ? buildAssetUrl(x.image_url) : x.image_base64) || null;
+
 
 /**
  * Fetch an authenticated PDF from the backend and open it: a new browser tab on web, the system PDF viewer /
