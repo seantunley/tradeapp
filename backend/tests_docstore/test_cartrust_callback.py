@@ -245,6 +245,26 @@ def test_a_refresh_not_derived_inline_unstamps_the_report_and_asks_the_worker_af
     assert after["ownership_status"] == "populated" and after["ownership_derivation"]["v"] >= 3
 
 
+def test_a_cars_report_arriving_asks_for_its_tyre_estimate_and_recall_check(monkeypatch):
+    """#633: a car's completed report starts both, after the commit; a failed one and a VIN-only order don't."""
+    from routes import submission_ai
+    asked = []
+    monkeypatch.setattr(submission_ai, "start_for_ownership_report",
+                        lambda sub_id: asked.append((sub_id, docstore._TX_CONN.get() is None)))
+
+    async def scenario(db, callback):
+        await db.submissions.insert_many([
+            {"id": "S1", "reports": {"kredo_cartrust": {"status": "pending", "ack": {"client_guid": "g1"}}}},
+            {"id": "S2", "reports": {"kredo_cartrust": {"status": "pending", "ack": {"client_guid": "g2"}}}}])
+        await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))
+        await callback(client_guid="g1", download_url="https://k/ok.pdf", status="completed")
+        await callback(client_guid="g2", status="failed")
+        await callback(client_guid="guid-a", download_url="https://k/ok.pdf", status="completed")
+
+    run(monkeypatch, scenario)
+    assert asked == [("S1", True)]
+
+
 def test_completion_is_set_once(monkeypatch):
     async def scenario(db, callback):
         await db.vin_report_orders.insert_one(order("A", "D1", "guid-a"))

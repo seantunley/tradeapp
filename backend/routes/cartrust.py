@@ -989,6 +989,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
     if applied:
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
+    if applied and sub_id and fetched:  # the car's tyre estimate and recall check, for the report (#633)
+        from routes.submission_ai import start_for_ownership_report
+        start_for_ownership_report(sub_id)
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:

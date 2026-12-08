@@ -1,8 +1,10 @@
 """AI tools on a submission: market analysis, tyre estimate, vehicle insights and the advert blurb."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -607,6 +609,41 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     }
     await _store(sub, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}, fp)
     return payload
+
+
+async def make_for_ownership_report(sub_id: str) -> None:
+    """When a car's ownership report arrives (owner, 8 Dec 2026, #633): its tyre estimate and recall check are made
+    too, so the CarTrust report prints them. Made as the user who ordered the report, exactly as if they had tapped
+    both (the same access checks and spend); one already current is not paid for again. A failure is logged, never
+    raised: the ownership report doesn't wait on these."""
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust.ordered_by_id": 1})
+    user_id = (((sub or {}).get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_by_id")
+    me = await db.users.find_one({"id": user_id}, {"_id": 0}) if user_id else None
+    if not me:
+        logger.warning("ownership report on %s: no ordering user, so no tyre estimate or recall check", sub_id)
+        return
+    for key, make in (("tyre_estimate", tyre_estimate), ("vehicle_insights", vehicle_insights)):
+        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+        if not sub:
+            return
+        done = sub.get(key)
+        if isinstance(done, dict) and done.get("input_fp") == _result_fp(key, sub):
+            continue  # current already
+        try:
+            await make(sub_id, current=me)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("ownership report on %s: the %s wasn't made (%s)", sub_id, key,
+                           getattr(e, "detail", None) or type(e).__name__)
+
+
+def start_for_ownership_report(sub_id: str) -> None:
+    """make_for_ownership_report in the background, after the callback has committed."""
+    if os.environ.get("APP_ENV") == "test":  # tests call make_for_ownership_report themselves
+        return
+    from core.startup import _BACKGROUND
+    task = asyncio.create_task(make_for_ownership_report(sub_id), name=f"report-ai-{sub_id}")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
 
 
 # ---------------------------------------------------------------------------
