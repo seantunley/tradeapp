@@ -1,6 +1,6 @@
 /**
  * FlatfileUploader — admin cockpit button + native picker that ships
- * a fresh TransUnion / Kredo flat-file (.xlsx) to
+ * a fresh TransUnion / Kredo flat-file (.csv or .xlsx) to
  * `POST /api/admin/vehicle-specs/upload-flatfile`, which re-runs the
  * same conversion the build-time script uses and reseeds the runtime
  * `vehicle_specs` collection so the app immediately runs on the new
@@ -24,6 +24,7 @@ type Result = {
   file_size_bytes: number;
   deleted: number;
   inserted: number;
+  changes: { added: number; removed: number; changed: number };
   conversion_stats: {
     total_rows_scanned: number;
     kept_variants: number;
@@ -67,9 +68,12 @@ export default function FlatfileUploader({
           },
         )) as Result;
         const stats = res.conversion_stats;
+        const ch = res.changes;
         toast.success(
           "Flat-file loaded",
           [
+            `${res.inserted.toLocaleString()} vehicles: ${ch.added.toLocaleString()} new, ` +
+              `${ch.removed.toLocaleString()} removed, ${ch.changed.toLocaleString()} updated`,
             `File: ${res.filename} (${Math.round(res.file_size_bytes / 1024)} KB)`,
             `Kept variants: ${stats.kept_variants.toLocaleString()}`,
             `Scanned rows: ${stats.total_rows_scanned.toLocaleString()}`,
@@ -84,7 +88,7 @@ export default function FlatfileUploader({
         );
         if (onDone) onDone();
       } catch (e: any) {
-        toast.error("Upload failed", e, "Something went wrong — check the file is the correct .xlsx flat-file.");
+        toast.error("Upload failed", e, "Something went wrong — check the file is the correct flat-file (.csv or .xlsx).");
       } finally {
         setBusy(false);
       }
@@ -104,6 +108,8 @@ export default function FlatfileUploader({
       const DocumentPicker = await import("expo-document-picker");
       const picked = await DocumentPicker.getDocumentAsync({
         type: [
+          "text/csv",
+          "text/comma-separated-values",
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           "application/vnd.ms-excel.sheet.macroEnabled.12",
         ],
@@ -154,7 +160,7 @@ export default function FlatfileUploader({
           color={colors.onPrimary}
         />
         <Text style={[styles.mtdRefreshText, { color: colors.onPrimary }]}>
-          {busy ? "Uploading…" : "Upload flat-file"}
+          {busy ? "Uploading…" : "Upload flat-file (.csv or .xlsx)"}
         </Text>
       </TouchableOpacity>
       {Platform.OS === "web" ? (
@@ -165,7 +171,7 @@ export default function FlatfileUploader({
         <input
           ref={fileInputRef as any}
           type="file"
-          accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".csv,text/csv,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           onChange={handleWebChange}
           style={{ display: "none" }}
         />

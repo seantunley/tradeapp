@@ -611,6 +611,47 @@ class Collection:
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
 
+    async def content_checksum(self, filter=None, drop=()) -> tuple[int, str]:
+        """(count, md5) of the documents matching `filter`, top-level `drop` fields left out, independent of row
+        order. Computed inside Postgres, so only a few bytes leave the database whatever the collection's size.
+        Only for filters SQL judges exactly (no Python re-check runs). It reads `doc` (jsonb), which keeps every value
+        but a NUL character or a number's exponent form, so a change to only those isn't seen."""
+        w = _Where()
+        where = w.filter(filter or {})
+        if not w.exact or w.odd:
+            raise _Unsupported(f"docstore: content_checksum can't judge {filter!r} exactly in SQL")
+        drop_arg = w.arg(list(drop))
+        sql = (f"SELECT count(*) AS n, md5(coalesce(string_agg(h, '' ORDER BY h), '')) AS checksum FROM "
+               f"(SELECT md5((doc - {drop_arg}::text[])::text) AS h FROM {self._tbl}"
+               + (f" WHERE {where}" if where else "") + ") s")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            r = await c.fetchrow(sql, *w.args)
+        return r["n"], r["checksum"]
+
+    async def content_diff(self, filter, side: str, new: str, key, drop=()) -> dict:
+        """Among the documents matching `filter`, compare those whose top-level `side` field is the string `new`
+        against the rest, matched on the top-level `key` fields: {"added", "removed", "changed"} (content compared
+        with the `drop` fields left out; a key repeated on one side counts once). Computed inside Postgres, so only
+        three numbers leave the database. Same filter rule and `doc` caveat as content_checksum."""
+        w = _Where()
+        where = w.filter(filter or {})
+        if not w.exact or w.odd:
+            raise _Unsupported(f"docstore: content_diff can't judge {filter!r} exactly in SQL")
+        s, n, k, d = w.arg(side), w.arg(new), w.arg(list(key)), w.arg(list(drop))
+        part = ("SELECT DISTINCT ON (k) k, h FROM s WHERE {} ORDER BY k, h")
+        sql = (f"WITH s AS (SELECT (doc ->> {s}::text) IS NOT DISTINCT FROM {n}::text AS is_new, "
+               f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
+               f"WHERE e.key = ANY({k}::text[])) AS k, md5((doc - {d}::text[])::text) AS h FROM {self._tbl}"
+               + (f" WHERE {where}" if where else "") + "), "
+               f"o AS ({part.format('NOT is_new')}), n AS ({part.format('is_new')}) "
+               "SELECT count(*) FILTER (WHERE o.k IS NULL) AS added, count(*) FILTER (WHERE n.k IS NULL) AS removed, "
+               "count(*) FILTER (WHERE o.h <> n.h) AS changed FROM o FULL JOIN n ON o.k = n.k")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            r = await c.fetchrow(sql, *w.args)
+        return {"added": r["added"], "removed": r["removed"], "changed": r["changed"]}
+
     async def estimated_document_count(self, **_ignored):
         pool = await self._conn_pool()
         async with _acquire(pool) as c:

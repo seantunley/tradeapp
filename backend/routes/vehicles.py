@@ -64,15 +64,29 @@ def catalogue_digest(rows: list[dict]) -> str:
     """A fingerprint of a catalogue's content (ids and load markers left out), to tell which data is loaded."""
     import hashlib
     import json as _json
-    skip = {"id", "spec_generation", "_id"}
-    payload = _json.dumps([{k: v for k, v in r.items() if k not in skip} for r in rows], sort_keys=True, default=str)
+    payload = _json.dumps([{k: v for k, v in r.items() if k not in CATALOGUE_SKIP} for r in rows], sort_keys=True,
+                          default=str)
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
+CATALOGUE_SKIP = ("id", "spec_generation", "_id")  # per-load fields, left out of every catalogue fingerprint
+KREDO = {"spec_source": "kredo"}
+VEHICLE_KEY = ["make", "model", "derivative", "year_of_production"]  # one vehicle, as the converter dedupes them
+
+
+async def catalogue_checksum(digest: str) -> dict:
+    """The marker's db_checksum: the loaded Kredo rows' count and content checksum, computed inside Postgres (a few
+    bytes leave the database, not the ~40 MB catalogue), tied to the `digest` of the same trusted load. Start-up
+    trusts the catalogue when this still matches, without reading a row."""
+    rows, md5 = await db.vehicle_specs.content_checksum(KREDO, CATALOGUE_SKIP)
+    return {"digest": digest, "rows": rows, "md5": md5}
+
+
+async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int, dict]:
     """Swap the Kredo catalogue for `rows` (RPT-7). The new rows go in first and the old ones are removed
     after, so the picker is never empty or half-loaded mid-reload; a lock stops two reloads interleaving.
-    Rows with a custom spec_source are kept."""
+    Rows with a custom spec_source are kept. Returns (deleted, inserted, changes), where changes counts the vehicles
+    added, removed and changed against the previous Kredo catalogue, compared inside Postgres."""
     generation = str(uuid.uuid4())
     for r in rows:
         r["id"] = str(uuid.uuid4())
@@ -85,18 +99,21 @@ async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int]:
         inserted = 0
         for i in range(0, len(rows), 2000):
             inserted += len((await db.vehicle_specs.insert_many(rows[i:i + 2000])).inserted_ids)
+        changes = await db.vehicle_specs.content_diff(KREDO, "spec_generation", generation, VEHICLE_KEY,
+                                                      CATALOGUE_SKIP)
         deleted = (await db.vehicle_specs.delete_many(
             {"spec_source": {"$in": ["mock", "kredo", None]}, "spec_generation": {"$ne": generation}}
         )).deleted_count
+        digest = catalogue_digest(rows)
         await db.catalogue_versions.update_one(
             {"_id": "vehicle_specs"},
-            {"$set": {"rows": inserted, "digest": catalogue_digest(rows), "source": "reload", "verified": True,
-                      "loaded_at": now_utc()},
+            {"$set": {"rows": inserted, "digest": digest, "db_checksum": await catalogue_checksum(digest),
+                      "source": "reload", "verified": True, "loaded_at": now_utc()},
              "$unset": {"observed_rows": "", "observed_digest": "", "unverified_reason": "", "checked_at": ""}},
             upsert=True,
         )
     _VEHICLE_OPTIONS_CACHE.clear()
-    return deleted, inserted
+    return deleted, inserted, changes
 
 
 @router.get("/vehicles/options")
@@ -360,7 +377,7 @@ async def admin_upload_flatfile(
     file: UploadFile = File(...),
     current: dict = Depends(require_admin),
 ):
-    """Accept a fresh TransUnion / Kredo flat-file XLSX from the admin
+    """Accept a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin
     cockpit, convert it in-process, persist the new
     `vehicle_specs_kredo.json`, and reseed the `vehicle_specs`
     collection so the app runs on the new dictionary immediately.
@@ -375,12 +392,13 @@ async def admin_upload_flatfile(
     import openpyxl as _openpyxl
     from io import BytesIO as _BytesIO
     try:
-        from scripts.import_kredo_flatfile import convert_workbook_to_specs  # no sys.path changes (ARCH-12)
+        from scripts.import_kredo_flatfile import convert_workbook_to_specs, workbook_from_csv  # no sys.path changes (ARCH-12)
     except Exception as e:
         raise HTTPException(500, f"Import of flat-file converter failed: {e}")
 
-    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
-        raise HTTPException(400, "Please upload the TransUnion flat-file as an .xlsx workbook.")
+    name = (file.filename or "").lower()
+    if not name.endswith((".csv", ".xlsx", ".xlsm")):
+        raise HTTPException(400, "Please upload the TransUnion flat-file (.csv or .xlsx).")
 
     payload = await file.read()
     if not payload:
@@ -391,11 +409,14 @@ async def admin_upload_flatfile(
         # the worker.
         raise HTTPException(413, "Flat-file is unexpectedly large (>60 MB).")
 
-    # Parsing a 12-18 MB workbook takes seconds of CPU: done on a worker thread so other requests keep flowing.
+    # Parsing a 12-30 MB file takes seconds of CPU: done on a worker thread so other requests keep flowing.
     try:
-        wb = await asyncio.to_thread(_openpyxl.load_workbook, _BytesIO(payload), read_only=True, data_only=True)
+        if name.endswith(".csv"):
+            wb = await asyncio.to_thread(workbook_from_csv, payload)
+        else:
+            wb = await asyncio.to_thread(_openpyxl.load_workbook, _BytesIO(payload), read_only=True, data_only=True)
     except Exception as e:
-        raise HTTPException(400, f"Could not read the workbook — is it a valid Kredo flat-file? ({e})")
+        raise HTTPException(400, f"Could not read the file — is it a valid Kredo flat-file? ({e})")
 
     try:
         rows, stats = await asyncio.to_thread(convert_workbook_to_specs, wb)
@@ -415,17 +436,18 @@ async def admin_upload_flatfile(
     # /admin/vehicle-specs/reseed endpoint — we only replace rows
     # tagged mock/kredo/null; anything with a custom spec_source is
     # preserved.
-    deleted, inserted = await _replace_kredo_specs(rows)
+    deleted, inserted, changes = await _replace_kredo_specs(rows)
 
     logger.info(
-        "Admin flat-file upload by %s: file=%r size=%d KB deleted=%d inserted=%d",
-        current.get("id"), file.filename, len(payload) // 1024, deleted, inserted,
+        "Admin flat-file upload by %s: file=%r size=%d KB deleted=%d inserted=%d changes=%s",
+        current.get("id"), file.filename, len(payload) // 1024, deleted, inserted, changes,
     )
     return {
         "filename": file.filename,
         "file_size_bytes": len(payload),
         "deleted": deleted,
         "inserted": inserted,
+        "changes": changes,
         "conversion_stats": stats,
     }
 
@@ -453,9 +475,9 @@ async def admin_vehicle_specs_reseed(current: dict = Depends(require_admin)):
     if not KREDO_SPECS_PATH.exists():
         raise HTTPException(404, "The Kredo vehicle catalogue is not bundled with this build")
     rows = _read_kredo_specs()
-    deleted, inserted = await _replace_kredo_specs(rows)
+    deleted, inserted, changes = await _replace_kredo_specs(rows)
     logger.info(
         "Admin reseed of vehicle_specs by %s: removed %s, inserted %s",
         current.get("id"), deleted, inserted,
     )
-    return {"deleted": deleted, "inserted": inserted}
+    return {"deleted": deleted, "inserted": inserted, "changes": changes}

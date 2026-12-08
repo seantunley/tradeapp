@@ -95,14 +95,23 @@ async def verify_catalogue() -> None:
     - Differs, but the bundled file is what the marker recorded: reloaded from it, atomically (a repair).
     - No marker (loaded before markers existed, e.g. imported from Emergent): adopted when it equals the bundled
       file. Otherwise it may be a newer catalogue uploaded there, so it is never replaced automatically; it is
-      flagged unverified and reported as an error at every start until an admin reloads it."""
-    from routes.vehicles import _replace_kredo_specs, catalogue_digest
-    loaded = await db.vehicle_specs.find({"spec_source": "kredo"}, {"_id": 0}).to_list(None)
-    digest = catalogue_digest(loaded)
+      flagged unverified and reported as an error at every start until an admin reloads it.
+    A normal start reads no rows: every trusted load also records db_checksum (count + checksum computed inside
+    Postgres, tied to the digest), and while it still matches, the catalogue is the trusted one. Only when it doesn't
+    (first start after it was added, or a real change) are the rows read and digested as above."""
+    from routes.vehicles import KREDO, _replace_kredo_specs, catalogue_checksum, catalogue_digest
     marker = await db.catalogue_versions.find_one(CATALOGUE_MARKER)
-    if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
+    if marker and marker.get("digest") and marker.get("db_checksum") == await catalogue_checksum(marker["digest"]):
         if marker.get("verified") is False:  # back to the trusted catalogue (e.g. repaired by hand)
             await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {"verified": True}, "$unset": OBSERVED})
+        return
+    loaded = await db.vehicle_specs.find(KREDO, {"_id": 0}).to_list(None)
+    digest = catalogue_digest(loaded)
+    if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
+        # Verified the slow way: record db_checksum so the next start is cheap. A reload committing in between
+        # writes a new digest, which this checksum (tied to the old one) then never matches: the next start re-reads.
+        await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
+            "verified": True, "db_checksum": await catalogue_checksum(digest)}, "$unset": OBSERVED})
         return
     bundled = []
     if KREDO_SPECS_PATH.exists():
@@ -112,11 +121,11 @@ async def verify_catalogue() -> None:
     bundled_digest = catalogue_digest(bundled) if bundled else None
     if marker is None and digest == bundled_digest:
         await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
-            "rows": len(loaded), "digest": digest, "source": "bundled file (adopted at start-up)", "verified": True,
-            "loaded_at": now_utc()}}, upsert=True)
+            "rows": len(loaded), "digest": digest, "db_checksum": await catalogue_checksum(digest),
+            "source": "bundled file (adopted at start-up)", "verified": True, "loaded_at": now_utc()}}, upsert=True)
         return
     if marker and marker.get("digest") == bundled_digest:
-        _, inserted = await _replace_kredo_specs(bundled)
+        _, inserted, _ = await _replace_kredo_specs(bundled)
         logger.warning("Vehicle catalogue did not match its version marker (%s rows loaded, %s recorded); reloaded "
                        "%s rows from the bundled file.", len(loaded), marker.get("rows"), inserted)
         return
@@ -320,7 +329,7 @@ async def _seed_and_migrate():
 
     async def _bootstrap_from_kredo() -> None:
         """First-boot bootstrap only — assumes an EMPTY collection."""
-        from routes.vehicles import catalogue_digest
+        from routes.vehicles import catalogue_checksum, catalogue_digest
         rows = _read_kredo_specs()
         for r in rows:
             r["id"] = str(uuid.uuid4())
@@ -330,10 +339,11 @@ async def _seed_and_migrate():
         async with docstore.transaction(db):
             for i in range(0, len(rows), 2000):
                 await db.vehicle_specs.insert_many(rows[i:i + 2000])
+            digest = catalogue_digest(rows)
             await db.catalogue_versions.update_one(
                 {"_id": "vehicle_specs"},
-                {"$set": {"rows": len(rows), "digest": catalogue_digest(rows), "source": "bundled file", "verified": True,
-                          "loaded_at": now_utc()}, "$unset": OBSERVED},
+                {"$set": {"rows": len(rows), "digest": digest, "db_checksum": await catalogue_checksum(digest),
+                          "source": "bundled file", "verified": True, "loaded_at": now_utc()}, "$unset": OBSERVED},
                 upsert=True,
             )
         logger.info(f"Bootstrap-seeded {len(rows)} vehicle_specs rows from Kredo flatfile")

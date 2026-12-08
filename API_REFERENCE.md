@@ -173,7 +173,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/admin/vehicle-specs/reseed` | admin | Explicit, admin-only reseed of the `vehicle_specs` collection from the bundled Kredo flat-file. |
-| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Accept a fresh TransUnion / Kredo flat-file XLSX from the admin cockpit, convert it in-process, persist the new `vehicle_specs_kredo.json`, and reseed the `vehi |
+| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Accept a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin cockpit, convert it in-process, persist the new `vehicle_specs_kredo.json`, and reseed  |
 
 ## ads
 

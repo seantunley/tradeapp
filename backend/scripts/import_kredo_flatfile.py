@@ -29,7 +29,10 @@ Rules:
   to pick, so referenced M&M codes and new-list prices are deterministic.
 - Skip rows with missing/empty make/model/variant/year.
 """
+import csv
+import io
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -95,6 +98,49 @@ def _display_make(m: str) -> str:
         "-".join(x.capitalize() for x in w.split("-"))
         for w in m_upper.split()
     )
+
+
+_INT = re.compile(r"-?\d+")
+_DEC = re.compile(r"-?\d+\.\d+")
+
+
+def _csv_cell(v: str, decimal_comma: bool):
+    """A CSV cell as the workbook gives it: empty is None, whole numbers int, decimals float, else the text."""
+    s = v.strip()
+    if not s:
+        return None
+    if decimal_comma and re.fullmatch(r"-?\d+,\d+", s):
+        s = s.replace(",", ".")
+    if _INT.fullmatch(s):
+        return int(s)
+    if _DEC.fullmatch(s):
+        return float(s)
+    return v
+
+
+class _CsvSheet:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def iter_rows(self, values_only=True):
+        return iter(self._rows)
+
+
+def workbook_from_csv(data: bytes) -> dict:
+    """The flat-file CSV (UTF-8 with or without a BOM, else cp1252; comma or semicolon delimited), shaped as the
+    workbook convert_workbook_to_specs reads: {"Final": sheet}, with cell values typed as the workbook's are."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252")
+    first = text.split("\n", 1)[0]
+    delimiter = ";" if first.count(";") > first.count(",") else ","
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+    header = [h.strip() for h in next(reader, [])]
+    pad = (None,) * len(header)  # a short row reads as empty cells, as the workbook's would
+    rows = [header] + [(tuple(_csv_cell(v, delimiter == ";") for v in r) + pad)[:max(len(r), len(header))]
+                       for r in reader if any(v.strip() for v in r)]
+    return {"Final": _CsvSheet(rows)}
 
 
 def convert_workbook_to_specs(wb) -> tuple[list[dict], dict]:
