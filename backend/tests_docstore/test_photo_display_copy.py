@@ -42,6 +42,33 @@ def test_manifest_entries_keep_every_value_exactly():
     assert entry["display"]["type"] == "image/webp" and set(blobs) == {entry["original"]["key"], entry["display"]["key"]}
 
 
+def test_process_upload_keeps_a_clean_phone_jpeg_and_bounds_the_rest():
+    """#565: an upload is processed once: the app's own upright JPEG keeps its image data and loses its metadata
+    segments (no second compression); a larger or rotated one is re-encoded (upright, at most 2400 px, no metadata);
+    anything that isn't a JPEG, PNG or WebP is refused."""
+    from core.photo_store import UploadRefused, process_upload
+    clean = _jpeg((1600, 1200))
+    p = process_upload(clean)
+    assert p["original"][0] == clean and p["display"][1] == "image/webp" and p["display_size"] == (1000, 750)
+    exif = Image.Exif()
+    exif[0x010E] = "secret"
+    tagged = _jpeg((1600, 1200), exif=exif.tobytes())
+    stripped = process_upload(tagged)["original"][0]
+    assert b"secret" not in stripped and len(stripped) < len(tagged) and stripped.endswith(tagged[-1000:])
+    assert not dict(Image.open(io.BytesIO(stripped)).getexif())
+    exif[0x0112] = 6  # taken sideways: turned upright, so re-encoded
+    turned = process_upload(_jpeg((1600, 1200), exif=exif.tobytes()))
+    assert Image.open(io.BytesIO(turned["original"][0])).size == (1200, 1600) and b"secret" not in turned["original"][0]
+    big = process_upload(_jpeg((3200, 2400), exif=exif.tobytes()))
+    assert Image.open(io.BytesIO(big["original"][0])).size == (1800, 2400) and b"secret" not in big["original"][0]
+    for junk in (b"GIF89a....", b"<svg onload=alert(1)>"):
+        try:
+            process_upload(junk)
+        except UploadRefused:
+            continue
+        raise AssertionError(junk)
+
+
 def test_two_concurrent_misses_of_one_photo_are_counted_once(monkeypatch):
     """#561 review: two requests that miss the cache for the same photo at once both read it, but it is cached and
     counted once, so the cache's byte count stays true and its bound holds."""
