@@ -103,11 +103,13 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
     story: list = []
 
     # ---- Header band ----
-    header_left = Paragraph(
-        '<font name="Helvetica-Bold" size="11" color="#F6F6F4">TRADEAPP</font>'
-        '<br/><font size="8" color="#DDDDDD">Reconditioning Requirement Sheet</font>',
-        body,
-    )
+    from core.pdf_support import tradeapp_logo
+    logo = tradeapp_logo(10)  # the logo, not the name in text (#677)
+    header_left = [
+        logo or Paragraph('<font name="Helvetica-Bold" size="11" color="#F6F6F4">TRADEAPP</font>', body),
+        Spacer(1, 4),
+        Paragraph('<font size="8" color="#DDDDDD">Reconditioning Requirement Sheet</font>', body),
+    ]
     header_right = Paragraph(
         f'<para align="right"><font name="Helvetica-Bold" size="11" color="#F6F6F4">{ref}</font>'
         f'<br/><font size="8" color="#DDDDDD">'
