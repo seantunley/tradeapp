@@ -213,6 +213,8 @@ def test_after_commit_runs_once_after_the_outermost_commit_and_never_after_a_rol
 
 
 def test_partner_keys_rewards_and_stock_are_named_once_and_roll_back_with_their_event(monkeypatch):
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module is off unless switched on (#440): on, to check its events
+
     async def scenario(api, tokens, db):
         from core import business_events
         admin, b = auth(tokens["admin"]), auth(tokens["b"])
@@ -371,6 +373,8 @@ def test_a_guaranteed_event_is_refused_at_run_time_wherever_it_could_not_commit_
 def test_when_the_audit_table_refuses_the_event_the_change_is_not_made(monkeypatch):
     """An actual failed insert into the audit table, not a patched emit: the key is not replaced, the user is not
     deactivated, the points are not granted."""
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module is off unless switched on (#440): on, so the grant runs
+
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
         made = await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Valuer Co", "rate_limit_per_min": 30})

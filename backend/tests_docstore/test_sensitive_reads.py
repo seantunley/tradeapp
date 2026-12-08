@@ -28,6 +28,7 @@ def wire(monkeypatch, db):
     for module in (business_events, admin_dealers, vehicle_reports, vin_reports):
         monkeypatch.setattr(module, "db", db)
     monkeypatch.setattr(business_events, "_SEEN", OrderedDict())  # this server's memory of views: fresh per test
+    monkeypatch.setattr(business_events, "_PENDING", {})
 
 
 ADMIN = {"id": "adm", "role": "admin", "email": "admin@example.com"}
@@ -137,21 +138,81 @@ def test_a_views_key_is_a_digest_of_its_parts_so_filter_text_cannot_collide_or_l
     assert view_key(*sub, ["b:2", "a:1"]) == view_key(*sub, ["a:1", "b:2"])
 
 
-def test_the_free_text_search_is_never_kept_and_other_values_are_masked_and_cut():
-    from core.business_events import VIEW_VALUE_MAX, kept_filters
-    kept = kept_filters({"q": "jane@example.com 8001015009087", "entity_id": "jane@example.com", "collection": "ab " * 200})
-    assert kept["q"] == "[search text, 30 characters]"
-    assert "jane@example.com" not in json.dumps(kept) and "8001015009087" not in json.dumps(kept)
-    assert len(kept["collection"]) == VIEW_VALUE_MAX
+def test_only_known_filters_of_the_expected_shape_are_kept():
+    from core.business_events import kept_filters
+    kept = kept_filters({"q": "jane@example.com 8001015009087", "entity_id": "jane@example.com",
+                         "actor_id": "8001015009087", "dealership_id": "6d1f0c2e-0b1a-4c55-9b0e-3c1f2a9d7e10",
+                         "collection": "ab " * 200, "event": "cover.placed", "since": "2026-12-01T00:00:00+00:00",
+                         "errors_only": True, "anything_else": "x"})
+    assert kept == {"q": "[search text, 30 characters]", "entity_id": "[not kept: 16 characters]",
+                    "actor_id": "[not kept: 13 characters]",  # an ID number typed into a record id: digits only
+                    "dealership_id": "6d1f0c2e-0b1a-4c55-9b0e-3c1f2a9d7e10", "collection": "[not kept: 600 characters]",
+                    "event": "cover.placed", "since": "2026-12-01T00:00:00+00:00", "errors_only": "True",
+                    "anything_else": "[not kept: 1 characters]"}
 
 
 def test_this_servers_memory_of_views_is_bounded(monkeypatch):
     from core import business_events
     monkeypatch.setattr(business_events, "_SEEN", OrderedDict())
     monkeypatch.setattr(business_events, "VIEW_SEEN_MAX", 3)
-    assert [business_events._claim(k) for k in "abcd"] == [True] * 4
+    for k in "abcd":
+        business_events._remember(k)
     assert list(business_events._SEEN) == ["b", "c", "d"]  # the oldest dropped
-    assert business_events._claim("d") is False and business_events._claim("a") is True
+    assert business_events._recorded("d") and not business_events._recorded("a")
+
+
+def _refuse_view_writes(monkeypatch, db, times):
+    """The audit table refuses the next `times` view entries (a transient failure), then writes again."""
+    audit = db["audit_events"]
+    real, left = audit.insert_one, [times]
+
+    async def flaky(doc, *a, **k):
+        if str(doc.get("event", "")).startswith("viewed.") and left[0] > 0:
+            left[0] -= 1
+            raise ConnectionError("audit table unreachable")
+        return await real(doc, *a, **k)
+    monkeypatch.setattr(audit, "insert_one", flaky)
+
+
+def test_a_view_whose_entry_failed_is_recorded_by_the_next_request(monkeypatch):
+    async def scenario(db, governance):
+        wire(monkeypatch, db)
+        from core import business_events
+        from routes import vin_reports
+        dealer = {"id": "u1", "role": "dealer", "dealership_id": "DA", "email": "u1@example.com"}
+        await db.vin_report_orders.insert_one({"id": "o1", "user_id": "u1", "dealership_id": "DA", "status": "completed",
+                                               "report_type": "vin_history", "result_data": {"x": 1}})
+        as_user(governance, dealer)
+        _refuse_view_writes(monkeypatch, db, 2)  # the write and its queued copy both fail
+        await vin_reports.get_order("o1", current=dealer)
+        governance._pending.clear()  # the retry queue: not what this test is about
+        after_failure = (len(await views(db, "viewed.paid_report")), len(business_events._SEEN))
+        await vin_reports.get_order("o1", current=dealer)  # not suppressed: the view is written now
+        await vin_reports.get_order("o1", current=dealer)  # written, so a repeat is one view
+        return after_failure, len(await views(db, "viewed.paid_report")), len(business_events._SEEN)
+
+    after_failure, recorded, remembered = run(monkeypatch, scenario)
+    assert after_failure == (0, 0)  # nothing written, nothing remembered
+    assert recorded == 1 and remembered == 1
+
+
+def test_requests_waiting_on_a_failed_write_record_the_view_themselves(monkeypatch):
+    async def scenario(db, governance):
+        wire(monkeypatch, db)
+        from core import business_events
+        from routes import vin_reports
+        dealer = {"id": "u1", "role": "dealer", "dealership_id": "DA", "email": "u1@example.com"}
+        await db.vin_report_orders.insert_one({"id": "o1", "user_id": "u1", "dealership_id": "DA", "status": "completed",
+                                               "report_type": "vin_history", "result_data": {"x": 1}})
+        as_user(governance, dealer)
+        _refuse_view_writes(monkeypatch, db, 1)  # the first request's write fails once
+        await asyncio.gather(*(vin_reports.get_order("o1", current=dealer) for _ in range(3)))
+        governance._pending.clear()
+        return len(await views(db, "viewed.paid_report")), len(business_events._SEEN), len(business_events._PENDING)
+
+    recorded, remembered, pending = run(monkeypatch, scenario)
+    assert 1 <= recorded <= 2  # the view is on the trail (its queued copy may land too: a duplicate, never a gap)
+    assert remembered == 1 and pending == 0
 
 
 def test_filter_text_with_separators_is_its_own_question_and_never_reaches_the_trail(monkeypatch):
