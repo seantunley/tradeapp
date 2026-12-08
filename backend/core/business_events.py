@@ -21,10 +21,12 @@ EVENTS is the whole list: the admin screen's filter is built from it (GET /api/a
 fails if code emits a name that isn't here."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import json
 import logging
+import re
 import time
 from collections import OrderedDict
 from typing import Optional
@@ -86,9 +88,18 @@ EVENTS: dict[str, tuple[str, str]] = {
 
 VIEW_REPEAT_S = 600  # the same person opening the same thing again within this is one view, not one per refresh
 VIEW_SEEN_MAX = 10_000  # views remembered per server (oldest dropped first): a bounded dict, not a table
-VIEW_VALUE_MAX = 100  # characters of a filter value kept on a view's entry
-FREE_TEXT_FILTERS = frozenset({"q"})  # typed search text: never kept, it can hold a name, e-mail or ID number
-_SEEN: "OrderedDict[str, float]" = OrderedDict()  # view key -> when this server recorded it (time.monotonic)
+_SEEN: "OrderedDict[str, float]" = OrderedDict()  # view key -> when its entry was written (time.monotonic), this server
+_PENDING: dict = {}  # view key -> the write in flight for it (an asyncio.Future: True once the entry is written)
+# The filters a view keeps, by name, and the shape each value must have to be kept (#372 review: an allowlist, not a
+# redaction heuristic). Record ids must hold a letter, so an ID or phone number typed into one is never kept. Typed
+# search text (`q`) is never kept. Any other name, or a value of another shape, is kept only as "[not kept: N characters]".
+_ID = re.compile(r"(?=[^@\s]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
+_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+_WHEN = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+Z-]{0,25})?")
+_FLAG = re.compile(r"(?i)true|false|1|0")
+VIEW_FILTERS = {"entity_id": _ID, "actor_id": _ID, "dealership_id": _ID, "request_id": _ID,
+                "collection": _NAME, "event": _NAME, "scope": _NAME, "level": _NAME,
+                "since": _WHEN, "until": _WHEN, "errors_only": _FLAG}
 
 
 # Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
@@ -129,73 +140,112 @@ async def emit(event: str, summary: str, collection: str, entity_id: Optional[st
 def view_key(actor_id: Optional[str], event: str, collection: str, entity_id: Optional[str], view: Optional[dict],
              reports: Optional[list]) -> str:
     """A view's identity: a digest of its parts as canonical JSON (keys sorted, every value quoted), so two different
-    views never share a key whatever their filter text holds, and no filter value is kept in it (#372 review)."""
+    views never share a key whatever their filter text holds (#372 review).
+
+    This is pseudonymisation, not anonymisation: the parts are often guessable (a person's id, a short search), and
+    anyone holding a guess can hash it and compare. The key is kept only to find a repeat; it is treated as personal
+    data like the rest of the entry, and nothing is ever recovered from it."""
     parts = [actor_id or "", event, collection, entity_id or "", view or {}, sorted(str(r) for r in reports or ())]
     raw = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
-def _claim(key: str) -> bool:
-    """True the first time this server sees `key` within VIEW_REPEAT_S, and claimed in the same step: nothing is
-    awaited between the check and the claim, so two requests at once on one server record one view."""
-    now = time.monotonic()
-    seen = _SEEN.get(key)
-    if seen is not None and now - seen < VIEW_REPEAT_S:
-        return False
-    _SEEN[key] = now
+def _recorded(key: str) -> bool:
+    """This server wrote an entry for `key` within VIEW_REPEAT_S."""
+    at = _SEEN.get(key)
+    return at is not None and time.monotonic() - at < VIEW_REPEAT_S
+
+
+def _remember(key: str) -> None:
+    """`key`'s entry is written: repeats within VIEW_REPEAT_S are answered from memory. Bounded, oldest dropped."""
+    _SEEN[key] = time.monotonic()
     _SEEN.move_to_end(key)
     while len(_SEEN) > VIEW_SEEN_MAX:
         _SEEN.popitem(last=False)
-    return True
 
 
 def kept_filters(filters: dict) -> dict:
-    """The filters a view keeps on the trail (#372 review): the names, and values that are record ids, dates or fixed
-    choices, masked like log text (e-mail addresses, phone numbers, long tokens) and cut to VIEW_VALUE_MAX characters.
-    Free text (FREE_TEXT_FILTERS) is never kept, only that it was used and how long it was."""
-    import governance
+    """The filters a view keeps on the trail (#372 review): each known filter whose value has the expected shape
+    (VIEW_FILTERS), as given; anything else (typed search text, an unknown filter, a value of another shape such as an
+    e-mail address or an ID number typed into a record id) only as its length."""
     out = {}
     for name, value in filters.items():
         text = str(value)
-        if name in FREE_TEXT_FILTERS:
+        rule = VIEW_FILTERS.get(name)
+        if name == "q":
             out[name] = f"[search text, {len(text)} characters]"
+        elif rule is not None and rule.fullmatch(text):
+            out[name] = text
         else:
-            out[name] = governance.redact_text(text, keep_ids=True)[:VIEW_VALUE_MAX]
+            out[name] = f"[not kept: {len(text)} characters]"
     return out
+
+
+async def _write_view(event: str, summary: str, collection: str, entity_id: Optional[str], **fields) -> bool:
+    """Write a view's entry and say whether it is on the trail. In its own small transaction, so a failure is seen
+    here (outside one, a failed write is only queued). On failure the entry is still handed to the trail's retry
+    queue (best effort, in memory), and False tells the caller not to treat the view as recorded."""
+    try:
+        async with change():
+            await emit(event, summary, collection, entity_id, **fields)
+        return True
+    except Exception:
+        logger.exception("Could not write view %s of %s %s; queued to try again, and the next request records it too",
+                         event, collection, entity_id)
+    try:
+        await emit(event, summary, collection, entity_id, **fields)  # outside a transaction: queued, never raises
+    except Exception:  # the last guard for a read: a view must never stop the person seeing the record
+        logger.exception("Could not queue view %s of %s %s", event, collection, entity_id)
+    return False
 
 
 async def viewed(event: str, summary: str, collection: str, entity_id: Optional[str], *, view: Optional[dict] = None,
                  reports: Optional[list] = None, dealership_id: Optional[str] = None, **details) -> None:
     """Record that someone read a sensitive record (#283): who, what, when, from the request. Called once the content
-    is in hand (a PDF built, a record read) and never raises, so recording a view can't stop the person seeing it; a
-    failed write takes governance.record's path (logged, counted, retried).
+    is in hand (a PDF built, a record read) and never raises, so recording a view can't stop the person seeing it.
 
     One entry per person per thing per VIEW_REPEAT_S: a refresh or a poll is not a new view. The thing is the record,
     `view` (what was asked beyond it, such as a list's filters: a different question is a new view) and `reports`
     (the paid reports the answer carried, by type and order: another report is another view).
 
+    A view counts as recorded only once its entry is written (#372 review). While one request writes it, another for
+    the same view waits for that write: written, it records nothing more; failed, it tries itself. A failed write
+    leaves nothing remembered, so the next request records the view again (a duplicate is possible, a missing view
+    is not).
+
     Cost: a repeat on the same server is answered from memory (no database work at all). A first sighting reads the
-    trail once, so a view already recorded by another server in the window isn't recorded again. That second check
-    is best effort: two servers seeing the same view at the same moment can both record it (a duplicate entry, never
-    a missed view)."""
+    trail once, so a view another server recorded in the window isn't recorded again; that check is best effort
+    across servers (two at the same moment can both record it). Then one small transaction writes the entry."""
     import governance
     from datetime import datetime, timedelta, timezone
     actor_id = governance._actor().get("id")
     key = view_key(actor_id, event, collection, entity_id, view, reports)
-    if not _claim(key):
-        return
-    try:
-        since = (datetime.now(timezone.utc) - timedelta(seconds=VIEW_REPEAT_S)).isoformat()
-        if actor_id and await db[governance.AUDIT_COLLECTION].find_one(
-                {"event": event, "actor_id": actor_id, "details.view_key": key, "at": {"$gte": since}}, {"_id": 0, "id": 1}):
+    while not _recorded(key):
+        other = _PENDING.get(key)
+        if other is None:
+            break
+        if await asyncio.shield(other):  # the other request wrote it
             return
-    except Exception:
-        logger.exception("Could not check for a repeat of view %s; recording it anyway", event)
+    else:
+        return
+    mine = asyncio.get_running_loop().create_future()
+    _PENDING[key] = mine
+    written = False
     try:
-        await emit(event, summary, collection, entity_id, dealership_id=dealership_id, view_key=key,
-                   **({"reports": sorted(str(r) for r in reports)} if reports else {}), **details)
-    except Exception:  # emit outside a transaction does not raise; this is the last guard for a read
-        logger.exception("Could not record view %s of %s %s", event, collection, entity_id)
+        try:
+            since = (datetime.now(timezone.utc) - timedelta(seconds=VIEW_REPEAT_S)).isoformat()
+            written = bool(actor_id and await db[governance.AUDIT_COLLECTION].find_one(
+                {"event": event, "actor_id": actor_id, "details.view_key": key, "at": {"$gte": since}}, {"_id": 0, "id": 1}))
+        except Exception:
+            logger.exception("Could not check for a repeat of view %s; recording it anyway", event)
+        if not written:
+            written = await _write_view(event, summary, collection, entity_id, dealership_id=dealership_id, view_key=key,
+                                        **({"reports": sorted(str(r) for r in reports)} if reports else {}), **details)
+    finally:
+        _PENDING.pop(key, None)
+        if written:
+            _remember(key)
+        mine.set_result(written)
 
 
 def rand(value) -> str:

@@ -117,7 +117,7 @@ async def kredo_cartrust_order(
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
     try:
         placed = await _place_cartrust_order(payload, current, sub, vin)
-        await business_events.emit("report.ordered", f"CarTrust report ordered on {sub.get('reference') or payload.submission_id}",
+        await business_events.emit("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
                                    "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
                                    kind="kredo_cartrust", status=(placed or {}).get("status"))
         return placed
