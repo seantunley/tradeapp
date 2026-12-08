@@ -489,6 +489,16 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
+
+    async def _raw_only_backfill():  # #549: once per table, rows written before raw_only existed; speed only
+        try:
+            from docstore import backfill_raw_only
+            n = await backfill_raw_only(db)
+            if n:
+                logger.info("raw_only set on %d existing rows", n)
+        except Exception:
+            logger.exception("raw_only backfill stopped (reads unchanged, only slower); resumed next start")
+    _BACKGROUND_TASKS.add(asyncio.create_task(_raw_only_backfill(), name="raw-only-backfill"))
     # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
     from core import notify_outbox
     outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")

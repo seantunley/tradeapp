@@ -47,7 +47,7 @@ from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, Upd
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
-from .updates import _apply_update, _norm_sort, _project, _sorted, _upsert_seed
+from .updates import _apply_update, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
 from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
 
@@ -327,42 +327,136 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 # always follows ':', ',' or '[' (json_util writes a space after the first two), and base64 never holds any of them,
 # so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
 # another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
-_RAW_ONLY = rf"{NUL_ROWS} OR raw ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
+def _raw_only_sql(raw: str) -> str:
+    """The check on `raw` (the column, or NEW.raw in the trigger)."""
+    return rf"position(chr(92) || 'u0000' in {raw}) > 0 OR {raw} ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
 
 
-def _filter_roots(flt) -> set:
-    """The top-level fields a filter reads (rows are re-checked with _match in Python, so these must be kept)."""
+_RAW_ONLY = _raw_only_sql("raw")
+# #549: a trigger works the check out on every insert and update, whoever writes (this code, an older release still
+# running during a deploy or after a rollback, the importer, plain SQL), and stores it in `raw_only`, so a read no
+# longer scans every row's whole text. A row written before the trigger existed has NULL there and reads fall back to
+# _RAW_ONLY until backfill_raw_only() sets it. The function lives in its own schema, so dropping or moving a
+# database's schema (tests, the importer) never takes it from another table; a new rule gets a new name, never a
+# replace under running triggers.
+_RAW_ONLY_FN = "docstore_internal.raw_only_v1"
+
+
+async def _add_raw_only(conn, tbl: str) -> None:
+    """Inside a transaction: give `tbl` its `raw_only` column (nullable, no default: Postgres only changes the
+    catalogue, no table rewrite) and its trigger, in one commit. Each is looked up first, because ALTER TABLE and
+    CREATE TRIGGER lock the table even when there is nothing to do."""
+    if not await conn.fetchval("SELECT to_regprocedure($1::text)", _RAW_ONLY_FN + "()"):
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))")
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS docstore_internal")
+        await conn.execute(f"CREATE OR REPLACE FUNCTION {_RAW_ONLY_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$ "
+                           f"BEGIN NEW.raw_only := {_raw_only_sql('NEW.raw')}; RETURN NEW; END $f$")
+    if not await conn.fetchval("SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
+                               "AND NOT attisdropped", tbl):
+        await conn.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS raw_only boolean")
+    if not await conn.fetchval("SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+                               "AND tgname = 'docstore_raw_only'", tbl):
+        await conn.execute(f"CREATE TRIGGER docstore_raw_only BEFORE INSERT OR UPDATE ON {tbl} "
+                           f"FOR EACH ROW EXECUTE FUNCTION {_RAW_ONLY_FN}()")
+
+
+async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
+    """Set `raw_only` on the rows written before the trigger existed (#549), `batch` rows per statement so no lock or
+    statement runs long; returns the rows set. Each table is marked done (a comment on the column) so later start-ups
+    skip it. Speed only: until a row is set, reads work it out from `raw` as before."""
+    pool = await db.client._pool.get()
+    await db._ensure_schema(pool)
+    done = 0
+    async with _pooled(pool) as conn:
+        tables = [r["relname"] for r in await conn.fetch(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'raw' AND NOT a.attisdropped "
+            "LEFT JOIN pg_attribute f ON f.attrelid = c.oid AND f.attname = 'raw_only' AND NOT f.attisdropped "
+            "WHERE n.nspname = $1 AND c.relkind = 'r' "
+            "AND (f.attnum IS NULL OR col_description(c.oid, f.attnum) IS DISTINCT FROM 'backfilled') ORDER BY 1",
+            db._schema)]
+        for name in tables:
+            tbl = f"{_ident(db._schema)}.{_ident(name)}"
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", tbl)  # as _conn_pool
+                await _add_raw_only(conn, tbl)
+            last = 0
+            while True:
+                seqs = [r["seq"] for r in await conn.fetch(
+                    f"UPDATE {tbl} SET raw_only = NULL WHERE seq IN (SELECT seq FROM {tbl} "  # the trigger sets it
+                    f"WHERE seq > $1 AND raw_only IS NULL ORDER BY seq LIMIT $2) RETURNING seq", last, batch)]
+                done += len(seqs)
+                if len(seqs) < batch:
+                    break
+                last = max(seqs)
+            await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS 'backfilled'")
+    return done
+
+
+def _filter_paths(flt) -> set:
+    """The fields a filter reads, as paths (rows are re-checked with _match in Python, so these must be kept)."""
     out: set = set()
     if isinstance(flt, dict):
         for k, v in flt.items():
             if k.startswith("$"):
                 for sub in v if isinstance(v, list) else [v]:
-                    out |= _filter_roots(sub)
+                    out |= _filter_paths(sub)
             else:
-                out.add(k.split(".")[0])
+                out.add(k)
     return out
+
+
+def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
+    """`val`, a jsonb object, with only the keys in `tree` (_proj_tree). A key with a subtree is trimmed the same way
+    when its value is an object; an array or anything else is kept whole and _project finishes it (#550)."""
+    e = f"e{depth}"
+    args.append(sorted(tree))
+    keys = f"${len(args)}::text[]"
+    value = f"{e}.value"
+    whens = []
+    for k, sub in sorted((k, t) for k, t in tree.items() if t is not True):
+        args.append(k)
+        whens.append(f"WHEN ${len(args)}::text THEN CASE WHEN jsonb_typeof({e}.value) = 'object' THEN "
+                     f"{_trim_sql(f'{e}.value', sub, args, depth + 1)} ELSE {e}.value END")
+    if whens:
+        value = f"CASE {e}.key {' '.join(whens)} ELSE {e}.value END"
+    return (f"(SELECT coalesce(jsonb_object_agg({e}.key, {value}), '{{}}'::jsonb) FROM jsonb_each({val}) {e} "
+            f"WHERE {e}.key = ANY({keys}))")
 
 
 def _read_col(proj, flt, sort, args: list) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
-    so excluded top-level fields (photos, stored PDFs) never leave the database. Fields the filter or sort read are
-    always kept, and _project still runs on the result, so callers get the same values (key order follows jsonb)."""
+    so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
+    the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
+    read are always kept, and _project still runs on the result, so callers get the same values (key order follows
+    jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
-    keep = _filter_roots(flt) | {p.split(".")[0] for p, _ in sort or ()} | {"_id"}
+    read = _filter_paths(flt) | {p for p, _ in sort or ()} | {"_id"}
     if any(fields.values()):
-        names = sorted({k.split(".")[0] for k, v in fields.items() if v} | keep)
-        args.append(names)
-        trimmed = (f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
-                   f"WHERE e.key = ANY(${len(args)}::text[]))")
+        trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
     else:
-        drop = sorted(k for k in fields if "." not in k and k not in keep)  # dotted exclusions stay with _project
-        if not drop:
+        # an excluded path stays when a path the filter or sort reads is it, inside it or above it
+        drop = sorted(k for k in fields if not any(r == k or r.startswith(k + ".") or k.startswith(r + ".")
+                                                   for r in read))
+        # A nested path is deleted with #- only when every part is a plain name (#- reads a number as an array index,
+        # Mongo a field name) and, row by row, only where every step above it is an object: through an array #-
+        # fails, so that row keeps the field and _project removes it in Python.
+        paths = [k.split(".") for k in drop if "." in k and all(plain_field(p) for p in k.split("."))]
+        drop = [k for k in drop if "." not in k]
+        if not drop and not paths:
             return "raw"
-        args.append(drop)
-        trimmed = f"(doc - ${len(args)}::text[])"
-    return f"CASE WHEN {_RAW_ONLY} THEN raw ELSE {trimmed}::text END AS raw"
+        trimmed = "doc"
+        if drop:
+            args.append(drop)
+            trimmed = f"({trimmed} - ${len(args)}::text[])"
+        for p in paths:
+            args.append(p)
+            n = f"${len(args)}::text[]"
+            objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
+            trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
+    return f"CASE WHEN coalesce(raw_only, {_RAW_ONLY}) THEN raw ELSE {trimmed}::text END AS raw"
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -513,8 +607,9 @@ class Collection:
                     existed = await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
-                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL)"
+                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
                     )
+                    await _add_raw_only(conn, self._tbl)
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
