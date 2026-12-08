@@ -52,18 +52,18 @@
     "expo-video": "~57.0.5",
     "expo-web-browser": "~57.0.3",
     "lucide-react-native": "1.87.0",
-    "react": "19.2.9",
-    "react-dom": "19.2.9",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-gesture-handler": "~2.32.0",
-    "react-native-keyboard-controller": "1.21.14",
-    "react-native-reanimated": "4.5.5",
+    "react-native-keyboard-controller": "1.21.9",
+    "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
-    "react-native-svg": "15.15.5",
+    "react-native-svg": "15.15.4",
     "react-native-web": "^0.21.4",
-    "react-native-webview": "13.16.2",
-    "react-native-worklets": "0.10.5"
+    "react-native-webview": "13.16.1",
+    "react-native-worklets": "0.10.1"
   },
   "devDependencies": {
     "@react-native/jest-preset": "0.86.3",
@@ -87,7 +87,9 @@
     "compression": "^1.8.2",
     "decode-uri-component": "^0.5.1",
     "node-forge": "^1.4.1",
-    "source-map-js": "^1.2.2"
+    "source-map-js": "^1.2.2",
+    "@expo/fingerprint/minimatch": "^11.0.8",
+    "@typescript-eslint/typescript-estree/minimatch": "^11.0.8"
   },
   "engines": {
     "node": "22.x"
