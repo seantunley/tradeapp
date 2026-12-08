@@ -127,17 +127,16 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // readSub sets state only once its answer arrives, so the open/scope effect never sets state synchronously (the
   // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
-  const readSub = useCallback(async () => {
+  // (State is set only in the .then callbacks, as in the media effect above: the lint counts an async body as synchronous.)
+  const readSub = useCallback((): Promise<void> => {
     flight.current?.abort();
-    if (!id) return;
+    if (!id) return Promise.resolve();
     const c = new AbortController();
     flight.current = c;
-    try {
-      const s = (await apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal })).submission;
-      if (!c.signal.aborted) applySub(s);
-    } catch (e: any) {
-      if (!c.signal.aborted) failSub(e);
-    }
+    return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal }).then(
+      (r: any) => { if (!c.signal.aborted) applySub(r?.submission); },
+      (e: any) => { if (!c.signal.aborted) failSub(e); },
+    );
   }, [id, applySub, failSub]);
   const loadSub = useCallback(() => {
     setLoadError(null);
