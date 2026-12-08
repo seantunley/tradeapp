@@ -174,36 +174,12 @@ def test_when_the_reports_cannot_be_read_only_results_built_from_them_are_hidden
     assert tyre_again.status_code == 200 and market_again.status_code == 503
 
 
-def test_an_ownership_report_makes_both_once_as_the_user_who_ordered_it(monkeypatch, fake):
-    """#633: both made when the report arrives, as its orderer; a current one is not paid for again; a car whose
-    orderer is gone gets neither and nothing is raised."""
-    from routes import submission_ai
-
-    async def scenario(api, tokens, db):
-        await db.submissions.insert_many([
-            {**SUB, "reports": {"kredo_cartrust": {"status": "completed", "ordered_by_id": "ua"}}},
-            {**SUB, "id": "sub-gone", "reports": {"kredo_cartrust": {"status": "completed", "ordered_by_id": "nobody"}}}])
-        used: list = []
-        fake_api(monkeypatch, used)
-        await submission_ai.make_for_ownership_report("sub-p")
-        first = len(used)
-        await submission_ai.make_for_ownership_report("sub-p")
-        await submission_ai.make_for_ownership_report("sub-gone")
-        gone = await db.submissions.find_one({"id": "sub-gone"}, {"_id": 0})
-        return first, len(used), await _shown(db, submission_ai)(), gone
-
-    first, total, shown, gone = run(monkeypatch, scenario)
-    assert first == total == 2
-    assert shown["tyre_estimate"]["estimate"] and shown["vehicle_insights"]["insights"]
-    assert not gone.get("tyre_estimate") and not gone.get("vehicle_insights")
-
-
 def test_the_prompts_read_only_their_listed_fields():
     """The fingerprint and the prompt read the same fields: _prompt_inputs is the only way the car reaches them."""
     import inspect
     import re
     from routes import submission_ai
     for name in ("tyre_estimate", "vehicle_insights"):
-        src = inspect.getsource(getattr(submission_ai, name))
+        src = inspect.getsource(getattr(submission_ai, f"_{name}"))  # the body behind the one-at-a-time claim
         prompt = src[src.index("prompt = ("):src.index("try:", src.index("prompt = ("))]
         assert not re.search(r"\bsub(?:\[|\.get\()", prompt), name

@@ -1,0 +1,153 @@
+"""#633, review of #634: a car's ownership report has its tyre estimate and recall check made by a durable job
+(routes/report_ai): once, as the user who ordered the report, only while that user may act on the car, never paid for
+twice when the dealer's button and the job overlap, and retried with a back-off before it is marked failed."""
+from datetime import datetime, timezone
+
+import docstore
+import pytest
+
+from test_ai_hardening import fake_api
+from test_ai_prompt_inputs import SUB
+from test_ai_provider import fake  # noqa: F401
+from test_api_core import RECENT, URL, auth, run
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+REPORT = {"kredo_cartrust": {"status": "completed", "ordered_by_id": "ua", "ack": {"client_guid": "g1"}}}
+
+
+async def _queued(db, car=None):
+    """The car with its completed report, and its job written as the callback writes it (twice: one job)."""
+    from routes import report_ai
+    await docstore.prepare(db, [report_ai.JOB])
+    await db.submissions.insert_one({**SUB, "reports": REPORT, **(car or {})})
+    async with docstore.transaction(db):
+        await report_ai.enqueue("sub-p", "g1")
+        await report_ai.enqueue("sub-p", "g1")
+    return report_ai
+
+
+async def _job(db):
+    return await db.report_ai_jobs.find_one({}, {"_id": 0})
+
+
+def test_the_job_makes_both_once_and_a_current_result_is_not_paid_for_again(monkeypatch, fake):
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        used: list = []
+        fake_api(monkeypatch, used)
+        finished = await report_ai.drain()
+        first, job = len(used), await _job(db)
+        # The report ordered again (a new order, a new job): both still current, nothing paid.
+        await db.submissions.update_one({"id": "sub-p"}, {"$set": {"reports.kredo_cartrust.ack.client_guid": "g2"}})
+        async with docstore.transaction(db):
+            await report_ai.enqueue("sub-p", "g2")
+        await report_ai.drain()
+        return finished, first, len(used), job, await db.submissions.find_one({"id": "sub-p"}, {"_id": 0}), \
+            await db.report_ai_jobs.count_documents({"status": "done"})
+
+    finished, first, total, job, car, done = run(monkeypatch, scenario)
+    assert finished == 1 and first == total == 2 and done == 2
+    assert job["status"] == "done" and job["attempts"] == 1
+    assert car["tyre_estimate"]["estimate"] and car["vehicle_insights"]["insights"]["verified"] is False
+
+
+@pytest.mark.parametrize("user, home, car", [
+    ({"active": False}, {}, {}),                       # the orderer suspended
+    ({"archived_at": RECENT}, {}, {}),                 # archived
+    ({"deleted_at": RECENT}, {}, {}),                  # deleted
+    ({"security_locked_at": RECENT}, {}, {}),          # locked for security
+    ({}, {"active": False}, {}),                       # their home dealership suspended
+    ({}, {}, {"reports": {"kredo_cartrust": {**REPORT["kredo_cartrust"], "ordered_by_id": "nobody"}}}),  # gone
+    ({}, {}, {"dealership_id": "DB", "dealer_id": "ub"}),  # the car is not their dealership's
+])
+def test_an_orderer_who_may_not_act_now_costs_nothing(monkeypatch, fake, user, home, car):
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db, car)
+        if user:
+            await db.users.update_one({"id": "ua"}, {"$set": user})
+        if home:
+            await db.dealerships.update_one({"id": "DA"}, {"$set": home})
+        used: list = []
+        fake_api(monkeypatch, used)
+        await report_ai.drain()
+        return used, await _job(db)
+
+    used, job = run(monkeypatch, scenario)
+    assert used == []  # refused before any paid call
+    assert job["status"] == "failed" and job["attempts"] == 1 and job["last_error"].split(":")[0] in ("401", "403")
+
+
+@pytest.mark.parametrize("group, made", [(["DA", "DB"], True), (["DA"], False)])
+def test_a_group_manager_orderer_acts_for_the_cars_dealership(monkeypatch, fake, group, made):
+    """The group's reach is read now, for the car's dealership, before the call and again at the save (_store)."""
+    async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "G1", "name": "Group", "dealership_ids": group})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_group_id": "G1"}})
+        report_ai = await _queued(db, {"dealership_id": "DB", "dealer_id": "ub"})
+        used: list = []
+        fake_api(monkeypatch, used)
+        await report_ai.drain()
+        return used, await _job(db)
+
+    used, job = run(monkeypatch, scenario)
+    assert (len(used), job["status"]) == ((2, "done") if made else (0, "failed"))
+
+
+def test_the_button_and_the_job_at_once_pay_once(monkeypatch, fake):
+    """While the job's tyre call runs, the dealer taps Tyre Estimate (told it is being made) and a second worker
+    drains (the job is leased): one paid call for each result, no more."""
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        used: list = []
+        during: list = []
+
+        async def meanwhile():
+            if not during:
+                during.append("in the call")
+                tap = await api.post("/api/submissions/sub-p/tyre-estimate", headers=auth(tokens["a"]))
+                during.append(tap.status_code)
+                during.append(await report_ai.drain())
+        fake_api(monkeypatch, used, meanwhile)
+        await report_ai.drain()
+        after = await api.post("/api/submissions/sub-p/tyre-estimate", headers=auth(tokens["a"]))
+        return used, during, after, await db.ai_result_claims.count_documents({})
+
+    used, during, after, claims = run(monkeypatch, scenario)
+    assert during == ["in the call", 409, 0]
+    assert len(used) == 2  # the tap paid nothing; nor did the second worker
+    assert after.status_code == 200 and after.json().get("cached") is True and len(used) == 2
+    assert claims == 0  # every claim released
+
+
+def test_a_replaced_order_makes_nothing(monkeypatch, fake):
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        await db.submissions.update_one({"id": "sub-p"}, {"$set": {"reports.kredo_cartrust.ack.client_guid": "g2"}})
+        used: list = []
+        fake_api(monkeypatch, used)
+        await report_ai.drain()
+        return used, await _job(db)
+
+    used, job = run(monkeypatch, scenario)
+    assert used == [] and job["status"] == "failed" and job["last_error"].startswith("404")
+
+
+def test_a_failing_call_backs_off_then_the_job_is_marked_failed(monkeypatch, fake):
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+
+        async def down():
+            raise ConnectionError("provider down")
+        fake_api(monkeypatch, [], down)
+        await report_ai.drain()
+        waiting = await _job(db)
+        again_now = await report_ai.drain()  # backing off: not due yet
+        await db.report_ai_jobs.update_one({}, {"$set": {"attempts": report_ai.MAX_ATTEMPTS - 1,
+                                                         "next_at": datetime.now(timezone.utc).isoformat()}})
+        await report_ai.drain()
+        return waiting, again_now, await _job(db)
+
+    waiting, again_now, last = run(monkeypatch, scenario)
+    assert waiting["status"] == "pending" and waiting["attempts"] == 1 and waiting["last_error"].startswith("502")
+    assert waiting["next_at"] > datetime.now(timezone.utc).isoformat() and again_now == 0
+    assert last["status"] == "failed" and last["attempts"] == 4

@@ -1,11 +1,10 @@
 """AI tools on a submission: market analysis, tyre estimate, vehicle insights and the advert blurb."""
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
-import os
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -13,6 +12,7 @@ from typing import Optional
 import docstore
 from fastapi import APIRouter, Depends, HTTPException
 from llm_compat import LlmChat, UserMessage, public_error
+from pymongo.errors import DuplicateKeyError
 
 from services import ai_schemas
 
@@ -292,6 +292,12 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str) -> None:
         # same session, still allowed.
         if refused or _epoch(me) != _epoch(current):
             raise HTTPException(401, "Your session ended while this was being made. Please sign in again.")
+        if me.get("dealer_group_id") and me.get("role") == "dealer":
+            # A group manager's reach read again now, acting for the dealership the call acted for (review of #634):
+            # without it the row read here holds only their home dealership, and a car of another group dealership
+            # was refused at the save, after the paid call.
+            from core.tenancy import attach_group
+            await attach_group(me, current.get("dealership_id"), True)
         fresh = (await db.submissions.find_locked({"id": sub["id"]}) or [None])[0]
         if not fresh:
             raise HTTPException(404, "Submission not found")
@@ -449,12 +455,54 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     return payload
 
 
+CLAIM_S = 300  # longer than any one call and its save; a claim left by a crash runs out
+BEING_MADE = "This is being made just now. It will appear in a moment."
+
+
+async def _one_at_a_time(sub_id: str, key: str, make):
+    """One paid call per car and result at a time, whoever asks: the dealer's button or the ownership report's job
+    (routes/report_ai, review of #634). A second caller meanwhile is told it is being made (409) and pays nothing;
+    once the first is saved, the result is current and reused. The claim is a row per car and result (only _id is
+    unique in the store), taken by insert, or over a claim whose time ran out, and released when the call ends,
+    however it ends."""
+    cid, token, now = f"{sub_id}:{key}", uuid.uuid4().hex, time.time()
+    await docstore.prepare(db, ["ai_result_claims"])
+    try:
+        async with docstore.transaction(db):
+            await db.ai_result_claims.insert_one({"_id": cid, "id": cid, "token": token, "until": now + CLAIM_S})
+    except DuplicateKeyError:
+        took = await db.ai_result_claims.update_one({"id": cid, "until": {"$lt": now}},
+                                                    {"$set": {"token": token, "until": now + CLAIM_S}})
+        if not took.modified_count:
+            raise HTTPException(409, BEING_MADE) from None
+    try:
+        return await make()
+    finally:
+        await db.ai_result_claims.delete_one({"id": cid, "token": token})
+
+
 @router.post("/submissions/{sub_id}/tyre-estimate")
 async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     """GPT-5.2 estimates the cost of replacing all four tyres in South Africa
     for this specific vehicle + rim size combo. Admin-triggered from the
     detail view; result is cached on the submission doc."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+    return await _one_at_a_time(sub_id, "tyre_estimate", lambda: _tyre_estimate(sub_id, current))
+
+
+@router.post("/submissions/{sub_id}/vehicle-insights")
+async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user)):
+    """GPT-5.2 pulls together publicly-known recalls, common failure
+    modes, and things a dealer would want to check on this specific
+    make / model / year before buying it in. Same auth pattern as
+    the tyre estimator — admin or the owning dealer — and the
+    result is cached on the submission doc so we don't burn LLM
+    budget every time the vehicle detail is opened.
+    """
+    return await _one_at_a_time(sub_id, "vehicle_insights", lambda: _vehicle_insights(sub_id, current))
+
+
+async def _tyre_estimate(sub_id: str, current: dict):
+    sub =await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
     # Aug 2026: dealers can also run the tyre estimator on their own
@@ -531,16 +579,8 @@ async def tyre_estimate(sub_id: str, current: dict = Depends(get_current_user)):
     return payload
 
 
-@router.post("/submissions/{sub_id}/vehicle-insights")
-async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user)):
-    """GPT-5.2 pulls together publicly-known recalls, common failure
-    modes, and things a dealer would want to check on this specific
-    make / model / year before buying it in. Same auth pattern as
-    the tyre estimator — admin or the owning dealer — and the
-    result is cached on the submission doc so we don't burn LLM
-    budget every time the vehicle detail is opened.
-    """
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
+async def _vehicle_insights(sub_id: str, current: dict):
+    sub =await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
         raise HTTPException(404, "Submission not found")
     await _require_ai_access(sub, current)
@@ -609,41 +649,6 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
     }
     await _store(sub, current, {"vehicle_insights": payload, "vehicle_insights_at": payload["generated_at"]}, fp)
     return payload
-
-
-async def make_for_ownership_report(sub_id: str) -> None:
-    """When a car's ownership report arrives (owner, 8 Dec 2026, #633): its tyre estimate and recall check are made
-    too, so the CarTrust report prints them. Made as the user who ordered the report, exactly as if they had tapped
-    both (the same access checks and spend); one already current is not paid for again. A failure is logged, never
-    raised: the ownership report doesn't wait on these."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust.ordered_by_id": 1})
-    user_id = (((sub or {}).get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_by_id")
-    me = await db.users.find_one({"id": user_id}, {"_id": 0}) if user_id else None
-    if not me:
-        logger.warning("ownership report on %s: no ordering user, so no tyre estimate or recall check", sub_id)
-        return
-    for key, make in (("tyre_estimate", tyre_estimate), ("vehicle_insights", vehicle_insights)):
-        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
-        if not sub:
-            return
-        done = sub.get(key)
-        if isinstance(done, dict) and done.get("input_fp") == _result_fp(key, sub):
-            continue  # current already
-        try:
-            await make(sub_id, current=me)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("ownership report on %s: the %s wasn't made (%s)", sub_id, key,
-                           getattr(e, "detail", None) or type(e).__name__)
-
-
-def start_for_ownership_report(sub_id: str) -> None:
-    """make_for_ownership_report in the background, after the callback has committed."""
-    if os.environ.get("APP_ENV") == "test":  # tests call make_for_ownership_report themselves
-        return
-    from core.startup import _BACKGROUND
-    task = asyncio.create_task(make_for_ownership_report(sub_id), name=f"report-ai-{sub_id}")
-    _BACKGROUND.add(task)
-    task.add_done_callback(_BACKGROUND.discard)
 
 
 # ---------------------------------------------------------------------------

@@ -35,6 +35,7 @@ from core.db import db
 from core.tenancy import owns
 from core.util import now_utc
 from core.vin import VIN_RE, typed_vin, vin_unknown
+from routes import report_ai
 
 router = APIRouter()
 
@@ -774,7 +775,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
-                                "cartrust_unmatched_callbacks", *cartrust_files.TABLES))
+                                "cartrust_unmatched_callbacks", report_ai.JOB, *cartrust_files.TABLES))
 
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
@@ -957,6 +958,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 applied += first.matched_count
             if first.matched_count:
                 files |= sub_files
+                if fetched:  # the car's tyre estimate and recall check for the report: a job kept with it (#633)
+                    await report_ai.enqueue(sub_id, client_guid)
 
         if vin_order_id:
             completed_ok = bool(fetched)
@@ -991,9 +994,6 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
     if applied:
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
-    if applied and sub_id and fetched:  # the car's tyre estimate and recall check, for the report (#633)
-        from routes.submission_ai import start_for_ownership_report
-        start_for_ownership_report(sub_id)
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
