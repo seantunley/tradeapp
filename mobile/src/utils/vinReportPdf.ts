@@ -7,7 +7,8 @@
  *   "stale" and says nothing.
  * - The request carries the session as apiFetch sends it (header or cookie) and the acting dealership.
  * - Anything that isn't a PDF is refused. On the phone the downloaded copy is deleted when it is refused, dropped or
- *   shared (iOS), and any copy left from an earlier open is deleted before the next.
+ *   shared (iOS), and any copy an Android share kept is deleted at a later open. Each opening downloads into its own
+ *   folder, so two openings never share, overwrite or delete each other's file.
  */
 import { Platform } from "react-native";
 import * as WebBrowser from "expo-web-browser";
@@ -24,9 +25,10 @@ export type VinPdfOpts = { isCurrent?: () => boolean; signal?: AbortSignal; brow
 const isPdf = (type: string | null | undefined) => (type || "").toLowerCase().includes("application/pdf");
 const refused = (status: number) => new Error(FAILURES[status] ?? `The report couldn't be opened (the server answered ${status}).`);
 
-/** The copy the last phone download left in the cache (deleted before the next one). */
-let leftOver: string | null = null;
+/** Folders an Android share was handed and may still be reading: each goes at a later open (or with the OS cache). */
+const sharedEarlier = new Set<string>();
 const remove = (uri: string | null) => (uri ? FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined) : Promise.resolve());
+let openings = 0;
 
 /** Call it straight from the press (a web "view" reserves its tab before the first await). */
 export async function openVinReportPdf(order: Order, mode: "view" | "download", opts: VinPdfOpts = {}): Promise<"done" | "stale"> {
@@ -46,7 +48,7 @@ export async function openVinReportPdf(order: Order, mode: "view" | "download", 
   opts.signal?.addEventListener("abort", stop);
   const live = () => !abort.signal.aborted && !opts.signal?.aborted && isCurrent() && authGeneration() === started;
   const filename = `vin-report_${(order.report_type || "report").replace("_", "-")}_${order.vin || order.id.slice(0, 8)}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
-  let file: string | null = null;
+  let dir: string | null = null; // this opening's own cache folder (phone): its file, and only it, is cleaned up
   try {
     if (Platform.OS !== "web" && mode === "view") {
       const url = await grantedUrl(path); // a five-minute grant for this one path (apiFetch checks the session)
@@ -80,10 +82,15 @@ export async function openVinReportPdf(order: Order, mode: "view" | "download", 
 
     const cacheDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
     if (!cacheDir) throw new Error("No cache directory available.");
-    await remove(leftOver);
-    leftOver = null;
+    for (const old of [...sharedEarlier]) { sharedEarlier.delete(old); await remove(old); } // never this opening's
     if (!live()) return "stale";
-    file = `${cacheDir}${filename}`;
+    // A folder of its own per opening, so the friendly file name stays: a close and reopen, or another order of the
+    // same VIN and type, never writes, shares or deletes another opening's file.
+    openings += 1;
+    dir = `${cacheDir}vin-report-${Date.now().toString(36)}-${openings}-${Math.random().toString(36).slice(2, 8)}/`;
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    if (!live()) return "stale";
+    const file = `${dir}${filename}`;
     const task = FileSystem.createDownloadResumable(`${base}${path}`, file, { headers });
     cancelNative = () => { task.cancelAsync().catch(() => undefined); };
     const dl = await task.downloadAsync();
@@ -93,19 +100,22 @@ export async function openVinReportPdf(order: Order, mode: "view" | "download", 
     if (!isPdf(type)) throw new Error("The server didn't send a PDF.");
     if (!(await Sharing.isAvailableAsync())) throw new Error("This device can't open PDFs from the app.");
     if (!live()) return "stale";
-    const shared = file;
-    file = null; // handed to the share sheet: kept until it is done with
-    leftOver = shared;
-    await Sharing.shareAsync(shared, { mimeType: "application/pdf", dialogTitle: "VIN Report", UTI: "com.adobe.pdf" });
-    // ponytail: iOS resolves when the sheet closes, so the copy goes now; Android may still be reading it, so it goes
-    // at the next open (or with the OS cache).
-    if (Platform.OS === "ios") { await remove(shared); leftOver = null; }
+    const shared = dir;
+    dir = null; // handed to the share sheet: kept until it is done with
+    if (Platform.OS !== "ios") sharedEarlier.add(shared);
+    try {
+      await Sharing.shareAsync(file, { mimeType: "application/pdf", dialogTitle: "VIN Report", UTI: "com.adobe.pdf" });
+    } finally {
+      // ponytail: iOS resolves when the sheet closes, so the copy goes now; Android may still be reading it, so its
+      // folder goes at a later open (or with the OS cache).
+      if (Platform.OS === "ios") await remove(shared);
+    }
     return "done";
   } catch (e) {
     if (!live()) return "stale"; // aborted, signed out or moved on: say nothing
     throw e;
   } finally {
-    await remove(file); // a refused, failed or dropped download leaves nothing behind
+    await remove(dir); // a refused, failed or dropped download leaves nothing behind: its own folder, nothing else
     unsubscribe();
     opts.signal?.removeEventListener("abort", stop);
   }
