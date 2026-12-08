@@ -13,7 +13,8 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { useVehicleDetail, deriveVehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { VehicleDetailDesktop } from "@/src/features/vehicle/VehicleDetailDesktop";
 import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile";
-import { REDESIGN } from "@/src/redesign/tokens";
+import { Redirect, useLocalSearchParams } from "expo-router";
+import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 
 
@@ -23,7 +24,18 @@ if (Platform.OS === "android" && UIManager?.setLayoutAnimationEnabledExperimenta
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+/**
+ * A car. Dealers get the Car Feed pages only (#621, #622): the owning dealership its car (VehicleRedesign), any other
+ * dealer the covering dealer's car page at /cover/{id}. The classic page below is the admins' alone.
+ */
 export default function VehicleDetail() {
+  const { user } = useAuth();
+  const { id, cover } = useLocalSearchParams<{ id: string; cover?: string }>();
+  if (user && user.role !== "admin" && (cover === "1" || cover === "true")) return <Redirect href={`/cover/${id}` as never} />;
+  return <VehicleDetailScreen />;
+}
+
+function VehicleDetailScreen() {
   const vm = useVehicleDetail();
   const {
     loading,
@@ -211,8 +223,8 @@ export default function VehicleDetail() {
   }
 
   const view = deriveVehicleDetailView({ ...vm, sub });
-  // Dealer portal redesign (#211): the owning dealership's view. Admins and cover agents keep today's screen.
-  if (REDESIGN && vm.isOwningDealer && !vm.isAdmin && !vm.isCoverMode) return <VehicleRedesign view={view} />;
+  // Dealers: their own car in the Car Feed page; another dealership's car is the covering dealer's page (#621).
+  if (!vm.isAdmin) return vm.isOwningDealer ? <VehicleRedesign view={view} /> : <Redirect href={`/cover/${id}` as never} />;
   if (Platform.OS === "web" && _winWidth >= 1024) return <VehicleDetailDesktop view={view} />;
   return <VehicleDetailMobile view={view} />;
 }

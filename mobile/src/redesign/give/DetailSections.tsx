@@ -58,7 +58,7 @@ export function MileageIndicator({ sub }: { sub: any }) {
   const fr = Math.min(1, Math.max(0, ((sub?.mileage ?? 0) - ex[bi]) / (ex[bi + 1] - ex[bi] || 1)));
   const group = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   return (
-    <Section title="Mileage indicator" right={
+    <Section title="Mileage" right={
       <View style={[s.bandTag, { backgroundColor: t.mileage[bi] }]}><Text style={[body(600), { fontSize: 12, color: "#0A0A0A" }]}>{BAND_LABELS[bi]}</Text></View>}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
         <Text style={[heading(600), { fontSize: 40, lineHeight: 39, color: t.text, fontVariant: ["tabular-nums"] }]}>{group(sub?.mileage ?? 0)}</Text>
@@ -204,7 +204,7 @@ export function TuValues({ sub }: { sub: any }) {
   );
 }
 
-const LOGOS: Record<string, number> = {
+export const LOGOS: Record<string, number> = {
   autotrader: require("@/assets/images/logos/autotrader.png"),
   webuycars: require("@/assets/images/logos/webuycars.png"),
   carscoza: require("@/assets/images/logos/carscoza.png"),

@@ -121,7 +121,7 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     await render(<GiveRedesign />);
     await openRow("a");
     await fireEvent.press(screen.getByText("Details, reports and photos"));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: "/vehicle/[id]", params: { id: "a", cover: "1" } });
+    expect(mockPush).toHaveBeenCalledWith("/cover/a");
   });
 });
 

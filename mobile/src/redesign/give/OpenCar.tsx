@@ -20,7 +20,7 @@ import { Btn, Callout, TextLink } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { CoverBox, CoverField } from "./CoverBox";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
-import { useCarDetail } from "./useCarDetail";
+import { useCarDetail, type CarDetail } from "./useCarDetail";
 import type { Tab } from "./useGiveCover";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { reconTotal, takesCovers } from "./view";
@@ -28,16 +28,17 @@ import { reconTotal, takesCovers } from "./view";
 export const carTitle = (c: GiveCar | null) => (c ? carName(yearOf(c), c.make_name, c.model_name, c.derivative_name) : "");
 
 /** exGallery: the photo with Previous and Next, "1 of 3 · Front Quarter", and a thumbnail for each photo. */
-function Gallery({ sub, title, height }: { sub: any; title: string; height: number }) {
+export function Gallery({ sub, title, height, thumbs = true, flat }: { sub: any; title: string; height: number; thumbs?: boolean; flat?: boolean }) {
+  const box = [s.photo, { height }, flat && { borderRadius: 0 }];
   const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label })).filter((p) => p.uri);
   const [i, setI] = useState(0);
-  if (!list.length) return <View style={[s.photo, { height }]}><Hatch /></View>;
+  if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
   const nav = (d: number) => setI((at + d + list.length) % list.length);
   return (
     <View style={{ gap: 8 }}>
-      <View style={[s.photo, { height }]}>
+      <View style={box}>
         <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
         {list.length > 1 ? (
           <>
@@ -47,14 +48,14 @@ function Gallery({ sub, title, height }: { sub: any; title: string; height: numb
         ) : null}
         <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+      {thumbs ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         {list.map((p, k) => (
           <Pressable key={p.label} onPress={() => setI(k)} accessibilityRole="button" accessibilityLabel={`Photo ${k + 1}: ${p.label}`}
             aria-current={k === at} style={({ hovered }: any) => [s.thumb, k === at ? s.thumbOn : hovered ? { opacity: 0.85 } : null]}>
             <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
           </Pressable>
         ))}
-      </View>
+      </View> : null}
     </View>
   );
 }
@@ -72,32 +73,29 @@ export function layoutFor(width: number) {
   return { cols: 1, photo: 240 } as const;
 }
 
-export function OpenCar({ car, tab, session, onProcessed }: {
-  car: GiveCar; tab: Tab; session: string;
-  /** A cover was given or the car declined in this opening (`session`, which the caller checks is still the open one). */
-  onProcessed: (id: string, message: string, session: string) => void;
+/**
+ * What a covering dealer can do on a car (Give cover's open row and the car page, #621): the cover form with the gauge,
+ * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
+ * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
+ */
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean;
+  /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
+  onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
-  const router = useRouter();
-  const { width: win } = useWindowDimensions();
-  // The width the open row has: measured, and until then the window less the page gutters and the table padding.
-  const [measured, setMeasured] = useState(0);
-  const layout = layoutFor(measured || Math.min(win, 1600) - 124);
-  const d = useCarDetail(car.id, session);
   const [confirm, setConfirm] = useState(false);
-  const title = carTitle(car);
   const sub = d.sub;
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
   const label = declinedMine ? "Give another price" : "Give cover";
-  // The car still takes covers: the detail's can_place_cover, and the list's when a refresh changes it while this is open.
-  const open = d.canPlace && takesCovers(car);
+  const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
     if (!canGive) return; // a confirmation left open after the car left the live feed sends nothing (the API refuses too)
     const m = `Cover given · ${title} · ${rand(d.val)}`;
-    d.give().then((ok) => { setConfirm(false); if (ok) onProcessed(car.id, m, session); });
+    d.give().then((ok) => { setConfirm(false); if (ok) onGiven(m); });
   };
-  const decline = () => { const m = `Declined · ${title}`; d.decline().then((ok) => { if (ok) onProcessed(car.id, m, session); }); };
+  const decline = () => { const m = `Declined · ${title}`; d.decline().then((ok) => { if (ok) onDeclined(m); }); };
 
   let action: React.ReactNode;
   if (d.error) {
@@ -106,7 +104,7 @@ export function OpenCar({ car, tab, session, onProcessed }: {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
   } else if (!open) { // out of the live feed or concluded: the server's can_place_cover (#454)
     action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
-  } else if (tab === "declined" && !mine) {
+  } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
   } else if (mine && !declinedMine) {
     action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>It stays open until the dealer records the outcome.</Callout>;
@@ -118,6 +116,36 @@ export function OpenCar({ car, tab, session, onProcessed }: {
       </>
     );
   }
+  return (
+    <>
+      {action}
+      <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Give cover of ${rand(d.val)}?`}
+        actions={<>
+          <Btn kind="primary" label="Confirm cover" onPress={give} disabled={!canGive} style={{ minWidth: 140 }} testID="confirm-cover" />
+          <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minWidth: 140 }} />
+        </>}>
+        {open ? `${title}. The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
+          : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
+      </Sheet>
+    </>
+  );
+}
+
+export function OpenCar({ car, tab, session, onProcessed }: {
+  car: GiveCar; tab: Tab; session: string;
+  /** A cover was given or the car declined in this opening (`session`, which the caller checks is still the open one). */
+  onProcessed: (id: string, message: string, session: string) => void;
+}) {
+  const router = useRouter();
+  const { width: win } = useWindowDimensions();
+  // The width the open row has: measured, and until then the window less the page gutters and the table padding.
+  const [measured, setMeasured] = useState(0);
+  const layout = layoutFor(measured || Math.min(win, 1600) - 124);
+  const d = useCarDetail(car.id, session);
+  const title = carTitle(car);
+  const sub = d.sub;
+  const action = <CoverAction d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
+    onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />;
   const facts: [string, string][] = [
     ["Condition", conditionLabel(car) || "—"],
     ["Service history", serviceLabel(sub ?? car) || "—"],
@@ -137,7 +165,7 @@ export function OpenCar({ car, tab, session, onProcessed }: {
       ))}
       <View style={{ paddingVertical: 8 }}>
         <TextLink size={14} label="Details, reports and photos" testID="open-details"
-          onPress={() => router.push({ pathname: "/vehicle/[id]", params: { id: car.id, cover: "1" } } as never)} />
+          onPress={() => router.push(`/cover/${car.id}` as never)} />
       </View>
     </View>
   );
@@ -159,14 +187,6 @@ export function OpenCar({ car, tab, session, onProcessed }: {
       ) : (
         <View style={{ gap: 18 }}>{gallery}{details}{cover}</View>
       )}
-      <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Give cover of ${rand(d.val)}?`}
-        actions={<>
-          <Btn kind="primary" label="Confirm cover" onPress={give} disabled={!canGive} style={{ minWidth: 140 }} testID="confirm-cover" />
-          <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minWidth: 140 }} />
-        </>}>
-        {open ? `${title}. The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
-          : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
-      </Sheet>
     </View>
   );
 }
