@@ -135,7 +135,8 @@ def test_my_submissions_reads_in_full_only_the_cars_it_shows(monkeypatch, flagge
              "day first", "slashes", "words", "ISO-looking, bad", "this year, bad month"}
     got, stored = run(monkeypatch, scenario)
     assert got == shown
-    assert len(full) == 1 and set(full[0]["id"]["$in"]) == shown  # archived and retracted cars: never read in full
+    scope, ids = full[0]["$and"]  # the full read keeps the scope, and asks only for the cars shown
+    assert len(full) == 1 and "$or" in scope and set(ids["id"]["$in"]) == shown  # archived, retracted: never in full
     if flagged:
         assert all(isinstance(v, str) for v in stored.values()) and stored["retracted"] == deals.LIST_GONE
         assert stored["old pending"] == stored["words"] == deals.LIST_NEVER

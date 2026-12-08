@@ -337,7 +337,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # in full; the recon items only for the total's fallback.
     dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
-    subs = await db.submissions.find({"id": {"$in": shown}}, {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
+    subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
+                                     {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
         "created_at", -1).to_list(MY_CAP + 1) if shown else []
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
@@ -534,9 +535,8 @@ async def submission_history(
                  for d in await db.submissions.find(query, {"_id": 0, "id": 1, "created_at": 1}).to_list(None)]
         known = [w for _, w in dates if w]
         oldest = min(known).isoformat() if known else None  # the first car with a readable date, as a valid date
-        query = {"id": {"$in": [d["id"] for d, w in dates if d.get("id") and (w is None or w >= at)]}}
-        if not query["id"]["$in"]:  # no car to read (an empty $in would scan every row)
-            query = None
+        ids = [d["id"] for d, w in dates if d.get("id") and (w is None or w >= at)]
+        query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None  # still the scope; none: nothing to read
 
     subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).to_list(4000) if query is not None else []
     _warn_if_capped(subs, 4000, "History")
