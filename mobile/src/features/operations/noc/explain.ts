@@ -19,7 +19,7 @@ export type Explanation = {
   retirable: boolean;
 };
 
-const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up" };
+const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", cover_expiry: "Cover expiry", weekly_summary: "Weekly summaries", scan_link_purge: "Scan link clean-up", notify_outbox: "Notices to dealers", access_request_retention: "Access request clean-up", system_log_writer: "System log writer", system_log_prune: "System log clean-up", audit_event_retry: "Audit event retry" };
 const LOGS = "the hosting dashboard (Railway: API service, then Logs)";
 
 function serverLabel(id: string | null | undefined, who?: Identity): string {
