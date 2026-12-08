@@ -4,7 +4,7 @@
  * TradeAPP. The second step (authenticator or recovery code, required in production) is SecondStepRedesign.
  */
 import React, { useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -60,22 +60,35 @@ function useSignIn() {
       if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     }
   });
-  return { email, setEmail, password, setPassword, busy, error: error || notice, second, setSecond, signIn, passkey, home, router };
+  // A stale error goes as soon as the dealer retypes (#401).
+  const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
+  return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error: error || notice, second, setSecond,
+    signIn, passkey, home, router };
+}
+
+/** On the web, a real form so password managers pair the email and password (#393); `display: contents` keeps the
+ *  layout. No submit button inside, so Enter doesn't submit it: the fields handle Enter themselves. */
+function FormTag({ children }: { children: React.ReactNode }) {
+  if (Platform.OS !== "web") return <>{children}</>;
+  return <form onSubmit={(e) => e.preventDefault()} style={{ display: "contents" }}>{children}</form>;
 }
 
 /** `.si-form`: 14 apart, every row at most 400 wide on the desktop. Its state is the screen's (useSignIn in SignIn). */
 function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
+  // Here, not in useSignIn: a ref inside the state object reads as a ref read wherever that object is used in render.
+  const passwordInput = useRef<TextInput>(null);
   if (x.second) {
     return <SecondStepRedesign step={x.second} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
   }
   return (
-    <>
+    <FormTag>
       <Labelled label="Email">
         <Field value={x.email} onChangeText={x.setEmail} placeholder="you@dealer.co.za" autoCapitalize="none" keyboardType="email-address"
-          autoComplete="email" testID="login-email-input" />
+          autoComplete="username" returnKeyType="next" onSubmitEditing={() => passwordInput.current?.focus()} testID="login-email-input" />
       </Labelled>
       <Labelled label="Password">
-        <PasswordField value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn} autoComplete="password" testID="login-password-input" />
+        <PasswordField ref={passwordInput} value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn}
+          autoComplete="current-password" returnKeyType="go" testID="login-password-input" />
       </Labelled>
       {x.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="login-error">{x.error}</Text> : null}
       <Btn kind="primary" block label={x.busy ? "Signing in…" : "Sign in"} onPress={x.signIn} disabled={x.busy} testID="login-submit-button" />
@@ -90,7 +103,7 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
         <TextLink label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
         <TextLink label="Why TradeAPP" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
       </View>
-    </>
+    </FormTag>
   );
 }
 
