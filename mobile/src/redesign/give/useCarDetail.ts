@@ -28,8 +28,11 @@ export function useCarDetail(id: string | null, session = "") {
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const inflight = useRef(false);
-  const liveKey = useRef(key);
+  const liveKey = useRef<string | null>(key);
   useEffect(() => { liveKey.current = key; });
+  // Unmounted (the row shut or switched, a filter dropped it, another list or dealership): a write still in flight
+  // answers as stale, so it never moves on from a car that is no longer open (review #618).
+  useEffect(() => () => { liveKey.current = null; }, []);
 
   useEffect(() => {
     if (!id || !key) return;

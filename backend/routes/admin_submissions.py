@@ -288,7 +288,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     if not sub:
         raise HTTPException(404, "Submission not found")
     # The submission and everything that belongs to it move to the trash together, so a restore brings
-    # back its report orders, cover offers, stock record, reward points and stored PDFs (#383) as they were. A point already
+    # back its report orders, cover offers, stock record, reward points and stored PDFs (#383) and earlier market estimates (#371) as they were. A point already
     # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230). Its photo manifest goes
     # with it (core/photo_store); the photo bytes are deleted by the start-up sweep once no manifest, live or trashed,
     # names them.
@@ -304,7 +304,8 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
             reason="Deleted by an admin",
             related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
                      ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
-                     ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id})],
+                     ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id}),
+                     ("market_estimate_history", {"submission_id": sub_id})],
         )
     await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
                                "submissions", sub_id, trash_id=entry and entry["id"])
@@ -384,9 +385,12 @@ async def admin_submission_vin_history(
     # card can render "Dealer Offer" without walking the deal object,
     # matching the enrichment other list endpoints do.
     from core import photo_store
+    from core.auth import sign_photo_grant
     for m in matches:
-        if "photos" not in m:  # the display copies (core/photo_store); a record not moved yet has its own
-            m["photos"] = (await photo_store.display(m["id"], ("photos",)) or {}).get("photos")
+        if "photos" not in m:  # links to the display copies (core/photo_store, #546); a record not moved yet has its own
+            m["photos"] = (await photo_store.links(
+                m["id"], lambda p: sign_photo_grant(p, current.get("_session") or {}, current), ("photos",)) or {}
+            ).get("photos")
         deal = (m.get("deal") or {}) if isinstance(m.get("deal"), dict) else {}
         if m.get("dealer_offer_zar") is None and deal.get("dealer_offer_zar") is not None:
             m["dealer_offer_zar"] = deal.get("dealer_offer_zar")

@@ -12,7 +12,7 @@ email-validator==2.3.0   # pydantic EmailStr
 python-multipart==0.0.32 # file uploads
 python-dotenv==1.2.2
 PyJWT==2.15.0
-bcrypt==4.1.3
+bcrypt==5.1.0
 webauthn==3.0.1          # passkeys (Duo Labs py_webauthn)
 segno==1.6.6             # QR code for the authenticator set-up (pure Python, no dependencies)
 httpx==0.28.1
@@ -28,6 +28,7 @@ pdfplumber==0.11.10
 openpyxl==3.1.5
 zxing-cpp==3.1.0         # licence-disc barcodes
 playwright==1.61.0       # JLR service-history scraper
+botocore==1.44.20        # private file storage on Cloudflare R2 over its S3 API (core/r2.py, #148)
 
 # Security floors for transitive dependencies (pip-audit findings, PR #32 review R32-14).
 certifi>=2026.10.18
