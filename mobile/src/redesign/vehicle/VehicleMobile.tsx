@@ -1,6 +1,6 @@
 /**
  * My car, phone (Car Feed #479, app.js vCar): the photo hero with the title, the timeline and state, the covers
- * highest first (no rank numbers; Sell to and Decline on each open cover), the buy-in, the tabs, Close the trade, the
+ * highest first (no rank numbers; Call and WhatsApp on each), the buy-in, the tabs, Close the trade, the
  * specs and the Trust Report PDF. A Deal done / No deal bar sticks to the foot once the page is scrolled.
  */
 import React, { useState } from "react";
@@ -16,7 +16,7 @@ import { PhoneHead } from "../Page";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
-import { bestCoverId, coverPlace, isOpen, type Cover } from "./model";
+import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
 import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
 import { PhotosTab, tabsFor } from "./Tabs";
@@ -28,10 +28,10 @@ const sand = [TYPE.textSm, { color: C.sand }];
 
 
 /** One cover on the phone (`.covers li`, no rank number): dealer, its tag, where and when, what became of it (#462)
- *  and how far from the trade value, the amount, then Call, WhatsApp, Sell to and Decline while it is open. */
-export function CoverItem({ c, best, deal, valuation, now, last, can, disabled, onSell, onDecline }: {
-  c: Cover; best: boolean; deal: any; valuation: number | null; now: number; last?: boolean; can: boolean; disabled?: boolean;
-  onSell: () => void; onDecline: () => void;
+ *  and how far from the trade value, the amount, then Call and WhatsApp (owner, 9 Dec 2026: no Sell to or Decline per
+ *  cover; Deal done records who covered it). */
+export function CoverItem({ c, best, deal, valuation, now, last }: {
+  c: Cover; best: boolean; deal: any; valuation: number | null; now: number; last?: boolean;
 }) {
   const declined = c.status === "declined";
   const st = coverStatus(c, deal);
@@ -60,8 +60,6 @@ export function CoverItem({ c, best, deal, valuation, now, last, can, disabled, 
             <Btn small icon="chat" label="WhatsApp" onPress={() => void Linking.openURL(waHref(c.agent_phone!))} accessibilityLabel={`WhatsApp ${name}`} />
           </>
         ) : null}
-        {can ? <Btn small label="Sell to" onPress={onSell} testID={`sell-to-${c.id}`} accessibilityLabel={`Sell to ${name}`} /> : null}
-        {can ? <Btn small label="Decline" onPress={onDecline} disabled={disabled} testID={`decline-cover-${c.id}`} accessibilityLabel={`Decline ${name}'s cover`} /> : null}
       </View>
     </View>
   );
@@ -72,7 +70,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const router = useRouter();
   const [bar, setBar] = useState(false);
   const o = x.outcome;
-  const { sell, record, noDeal } = x.sheet;
+  const { record, noDeal } = x.sheet;
   const open = !x.committed && x.canEdit;
   const best = bestCoverId(x.covers, x.sub?.deal);
   const photos = photoList(x.sub);
@@ -116,8 +114,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
               {typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>
                 : x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
               {x.covers.map((c, i) => (
-                <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1}
-                  can={open && isOpen(c)} disabled={o.saving} onSell={() => sell(c)} onDecline={() => void o.decline(c)} />
+                <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1} />
               ))}
             </View>
           ) : null}
