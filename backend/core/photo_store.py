@@ -45,6 +45,16 @@ _SHOWN_TYPES = {"image/jpeg", "image/png", "image/webp"}
 SWEEP_LOCK = "photo-blobs"  # taken by every put and by the sweep, so the sweep never deletes a blob being named
 
 
+def off_record() -> bool:
+    """The staged cutover (#552 review). Unset (the default): the compatible phase. Every write keeps the photos on
+    the record as well (as servers before #546 read them) and the start-up move doesn't run, so an older server, in a
+    deploy's overlap or after a rollback, sees every photo; this build already shows the display copies wherever the
+    record has none. PHOTOS_OFF_RECORD=1, set once only this build runs: writes keep photos in the store only and the
+    start-up move takes them off existing records (the savings). Tests run with it on unless they say otherwise."""
+    from core.config import APP_ENV
+    return os.environ.get("PHOTOS_OFF_RECORD", "1" if APP_ENV == "test" else "") == "1"
+
+
 def _key(kind: str, data: bytes) -> str:
     return f"{kind}/{hashlib.sha256(data).hexdigest()[:40]}"
 
@@ -169,10 +179,22 @@ def _rebuilt(entry, blobs: dict):
 async def originals(sub_id: str, fields=FIELDS) -> dict:
     """The originals of `fields` ({"photos": ..., "license_disk_photo": ...}, only those stored), exactly as the
     record held them, for PDFs and the disc reader."""
-    doc = await _manifest(sub_id, fields)
+    return await _rebuild(await _manifest(sub_id, fields))
+
+
+class Incomplete(RuntimeError):
+    """A manifest names photo bytes the store doesn't hold: the originals can't be rebuilt whole."""
+
+
+async def _rebuild(doc: Optional[dict], strict: bool = False) -> dict:
+    """The originals a manifest names, rebuilt exactly. `strict`: raise Incomplete if any of their bytes is missing
+    (a rollback must never put a partial photo set back on a record)."""
     if not doc:
         return {}
-    blobs = await BLOBS.get_many(e["original"]["key"] for e in _entries(doc) if "original" in e)
+    keys = {e["original"]["key"] for e in _entries(doc) if "original" in e}
+    blobs = await BLOBS.get_many(keys)
+    if strict and keys - set(blobs):
+        raise Incomplete(f"{len(keys - set(blobs))} photo(s) missing from the store")
     out = {}
     for f in FIELDS:
         if f in doc:
@@ -387,7 +409,7 @@ async def _restore_one(sub_id: str) -> bool:
     read them back before it commits. The store keeps its copy (a later move finds the same bytes stored already)."""
     import docstore
     from routes import submission_ai as ai
-    stored = await originals(sub_id)
+    stored = await _rebuild(await _manifest(sub_id), strict=True)  # all of them, or nothing (#552 review)
     await tables()
     await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
     async with docstore.transaction(db):
@@ -413,17 +435,72 @@ async def _restore_one(sub_id: str) -> bool:
     return True
 
 
-async def restore_inline(batch: int = MOVE_BATCH) -> int:
-    """Rollback (#552 review): every car's photos back on its record, so a server from before #546 shows and prints
-    them. Idempotent, `batch` cars at a time; never changes the store. Run scripts/photos_back_on_records.py with this
-    build, then deploy the older one (and don't start this build again until rolling forward: it moves them back)."""
-    restored, last = 0, ""
+async def _restore_trashed() -> tuple[int, list]:
+    """Cars in the trash: their bundled records get their photos back from the bundled manifest, so restoring one from
+    the trash on a server from before #546 brings its photos (it would ignore the manifest). (fixed, failed ids)."""
+    import docstore
+    import governance
+    trash = governance.TRASH_COLLECTION
+    fixed, failed = 0, []
+    for entry in await db[trash].find({"collection": "submissions"}, {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
+        manifests = {d.get("id"): d for p in entry.get("bundle") or [] if p.get("collection") == MEDIA
+                     for d in p.get("documents") or []}
+        if not manifests:
+            continue
+        try:
+            bundle, changed = entry["bundle"], False
+            for part in bundle:
+                if part.get("collection") != "submissions":
+                    continue
+                for doc in part.get("documents") or []:
+                    back = {f: v for f, v in (await _rebuild(manifests.get(doc.get("id")), strict=True)).items()
+                            if f not in doc}
+                    doc.update(back)
+                    changed |= bool(back)
+            if changed:
+                await docstore.prepare(db, [trash])
+                await db[trash].update_one({"id": entry["id"]}, {"$set": {"bundle": bundle}})
+                fixed += 1
+        except Exception:
+            logger.exception("photo restore: trash entry %s not restored", entry.get("id"))
+            failed.append(f"trash:{entry.get('id')}")
+    return fixed, failed
+
+
+async def uncovered() -> list:
+    """Every car, live or in the trash, with a stored photo field its record doesn't hold: what a server from before
+    #546 would show without photos. (A field put back was verified byte for byte as it was written, _restore_one; one
+    an older server wrote since is the record's own.) Empty: safe to deploy an older server."""
+    import governance
+    out = []
+    for m in await db[MEDIA].find({}, {"_id": 0}).to_list(None):
+        rec = await db.submissions.find_one({"id": m["id"]}, {"_id": 0, "id": 1, **{f: 1 for f in FIELDS}})
+        if rec is not None and any(f in m and f not in rec for f in FIELDS):  # none: deleted, or in the trash (below)
+            out.append(m["id"])
+    for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
+                                                            {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
+        parts = {p.get("collection"): p.get("documents") or [] for p in entry.get("bundle") or []}
+        recs = {d.get("id"): d for d in parts.get("submissions", [])}
+        if any(f in m and f not in (recs.get(m.get("id")) or {}) for m in parts.get(MEDIA, []) for f in FIELDS):
+            out.append(f"trash:{entry['id']}")
+    return out
+
+
+async def restore_inline(batch: int = MOVE_BATCH) -> dict:
+    """Rollback (#552 review): every car's photos back on its record, live and in the trash, so a server from before
+    #546 shows and prints them; then checks that every stored photo is on its record (`uncovered`). Never changes the
+    store. {"restored", "trash", "failed", "uncovered"}: deploy the older server only when the last two are empty.
+    Run with writers paused (PHOTOS_OFF_RECORD unset, so this build keeps photos on records) and old servers drained;
+    see scripts/photos_back_on_records.py."""
+    restored, failed, last = 0, [], ""
     while ids := [r["id"] for r in await db[MEDIA].find({"id": {"$gt": last}}, {"_id": 0, "id": 1})
                   .sort("id", 1).limit(batch).to_list(batch)]:
         for sub_id in ids:
             try:
                 restored += await _restore_one(sub_id)
             except Exception:
-                logger.exception("photo restore: %s not restored; run it again", sub_id)
+                logger.exception("photo restore: %s not restored", sub_id)
+                failed.append(sub_id)
         last = ids[-1]
-    return restored
+    trash, trash_failed = await _restore_trashed()
+    return {"restored": restored, "trash": trash, "failed": failed + trash_failed, "uncovered": await uncovered()}
