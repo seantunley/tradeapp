@@ -33,11 +33,11 @@ const mockManipulate = jest.fn<(uri: string, actions: any[], save: any) => Promi
 jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (uri: string, a: any[], s: any) => mockManipulate(uri, a, s), SaveFormat: { JPEG: "jpeg" } }));
 const mockPicker = { launchImageLibraryAsync: jest.fn<(o?: any) => Promise<any>>(), launchCameraAsync: jest.fn<(o?: any) => Promise<any>>(),
   requestMediaLibraryPermissionsAsync: jest.fn<() => Promise<any>>(), requestCameraPermissionsAsync: jest.fn<() => Promise<any>>(),
-  MediaTypeOptions: { Images: "Images" } };
+  MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" } };
 jest.mock("expo-image-picker", () => ({ // read when called: the mocks above aren't set yet when this module loads
   launchImageLibraryAsync: (o?: any) => mockPicker.launchImageLibraryAsync(o), launchCameraAsync: (o?: any) => mockPicker.launchCameraAsync(o),
   requestMediaLibraryPermissionsAsync: () => mockPicker.requestMediaLibraryPermissionsAsync(),
-  requestCameraPermissionsAsync: () => mockPicker.requestCameraPermissionsAsync(), MediaTypeOptions: { Images: "Images" } }));
+  requestCameraPermissionsAsync: () => mockPicker.requestCameraPermissionsAsync(), MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" } }));
 jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };

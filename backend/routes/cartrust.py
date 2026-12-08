@@ -25,8 +25,8 @@ from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
 from core import business_events
-from core import field_crypto
-from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
+from services import cartrust_files
+from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
 from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, logger
@@ -774,7 +774,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
-                                "cartrust_unmatched_callbacks"))
+                                "cartrust_unmatched_callbacks", *cartrust_files.TABLES))
 
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
@@ -901,11 +901,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         # is still stored (it never replaces the report).
         logger.warning("cartrust_callback: update for completed report not applied (sub=%s order=%s): %s",
                        sub_id, vin_order_id, fetch_error or "no download_url")
+        files: dict = {}
         async with docstore.transaction(db):
             await _mark_applied(delivery)
-            await _write_certificate(certificate_target, signed_at, certificate, certificate_error)
+            await _write_certificate(certificate_target, signed_at, certificate, certificate_error, files=files)
             if certificate_may_pass:
                 await _certificate_pending(delivery, certificate_target)
+            await cartrust_files.store(files)
         if certificate_may_pass:
             raise _retry_later()  # applied; Kredo's retry is a duplicate that fetches the certificate again
         return {"ok": True, "matched": True, "status": "completed", "ignored": True}
@@ -919,8 +921,10 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         "reports.kredo_cartrust.status": "completed" if fetched else "failed",
         "reports.kredo_cartrust.completed_at": now,
     }
+    sub_files: dict = {}  # the PDF's sealed file, once the cutover puts it in the store, not on the record (#588)
     if fetched:
-        set_updates["reports.kredo_cartrust.pdf_b64"] = seal_pdf(fetched["pdf_b64"], field_crypto.CARTRUST_PDF)
+        set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in cartrust_files.fields(
+            "submissions", "pdf_b64", fetched["pdf_b64"], sub_files).items()})
         set_updates["reports.kredo_cartrust.pdf_size_bytes"] = fetched["size_bytes"]
 
     # Ownership at a glance (#467, #473 review): the PDF's confirmed owner rows, else the callback JSON; "no_record"
@@ -939,6 +943,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
     applied = 0
+    files: dict = {}  # sealed files the records written here name, stored after the row writes (#588)
     async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
         await _mark_applied(delivery)
         if sub_id:
@@ -947,16 +952,18 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             if not first.matched_count and fetched:
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
-                applied += (await db.submissions.update_one(
-                    sub_match, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")}
-                )).matched_count
+                first = await db.submissions.update_one(
+                    sub_match, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")})
+                applied += first.matched_count
+            if first.matched_count:
+                files |= sub_files
 
         if vin_order_id:
             completed_ok = bool(fetched)
-            order_pdf = seal_pdf((fetched or {}).get("pdf_b64"), field_crypto.CARTRUST_PDF)
+            order_files: dict = {}  # its sealed file, once the cutover puts it in the store (#589)
             result_data = {
                 "callback_payload": kept,
-                "pdf_b64": order_pdf,
+                **cartrust_files.fields("vin_report_orders", "pdf_b64", (fetched or {}).get("pdf_b64"), order_files),
                 "pdf_size_bytes": (fetched or {}).get("size_bytes"),
                 **ownership,
             }
@@ -970,13 +977,17 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             applied += first.matched_count
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
-                applied += (await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
+                first = await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
                     {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data."),
-                    **order_stamp}})).matched_count
+                    **order_stamp}})
+                applied += first.matched_count
+            if first.matched_count:
+                files |= order_files
         if applied:
-            await _write_certificate(certificate_target, signed_at, certificate, certificate_error)
+            await _write_certificate(certificate_target, signed_at, certificate, certificate_error, files=files)
             if certificate_may_pass:
                 await _certificate_pending(delivery, certificate_target)
+        await cartrust_files.store(files)  # last: every row is locked already (rows, then the sweep lock)
 
     if applied:
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
@@ -1052,27 +1063,38 @@ def _certificate_fence(target: dict, missing: bool = False) -> tuple[dict, str]:
         if target.get("vin"):
             fence["vin"] = target["vin"]
     if missing:
-        fence[p + "certificate_b64"] = None
+        fence |= _no_certificate(p)
     return fence, p
 
 
+def _no_certificate(p: str) -> dict:
+    """No certificate stored, on the record or in the store (#588)."""
+    return {p + "certificate_b64": None, p + "certificate_key": None}
+
+
 async def _write_certificate(target: dict, signed_at: Optional[float], certificate: Optional[dict],
-                             error: Optional[str], missing_only: bool = False) -> bool:
+                             error: Optional[str], missing_only: bool = False, *, files: dict) -> bool:
     """Store a fetched certificate, sealed, inside the caller's transaction, fenced to the order it was matched to
     (_certificate_fence) and to certificates signed no later (with `missing_only`: only while none is stored). A failure
-    is recorded only while no certificate is stored, so it never replaces a good one. True when a write matched."""
+    is recorded only while no certificate is stored, so it never replaces a good one. True when a write matched. Once
+    the cutover puts it in the store (#588), its sealed file is added to `files`, which the caller stores after its
+    row writes (cartrust_files.store)."""
     if not target.get("id") or not target.get("guid"):
         return False
     fence, p = _certificate_fence(target, missing=missing_only)
     coll = db[target["coll"]]
     if certificate:
+        mine: dict = {}
+        stored = cartrust_files.fields(target["coll"], "certificate_b64", certificate["pdf_b64"], mine)
         res = await coll.update_one({**fence, **_newest_so_far(p + "certificate_signed_at", signed_at)}, {"$set": {
-            p + "certificate_b64": seal_pdf(certificate["pdf_b64"], field_crypto.CARTRUST_CERT),
+            **{p + k: v for k, v in stored.items()},
             p + "certificate_size_bytes": certificate["size_bytes"], p + "certificate_error": None,
             **({p + "certificate_signed_at": signed_at} if signed_at is not None else {})}})
+        if res.matched_count:
+            files |= mine
         return bool(res.matched_count)
     if error:
-        res = await coll.update_one({**fence, p + "certificate_b64": None}, {"$set": {p + "certificate_error": error}})
+        res = await coll.update_one({**fence, **_no_certificate(p)}, {"$set": {p + "certificate_error": error}})
         return bool(res.matched_count)
     return False
 
@@ -1123,6 +1145,7 @@ async def _retry_certificate(key: str, payload: dict, signed_at: Optional[float]
                               {"$set": {"certificate.state": "void", "certificate.lease_until": None}})
         return  # re-ordered, failed, another VIN, or a certificate arrived meanwhile: nothing to fetch
     certificate, error, may_pass = await _fetch_certificate(payload, target["id"], time.monotonic())
+    await docstore.prepare(db, (target["coll"], *cartrust_files.TABLES))  # before the transaction uses them
     async with docstore.transaction(db):
         held = await coll.update_one(
             {"_id": key, "certificate.state": "pending", "certificate.lease_token": token,
@@ -1131,8 +1154,10 @@ async def _retry_certificate(key: str, payload: dict, signed_at: Optional[float]
         if not held.modified_count:
             logger.warning("cartrust_callback: certificate retry lost its lease; nothing written (ref=%s)", target["id"])
             raise _retry_later()
-        wrote = await _write_certificate(target, signed_at, certificate, error, missing_only=True)
+        files: dict = {}
+        wrote = await _write_certificate(target, signed_at, certificate, error, missing_only=True, files=files)
         state = "pending" if may_pass else ("stored" if certificate and wrote else "failed" if wrote else "void")
         await coll.update_one({"_id": key, "certificate.lease_token": token}, {"$set": {"certificate.state": state}})
+        await cartrust_files.store(files)  # last: after the row writes (#588)
     if may_pass:
         raise _retry_later()
