@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-253 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+254 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -59,6 +59,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/dealer-groups` | admin |  |
 | DELETE | `/api/admin/dealer-groups/{group_id}` | admin |  |
 | PATCH | `/api/admin/dealer-groups/{group_id}` | admin |  |
+
+## admin/dealer-rating
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/dealer-rating` | admin | The shadow trial's scores (#584). Admins only; nothing here reaches a dealer. |
 
 ## admin/dealers
 
@@ -182,6 +188,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
+| GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
 
 ## admin/system-logs
@@ -491,10 +498,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |
 | PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
-| POST | `/api/submissions/{sub_id}/market-analysis` | signed in |  |
+| POST | `/api/submissions/{sub_id}/market-analysis` | signed in | On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in the last 10 minutes from the same fields is ret |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
 | GET | `/api/submissions/{sub_id}/media` | signed in | A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the submitter's pictures (shown to every viewer, SD-7), with |
-| GET | `/api/submissions/{sub_id}/people/{user_id}/photos/{digest}` | signed in, or a download grant for this path | A person's picture shown with a car (#585): its submitter's profile picture and cover photo (to every viewer of the car, SD-7), or the profile picture of a deal |
 | GET | `/api/submissions/{sub_id}/photos/{digest}` | signed in, or a download grant for this path | One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the record, on every request; a cover agent from anot |
 | GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in, or a download grant for this path | Downloadable profit-analysis PDF (see _profit for who may have it). |
 | GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in, or a download grant for this path | Dealer-facing "Reconditioning Requirement Sheet" PDF. |

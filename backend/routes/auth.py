@@ -616,7 +616,9 @@ async def me(current: dict = Depends(get_current_user)):
     current["is_manager"] = is_manager(current)
     current["is_cover_agent"] = is_cover_agent(current)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
-    return {"user": {k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here
+    # The photos the request's user is read without (core.auth.WITHOUT_PHOTOS, #548) were added above, from the photo
+    # store or the record (_own_pictures, #585), for the profile.
+    return {"user":{k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here
 
 
 @router.get("/referral/lookup")

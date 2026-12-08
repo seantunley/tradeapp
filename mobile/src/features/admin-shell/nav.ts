@@ -3,6 +3,7 @@ import {
   Bot,
   Building2,
   Car,
+  Gauge,
   Gift,
   Inbox,
   LayoutDashboard,
@@ -39,6 +40,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "home", label: "Overview", icon: LayoutDashboard, testID: "cockpit-view-home" },
       { key: "submissions", label: "Submissions", icon: Inbox, testID: "cockpit-view-submissions" },
       { key: "dealers", label: "Dealers", icon: Building2, testID: "cockpit-view-dealers" },
+      { key: "rating", label: "Dealer rating (trial)", icon: Gauge, testID: "cockpit-view-rating" },
     ],
   },
   {
