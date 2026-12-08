@@ -35,12 +35,15 @@ def test_lists_name_the_image_and_its_route_serves_it_cacheably(monkeypatch):
         admin_light = (await api.get("/api/admin/ads?light=1", headers=auth(tokens["admin"]))).json()["slots"][0]
         editor = (await api.get("/api/admin/ads/1", headers=auth(tokens["admin"]))).json()["slot"]
         url = light[0]["image_url"]
+        relisted = (await api.get("/api/ads/active?light=1", headers=b)).json()["ads"][0]["image_url"]  # same period
         img = await api.get(url)  # no sign-in header: the grant in the link, as an <img> fetches it
         etag = img.headers["etag"]
         again = await api.get(url, headers={"If-None-Match": etag})
-        return booked.json(), row, light, old_app, admin_light, editor, img, again, AD_CACHE_CONTROL
+        return booked.json(), row, light, old_app, admin_light, editor, img, again, AD_CACHE_CONTROL, relisted
 
-    booked, row, light, old_app, admin_light, editor, img, again, cache = run(monkeypatch, scenario)
+    booked, row, light, old_app, admin_light, editor, img, again, cache, relisted = run(monkeypatch, scenario)
+    assert relisted == light[0]["image_url"]  # a 12-hour photo grant: the same URL on the next list read, so the
+    # browser reuses its copy (revalidated) instead of downloading again
     assert "image_base64" not in row and set(row["image_ref"]) == {"original", "display"}  # off the row, in the store
     assert "image_base64" not in booked["slot"] and booked["slot"]["has_image"]
     assert len(light) == 1 and "image_base64" not in light[0] and light[0]["image_url"].startswith("/api/ads/images/")

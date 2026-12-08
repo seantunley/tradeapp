@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from core import ad_images, photo_store
-from core.auth import current_session, get_user_flexible, require_admin, sign_download_grant
+from core.auth import current_session, get_user_flexible, require_admin, sign_photo_grant
 from core.db import db
 from core.util import parse_iso
 
@@ -80,8 +80,9 @@ async def _ad_public_full(slot: dict) -> dict:
 # app's list (no light) still gets a data URL. The route's answer may be kept by the viewer's own browser (`private`,
 # never a shared cache) but is revalidated on every view (`no-cache`, as #561's car photos): each time the route checks
 # the sign-in (or grant) and that the ad is still running before answering 304 without the bytes. The list signs a
-# five-minute download grant into each URL (an <img> can't send the sign-in header). ponytail: a new grant per list
-# read means a new URL, so a reopened home downloads the images again; #561's period-stable grants (#609) fix that.
+# photo grant into each URL (an <img> can't send the sign-in header): #561's, stable for a 12-hour period and capped at
+# the session's end, so the same image keeps the same URL all period (the browser's copy is reused, revalidated) and
+# a home page left open keeps loading its rotating images; it ends at once on sign-out or a password change.
 AD_CACHE_CONTROL = "private, no-cache"
 AD_IMAGE_PATH = re.compile(r"/api/ads/images/[0-9a-f]{40}")
 LIGHT = {"_id": 0, "image_base64": 0}  # a light list reads the rows without the image bytes, trimmed in Postgres
@@ -100,7 +101,7 @@ async def _with_image(slot: dict, light: bool, session: tuple) -> dict:
     if light and h:
         user, claims = session
         path = f"/api/ads/images/{h}"
-        return {"image_url": f"{path}?access_token={sign_download_grant(user['id'], path, claims, user)}"}
+        return {"image_url": f"{path}?access_token={sign_photo_grant(path, claims, user)}"}
     if "image_base64" not in slot:  # read light: its own copy, if it has one
         slot = {**slot, **(await db.advertising_slots.find_one({"slot_number": slot.get("slot_number")},
                                                                {"_id": 0, "image_base64": 1}) or {})}

@@ -59,8 +59,9 @@ async def shown(slot: dict):
 
 
 async def display_bytes(key: str):
-    """(bytes, type) of a stored display copy, or None."""
-    return await photo_store.BLOBS.get(key)
+    """(bytes, type) of a stored display copy, or None: through the photo store's bounded cache (#561), so repeat views
+    don't read Neon."""
+    return await photo_store.display_bytes(key)
 
 
 # ----------------------------------------------------------------------------- moving images off existing slots
