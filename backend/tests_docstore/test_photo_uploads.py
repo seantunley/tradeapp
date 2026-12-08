@@ -96,3 +96,22 @@ def test_an_upload_is_used_once_and_never_after_it_expires(monkeypatch):
     assert sorted(type(r).__name__ for r in twice) == ["NoneType", "UploadRefused"] and sorted(stored) == [0, 1]
     assert isinstance(swept[0], UploadRefused) and isinstance(old[0], UploadRefused) and left == [0, 0]
     assert big == 413
+
+
+def test_in_the_compatible_phase_the_record_holds_the_uploaded_photo_itself(monkeypatch):
+    """#552/#570 reviews: until PHOTOS_OFF_RECORD is set, a car submitted by upload references keeps the photos
+    themselves on its record (as servers from before #546 read them), never a reference."""
+    monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        a = auth(tokens["a"])
+        await _ready(db)
+        up = await api.post("/api/photo-uploads", headers={**a, "Content-Type": "image/jpeg"}, content=_jpeg())
+        r = await api.post("/api/submissions", headers=a, json={**CAR, "photos": {"front": up.json()["ref"]}})
+        record = await db.submissions.find_one({"id": r.json()["id"]}, {"_id": 0})
+        return record, await photo_store.originals(r.json()["id"])
+
+    record, stored = run(monkeypatch, scenario)
+    assert record["photos"]["front"].startswith("data:image/jpeg;base64,")
+    assert record["photos"] == stored["photos"]  # the same photo on the record and in the store
