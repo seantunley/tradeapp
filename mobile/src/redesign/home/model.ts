@@ -2,6 +2,7 @@
  * Home (#477, prototype app.js `vHome`, `homeDesk`, `vSince`): the to-do list, the counts, the covers that are new
  * since the last visit and the recent activity, worked out from the dealer's cars, the cover queue and the covers given.
  */
+import { carName } from "@/src/utils/carName";
 import { feedUntil, statusOf } from "../carStatus";
 import { ago, rand } from "../format";
 import { titleOf, type Cover } from "../vehicle/model";
@@ -72,7 +73,7 @@ export type Activity = { at: number; text: string; value: string; to: string };
 /** The six newest things that happened: covers on your cars, covers you gave (the full record, `all=1`), new cars in
  * the queue (not the ones whose owner declined your cover: those are covers you gave). */
 export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, now = Date.now()): Activity[] {
-  const short = (s: Row) => [s.make_name, s.model_name].filter(Boolean).join(" ");
+  const short = (s: Row) => carName(null, s.make_name, s.model_name);
   const items: Activity[] = [
     ...mine.flatMap((s) => (covers[s.id] ?? []).map((c) => ({ at: Date.parse(c.created_at ?? ""), text: `${c.agent_name || "A dealer"} covered your ${short(s)}`, value: rand(c.price_zar), to: `/covers/${s.id}` }))),
     ...given.map((s) => ({ at: Date.parse(s.my_cover?.created_at ?? ""), text: `You covered the ${short(s)}`, value: rand(s.my_cover?.price_zar), to: `/cover/${s.id}` })),

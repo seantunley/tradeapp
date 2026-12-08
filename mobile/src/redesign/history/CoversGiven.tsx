@@ -6,6 +6,7 @@
  * Keyed by user and acting dealership: a change mounts a fresh list, so no row of the old scope survives, and an
  * answer arriving after it is dropped (the list it was for has unmounted).
  */
+import { carName } from "@/src/utils/carName";
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -114,7 +115,7 @@ function GivenList() {
           style={[st.row, { borderColor: t.divider }]}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[heading(600), { fontSize: 16, color: t.text }]}>
-              {[s.year_registered ?? s.year_of_production, s.make_name, s.model_name].filter(Boolean).join(" ") || s.reference}
+              {carName(s.year_registered ?? s.year_of_production, s.make_name, s.model_name) || s.reference}
             </Text>
             <Text numberOfLines={1} style={[body(400), { fontSize: 12, color: t.muted }]}>
               {[s.reference, dayMonthYear(s.my_cover?.updated_at || s.my_cover?.created_at)].filter(Boolean).join(" · ")}

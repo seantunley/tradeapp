@@ -3,6 +3,7 @@
  * and choose Push, Email or WhatsApp alerts (none means no alerts, #235), with the saved searches to turn alerts on or
  * off or delete; each saved search is a chip that applies it. Preview an alert shows what a ping looks like.
  */
+import { carName } from "@/src/utils/carName";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -99,7 +100,7 @@ export function SaveSearch({ g, onPing }: { g: Give; onPing?: (p: Ping) => void 
 export function PingCard({ ping, onView, onClose }: { ping: Ping; onView: (c: GiveCar) => void; onClose: () => void }) {
   if (!ping) return null;
   const c = ping.car;
-  const car = [yearOf(c), c.make_name, c.model_name].filter(Boolean).join(" ");
+  const car = carName(yearOf(c), c.make_name, c.model_name);
   return (
     <View style={s.ping} role="status">
       <View style={s.pingIcon}><NavIcon name="bell" size={18} color={C.void} /></View>

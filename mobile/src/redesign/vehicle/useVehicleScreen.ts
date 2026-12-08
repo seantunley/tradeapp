@@ -5,7 +5,8 @@ import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsC
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { km, parseRand, rand } from "../format";
 import {
-  conditionLabel, liveCovers, marketLine, metaLine, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps, titleOf,
+  conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps,
+  titleOf,
   validLine, valuationOf, type Cover,
 } from "./model";
 import type { ReportRow, TabKey } from "./Tabs";
@@ -50,7 +51,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
     if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
       const ct = v.cartrust;
       rows.push({
-        key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: SUB.kredo_cartrust,
+        key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
         cta: ct?.status === "completed" ? "Open" : ct?.status === "pending" ? "Ordered" : "Order",
         disabled: ct?.status === "pending" || v.cartrustLoading,
         onPress: ct?.status === "completed" ? gate(v.openCartrust)

@@ -22,12 +22,16 @@ _OWNERSHIP_EMPTY_MARKERS = {
 }
 
 
-OWNERSHIP_DERIVATION_VERSION = 3  # bump to derive every stored report again (start-up worker, status poll)
+OWNERSHIP_DERIVATION_VERSION = 4  # bump to derive every stored report again (start-up worker, status poll)
 MAX_OWNERS = 50  # owner rows kept from the PDF; more makes the read partial (the count is "at least")
 # One owner row in the vendor PDF's ownership table: anything before the status is the owner (a name, possibly an
 # ID cell or the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS OWNER and a dd/mm/yyyy date.
 _PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
                             re.I)
+# The heading of the vendor PDF's ownership section ("Ownership History", "Ownership History Only"). A report
+# can come without it (TA-000002, 7 Dec: one callback, no ownership section): then its owners weren't included,
+# which is not the same as none on record (#527).
+_PDF_SECTION = re.compile(r"^\s*ownership\s+history\b", re.I)  # a heading starts its line; prose mentions don't count
 
 
 def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
@@ -37,12 +41,13 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
     big). ``rows``: confirmed owner rows {name, kind, date_iso}, one per owner (the same name, status and date
     once), never a heading alone. Never raises."""
     if pdf_bytes is None:
-        return {"outcome": "absent", "rows": []}
+        return {"outcome": "absent", "rows": [], "section": False}
     if not pdf_bytes or len(pdf_bytes) > MAX_PDF_BYTES:
-        return {"outcome": "unreadable", "rows": []}
+        return {"outcome": "unreadable", "rows": [], "section": False}
     rows: list[dict[str, Any]] = []
     seen: set = set()
     read = unread = 0
+    section = False  # the report's ownership section heading was seen (#527)
     try:
         import io as _io
         import pdfplumber  # local import: pdfplumber is heavy
@@ -59,6 +64,7 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
                     continue
                 read += 1
                 for line in text.splitlines():
+                    section = section or bool(_PDF_SECTION.match(line))
                     m = _PDF_OWNER_ROW.match(line)
                     if not m:
                         continue
@@ -73,11 +79,12 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
                         rows.append(row)
     except Exception:  # noqa: BLE001
         logger.warning("CarTrust PDF: the owner rows could not be read", exc_info=True)
-        return {"outcome": "unreadable", "rows": []}
+        return {"outcome": "unreadable", "rows": [], "section": False}
     if not read:
-        return {"outcome": "unreadable", "rows": []}
+        return {"outcome": "unreadable", "rows": [], "section": False}
     # More owners than kept (MAX_OWNERS) is a partial read too: the count says "at least" (#473 re-review).
-    return {"outcome": "partial" if unread or more or len(rows) > MAX_OWNERS else "complete", "rows": rows[:MAX_OWNERS]}
+    return {"outcome": "partial" if unread or more or len(rows) > MAX_OWNERS else "complete", "rows": rows[:MAX_OWNERS],
+            "section": section}
 
 
 def _summary_from_rows(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
@@ -98,7 +105,9 @@ def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes
       leaves its JSON ownership block all "No Record Found" while its PDF carries the owners (TA-000001: nine).
     - Owners in the JSON only: ``populated``, the JSON's summary (no timeline).
     - ``no_record`` only when it is authoritative: the JSON block says "No Record Found" and the PDF was read in
-      full (or there is none) with no owner rows.
+      full with its ownership section and no owner rows (or there is no PDF).
+    - ``not_included``: the same, but the PDF has no ownership section at all, so the report left the owners out
+      (#527): it is not shown as "no owners on record".
     - Otherwise ``unknown``: no ownership block, or a PDF that couldn't be read in full (scanned, corrupt,
       truncated, too long). Never ``pending``, and never "no record" from evidence that couldn't be read.
     Never raises."""
@@ -109,6 +118,8 @@ def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes
         return "populated", _summary_from_rows(pdf["rows"], pdf["outcome"] == "complete")
     if json_status == "populated":
         return "populated", {**_derive_ownership_summary(cb), "timeline": [], "complete": pdf["outcome"] == "complete"}
+    if json_status == "pending" and pdf["outcome"] == "complete" and not pdf["section"]:
+        return "not_included", None
     if json_status == "pending" and pdf["outcome"] in ("complete", "absent"):
         return "no_record", None
     return "unknown", None
@@ -135,9 +146,9 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
     elif status == "no_record":
         fields.update(ownership_status="no_record", ownership_summary=None)
-    elif status == "unknown" and existing_status != "populated":
+    elif status in ("unknown", "not_included") and existing_status != "populated":
         # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
-        fields["ownership_status"] = "unknown"
+        fields["ownership_status"] = status
     return fields
 
 
