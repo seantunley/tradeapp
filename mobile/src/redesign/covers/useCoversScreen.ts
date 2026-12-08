@@ -30,7 +30,9 @@ export function useCoversScreen(id: string | undefined) {
       : kind === "stock" ? "Kept for my stock" : "A dealer outside TradeAPP",
     declinedAll: deal.no_deal_reason === DECLINE_ALL,
     reason: deal.no_deal_reason || "Not specified",
-    accept: () => (pick ? o.record({ outcome: "done", buyer: pick.id, final: pick.price_zar, reason: null }) : Promise.resolve(false)),
+    // The cover as shown, version included: re-priced or closed since, and the owner is asked to choose again (#443).
+    accept: () => (pick ? o.record({ outcome: "done", buyer: pick.id, final: pick.price_zar, reason: null,
+      version: pick.updated_at || pick.created_at || null }) : Promise.resolve(false)),
     declineAll: () => o.record({ outcome: "nodeal", buyer: null, final: null, reason: DECLINE_ALL }),
     undo: o.reopen,
   };

@@ -3,7 +3,7 @@ import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { formatZAR } from "@/src/utils/format";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
-import { formatMoneyString } from "@/src/features/vehicle/vehicleTypes";
+import { valuationSource } from "@/src/features/admin-dashboard/helpers";
 
 /** Admin tools and vendor report notes (phone). */
 export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
@@ -12,10 +12,6 @@ export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
     colors,
     sub,
     isAdmin,
-    setPriceInput,
-    setNotesInput,
-    setChangeCommentInput,
-    setPriceModal,
     setDeclineModal,
     declining,
   } = view;
@@ -65,29 +61,13 @@ export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
 
         {isAdmin ? (
           <>
-            <Text style={styles.sectionTitle}>Admin Pricing</Text>
+            <Text style={styles.sectionTitle}>Valuation</Text>
             <View style={styles.adminActionBox} testID="admin-pricing-inline">
-              {sub.status === "priced" && sub.price != null ? (
-                <View style={styles.adminCurrentPrice}>
-                  <Text style={styles.adminCurrentPriceLabel}>CURRENT OFFER</Text>
-                  <Text style={styles.adminCurrentPriceValue}>{formatZAR(sub.price)}</Text>
-                </View>
-              ) : null}
-              <TouchableOpacity
-                testID="offer-price-button"
-                style={styles.priceBtn}
-                onPress={() => {
-                  setPriceInput(sub.price ? formatMoneyString(String(sub.price)) : "");
-                  setNotesInput(sub.price_notes || "");
-                  setChangeCommentInput("");
-                  setPriceModal(true);
-                }}
-              >
-                <Ionicons name="pricetag" size={18} color={colors.onPrimary} />
-                <Text style={styles.priceBtnText}>
-                  {sub.status === "priced" ? "Update Price" : "Offer Price"}
-                </Text>
-              </TouchableOpacity>
+              {/* Read-only: the car is valued at its TransUnion trade value when it is submitted (#331). */}
+              <View style={styles.adminCurrentPrice}>
+                <Text style={styles.adminCurrentPriceLabel}>{valuationSource(sub).toUpperCase()}</Text>
+                {sub.price != null ? <Text style={styles.adminCurrentPriceValue}>{formatZAR(sub.price)}</Text> : null}
+              </View>
               {sub.status !== "priced" ? (
                 <TouchableOpacity
                   testID="decline-offer-button"

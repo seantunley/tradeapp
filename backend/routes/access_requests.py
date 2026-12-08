@@ -15,6 +15,8 @@ outlives it.
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import html
 import logging
 import uuid
@@ -121,4 +123,4 @@ async def purge_loop() -> None:
             await purge_expired()
         except Exception:  # noqa: BLE001 - keep the job alive; tomorrow's run retries
             logger.exception("access request retention sweep failed")
-        await asyncio.sleep(24 * 3600)
+        await asyncio.sleep(economy.interval(24 * 3600))

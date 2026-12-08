@@ -55,7 +55,7 @@ def test_lists_hold_only_cars_open_for_cover_and_closed_ones_use_no_cap(monkeypa
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await db.submissions.insert_many([dict(c) for c in closed] + [{**base, "id": "open-priced", "status": "priced",
-                                                                        "created_at": (now - timedelta(days=2)).isoformat()}])
+                                                                        "created_at": (now - timedelta(hours=2)).isoformat()}])  # newer than sub-b
         h = auth(tokens["a"])
         waiting = (await api.get("/api/cover/submissions", headers=h)).json()
         await db.cover_declines.insert_many([{"agent_user_id": "ua", "submission_id": c["id"], "declined_at": recent}
@@ -81,7 +81,7 @@ def test_lists_say_when_they_are_cut(monkeypatch):
         one = (await api.get("/api/cover/submissions", headers=h)).json()
         await db.submissions.insert_one({"id": "sub-b2", "reference": "TA-10", "dealership_id": "DB", "dealer_id": "ub",
                                          "status": "pending", "make_name": "VW", "model_name": "Golf",
-                                         "created_at": "2026-11-02T00:00:00+00:00"})
+                                         "created_at": datetime.now(timezone.utc).isoformat()})  # newer than sub-b
         two = (await api.get("/api/cover/submissions", headers=h)).json()
         mine = (await api.get("/api/cover/mine", headers=h)).json()
         declined = (await api.get("/api/cover/declined-submissions", headers=h)).json()

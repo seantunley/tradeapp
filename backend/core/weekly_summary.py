@@ -19,6 +19,8 @@ Sunday) by email and by push. It is off unless switched on (owner's decision, 3 
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import html
 import logging
 from datetime import datetime, timedelta, timezone
@@ -199,7 +201,7 @@ def start(background: set) -> None:
                 await queue_weekly()
             except Exception:
                 logger.exception("Weekly summary run failed; it runs again shortly")
-            await asyncio.sleep(CHECK_EVERY_SECONDS)
+            await asyncio.sleep(economy.interval(CHECK_EVERY_SECONDS))
     task = asyncio.create_task(run(), name="weekly-summary")
     background.add(task)
     task.add_done_callback(background.discard)

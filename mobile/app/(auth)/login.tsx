@@ -19,6 +19,7 @@ import TradeAppWordmark from "@/src/components/TradeAppWordmark";
 import { darkPalette, type Palette } from "@/src/theme/ThemeContext";
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import SecondStepForm from "@/src/features/auth/SecondStepForm";
+import { signInError } from "@/src/features/auth/signInError";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
@@ -78,9 +79,9 @@ function Login() {
     try {
       const next = await login(email.trim(), password);
       if (next) setSecond(next);
-      else router.replace("/(app)");
+      // Signed in: the root layout navigates (one owner, navigation/returnTo.rootRedirect, #337).
     } catch (e: any) {
-      setError(e?.message || "Login failed. Please try again.");
+      setError(signInError(e));
     } finally {
       setLoading(false);
     }
@@ -90,10 +91,9 @@ function Login() {
     setLoading(true);
     setError(null);
     try {
-      await passkeyLogin();
-      router.replace("/(app)");
+      await passkeyLogin(); // signed in: the root layout navigates
     } catch (e: any) {
-      if (!passkeyCancelled(e)) setError(e?.message || "Passkey sign-in failed. Please try again.");
+      if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     } finally {
       setLoading(false);
     }
@@ -151,7 +151,7 @@ function Login() {
             step={second}
             colors={colors}
             onCancel={() => { setSecond(null); setPassword(""); }}
-            onDone={() => router.replace("/(app)")}
+            onDone={() => undefined /* signed in: the root layout navigates (#337) */}
           />
         ) : (
         <>

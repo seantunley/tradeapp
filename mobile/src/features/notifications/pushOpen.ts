@@ -104,8 +104,9 @@ export async function noteLaunchTap(n: Notifier): Promise<void> {
 export const clearPendingPush = () => serial(() => storage.removeItem(KEY));
 
 // Exactly the action_url values the server sends (backend: cover_expiry, saved_searches, weekly_summary,
-// admin_submissions, cover, rewards, submission_edits). Anything else is not opened.
-const SERVER_PATHS = /^\/(cover|history|rewards|admin\/rewards|(covers|vehicle)\/[A-Za-z0-9_-]+)$/;
+// admin_submissions, cover, rewards, submission_edits; /cover/<id> opens the car for the agent who covered it).
+// Anything else is not opened.
+const SERVER_PATHS = /^\/(cover|history|rewards|admin\/rewards|(cover|covers|vehicle)\/[A-Za-z0-9_-]+)$/;
 
 /** The app path a notification may open, or null. */
 export function safeTarget(url: unknown): string | null {

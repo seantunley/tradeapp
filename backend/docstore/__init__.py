@@ -28,6 +28,7 @@ import asyncio
 import contextvars
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -84,10 +85,25 @@ class PoolTimeout(Exception):
     """No database connection came free within ACQUIRE_TIMEOUT: the API answers 503, never hangs (#105)."""
 
 
+_ALL_POOLS: "weakref.WeakSet[_Pool]" = weakref.WeakSet()
+
+
+async def close_loop_pools() -> None:
+    """Close every client's pool for the running loop. A server has one loop for its life; tests and scripts that run
+    several loops call this before each loop ends, or the pools the app's shared clients opened in it keep their
+    connections until the database refuses new ones ("too many clients")."""
+    loop = asyncio.get_running_loop()
+    for owner in list(_ALL_POOLS):
+        pool = owner._pools.pop(loop, None)
+        if pool is not None and not pool.is_closing():
+            await pool.close()
+
+
 class _Pool:
     """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
 
     def __init__(self, url: str):
+        _ALL_POOLS.add(self)
         self.url = url
         # Keyed by the loop object itself (weakly): id(loop) can be reused by a later loop after the
         # first is garbage-collected, which would hand out a pool bound to a dead loop.
@@ -142,6 +158,20 @@ def _to_raise(e: Exception) -> Exception:
 
 # The connection of the transaction this task is inside, if any (see transaction()).
 _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.ContextVar("docstore_tx", default=None)
+_AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
+
+
+def after_commit(fn) -> None:
+    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback. `fn` is
+    synchronous and quick (a wake-up, not more database work); an exception from it is logged, never raised."""
+    pending = _AFTER_COMMIT.get()
+    if pending is not None:
+        pending.append(fn)
+        return
+    try:
+        fn()
+    except Exception:
+        logging.getLogger(__name__).exception("after_commit callback failed")
 
 
 @contextlib.asynccontextmanager
@@ -201,18 +231,34 @@ async def transaction(db: "Database"):
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
-        async with outer.transaction():
-            yield
+        # A savepoint keeps its own after_commit callbacks and hands them to its parent only once it is released:
+        # rolled back (even if the caller catches the error and commits the rest), they never run.
+        parent, mine = _AFTER_COMMIT.get(), []
+        hooks = _AFTER_COMMIT.set(mine)
+        try:
+            async with outer.transaction():
+                yield
+        finally:
+            _AFTER_COMMIT.reset(hooks)
+        if parent is not None:
+            parent.extend(mine)
+        else:  # a connection set by hand (scripts/import_mongo_export.py), not by transaction(): nothing to wait for
+            for fn in mine:
+                after_commit(fn)
         return
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
+    committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
         async with conn.transaction():
-            token = _TX_CONN.set(conn)
+            token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
             try:
                 yield
             finally:
                 _TX_CONN.reset(token)
+                _AFTER_COMMIT.reset(hooks)
+    for fn in committed:
+        after_commit(fn)
 
 
 async def prepare(db: "Database", names) -> None:

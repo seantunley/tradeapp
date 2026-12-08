@@ -1,0 +1,313 @@
+"""Vehicle market database (#345): the adverts live listings read, kept once per advert, so prices and time on sale
+can be followed per make, model and year.
+
+- Its own switch: MARKET_LISTINGS_STORE, off unless set, and never on while live listings are off (`storing()`).
+  Keeping the sites' data needs its own permission, separate from reading them on demand.
+- One record per advert in `market_listings`, keyed (source, listing_id): the site's own advert id, from the advert
+  link live_listings has already validated. unique_indexes enforces one record per advert.
+- Each advert is written in its own transaction under a lock on that advert: read, merge, write. Concurrent reads of
+  one advert queue; an observation older than the record's last_seen_at is ignored, so a newer one is never
+  overwritten; a failure or cancellation rolls that advert back whole.
+- `price_history` / `mileage_history` get an entry only when the value changes, capped at HISTORY_MAX entries;
+  `submission_ids` keeps the last SUBMISSIONS_MAX cars.
+- Only what trends need: vehicle facts, the area, and the advert link. No seller, no photo, no advert notes (POPIA).
+- `last_seen_at` is the last successful observation. `gone` is set only when a complete, successful read of the
+  advert's own search no longer shows it and it hasn't been seen for GONE_AFTER_DAYS. An advert nobody is searching for
+  is "unobserved" (its last_seen_at says since when), never "gone".
+- `fingerprint` links the same car advertised on two sites as "probably the same vehicle"; the adverts stay separate.
+- Retention: records unseen for RETAIN_DAYS are deleted by the job, in batches, whatever the storage switch says.
+
+Stored on fresh site reads only (live_listings hands them over through `on_fresh_read`; cache hits and link-only
+sites store nothing), in the background and bounded, so storage never slows or breaks the answer the dealer sees. The
+car's own dealership opening live listings for a car open for cover saves its search in `market_searches`; the
+re-check job re-runs those searches while the car stays open, a bounded page at a time.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import uuid
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from urllib.parse import urlsplit
+
+import docstore
+from core import economy, ops_jobs
+from core.db import db
+from core.deals import deal_open
+from services import live_listings as ll
+from services import live_listings_net as net
+
+logger = logging.getLogger(__name__)
+
+COLL = "market_listings"
+SEARCHES = "market_searches"
+JOB = "market_listings_recheck"
+JOB_USER = "market-recheck"     # the job's own live-listings search budget (live_listings_net.USER_SEARCHES)
+GONE_AFTER_DAYS = 14
+RETAIN_DAYS = 730               # records not seen for this long are deleted (owner to confirm, #345)
+RECHECK_EVERY_S = 24 * 3600     # daily; in economy mode on the shared six-hourly wake-up (core.economy.interval)
+SEARCHES_PER_PASS = 18          # site searches per pass, one at a time; inside the job's 20 fresh searches per 10 min
+EXAMINE_PER_PASS = 100          # saved searches looked at per pass (closed cars' are dropped as they are met)
+PAGE = 25
+DELETE_BATCH = 500              # expired records deleted per pass
+MAX_PENDING = 2                 # background stores at once (each holds one connection while it writes)
+STORE_DEADLINE_S = 60
+HISTORY_MAX = 50
+SUBMISSIONS_MAX = 20
+MILEAGE_BAND_KM = 20_000
+# The site's advert id: the last part of the advert link's path.
+_ID = {"autotrader": r"\d{1,15}", "webuycars": r"[A-Za-z0-9]{1,20}", "carscoza": r"\d{1,15}"}
+# What a record keeps from a listing: no seller (it can name a private person), photo or free-text note.
+_KEEP = ("url", "year", "variant", "price", "mileage_km", "colour", "location", "transmission", "fuel", "body")
+_HISTORY = (("price", "price_history"), ("mileage_km", "mileage_history"))
+_SUB_FIELDS = {"_id": 0, "id": 1, "status": 1, "created_at": 1, "submitted_at": 1, "priced_at": 1, "retracted": 1,
+               "deal": 1, "resubmit_in_progress": 1}
+_pending: set = set()
+stats: Counter = Counter()      # stored / skipped / failed / cancelled background stores, since start-up
+
+
+def storing() -> bool:
+    """Keep listings only when both switches are on: reading the sites (live_listings.enabled) and keeping them."""
+    flag = os.environ.get("MARKET_LISTINGS_STORE", "").strip().lower() in ("1", "true", "yes")
+    return flag and ll.enabled()
+
+
+def link_only() -> frozenset:
+    """Sites live listings only link to (never fetched): nothing to store or re-check there."""
+    return frozenset(getattr(ll, "LINK_ONLY", ()))
+
+
+def _ts(when: Optional[datetime] = None) -> str:
+    """A UTC time in one fixed format, so stored times compare correctly as strings."""
+    return (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def listing_id(source: str, url) -> Optional[str]:
+    """The site's advert id from an approved advert link, else None (such a listing isn't stored):
+    AutoTrader /car-for-sale/<make>/<model>/<variant>/28870698, WeBuyCars /car-for-sale/<Make>/<Model>/376E14412,
+    Cars.co.za /for-sale/used/<title>/11372294/."""
+    safe = net.safe_url(url, source, "page")
+    if not safe:
+        return None
+    last = urlsplit(safe).path.rstrip("/").rsplit("/", 1)[-1]
+    return last if re.fullmatch(_ID[source], last) else None
+
+
+def fingerprint(make: str, model: str, x: dict) -> Optional[str]:
+    """"Probably the same vehicle": make, model, year, mileage band, colour and area. None without a year and a
+    mileage, which would link unrelated cars."""
+    # ponytail: exact match on these; a car near a band edge, or an area named differently by two sites (AutoTrader
+    # gives the dealer's town and no colour, WeBuyCars the province), won't link. Fuzzy matching if trends need it.
+    if not x.get("year") or x.get("mileage_km") is None:
+        return None
+    parts = (make, model, x["year"], x["mileage_km"] // MILEAGE_BAND_KM, x.get("colour") or "", x.get("location") or "")
+    return "|".join(str(p).strip().lower() for p in parts)
+
+
+def search_key(source: str, make: str, model: str, c: "ll.Criteria") -> str:
+    return "|".join(str(v).lower() for v in (source, make, model, *c))
+
+
+def _append(history, field: str, value, at: str) -> list:
+    history = list(history or [])
+    if value is not None and (not history or history[-1].get(field) != value):
+        history.append({"at": at, field: value})
+    return history[-HISTORY_MAX:]
+
+
+def _merged(cur: Optional[dict], x: dict, make: str, model: str, c: "ll.Criteria", key: str, at: str,
+            submission_id: Optional[str]) -> dict:
+    """The advert's record after this observation (cur: the record so far, or None)."""
+    cur = cur or {}
+    subs = [s for s in cur.get("submission_ids") or [] if s != submission_id] + ([submission_id] if submission_id else [])
+    return {**{k: x.get(k) for k in _KEEP}, "make": make, "model": model, "fingerprint": fingerprint(make, model, x),
+            "search": {"make": make, "model": model, **c._asdict()}, "search_key": key,
+            "id": cur.get("id") or str(uuid.uuid4()), "first_seen_at": cur.get("first_seen_at") or at,
+            "last_seen_at": at, "status": "active", "submission_ids": subs[-SUBMISSIONS_MAX:],
+            **{history: _append(cur.get(history), field, x.get(field), at) for field, history in _HISTORY}}
+
+
+async def store(source: str, make: str, model: str, c: "ll.Criteria", listings: list[dict],
+                submission_id: Optional[str] = None, now: Optional[datetime] = None, complete: bool = False) -> int:
+    """Record one successful read of a search. Each advert is merged in its own transaction (see the module notes).
+    `now`: when the site was read (live_listings passes its fetch time). `complete`: live_listings has proof the read
+    covered all the site's results (its own total, all read and parsed, none another vehicle), so an advert of this
+    search missing from it really wasn't there: if also unseen for GONE_AFTER_DAYS, it is marked gone. Returns how
+    many adverts were in the read."""
+    at_time = now or datetime.now(timezone.utc)
+    at, key = _ts(at_time), search_key(source, make, model, c)
+    await docstore.prepare(db, [COLL])
+    seen = []
+    for x in listings[:ll.MAX_ROWS]:
+        lid = listing_id(source, x.get("url"))
+        if not lid or lid in seen:
+            continue
+        seen.append(lid)
+        async with docstore.transaction(db):
+            await docstore.lock(f"market_listing:{source}:{lid}")
+            cur = await db[COLL].find_one({"source": source, "listing_id": lid}, {"_id": 0})
+            if cur and (cur.get("last_seen_at") or "") > at:
+                continue  # an older observation, arriving late: the record already says more
+            doc = _merged(cur, x, make, model, c, key, at, submission_id)
+            if cur:
+                await db[COLL].update_one({"source": source, "listing_id": lid}, {"$set": doc})
+            else:
+                await db[COLL].insert_one({"source": source, "listing_id": lid, **doc})
+    if complete:
+        await db[COLL].update_many(
+            {"search_key": key, "status": "active", "listing_id": {"$nin": seen},
+             "last_seen_at": {"$lt": _ts(at_time - timedelta(days=GONE_AFTER_DAYS))}},
+            {"$set": {"status": "gone"}})
+    return len(seen)
+
+
+async def _store_logged(*args, **kw) -> None:
+    try:
+        await asyncio.wait_for(store(*args, **kw), STORE_DEADLINE_S)
+        stats["stored"] += 1
+    except Exception:  # cancellation (shutdown) is not caught here: shutdown() counts it
+        stats["failed"] += 1
+        logger.exception("Market listings: a %s read was not stored", args[0])
+
+
+def store_soon(source: str, make: str, model: str, c: "ll.Criteria", listings: list[dict],
+               submission_id: Optional[str] = None, complete: bool = False,
+               observed_at: Optional[float] = None) -> None:
+    """Store a fresh read in the background (live_listings.on_fresh_read). `observed_at`: when the site answered (epoch
+    seconds), recorded as the observation's time however late the store runs. Never raises; when MAX_PENDING stores
+    are already running the read is skipped, not queued, so storage can't pile up behind slow writes."""
+    if not storing() or source in link_only():
+        return
+    if len(_pending) >= MAX_PENDING:
+        stats["skipped"] += 1
+        logger.warning("Market listings: storage is behind, a %s read was not stored", source)
+        return
+    now = datetime.fromtimestamp(observed_at, timezone.utc) if observed_at else None
+    task = asyncio.ensure_future(_store_logged(source, make, model, c, listings, submission_id, now=now,
+                                               complete=complete))
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+
+
+async def drain() -> None:
+    """Wait for the background stores under way."""
+    await asyncio.gather(*list(_pending), return_exceptions=True)
+
+
+async def shutdown() -> None:
+    """At server shutdown: cancel the stores under way and wait for them (each advert rolls back whole)."""
+    tasks = list(_pending)
+    for task in tasks:
+        task.cancel()
+    await drain()
+    stats["cancelled"] += sum(1 for t in tasks if t.cancelled())  # also those cancelled before they started
+    if stats:
+        logger.info("Market listings stores since start-up: %s", dict(stats))
+
+
+async def remember_search(submission_id: str, source: str, make: str, model: str, c: "ll.Criteria",
+                          derivative: str = "") -> None:
+    """The search the car's own dealership ran for it while it is open for cover, so the re-check job can run it
+    again (with the site's own make and model names, as the app chose them)."""
+    await db[SEARCHES].update_one(
+        {"id": f"{submission_id}:{source}"},
+        {"$set": {"submission_id": submission_id, "source": source, "make": make, "model": model,
+                  "criteria": c._asdict(), "derivative": derivative[:120]},
+         "$setOnInsert": {"created_at": _ts(), "checked_at": ""}},  # "" sorts first: a new search is checked soonest
+        upsert=True)
+
+
+def _retain_cutoff(now: Optional[datetime] = None) -> str:
+    return _ts((now or datetime.now(timezone.utc)) - timedelta(days=RETAIN_DAYS))
+
+
+async def _expired_ids(cutoff: str) -> list[str]:
+    old = await db[COLL].find({"last_seen_at": {"$lt": cutoff}}, {"_id": 0, "id": 1},
+                              limit=DELETE_BATCH).to_list(DELETE_BATCH)
+    return [r["id"] for r in old]
+
+
+async def _delete_expired(ids: list[str], cutoff: str) -> int:
+    # The cutoff again: a record seen again between the selection and this delete is kept.
+    return (await db[COLL].delete_many({"id": {"$in": ids}, "last_seen_at": {"$lt": cutoff}})).deleted_count
+
+
+async def expire_old(now: Optional[datetime] = None) -> int:
+    """Retention: delete records not seen for RETAIN_DAYS, at most DELETE_BATCH per pass. Runs whatever the storage
+    switch says, so data kept while storing was on still ages out after it is switched off."""
+    cutoff = _retain_cutoff(now)
+    ids = await _expired_ids(cutoff)
+    return await _delete_expired(ids, cutoff) if ids else 0
+
+
+async def recheck_pass(now: Optional[datetime] = None) -> dict:
+    """One bounded pass: saved searches, least recently checked first, a page at a time. A closed car's search (or one
+    on a link-only site) is dropped; an open car's is run through live_listings.search, with its cache, failed-search
+    pause, budgets and per-site limits. `checked_at` records each attempt; `observed_at` the time the site was actually
+    read for the last successful answer (a cached answer's own fetch time, never moved back); `last_result` whether
+    this attempt read the site ("fresh"), was answered from the cache ("cached"), or neither (its status). Then the
+    stores are awaited. Nothing at all while storing() is off."""
+    if not storing():
+        return {"searched": 0, "dropped": 0}
+    started = _ts(now)
+    searched = dropped = examined = 0
+    while searched < SEARCHES_PER_PASS and examined < EXAMINE_PER_PASS:
+        page = await db[SEARCHES].find({"checked_at": {"$lt": started}}, {"_id": 0}, sort=[("checked_at", 1)],
+                                       limit=PAGE).to_list(PAGE)
+        if not page:
+            break
+        for r in page:
+            if searched >= SEARCHES_PER_PASS or examined >= EXAMINE_PER_PASS:
+                break
+            examined += 1
+            sub = await db.submissions.find_one({"id": r.get("submission_id")}, _SUB_FIELDS)
+            if r.get("source") in link_only() or not deal_open(sub):
+                await db[SEARCHES].delete_one({"id": r["id"]})
+                dropped += 1
+                continue
+            result = await ll.search(r["source"], r["make"], r["model"], ll.Criteria(**r["criteria"]),
+                                     r.get("derivative") or "", user_id=JOB_USER, submission_id=r["submission_id"])
+            searched += 1
+            ok = result.get("status") == "ok" and isinstance(result.get("fetched_at"), (int, float))
+            done = {"checked_at": _ts(), "last_result": ("cached" if result.get("cached") else "fresh") if ok
+                    else result.get("status") or "unavailable"}
+            if ok:
+                done["observed_at"] = max(r.get("observed_at") or "",
+                                          _ts(datetime.fromtimestamp(result["fetched_at"], timezone.utc)))
+            await db[SEARCHES].update_one({"id": r["id"]}, {"$set": done})
+    await drain()
+    return {"searched": searched, "dropped": dropped}
+
+
+async def run_pass(now: Optional[datetime] = None) -> dict:
+    """One pass of the job: the re-check (only while storing() is on), then retention (always)."""
+    return {**await recheck_pass(now), "expired": await expire_old(now)}
+
+
+def start(background: set) -> asyncio.Task:
+    """At start-up: fresh reads are handed to storage from now on (stored only while storing() is on), and the
+    re-check runs now and then every RECHECK_EVERY_S."""
+    ll.on_fresh_read = store_soon
+
+    async def run():
+        while True:
+            ops_jobs.start(JOB, RECHECK_EVERY_S)
+            error = None
+            try:
+                done = await run_pass()
+                if any(done.values()):
+                    logger.info("Market listings re-check: %s", done)
+            except Exception as exc:
+                error = type(exc).__name__
+                logger.exception("Market listings re-check failed; it runs again at the next pass")
+            wait = economy.interval(RECHECK_EVERY_S)
+            ops_jobs.finish(JOB, wait, error=error, backlog=len(_pending))
+            await asyncio.sleep(wait)
+    task = asyncio.create_task(run(), name="market-listings-recheck")
+    background.add(task)
+    task.add_done_callback(background.discard)
+    return task

@@ -1,4 +1,5 @@
-/** Phone tab bar (README §3, prototype #3c): Home, Submissions, Give cover, History, More. */
+/** Phone tab bar (styles.css `.tabs`): 72 high plus the safe area, void with a mist rule on top; Home, Submissions,
+ * Give cover, History, More. A 22px icon over a 12px caption, dusk; the current tab white at 600. */
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname } from "expo-router";
@@ -7,23 +8,23 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { body } from "./fonts";
 import { TABS, activeTab, hidesTabBar } from "./nav";
 import { NavIcon } from "./NavIcon";
-import { useTokens } from "./tokens";
+import { C, LAYOUT } from "./tokens";
 
 export function TabBar() {
-  const t = useTokens();
   const insets = useSafeAreaInsets();
   const path = usePathname() || "/";
   const active = activeTab(path);
   if (hidesTabBar(path)) return null;
   return (
-    <View style={[s.bar, { backgroundColor: t.bg, borderTopColor: t.divider, paddingBottom: Math.max(insets.bottom, 22) }]}>
+    <View style={[s.bar, { height: LAYOUT.tab + insets.bottom, paddingBottom: insets.bottom }]} accessibilityRole="tablist">
       {TABS.map((i) => {
-        const color = i.key === active ? t.text : t.muted;
+        const on = i.key === active;
+        const color = on ? C.white : C.dusk;
         return (
           <Link key={i.key} href={i.to as never} asChild>
-            <Pressable style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label}>
-              <NavIcon name={i.icon} size={20} color={color} />
-              <Text style={[body(600), s.label, { color }]}>{i.label}</Text>
+            <Pressable style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
+              <NavIcon name={i.icon} size={22} color={color} />
+              <Text style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>
             </Pressable>
           </Link>
         );
@@ -33,7 +34,7 @@ export function TabBar() {
 }
 
 const s = StyleSheet.create({
-  bar: { flexDirection: "row", borderTopWidth: 1, paddingTop: 8 },
-  tab: { flex: 1, alignItems: "center", gap: 3 },
-  label: { fontSize: 11 },
+  bar: { flexDirection: "row", backgroundColor: C.void, borderTopWidth: 1, borderTopColor: C.mist },
+  tab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4 },
+  label: { fontSize: 12, lineHeight: 18 },
 });

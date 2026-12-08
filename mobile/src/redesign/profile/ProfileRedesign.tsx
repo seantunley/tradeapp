@@ -1,139 +1,121 @@
 /**
- * Profile (14, prototype #3a): identity and a section list on the left, the account's cards two across on the right.
- * The phone stacks the same cards in one column. Editing, deleting the account, sharing the referral code and the
- * theme reuse today's Profile (useProfile, ProfileModals).
+ * Profile (app.js vProfile, desktop.css `.prof`): on the desktop the person and a section list on the left (each jumps
+ * to its section; the rest open their page) beside the sections two across; on the phone the sections one under the
+ * other. Editing, deleting the account and sharing the referral code reuse today's Profile (useProfile,
+ * ProfileModals). The redesign is dark only (owner's decision): there is no Day/Night control here; the classic
+ * Profile keeps its theme setting.
  */
-import React, { useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import React, { useRef } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useProfile, type ProfileVM } from "@/src/features/profile/useProfile";
 import { ProfileModals } from "@/src/features/profile/ProfileModals";
-import { body, heading, mono } from "../fonts";
-import { COLUMN, useTokens } from "../tokens";
-import { Btn } from "../ui";
-import { Box, DetailCard, NotificationsCard, SecurityCard, Title } from "./cards";
-import { cards, fullName, initials, roleLine } from "./model";
+import { useFeatures } from "@/src/utils/features";
+import { body, heading, TYPE } from "../fonts";
+import { Page } from "../Page";
+import { C, LAYOUT, useDesk } from "../tokens";
+import { Btn, Panel } from "../ui";
+import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
+import { cards, fullName, initials } from "./model";
 import { useDetails } from "./useDetails";
 
-/** The left list: the first five scroll to their card (row of the grid), the rest open their page. */
-const SECTIONS: [string, number | string][] = [
-  ["Contact", 0], ["Company invoice details", 0], ["Banking", 1], ["Security", 2], ["Notifications", 2],
+/** The left list: a number jumps to that section; a path opens its page. */
+export const SECTIONS: [string, number | string][] = [
+  ["Contact", 0], ["Company invoice details", 1], ["Banking", 3], ["Security", 4], ["Notifications", 5], ["Your referral code", 6],
   ["VIN reports", "/vin-reports"], ["Rewards", "/rewards"], ["Support", "/support"], ["Privacy policy", "/privacy"],
 ];
 
 type V = ProfileVM & ReturnType<typeof useDetails>;
 
-function Cards({ v, wide, onRow }: { v: V; wide: boolean; onRow?: (i: number, y: number) => void }) {
-  const t = useTokens();
+/** The sections in the prototype's order; the last (Danger zone) spans both columns on the desktop. */
+function sections(v: V) {
   const c = cards(v.user!, v.dealership);
   // Only after a fresh load for this dealership, and never in a group's "all" view (useDetails).
   const edit = v.canEdit ? [{ label: "Edit", onPress: () => v.setInvoiceOpen(true) }] : [];
-  const pill = (dark: boolean) => {
-    const on = (v.mode === "dark") === dark;
-    return (
-      <Pressable key={String(dark)} onPress={() => { if (!on) v.toggle(); }} testID={`profile-theme-${dark ? "night" : "day"}`}
-        accessibilityRole="button" accessibilityState={{ selected: on }}
-        style={[s.pill, { borderColor: t.divider, backgroundColor: on ? t.text : "transparent" }]}>
-        <Text style={[body(500), s.val, { color: on ? t.bg : t.text }]}>{dark ? "Night" : "Day"}</Text>
-      </Pressable>
-    );
-  };
-  const grid = [
-    [<DetailCard key="c" title="Contact" rows={c.contact} testID="profile-contact" />,
-      <DetailCard key="i" title="Company invoice details" rows={c.invoice} testID="profile-invoice"
-        actions={[{ label: v.invoiceDownloading ? "Preparing…" : "PDF", onPress: v.downloadInvoicePdf, disabled: v.invoiceDownloading }, ...edit]} />],
-    [<DetailCard key="a" title="Business address" rows={c.address} actions={edit} testID="profile-address" />,
-      <DetailCard key="b" title="Banking" rows={c.banking} actions={edit} testID="profile-banking" />],
-    [<SecurityCard key="s" />, <NotificationsCard key="n" />],
-    [<Box key="ap" testID="profile-appearance">
-      <Title>Appearance</Title>
-      <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>{[true, false].map(pill)}</View>
-    </Box>,
-    <Box key="r" style={s.refer} testID="profile-referral">
-      <View style={{ flex: 1 }}>
-        <Title>Your referral code</Title>
-        <Text selectable style={[mono, s.code, { color: t.text }]}>{v.referralCode ?? "—"}</Text>
+  return [
+    <DetailCard key="c" title="Contact" rows={c.contact} testID="profile-contact" />,
+    <DetailCard key="i" title="Company invoice details" rows={c.invoice} testID="profile-invoice"
+      actions={[{ label: v.invoiceDownloading ? "Preparing…" : "PDF", onPress: v.downloadInvoicePdf, disabled: v.invoiceDownloading }, ...edit]} />,
+    <DetailCard key="a" title="Business address" rows={c.address} actions={edit} testID="profile-address" />,
+    <DetailCard key="b" title="Banking" rows={c.banking} actions={edit} testID="profile-banking" />,
+    <SecurityCard key="s" />,
+    <NotificationsCard key="n" />,
+    <Panel key="r" testID="profile-referral" style={{ flexGrow: 1 }}>
+      <View style={s.refer}>
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text accessibilityRole="header" style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>Your referral code</Text>
+          <Text style={[TYPE.textSm, { color: C.sand }]}>
+            {"Share "}<Text selectable style={[body(700), { color: C.white, letterSpacing: 0.6 }]}>{v.referralCode ?? "—"}</Text>{" with dealers you know."}
+          </Text>
+        </View>
+        <Btn small label="Share TradeApp" onPress={v.handleShare} disabled={!v.referralCode || v.sharing} testID="profile-share" />
       </View>
-      <Btn label="Share TradeApp" onPress={v.handleShare} disabled={!v.referralCode || v.sharing} testID="profile-share" />
-    </Box>],
+    </Panel>,
   ];
-  return (
-    <View style={[{ minWidth: 0, gap: wide ? 16 : 12 }, wide && { flex: 1 }]}>
-      {grid.map((row, i) => wide ? (
-        <View key={i} style={s.row} onLayout={(e) => onRow?.(i, e.nativeEvent.layout.y)}>
-          {row.map((cell, j) => <View key={j} style={s.cell}>{cell}</View>)}
-        </View>
-      ) : row)}
-      <Box style={[s.danger, !wide && s.dangerPhone]} testID="profile-danger">
-        <View style={{ flex: wide ? 1 : undefined }}>
-          <Text style={[body(600), s.dangerKey]}>Danger zone</Text>
-          <Text style={[body(400), s.val, { color: t.muted }]}>Deleting your account is permanent. You&apos;ll be asked for your password and a reason.</Text>
-        </View>
-        <Btn label="Delete my account" onPress={() => v.setDeleteAccountOpen(true)} style={{ borderColor: t.danger }}
-          textStyle={{ color: t.danger }} testID="profile-delete" />
-      </Box>
-    </View>
-  );
 }
 
-function Identity({ v, big }: { v: V; big?: boolean }) {
-  const t = useTokens();
-  const u = v.user!;
-  const company = v.dealership?.name || u.dealership?.name;
+function Danger({ v }: { v: V }) {
   return (
-    <View style={s.identity}>
-      <View style={[s.avatar, { borderColor: t.divider }]}>
-        <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{initials(u)}</Text>
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[heading(600), { fontSize: big ? 22 : 18, lineHeight: big ? 25 : 20.7, color: t.text }]}>{fullName(u)}</Text>
-        <Text style={[body(400), s.sub, { color: t.muted }]}>{[company, roleLine(u).split(" · ")[0]].filter(Boolean).join(" · ")}</Text>
-      </View>
-    </View>
+    <Panel testID="profile-danger">
+      <Text accessibilityRole="header" style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.red }]}>Danger zone</Text>
+      <Text style={[TYPE.textMd, { color: C.sand }]}>Deleting your account is permanent. You&apos;ll be asked for your password and a reason.</Text>
+      <Btn kind="danger" small label="Delete my account" onPress={() => v.setDeleteAccountOpen(true)} style={{ alignSelf: "flex-start", marginBottom: 8 }} testID="profile-delete" />
+    </Panel>
   );
 }
 
 function Desktop({ v }: { v: V }) {
-  const t = useTokens();
+  const features = useFeatures(); // no Rewards link while the module is off (#440)
   const scroll = useRef<ScrollView>(null);
-  const rows = useRef<number[]>([]);
-  const [active, setActive] = useState("Contact");
-  const go = (label: string, to: number | string) => {
-    if (typeof to === "string") return v.router.push(to as never);
-    setActive(label);
-    scroll.current?.scrollTo({ y: rows.current[to] ?? 0, animated: true });
-  };
+  const at = useRef<number[]>([]);
+  const u = v.user!;
+  const list = sections(v);
+  const go = (to: number | string) => (typeof to === "string" ? v.router.push(to as never)
+    : scroll.current?.scrollTo({ y: at.current[Math.floor(to / 2)] ?? 0, animated: true })); // sections sit two to a row
+  const rows: React.ReactNode[][] = [];
+  for (let i = 0; i < list.length; i += 2) rows.push(list.slice(i, i + 2));
   return (
-    <ScrollView ref={scroll} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.page}>
-      <View style={s.side}>
-        <Identity v={v} />
-        {SECTIONS.map(([label, to]) => (
-          <Pressable key={label} onPress={() => go(label, to)} testID={`profile-nav-${label}`}
-            style={[s.nav, { backgroundColor: active === label ? t.selected : "transparent" }]}>
-            <Text style={[body(400), s.val, { color: t.text }]}>{label}</Text>
+    <View style={s.prof}>
+      <View style={s.nav} role="navigation" accessibilityLabel="Profile sections">
+        <View style={s.who}>
+          <View style={s.avatar}><Text style={[body(600), { fontSize: 18, color: C.white }]}>{initials(u)}</Text></View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{fullName(u)}</Text>
+            <Text style={[TYPE.textSm, { color: C.sand }]}>{v.dealership?.name || u.dealership?.name || ""}</Text>
+          </View>
+        </View>
+        {SECTIONS.filter(([, to]) => features.rewards || to !== "/rewards").map(([label, to]) => (
+          <Pressable key={label} onPress={() => go(to)} testID={`profile-nav-${label}`} accessibilityRole="link"
+            style={({ hovered }: any) => [s.navLink, hovered && { backgroundColor: C.ink }]}>
+            {({ hovered }: any) => <Text style={[TYPE.textSm, { color: hovered ? C.white : C.sand }]}>{label}</Text>}
           </Pressable>
         ))}
-        <Btn label="Sign out" onPress={v.handleLogout} style={{ marginTop: 16 }} testID="profile-sign-out" />
+        <Btn block label="Sign out" onPress={v.handleLogout} style={{ marginTop: 12 }} testID="profile-sign-out" />
       </View>
-      <Cards v={v} wide onRow={(i, y) => { rows.current[i] = y; }} />
-    </ScrollView>
+      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 48 }}>
+        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white, marginBottom: 18 }]}>{fullName(u)}</Text>
+        {rows.map((row, r) => (
+          <View key={r} style={s.row} onLayout={(e) => { at.current[r] = e.nativeEvent.layout.y; }}>
+            {row.map((cell, j) => <View key={j} style={s.cell}>{cell}</View>)}
+            {row.length < 2 ? <View style={s.cell} /> : null}
+          </View>
+        ))}
+        <Danger v={v} />
+      </ScrollView>
+    </View>
   );
 }
 
 function Phone({ v }: { v: V }) {
-  const t = useTokens();
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      <Text style={[heading(600), s.h2, { color: t.text }]}>Profile</Text>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 12 }}>
-        <Identity v={v} big />
-        <Cards v={v} wide={false} />
-        <Btn label="Sign out" onPress={v.handleLogout} style={{ minHeight: 44 }} testID="profile-sign-out" />
-      </ScrollView>
-    </SafeAreaView>
+    <Page testID="profile-phone">
+      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{fullName(v.user!)}</Text>
+      {sections(v)}
+      <Danger v={v} />
+      <Btn block label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />
+    </Page>
   );
 }
 
@@ -146,31 +128,23 @@ export function ProfileRedesign() {
 
 function Screen({ acting }: { acting: string | null }) {
   const v: V = { ...useProfile({ details: false }), ...useDetails(acting) };
-  const { width } = useWindowDimensions();
+  const desk = useDesk();
   if (!v.user) return null;
   return (
     <>
-      {Platform.OS === "web" && width >= COLUMN.wideFrom ? <Desktop v={v} /> : <Phone v={v} />}
+      {desk ? <Desktop v={v} /> : <Phone v={v} />}
       <ProfileModals view={v} />
     </>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flexDirection: "row", gap: 32, paddingTop: 32, paddingHorizontal: 40, paddingBottom: 44, alignItems: "flex-start" },
-  side: { width: 240, gap: 4 },
-  identity: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 },
-  avatar: { width: 52, height: 52, borderRadius: 26, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  nav: { paddingVertical: 9, paddingHorizontal: 12, borderRadius: 8 },
-  row: { flexDirection: "row", gap: 16 },
+  prof: { flex: 1, minHeight: 0, flexDirection: "row", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, backgroundColor: C.void },
+  nav: { width: 220, gap: 2 },
+  who: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
+  avatar: { width: 56, height: 56, borderRadius: 28, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
+  navLink: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8 },
+  row: { flexDirection: "row", gap: 40 },
   cell: { flex: 1, flexBasis: 0, minWidth: 0 },
-  pill: { paddingVertical: 8, paddingHorizontal: 18, borderRadius: 999, borderWidth: 1 },
-  val: { fontSize: 14, lineHeight: 21.7 },
-  sub: { fontSize: 12, lineHeight: 18.6 },
-  code: { fontSize: 18, fontWeight: "600", marginTop: 6 },
-  refer: { flexDirection: "row", alignItems: "center", gap: 12 },
-  danger: { flexDirection: "row", alignItems: "center", gap: 16, borderColor: "#E04A5F" },
-  dangerPhone: { flexDirection: "column", alignItems: "stretch", gap: 12 },
-  dangerKey: { fontSize: 11, lineHeight: 13.2, letterSpacing: 1.32, textTransform: "uppercase", color: "#E04A5F" },
-  h2: { fontSize: 32, lineHeight: 36, letterSpacing: -0.48, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 12 },
+  refer: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 8 },
 });

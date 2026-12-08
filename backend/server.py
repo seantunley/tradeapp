@@ -190,6 +190,7 @@ from core.startup import (  # noqa: E402,F401  (re-exported for `from server imp
 )
 from pdf_valuation import _build_valuation_pdf  # noqa: E402  (ARCH-5: the valuation PDF package, one module per section)
 from routes.stats import router as stats_router
+from routes.changes import router as changes_router
 from routes.admin_dealers import router as admin_dealers_router
 from routes.licence_disc import router as licence_disc_router, decode_license_disk  # noqa: F401  (used above)
 from routes.vehicles import router as vehicles_router
@@ -226,6 +227,7 @@ from routes.vin_reports import router as vin_reports_router
 from routes.partner_api import router as partner_api_router
 from routes.admin_ai import router as admin_ai_router
 api_router.include_router(stats_router)
+api_router.include_router(changes_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)
@@ -317,22 +319,16 @@ app.add_middleware(
 )
 
 
-# Phase 4c preflight (2026-10-20): block downstream caches from storing
-# authenticated API responses. Backstop for the Cloudflare Cache-Control
-# rule Dave is applying at the edge — if a bypass rule is misconfigured
-# or missing, the origin now stamps `Cache-Control: private, no-store,
-# max-age=0` on every authenticated `/api/*` response so a dealer's
-# private payload (e.g. stock CSV, submissions list) is never served
-# cross-tenant from a CDN cache. Unauthenticated endpoints (openapi
-# docs, public valuation, etc.) are intentionally untouched so their
-# existing caching behaviour is preserved.
+# No cache may keep an API response: every `/api/*` response is stamped `private, no-store, max-age=0`, whoever
+# asked and however they signed in. Deciding by the Authorization header missed the web session cookie (it becomes
+# the header on an inner copy of the request, core/session_cookie.py), download-grant links (?token=) and public
+# PDF links (?t=), whose responses are just as private (DS-06, 5 December 2026 audit). No API route is meant to be
+# cached; a public exception would need its own reviewed rule here. The web app's static files are not under /api.
 @app.middleware("http")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    has_auth = any(k.lower() == "authorization" for k in request.headers.keys())
-    # Sign-in responses carry sessions, tickets, authenticator secrets and recovery codes, often without a header.
-    if path.startswith("/api/") and has_auth or path.startswith("/api/auth/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
     # policy that allows nothing; PDFs keep the browser's viewer working.
@@ -489,6 +485,8 @@ async def seed_data():
     purge_task = asyncio.create_task(_access_request_purge(), name="access-request-retention")
     _BACKGROUND_TASKS.add(purge_task)
     register_job("access_request_retention", purge_task)
+    from services import market_listings  # the vehicle market database: fresh reads stored, open cars re-checked (#345)
+    register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
 
     _report_configuration()
 
@@ -510,10 +508,13 @@ async def seed_data():
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
     await governance.flush()
+    from routes import scan_events
+    await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
-    from services import live_listings_net
+    from services import live_listings_net, market_listings
+    await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
     await client._pool.close()
 

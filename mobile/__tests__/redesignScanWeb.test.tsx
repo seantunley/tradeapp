@@ -44,9 +44,11 @@ jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   return { __esModule: true, default: View, Circle: View, Path: View, Rect: View, Line: View, Defs: View, Pattern: View };
 });
-jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {} }));
+jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
 const mockReader = jest.fn<() => Promise<void>>();
 jest.mock("@/src/redesign/scan/zxingWasm", () => ({ prepareBarcodeReader: () => mockReader(), barcodeReaders: () => [] }));
+const mockRecord = jest.fn<(e: any, o?: any) => void>();
+jest.mock("@/src/features/scan/scanEvents", () => ({ recordScan: (e: any, o: any) => mockRecord(e, o) }));
 
 // eslint-disable-next-line import/first
 import { ScanRedesign } from "@/src/redesign/scan/ScanRedesign";
@@ -250,6 +252,24 @@ describe("scan screen on the web", () => {
     }
   });
 
+  test("leaving without a disc is measured once as cancelled, with the camera's stream size; back is a new visit (#261)", async () => {
+    await new Promise((r) => setTimeout(r, 0)); // the last test's screen, unmounted after it, is measured a tick later
+    mockRecord.mockReset();
+    const view = await open();
+    await act(async () => { mockCamera.onStream("1920x1080"); mockCamera.onCameraReady(); });
+    mockFocused = false;
+    await view.rerender(<ScanRedesign />);
+    expect(mockRecord).toHaveBeenCalledTimes(1);
+    expect(mockRecord.mock.calls[0][0]).toEqual(expect.objectContaining({ result: "cancelled", stream: "1920x1080" }));
+    mockFocused = true;
+    await view.rerender(<ScanRedesign />);
+    mockFetch.mockResolvedValue(GOOD);
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5000); // past the settle window again
+    await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+    await view.unmount();
+    expect(mockRecord.mock.calls.map(([e]) => e.result)).toEqual(["cancelled", "live"]);
+  });
+
   test("losing focus removes the camera and drops a decode still in flight; scanning starts afresh on return", async () => {
     const decode = deferred();
     mockShot.mockResolvedValue({ base64: "data:image/jpeg;base64,QUJD" });
@@ -345,11 +365,14 @@ describe("the web disc camera", () => {
   test("zooms with the camera's own zoom where it has one (keeping the torch), else enlarges the preview around the circle", async () => {
     const stream = fakeStream();
     (stream.tracks[0] as any).getCapabilities = () => ({ torch: true, zoom: { min: 1, max: 5, step: 0.1 } });
+    (stream.tracks[0] as any).getSettings = () => ({ width: 1920, height: 1080 });
     g.navigator.mediaDevices.getUserMedia = jest.fn(async () => stream);
     const max = jest.fn();
-    const view = await render(<WebDiscCamera circle={circle} torch zoom={1} onZoomMax={max} />);
+    const size = jest.fn();
+    const view = await render(<WebDiscCamera circle={circle} torch zoom={1} onZoomMax={max} onStream={size} />);
     await act(async () => {});
     expect(max).toHaveBeenCalledWith(5);
+    expect(size).toHaveBeenCalledWith("1920x1080"); // the stream the browser gave, for the scan measurement
     await view.rerender(<WebDiscCamera circle={circle} torch zoom={3} onZoomMax={max} />);
     expect(stream.tracks[0].applyConstraints).toHaveBeenLastCalledWith(expect.objectContaining({ width: { ideal: 2560 }, advanced: [{ torch: true }, { zoom: 3 }] }));
     expect((view.toJSON() as any).props.style.transform).toBeUndefined();

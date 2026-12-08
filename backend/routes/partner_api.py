@@ -231,6 +231,8 @@ async def partner_vin_lookup(
                 status_code = 429 if "429" in str(e) else 502
                 raise HTTPException(status_code, error)
 
+            if isinstance(raw, dict) and raw.get("not_set_up"):  # no OutVIN account on this server (#368)
+                raise HTTPException(503, "Factory options aren't available on this server.")
             if (not raw) or (
                 isinstance(raw, dict) and str(raw.get("status") or "").lower() in ("error", "not_found")
             ) or (

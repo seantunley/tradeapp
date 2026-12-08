@@ -67,6 +67,10 @@ jobs:
         run: |
           set -euo pipefail
           trap 'docker logs tradeapp-ci 2>/dev/null || true; docker rm -f tradeapp-ci 2>/dev/null || true' EXIT
+          # A throwaway sealing certificate, made inside the image, for both boots: the commercial service refuses to
+          # build a Trust Report without one (#492 review), and the smoke test below proves the image can seal.
+          docker run --rm tradeapp-api:ci python scripts/make_pdf_seal.py > "$RUNNER_TEMP/pdf-seal.env"
+          grep -q '^PDF_SEAL_P12_BASE64=' "$RUNNER_TEMP/pdf-seal.env"
           for mode in development production; do
             db_url=postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test
             if [ "$mode" = production ]; then
@@ -89,6 +93,7 @@ jobs:
               -e CORS_ALLOWED_ORIGINS=https://app.tradeapp.example \
               -e LIVE_LISTINGS_ENABLED=false -e AI_CHATGPT_SUBSCRIPTION=off \
               -e THREAT_DETECTION_MODE=observe -e KREDO_CARTRUST_SKIP_HMAC=false \
+              --env-file "$RUNNER_TEMP/pdf-seal.env" \
               tradeapp-api:ci
             ready=0
             for i in $(seq 1 150); do
@@ -148,6 +153,20 @@ jobs:
                   assert len(images) >= 2, "Missing branding in valuation PDF"
                   sizes = {tuple(image["srcsize"]) for image in images}
                   assert logo_size in sizes and icon_size in sizes, sizes
+              # The image seals: the report verifies, a changed copy does not, and with no certificate the
+              # commercial service refuses to build one at all.
+              import os
+              from core import pdf_seal
+              assert await pdf_seal.check(pdf), "The Trust Report is not sealed"
+              assert not await pdf_seal.check(pdf.replace(b"TA-CI", b"TA-CJ", 1)), "A changed report still verifies"
+              certificate = os.environ.pop("PDF_SEAL_P12_BASE64")
+              try:
+                  await build_valuation_pdf({"reference": "TA-CI", "photos": {}}, [])
+              except pdf_seal.SealError:
+                  pass
+              else:
+                  raise AssertionError("An unsealed Trust Report was built in production")
+              os.environ["PDF_SEAL_P12_BASE64"] = certificate
               await client._pool.close()
 
           asyncio.run(smoke())

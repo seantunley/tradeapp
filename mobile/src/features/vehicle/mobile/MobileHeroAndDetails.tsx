@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -208,14 +209,14 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
           <View style={styles.discontinuedBanner} testID="discontinued-banner">
             <Ionicons name="alert-circle" size={16} color={colors.warning} />
             <Text style={styles.discontinuedBannerText}>
-              Registered {sub.year_registered ?? sub.year} · this variant was discontinued after {sub.variant_manufacture_range.max}. Kredo valuation reference uses year model {sub.year_of_production ?? sub.variant_manufacture_range.max}.
+              Registered {sub.year_registered ?? sub.year} · this variant was discontinued after {sub.variant_manufacture_range.max}. Market values use year model {sub.year_of_production ?? sub.variant_manufacture_range.max}.
             </Text>
           </View>
         ) : null}
         <View style={styles.detailsList}>
           <DetailRow label="Year Registered" value={String(sub.year_registered ?? sub.year)} />
           <DetailRow label="Make" value={sub.make_name} />
-          <DetailRow label="Model" value={sub.model_name} />
+          <DetailRow label="Model" value={modelLabel(sub.model_name)} />
           <DetailRow label="Derivative" value={sub.derivative_name} />
           <DetailRow
             label="Mileage"

@@ -264,7 +264,7 @@ describe("opening a tapped notification", () => {
       "/(auth)/login", "/rewards/../../x", "/vehicle/", "/vehicle/a/b", "/submissions", "/cover?x=1"]) {
       expect(safeTarget(url)).toBeNull();
     }
-    for (const url of ["/cover", "/history", "/rewards", "/admin/rewards", "/covers/abc-1", "/vehicle/0b9f_2"]) {
+    for (const url of ["/cover", "/history", "/rewards", "/admin/rewards", "/covers/abc-1", "/vehicle/0b9f_2", "/cover/abc-1"]) {
       expect(safeTarget(url)).toBe(url);
     }
     answer(async () => ({ action_url: "https://evil.example/phish" }));

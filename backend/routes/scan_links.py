@@ -23,6 +23,8 @@ Rules (#238):
 from __future__ import annotations
 
 import asyncio
+
+from core import economy  # the shared wake-up in economy mode
 import logging
 import os
 import re
@@ -125,7 +127,7 @@ def start(background: set) -> None:
                     logger.info("Scan links purged: %d", gone)
             except Exception:
                 logger.exception("Scan link purge failed; it runs again shortly")
-            await asyncio.sleep(PURGE_EVERY_SECONDS)
+            await asyncio.sleep(economy.interval(PURGE_EVERY_SECONDS))
     task = asyncio.create_task(run(), name="scan-link-purge")
     background.add(task)
     task.add_done_callback(background.discard)
