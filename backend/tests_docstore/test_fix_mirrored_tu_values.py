@@ -3,6 +3,7 @@ answer with the inputs it was for, never stamps an unknown time, lists what it c
 nothing changed (compare-and-set on the figures and their provenance)."""
 import importlib.util
 import json
+import os
 import pathlib
 
 import pytest
@@ -24,6 +25,7 @@ QUOTE = {"id": "q1", "vin": "WVWZZZAWZKU000001", "plate": "CA123456", "mileage":
          "list_price": 398400, "mm_code": "64027891", "fetched_at": "2026-12-08T19:06:45+00:00"}
 RAW = {"VehicleValueInfo": {"VehicleValue": {"TradePrice": "280000", "RetailPrice": "318000", "NewListPrice": "0",
                                              "ListPrice": "398400", "VehicleCode": "64027891"}}}
+MINE = ["c-quote", "c-raced", "c-genuine", "c-ambiguous"]  # the cars this test adds (the app's fixture adds others)
 NO_PRICE = {"key": "k-now", "at": "2026-12-08T20:00:00+00:00", "trade": None, "retail": None, "list_price": None}
 
 
@@ -68,17 +70,38 @@ def test_a_quote_and_a_different_stored_reply_are_listed_not_guessed():
     assert kind == "ambiguous" and fields is None
 
 
+def test_an_exact_copy_is_a_copy_even_when_both_guides_agree_on_prices():
+    """Re-review of #653: the copy is checked first. The guide's prices equal TransUnion's, but its date (and the
+    missing key) are the guide's: it is restored, not certified."""
+    agree = {**MV, "trade_price_zar": 285000.0, "retail_price_zar": 321600.0}
+    car = {**COPIED, "market_values": agree, "tu_values_trade": 285000.0, "tu_values_retail": 321600.0}
+    kind, why, fields = fix.classify(car, QUOTE)
+    assert (kind, why) == ("copy", "submission quote")
+    assert fields["tu_values_fetched_at"] == QUOTE["fetched_at"] and fields["tu_values_valued_key"] == fix.quote_key(QUOTE)
+
+
+def test_the_same_prices_with_another_date_or_mm_code_are_uncertain_not_genuine():
+    genuine = {**COPIED, "tu_values_trade": 285000.0, "tu_values_retail": 321600.0,
+               "tu_values_fetched_at": QUOTE["fetched_at"]}
+    assert fix.classify(genuine, QUOTE)[0] == "genuine"
+    assert fix.classify({**genuine, "tu_values_fetched_at": "2026-12-01T00:00:00+00:00"}, QUOTE)[0] == "uncertain"
+    assert fix.classify({**genuine, "tu_values_mm_code": "99999999"}, QUOTE)[0] == "uncertain"
+
+
+def test_no_source_removes_the_copy_and_a_stale_input_key():
+    kind, _why, fields = fix.classify({**COPIED, "tu_values_valued_key": "an-earlier-lookup"}, None)
+    assert kind == "copy" and set(fields) == {*fix.FIELDS, "tu_values_valued_key"} and set(fields.values()) == {None}
+
+
 def test_genuine_unexplained_and_copies_without_a_trade():
-    assert fix.classify({**COPIED, "tu_values_trade": 285000.0, "tu_values_retail": 321600.0}, QUOTE)[0] == "genuine"
+    assert fix.classify({**COPIED, "tu_values_trade": 285000.0, "tu_values_retail": 321600.0,
+                         "tu_values_fetched_at": QUOTE["fetched_at"]}, QUOTE)[0] == "genuine"
     # a copy from an earlier fetch of the guide, since replaced: not provable, listed
     older = {**COPIED, "market_values": {**MV, "fetched_at": "2026-12-09T08:00:00+00:00", "trade_price_zar": 1.0}}
     assert fix.classify(older, QUOTE)[0] == "unexplained"
     # the guide had no trade figure: the copy wrote none, and is still found
     no_trade = {**COPIED, "market_values": {**MV, "trade_price_zar": None}, "tu_values_trade": None}
     assert fix.classify(no_trade, QUOTE)[:2] == ("copy", "submission quote")
-    # nothing of TransUnion's at all: the copy is removed
-    kind, _why, fields = fix.classify(dict(COPIED), None)
-    assert kind == "copy" and set(fields) == set(fix.FIELDS) and set(fields.values()) == {None}
     assert fix._price(float("nan")) is None and fix._price(-5) is None and fix._price("0") is None
 
 
@@ -92,7 +115,7 @@ def test_apply_writes_copies_only_backs_them_up_and_yields_to_a_change_meanwhile
             {"id": "c-quote", "reference": "TA-1", **COPIED, "tu_quote_id": "q1"},
             {"id": "c-raced", "reference": "TA-2", **COPIED, "tu_quote_id": "q1", "tu_values_attempt": NO_PRICE},
             {"id": "c-genuine", "reference": "TA-3", **COPIED, "tu_values_trade": 285000.0,
-             "tu_values_retail": 321600.0, "tu_quote_id": "q1"},
+             "tu_values_retail": 321600.0, "tu_values_fetched_at": QUOTE["fetched_at"], "tu_quote_id": "q1"},
             {"id": "c-ambiguous", "reference": "TA-4", **COPIED, "tu_quote_id": "q1", "tu_values_raw": RAW}])
         real = fix.classify
 
@@ -112,7 +135,7 @@ def test_apply_writes_copies_only_backs_them_up_and_yields_to_a_change_meanwhile
         monkeypatch.setattr(type(db.submissions), "update_one", update_one)
         dry = await fix.fix(db, apply=False, log=lambda *_: None)
         out = await fix.fix(db, apply=True, backup=str(backup), log=lambda *_: None)
-        cars = {c["id"]: c for c in await db.submissions.find({}, {"_id": 0}).to_list(None)}
+        cars = {c["id"]: c for c in await db.submissions.find({"id": {"$in": MINE}}, {"_id": 0}).to_list(None)}
         return dry, out, cars
 
     dry, out, cars = run(monkeypatch, scenario)
@@ -123,6 +146,9 @@ def test_apply_writes_copies_only_backs_them_up_and_yields_to_a_change_meanwhile
     assert cars["c-raced"]["tu_values_trade"] == 292093.0     # left alone: TransUnion answered meanwhile
     assert cars["c-genuine"]["tu_values_trade"] == 285000.0   # untouched
     assert cars["c-ambiguous"]["tu_values_trade"] == 292093.0  # listed, not written
-    assert all(c["market_values"] == MV for c in cars.values())  # the guide's own data never changes
+    assert len(cars) == 4 and all(c["market_values"] == MV for c in cars.values())  # the guide's data never changes
     lines = [json.loads(x) for x in backup.read_text().splitlines()]
-    assert [x["id"] for x in lines] == ["c-quote", "c-raced"] and lines[0]["before"]["tu_values_trade"] == 292093.0
+    assert sorted(x["id"] for x in lines) == ["c-quote", "c-raced"]
+    assert {x["before"]["tu_values_trade"] for x in lines} == {292093.0}
+    if os.name == "posix":
+        assert backup.stat().st_mode & 0o777 == 0o600  # sensitive: owner only
