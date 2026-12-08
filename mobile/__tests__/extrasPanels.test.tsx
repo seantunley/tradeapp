@@ -5,9 +5,9 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 // eslint-disable-next-line import/first
-import { extrasText, type MarkedPanel, panelsText } from "@/src/features/submit/options";
+import { extrasText, type MarkedPanel, PANELS, panelsText } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
-import { PanelMap } from "@/src/redesign/submit/PanelMap";
+import { PanelMap, PANEL_GEOMETRY } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
@@ -38,6 +38,35 @@ describe("Extras fitted", () => {
 });
 
 describe("Body panels", () => {
+  it("keeps all fifteen curved panel outlines within their own non-overlapping touch bounds", () => {
+    expect(Object.keys(PANEL_GEOMETRY).sort()).toEqual(PANELS.map(([id]) => id).sort());
+    const shapes = Object.entries(PANEL_GEOMETRY);
+    for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
+      // M/L/Q/Z use absolute point pairs. Quadratic Béziers stay in the convex hull
+      // of their endpoints and control points. An inset also leaves room for the seam.
+      expect(d).toMatch(/^[MLQZ0-9 .-]+$/);
+      const points = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+      expect(points.length % 2).toBe(0);
+      expect(points.length).toBeGreaterThan(0);
+      for (let i = 0; i < points.length; i += 2) {
+        expect(points[i]).toBeGreaterThanOrEqual(x + 1);
+        expect(points[i]).toBeLessThanOrEqual(x + w - 1);
+        expect(points[i + 1]).toBeGreaterThanOrEqual(y + 1);
+        expect(points[i + 1]).toBeLessThanOrEqual(y + h - 1);
+      }
+      expect(label[0]).toBeGreaterThan(x);
+      expect(label[0]).toBeLessThan(x + w);
+      expect(label[1]).toBeGreaterThan(y);
+      expect(label[1]).toBeLessThan(y + h);
+      for (const [other, { hit: [ox, oy, ow, oh] }] of shapes) {
+        if (id === other) continue;
+        const overlap = Math.min(x + w, ox + ow) > Math.max(x, ox)
+          && Math.min(y + h, oy + oh) > Math.max(y, oy);
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+
   it("marks a panel's damage and reading, in the server's panel order, and No damage unmarks it", async () => {
     await render(<Harness>{(vm) => <PanelMap vm={vm} desk />}</Harness>);
     expect(screen.getByText("No panels marked yet")).toBeTruthy();
