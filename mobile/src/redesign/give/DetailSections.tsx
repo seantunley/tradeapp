@@ -14,6 +14,7 @@ import { Label, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import type { SiteSummary } from "../vehicle/useMarket";
 import { BAND_LABELS, bandOf, fuelOf, transOf, yearOf } from "./filters";
+import { reconTotal } from "./view";
 
 const COND_DESC: Record<string, string> = {
   Excellent: "Looks new. No faults.", "Very good": "Minor wear. Nothing to fix.", Good: "Scratches or dents. Small repairs.",
@@ -155,7 +156,7 @@ export function Recalls({ sub }: { sub: any }) {
 export function Recon({ sub }: { sub: any }) {
   const t = useTokens();
   const items: any[] = sub?.reconditioning_items ?? [];
-  const total = sub?.reconditioning_total_zar ?? items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
+  const total = reconTotal(sub);
   return (
     <Section title="Reconditioning estimate" right={<Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text>}>
       {items.length ? items.map((r, i) => (
@@ -233,7 +234,7 @@ export function Listings({ sites }: { sites: SiteSummary[] }) {
 
 export const facts = (sub: any, closes: string) => [
   ["Trade", rand(sub?.tu_values_trade)], ["Retail", rand(sub?.tu_values_retail)],
-  ["Recon est.", rand(sub?.reconditioning_total_zar ?? 0)], ["Closes", closes || "—"],
+  ["Recon est.", rand(reconTotal(sub))], ["Closes", closes || "—"],
 ];
 
 export { km };

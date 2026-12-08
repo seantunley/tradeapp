@@ -4,7 +4,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { formatIsoMonthYear } from "@/src/components/MonthYearPicker";
 import { formatMoneyInput } from "@/src/utils/format";
 import { PHOTO_ORDER, ratingColor, ratingLabelFor } from "@/src/features/submit/options";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+
+/** The small round gallery button in a photo slot's corner on a phone (#619). */
+export const galleryCorner = {
+  position: "absolute", top: 4, right: 4, width: 26, height: 26, borderRadius: 13,
+  backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center",
+} as const;
 
 /** Condition ratings, service history and warranty (skipped for unseen vehicles). */
 export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
@@ -39,6 +46,7 @@ export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
     Field,
     RatingDots,
   } = view;
+  const touch = isTouchScreen();
   return (
     <>
       {!unseen ? (
@@ -201,16 +209,25 @@ export function SubmitCondition({ view }: { view: SubmitVehicleVM }) {
           <Text style={styles.sectionTitle}>PHOTOS</Text>
           <View style={styles.photoGrid}>
             {PHOTO_ORDER.map((p) => (
-              <TouchableOpacity key={p.key} style={styles.photoBox} onPress={() => pickPhoto(p.key)} testID={`photo-${p.key}`}>
-                {photos[p.key] ? (
-                  <Image source={{ uri: photos[p.key] }} style={styles.photo} />
-                ) : (
-                  <View style={styles.photoEmpty}>
-                    <Ionicons name="camera-outline" size={20} color={colors.textSecondary} />
-                  </View>
-                )}
-                <Text style={styles.photoLabel} numberOfLines={1}>{p.label}</Text>
-              </TouchableOpacity>
+              <View key={p.key} style={{ width: "31.5%" }}>
+                {/* The camera on a phone, the file picker on a computer; the corner button opens the gallery (#619). */}
+                <TouchableOpacity style={[styles.photoBox, { width: "100%" }]} onPress={() => pickPhoto(p.key)} testID={`photo-${p.key}`}>
+                  {photos[p.key] ? (
+                    <Image source={{ uri: photos[p.key] }} style={styles.photo} />
+                  ) : (
+                    <View style={styles.photoEmpty}>
+                      <Ionicons name="camera-outline" size={20} color={colors.textSecondary} />
+                    </View>
+                  )}
+                  <Text style={styles.photoLabel} numberOfLines={1}>{p.label}</Text>
+                </TouchableOpacity>
+                {touch ? (
+                  <TouchableOpacity onPress={() => pickPhoto(p.key, "gallery")} testID={`photo-gallery-${p.key}`} hitSlop={8}
+                    accessibilityRole="button" accessibilityLabel={`Choose the ${p.label} photo from your gallery`} style={galleryCorner}>
+                    <Ionicons name="images-outline" size={14} color="#fff" />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
             ))}
           </View>
     </>

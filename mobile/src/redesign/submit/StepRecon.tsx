@@ -3,6 +3,7 @@ import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { MAX_RECON_PHOTOS, RECON_CATEGORIES } from "@/src/features/submit/options";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { heading, TYPE } from "../fonts";
 import { rand } from "../format";
@@ -14,7 +15,7 @@ import { digits, grouped } from "./model";
 import { UnseenNote } from "./StepService";
 
 /** `.round`: a 44 circle (36 on desktop) with a mist stroke. */
-function Round({ name, onPress, label, testID, disabled, size }: { name: "camera" | "x"; onPress: () => void; label: string; testID: string; disabled?: boolean; size: number }) {
+function Round({ name, onPress, label, testID, disabled, size }: { name: "camera" | "gallery" | "x"; onPress: () => void; label: string; testID: string; disabled?: boolean; size: number }) {
   return (
     <Pressable onPress={disabled ? undefined : onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} testID={testID}
       style={({ hovered }: any) => [s.round, { width: size, height: size, opacity: disabled ? 0.4 : 1, borderColor: hovered ? C.sand : C.mist }]}>
@@ -26,6 +27,7 @@ function Round({ name, onPress, label, testID, disabled, size }: { name: "camera
 export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean }) {
   if (vm.unseen) return <UnseenNote what="a recon estimate" />;
   const round = narrow ? 44 : 36;
+  const touch = isTouchScreen();
   return (
     <View>
       <Label>Reconditioning costs</Label>
@@ -52,7 +54,9 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
           const full = (r.photos?.length ?? 0) >= MAX_RECON_PHOTOS;
           const tools = (
             <>
-              <Round name="camera" onPress={() => vm.addReconPhoto(i)} label="Add a photo" testID={`recon-photo-${i}`} disabled={full} size={round} />
+              {/* The camera on a phone, the file picker on a computer; a phone also gets the gallery beside it (#619). */}
+              <Round name="camera" onPress={() => vm.addReconPhoto(i)} label={touch ? "Take a photo" : "Add a photo"} testID={`recon-photo-${i}`} disabled={full} size={round} />
+              {touch ? <Round name="gallery" onPress={() => vm.addReconPhoto(i, "gallery")} label="Choose a photo from your gallery" testID={`recon-gallery-${i}`} disabled={full} size={round} /> : null}
               <Round name="x" onPress={() => vm.removeReconItem(i)} label="Remove line" testID={`recon-remove-${i}`} size={round} />
             </>
           );
