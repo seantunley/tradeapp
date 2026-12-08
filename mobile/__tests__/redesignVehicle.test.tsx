@@ -131,7 +131,7 @@ describe("a closed deal's covers and buy-in (#462, #463)", () => {
 describe("phone tab bar", () => {
   it("hides on full-screen detail pages only", () => {
     expect(hidesTabBar("/vehicle/abc")).toBe(true);
-    expect(hidesTabBar("/cover/abc")).toBe(true);
+    expect(hidesTabBar("/cover/abc")).toBe(false); // the covering dealer's car page keeps it, as the prototype does (#621)
     expect(hidesTabBar("/cover")).toBe(false);
     expect(hidesTabBar("/")).toBe(false);
   });

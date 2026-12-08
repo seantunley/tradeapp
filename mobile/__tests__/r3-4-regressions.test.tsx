@@ -1,10 +1,10 @@
 /**
  * Runtime checks for the code changed to clear the TypeScript errors (#36 R3-4): zero type errors does not prove the
  * behaviour, so each change is exercised here. Report purchase and confirmation, licence-disc scan attachment, the
- * CarTrust PDF, the home hero video and the cover tabs at phone width.
+ * CarTrust PDF and the home hero video. (The classic cover tabs went with the classic Give cover list, #622.)
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
 import { useState } from "react";
 import { Alert } from "react-native";
 import * as WebBrowser from "expo-web-browser";
@@ -417,17 +417,4 @@ test("home hero video: no fullscreen, and it freezes on the logo frame", async (
   mockHeroTime = { currentTime: 7.6 };
   await screen.rerender(<Home />);
   expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
-});
-
-test("cover tabs at phone width keep each label on one line", async () => {
-  const given = Array.from({ length: 27 }, (_, i) => ({ id: `c${i}`, my_cover: { price: 100000 } }));
-  mockRoute = (path) => (path === "/api/cover/submissions" ? { submissions: given } : { submissions: [] });
-  const Cover = require("@/app/(app)/cover").default;
-  await render(<Cover />);
-  const label = await within(screen.getByTestId("cover-tab-given")).findByText("Cover given · 27");
-  expect(label.props.numberOfLines).toBe(1);
-  for (const id of ["cover-tab-available", "cover-tab-declined"]) {
-    const texts = within(screen.getByTestId(id)).getAllByText(/·/);
-    expect(texts.every((t) => t.props.numberOfLines === 1)).toBe(true);
-  }
 });

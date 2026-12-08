@@ -1,42 +1,21 @@
-/** The existing pop-ups the vehicle screen opens: live listings, the photo viewer and the report dialogs. */
+/** The dialogs the owner's car page opens (#621): photos, live listings and the VIN report dialogs, in the Car Feed
+ *  design (Sheets.tsx), driven by the vehicle screen's existing state and handlers. */
 import React from "react";
 
-import PhotoCarousel from "@/src/components/PhotoCarousel";
-import LiveListingsModal from "@/src/components/vehicle/modals/LiveListingsModal";
-import { ConfirmReportModal, ViewReportModal } from "@/src/components/vehicle/modals/ReportModals";
+import { titleOf } from "./model";
+import { ListingsSheet, OrderReportSheet, PhotosSheet, ReportSheet } from "./Sheets";
 
 export function Overlays({ v }: { v: any }) {
   const sub = v.sub;
+  const title = titleOf(sub);
   return (
     <>
-      <LiveListingsModal
-        visible={v.liveListingsOpen}
-        brand={v.liveListingsBrand}
-        onBrandChange={v.setLiveListingsBrand}
-        onClose={() => v.setLiveListingsOpen(false)}
-        colors={v.colors}
-        make={sub.make_name}
-        model={sub.model_name}
-        derivative={sub.derivative_name}
-        fuelType={sub.fuel_type}
-        transmission={sub.transmission}
-        year={sub.year_of_production ?? sub.year}
-        yearFrom={sub.variant_manufacture_range?.min ?? null}
-        yearTo={sub.variant_manufacture_range?.max ?? null}
-        submissionId={sub.id}
-      />
-      <PhotoCarousel photos={v.carouselPhotos} initialIndex={v.carouselIdx ?? 0} visible={v.carouselIdx !== null} onClose={() => v.setCarouselIdx(null)} />
-      <ConfirmReportModal
-        visible={v.confirmReport !== null}
-        report={v.confirmReport}
-        vin={sub?.vin}
-        ordering={!!v.orderingReportType}
-        onCancel={() => v.setConfirmReport(null)}
-        onConfirm={v.submitReportOrder}
-        colors={v.colors}
-        styles={v.styles}
-      />
-      <ViewReportModal report={v.viewingReport} onClose={() => v.setViewingReport(null)} onOpenPdf={v.handleOpenReportPdf} colors={v.colors} styles={v.styles} />
+      <ListingsSheet open={!!v.liveListingsOpen} site={v.liveListingsBrand} onSite={v.setLiveListingsBrand}
+        onClose={() => v.setLiveListingsOpen(false)} sub={sub} />
+      <PhotosSheet open={v.carouselIdx !== null} title={title} photos={v.carouselPhotos ?? []} onClose={() => v.setCarouselIdx(null)} />
+      <OrderReportSheet report={v.confirmReport} vin={sub?.vin} ordering={!!v.orderingReportType}
+        onCancel={() => v.setConfirmReport(null)} onConfirm={v.submitReportOrder} />
+      <ReportSheet report={v.viewingReport} car={title} vin={sub?.vin} onClose={() => v.setViewingReport(null)} onOpenPdf={v.handleOpenReportPdf} />
     </>
   );
 }

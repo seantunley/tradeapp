@@ -77,7 +77,7 @@ beforeEach(() => {
   mockWidth = 1440;
   mockG = {
     res: ["a", "b", "c"].map((id) => car(id)), fresh: [], tab: "waiting", counts: { waiting: 3, given: 0, declined: 0 },
-    f: { q: "", newOnly: false, prov: null, body: null, mil: [] }, set: jest.fn(), setTab: jest.fn(), sort: "new", setSort: jest.fn(),
+    f: { q: "", newOnly: false, prov: null, body: null, mil: [] }, set: jest.fn(), setTab: jest.fn(), sort: { key: "left", dir: 1 }, sortBy: jest.fn(),
     provinces: [], on: 0, clear: jest.fn(), countLine: "3 cars waiting for your cover", loading: false, error: null, hasData: true, cut: null,
     saved: { rows: [], canSave: false, hint: "", isCurrent: () => false, meta: () => "", toggle: jest.fn(), remove: jest.fn(), save: jest.fn(), preview: () => null },
     reload: jest.fn(), flash: jest.fn(), flashText: null, unflash: jest.fn(),
@@ -121,7 +121,26 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     await render(<GiveRedesign />);
     await openRow("a");
     await fireEvent.press(screen.getByText("Details, reports and photos"));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: "/vehicle/[id]", params: { id: "a", cover: "1" } });
+    expect(mockPush).toHaveBeenCalledWith("/cover/a");
+  });
+});
+
+describe("Give cover on the desktop: sorting by the column heads, as the prototype (#622)", () => {
+  it("each labelled head is a button saying its order; pressing one sorts by it; there is no sort select", async () => {
+    mockG.res = [car("a", { mileage: 90000 }), car("b", { mileage: 20000 }), car("c", { mileage: 50000 })];
+    await render(<GiveRedesign />);
+    expect(screen.queryByTestId("give-sort")).toBeNull();
+    expect(screen.getByTestId("give-table-head-left").props["aria-sort"]).toBe("ascending");
+    expect(screen.getByTestId("give-table-head-km").props["aria-sort"]).toBe("none");
+    expect(screen.getByTestId("give-table-sort-km").props.role).toBe("button");
+    expect(screen.queryByTestId("give-table-sort-photo")).toBeNull(); // the photo column has no head to sort by
+    await fireEvent.press(screen.getByTestId("give-table-sort-km"));
+    expect(mockG.sortBy).toHaveBeenCalledWith("km");
+    mockG = { ...mockG, sort: { key: "km", dir: -1 } };
+    await screen.rerender(<GiveRedesign />);
+    expect(screen.getByTestId("give-table-head-km").props["aria-sort"]).toBe("descending");
+    const order = screen.getAllByTestId(/^give-table-row-/).map((r) => r.props.testID);
+    expect(order).toEqual(["give-table-row-a", "give-table-row-c", "give-table-row-b"]);
   });
 });
 

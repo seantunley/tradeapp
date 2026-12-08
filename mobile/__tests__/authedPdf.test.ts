@@ -7,7 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const mockSession = jest.fn(async () => ({ headers: { Authorization: "Bearer t" } }) as RequestInit);
-jest.mock("@/src/api", () => ({ withSession: () => mockSession() }));
+let mockActing: string | null = null;
+jest.mock("@/src/api", () => ({ withSession: () => mockSession(), getActingDealership: () => mockActing }));
 
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { openAuthedPdfWeb } from "@/src/utils/authedPdf";
@@ -28,6 +29,7 @@ beforeEach(() => {
   fetchMock = jest.fn(async () => pdf());
   (global as any).fetch = fetchMock;
   mockSession.mockImplementation(async () => ({ headers: { Authorization: "Bearer t" } }));
+  mockActing = null;
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -41,6 +43,12 @@ describe("openAuthedPdfWeb", () => {
     expect(tab.opener).toBeNull();
     expect(tab.location.href).toBe("blob:report");
     expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: "Bearer t" });
+  });
+
+  it("sends a group manager's acting dealership, as apiFetch does (#630 review)", async () => {
+    mockActing = "D2";
+    expect(await call()).toBe("opened");
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: "Bearer t", "X-Dealership-Id": "D2" });
   });
 
   it("fetches nothing when the browser blocks the tab", async () => {

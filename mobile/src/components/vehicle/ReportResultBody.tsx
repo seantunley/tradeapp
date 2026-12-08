@@ -20,9 +20,15 @@ import { makeStyles } from "@/src/styles/vehicleDetail";
  * grouping known sections first and then dumping the remainder as key/value
  * rows. Arrays are rendered as bulleted lists, nested objects as sub-rows.
  */
-export function ReportResultBody({ data }: { data: Record<string, any> }) {
-  const colors = useThemeColors();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+export function ReportResultBody({ data, skin }: {
+  data: Record<string, any>;
+  /** Another look for the same content (the Car Feed report sheet, #621): its colours and these styles' keys. */
+  skin?: { colors: Record<string, string>; styles: Record<string, any> };
+}) {
+  const themeColors = useThemeColors();
+  const themed = useMemo(() => makeStyles(themeColors), [themeColors]);
+  const colors: any = skin?.colors ?? themeColors;
+  const styles: any = skin?.styles ?? themed;
   const summary = data.summary as string | undefined;
   const sections = data.sections as
     | Record<string, Record<string, any> | any[]>

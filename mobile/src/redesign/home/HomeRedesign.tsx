@@ -229,7 +229,7 @@ function Desktop({ h }: { h: Home }) {
       <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
         right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover" as never)} testID="home-get-cover" />} />
       <LoadError h={h} />
-      <Columns>
+      <Columns style={{ gap: 48 }}>{/* `.dh-grid` gap */}
         <Main><ToDo h={h} /></Main>
         <RailPanels h={h} />
       </Columns>

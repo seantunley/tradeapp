@@ -24,6 +24,7 @@ export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "VIN reports", to: "/vin-reports", icon: "info" },
   { label: "Rewards", to: "/rewards", icon: "rewards" },
   { label: "Profile", to: "/profile", icon: "user" },
+  { label: "Recon suppliers", to: "/suppliers", icon: "phone" },
   { label: "Support & FAQs", to: "/support", icon: "help" },
   { label: "Privacy policy", to: "/privacy", icon: "submissions" },
   { label: "Why TradeAPP", to: "/why", icon: "check" },
@@ -41,13 +42,14 @@ const SECTIONS: [string, NavKey][] = [
   ["/covers", "getCover"],
   ["/cover", "giveCover"],
   ["/submissions", "submissions"],
-  ["/deal-outcomes", "submissions"],
+  ["/deal-outcomes", "history"],
   ["/vehicle", "submissions"],
   ["/history", "history"],
   ["/vin-reports", "vinReports"],
   ["/rewards", "rewards"],
   ["/more", "more"],
   ["/profile", "more"],
+  ["/suppliers", "more"],
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(base + "/");
@@ -62,7 +64,8 @@ export function activeKey(pathname: string): NavKey | "" {
 /** Full-screen phone pages with their own back button and no tab bar (vehicle detail #1d, car detail, scan). */
 export function hidesTabBar(pathname: string): boolean {
   const path = pathname.replace(/^\/\(app\)/, "") || "/";
-  return /^\/(vehicle|cover|covers)\/[^/]+/.test(path) || under(path, "/scan");
+  // A covering dealer's car page (/cover/{id}) keeps the tab bar, as the prototype's cover/<id> does (#621).
+  return /^\/(vehicle|covers)\/[^/]+/.test(path) || under(path, "/scan");
 }
 
 /** The phone tab for a path: sections without a tab of their own sit under More. */

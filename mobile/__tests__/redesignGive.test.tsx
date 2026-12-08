@@ -1,6 +1,6 @@
 /** Dealer portal redesign (#211), Give cover browse: bands, filters, counts and "new since your last visit". */
 import { describe, expect, it } from "@jest/globals";
-import { alertsLabel, bandOf, browse, countLine, filtersOn, fuelOf, makeCounts, NO_FILTERS, savedMessage, timeLeft, transOf } from "@/src/redesign/give/filters";
+import { alertsLabel, bandOf, browse, countLine, filtersOn, FIRST_SORT, fuelOf, makeCounts, nextSort, NO_FILTERS, savedMessage, sortGive, timeLeft, transOf } from "@/src/redesign/give/filters";
 
 const NOW = new Date("2026-12-03T10:00:00Z");
 const cars = [
@@ -26,22 +26,40 @@ describe("Give cover browse", () => {
   });
 
   it("splits new since the last visit from earlier, newest first", () => {
-    const { res, fresh, older } = browse(cars, NO_FILTERS, "new", last);
+    const { res, fresh, older } = browse(cars, NO_FILTERS, last);
     expect(res.map((c) => c.id)).toEqual(["b", "a", "c"]);
     expect(fresh.map((c) => c.id)).toEqual(["b", "a"]);
     expect(older.map((c) => c.id)).toEqual(["c"]);
-    expect(browse(cars, NO_FILTERS, "km", null).fresh).toEqual([]); // first visit: nothing marked new
+    expect(browse(cars, NO_FILTERS, null).fresh).toEqual([]); // first visit: nothing marked new
   });
 
-  it("lists a car whose owner declined your cover first, under either sort (#460)", () => {
+  it("lists a car whose owner declined your cover first (#460)", () => {
     const redo = cars.map((c) => (c.id === "c" ? { ...c, my_cover: { price_zar: 300000, status: "declined" } } : c));
-    expect(browse(redo, NO_FILTERS, "new", last).res.map((c) => c.id)).toEqual(["c", "b", "a"]);
-    expect(browse(redo, NO_FILTERS, "km", last).res.map((c) => c.id)).toEqual(["c", "b", "a"]);
+    expect(browse(redo, NO_FILTERS, last).res.map((c) => c.id)).toEqual(["c", "b", "a"]);
+  });
+
+  it("sorts the desktop table by a column head, as the prototype's gsort (#622)", () => {
+    const title = (c: { make_name?: string; model_name?: string }) => `${c.make_name} ${c.model_name}`;
+    const rows = [
+      { ...cars[0], tu_values_trade: 300000, open_until: "2026-12-10T10:00:00Z" },
+      { ...cars[1], tu_values_trade: null, open_until: "2026-12-05T10:00:00Z" },
+      { ...cars[2], tu_values_trade: 280000 }, // out of the feed: no open_until
+    ];
+    const ids = (s: Parameters<typeof sortGive>[1]) => sortGive(rows, s, title).map((c) => c.id);
+    expect(FIRST_SORT).toEqual({ key: "left", dir: 1 });
+    expect(ids(FIRST_SORT)).toEqual(["b", "a", "c"]); // leaving soonest first; out of the feed last
+    expect(ids({ key: "km", dir: 1 })).toEqual(["b", "c", "a"]);
+    expect(ids({ key: "km", dir: -1 })).toEqual(["a", "c", "b"]);
+    expect(ids({ key: "trade", dir: -1 })).toEqual(["a", "c", "b"]); // no trade value: last either way
+    expect(ids({ key: "trade", dir: 1 })).toEqual(["c", "a", "b"]);
+    expect(ids({ key: "car", dir: 1 })).toEqual(["b", "c", "a"]);
+    expect(nextSort(FIRST_SORT, "left")).toEqual({ key: "left", dir: -1 }); // the same head turns the order round
+    expect(nextSort({ key: "left", dir: -1 }, "km")).toEqual({ key: "km", dir: 1 }); // another head starts ascending
   });
 
   it("filters and counts makes under the other filters", () => {
     const f = { ...NO_FILTERS, body: "SUV", make: ["Toyota"] };
-    expect(browse(cars, f, "new", last).res.map((c) => c.id)).toEqual(["c"]);
+    expect(browse(cars, f, last).res.map((c) => c.id)).toEqual(["c"]);
     expect(makeCounts(cars, f, last)).toEqual([{ make: "BYD", n: 1 }, { make: "Toyota", n: 1 }]);
     expect(filtersOn(f)).toBe(2);
     expect(countLine(1, 2, "waiting")).toBe("1 car · 2 filters on waiting for your cover");

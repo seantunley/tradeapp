@@ -61,9 +61,35 @@ def test_the_total_is_bounded_and_said(monkeypatch):
     assert "shortened" not in clean
 
 
-def test_other_report_types_are_unchanged():
-    row = {"id": "o2", "report_type": "vin_history", "result_data": {"claims": []}}
-    assert vin_order_view(row) is row
+def test_every_report_type_is_allowlisted_for_a_dealer():
+    """#623 review: no report type passes through as stored. The order is cut to its listed fields and the result to
+    its type's allowlist; a type without one gets no result."""
+    base = {"id": "o2", "user_id": "u1", "vin": "WDD2050422F591204", "make": "Mercedes-Benz", "status": "completed",
+            "report_label": "Accident & Claim History", "registration_number": "CA123456", "mileage": 45000,
+            "kredo_ack": {"client_guid": "g"}, "requested_by_email": "dealer@example.com"}
+    claims = vin_order_view({**base, "report_type": "vin_history", "result_data": {
+        "claim_count": 1, "vin": "WDD2050422F591204", "raw": {"x": 1}, "claims": [
+            {"id": "CLAIM-REF-1", "accident_date": "2022-05-14", "mileage_at_claim": 61200, "insurer": "Some Insurer",
+             "claimant_phone": "082 123 4567", "damage_locations": ["front", "made-up"], "glass_damage": False}]}})
+    assert set(claims) <= {"id", "make", "vin", "report_type", "report_label", "status", "ordered_at",
+                           "completed_at", "error", "request_id", "result_data"}
+    assert claims["result_data"] == {"claim_count": 1, "vin": "WDD2050422F591204", "claims": [
+        {"accident_date": "2022-05-14", "mileage_at_claim": 61200, "damage_locations": ["front"], "glass_damage": False}]}
+
+    spec = vin_order_view({**base, "report_type": "outvin", "result_data": {
+        "status": "ok", "provider": "outvin", "source": "OutVIN", "make": "Mercedes-Benz", "model": "C 200",
+        "power_kw": 150, "available_requests": 14, "raw": {"secret": 1}, "options_total": 2,
+        "options": [{"code": "1", "kind": "OPT", "description": "Sunroof"}]}})
+    assert spec["result_data"] == {"make": "Mercedes-Benz", "model": "C 200", "power_kw": 150, "options_total": 2}
+
+    unknown = vin_order_view({**base, "report_type": "something_new", "result_data": {"owner": "Jane Person"}})
+    assert unknown["result_data"] is None
+    for out in (claims, spec, unknown):
+        text = json.dumps(out)
+        for leak in ("user_id", "CA123456", "client_guid", "dealer@example.com", "CLAIM-REF-1", "Some Insurer",
+                     "082 123 4567", "OutVIN", "provider", "secret", "available_requests", "Jane Person"):
+            assert leak not in text, leak
+        assert "outvin" not in json.dumps(out["result_data"])  # the report type is a machine id; the result never names it
 
 
 def test_the_dealer_route_returns_the_view_and_admins_the_stored_order(monkeypatch):
