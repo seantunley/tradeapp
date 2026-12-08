@@ -54,7 +54,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
         }
         try:
             await db.reward_ledger.insert_one(doc)
-        except Exception as e:
+        except Exception as e:  # silent-ok: a duplicate means the point was already awarded; every other failure is logged below
             # Partial unique index (type=earn, sub_id) blocks concurrent duplicates.
             # Anything else we log and swallow — rewards must never break pricing.
             if "duplicate" not in str(e).lower():
@@ -83,7 +83,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     }
     try:
         await db.reward_ledger.insert_one(ref_doc)
-    except Exception as e:
+    except Exception as e:  # silent-ok: a duplicate means the referral point already exists; every other failure is logged below
         if "duplicate" not in str(e).lower():
             logger.warning("Referral point insert failed (non-blocking): %s", e)
 

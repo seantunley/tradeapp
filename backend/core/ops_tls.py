@@ -40,7 +40,7 @@ def client_tls(conn, *, required=None) -> dict:
             "version": version, "cipher": cipher[0],
             "hostname_verified": hostname, "certificate_verified": certificate,
         }
-    except Exception:
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         return unknown
 
 

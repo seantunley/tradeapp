@@ -5,7 +5,7 @@ import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, parse
 import type { OperationsData } from "../useOperationsData";
 import { Card, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
-const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up" };
+const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", cover_expiry: "Cover expiry", weekly_summary: "Weekly summaries", scan_link_purge: "Scan link clean-up", notify_outbox: "Notices to dealers", access_request_retention: "Access request clean-up", system_log_writer: "System log writer", system_log_prune: "System log clean-up", audit_event_retry: "Audit event retry" };
 
 function Fact({
   label,

@@ -204,7 +204,7 @@ async def _fill(out: dict) -> None:
             async def field(name, read):
                 try:
                     out[name] = await read()
-                except Exception:  # timed out, not permitted: unknown
+                except Exception:  # timed out, not permitted: unknown  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
                     pass
 
             async def connections():
@@ -256,7 +256,7 @@ async def _fill(out: dict) -> None:
             await field("_stats", stats)
             await field("tables", tables)
             await field("replication", replication)
-    except Exception:  # no connection within the deadline: everything stays unknown
+    except Exception:  # no connection within the deadline: everything stays unknown  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         pass
 
 
@@ -297,9 +297,9 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
                 try:
                     row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
                     pg_tls = server_tls(row)
-                except Exception:
+                except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
                     pass
-    except Exception:
+    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         pass
     hosts, invalid = _public_hosts()
     api_host = (request.url.hostname or "").lower()  # the API's own host, as the console reached it

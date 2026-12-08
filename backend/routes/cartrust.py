@@ -573,7 +573,7 @@ def _pdf_link_refusal(url: str) -> Optional[str]:
     """Why the report link may not be fetched, or None when it may."""
     try:
         u = _httpx.URL(url)
-    except Exception:
+    except Exception:  # silent-ok: the refusal is returned, and the caller records it with the report
         return "The report link isn't a valid address."
     if u.scheme != "https":
         return "The report link isn't https."

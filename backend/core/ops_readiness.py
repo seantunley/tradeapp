@@ -51,7 +51,7 @@ async def _database_state() -> tuple[str, str]:
                 raise _RolledBack()
         except _RolledBack:
             pass
-        except Exception:
+        except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
             return "not_permitted", "present"
     return "writable", "present"
 

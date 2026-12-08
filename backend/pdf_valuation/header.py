@@ -106,7 +106,7 @@ def add_header(ctx: PdfContext) -> None:
             archived_display = (
                 datetime.fromisoformat(str(archived_iso).replace("Z", "+00:00")).strftime("%d %b %Y")
             ) if archived_iso else ""
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             archived_display = str(archived_iso or "")
         banner(
             '<font name="Helvetica-Bold" size="9" color="#FFFFFF">'

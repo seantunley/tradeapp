@@ -22,6 +22,7 @@ certificate: a reader vouches for TradeAPP only when a certificate authority it 
 is this server's clock: there is no trusted time-stamp. See docs/deployment/pdf-seal.md."""
 from __future__ import annotations
 
+import logging
 import base64
 import binascii
 import hashlib
@@ -73,7 +74,7 @@ def _load(p12_b64: str, password: str):
     try:
         loaded = SimpleSigner.load_pkcs12_data(p12, other_certs=[],
                                                passphrase=password.encode("utf-8") if password else None)
-    except Exception:
+    except Exception:  # silent-ok: a file that can't be opened raises SealError just below, with what to check
         loaded = None
     # pyHanko logs and returns None for a file it cannot open (wrong passphrase, not PKCS#12): that is a failure.
     if loaded is None or loaded.signing_cert is None or loaded.signing_key is None:
@@ -160,5 +161,6 @@ async def check(pdf: bytes) -> bool:
                     and status.coverage == SignatureCoverageLevel.ENTIRE_FILE
                     and sigs[0].docmdp_level == MDPPerm.NO_CHANGES
                     and status.signing_cert.dump() == s.signing_cert.dump())
-    except Exception:
+    except Exception:  # a seal that can't be validated is not valid; the caller refuses the PDF
+        logging.getLogger(__name__).warning("pdf_seal: a seal could not be validated; treated as not ours", exc_info=True)
         return False
