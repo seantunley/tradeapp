@@ -4,6 +4,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
+import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
 import { RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
 import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
@@ -89,6 +90,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         rear: d.photos.rear ?? "",
         interior: d.photos.interior ?? "",
       });
+      Object.values(d.photos).forEach((v) => typeof v === "string" && uploadInBackground(v)); // a draft or re-submit too (#565)
     }
     setMileage(d.mileage != null ? formatMoneyInput(String(d.mileage)) : "");
     setPaintEvidence(!!d.paint_evidence);

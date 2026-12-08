@@ -3,7 +3,8 @@ disc reader and the start-up move call for photos; it alone uses the blob store 
 
 A car's record used to hold its photos as base64 (about 4 MB), so every read of the record moved them all. Now:
 
-* the photo bytes are blobs keyed by content hash (core.storage: the database today, private R2 later, #148):
+* the photo bytes are blobs keyed by content hash (core.storage: the database, or private R2 with MEDIA_STORE=r2,
+  #148, where every one is sealed with the field encryption key):
   `original/<hash>` is the photo as uploaded, `display/<hash>` a WebP about DISPLAY_EDGE px on the long edge,
   re-encoded from pixels, so it carries no metadata;
 * `submission_media` holds one small manifest per submission (`id` = the submission's id) naming them, under the
@@ -25,12 +26,14 @@ import io
 import logging
 import os
 import re
+from collections import OrderedDict
 from typing import Optional
 
 from PIL import Image, ImageOps
 
 from core.db import db
 from core.storage import BLOBS, thumbnail
+from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +48,17 @@ MAX_PIXELS = 40_000_000  # a stored photo declaring more is not a photo: kept as
 _PREFIX = re.compile(r"data:image/[a-z+.-]+;base64,", re.I)
 _SHOWN_TYPES = {"image/jpeg", "image/png", "image/webp"}
 SWEEP_LOCK = "photo-blobs"  # taken by every put and by the sweep, so the sweep never deletes a blob being named
+
+# Photos uploaded while the dealer works (#565, UPLOADS above): processed once on arrival, then named by `upload:<id>`.
+UPLOAD_PREFIX = "upload:"
+UPLOAD_HOURS = int(os.environ.get("PHOTO_UPLOAD_HOURS", "24"))         # an upload no car used is deleted after this
+UPLOAD_MAX_BYTES = int(os.environ.get("PHOTO_UPLOAD_MAX_MB", "8")) * 1024 * 1024
+ORIGINAL_EDGE = 2400  # px: the app sends 1600; anything larger is brought down to this once, on arrival
+UPLOAD_SLOTS = int(os.environ.get("PHOTO_UPLOAD_SLOTS", "2"))  # photos processed at once (each ~ a few tens of MB)
+UPLOAD_WAIT_S = 10.0  # a photo waits this long for a slot before "busy, try again" (the app retries)
+UPLOAD_QUEUE = 16     # photos waiting for a slot at most; more are told "busy" at once
+_upload_slots = asyncio.Semaphore(UPLOAD_SLOTS)
+_upload_waiting = [0]
 
 
 def off_record() -> bool:
@@ -123,8 +137,11 @@ def display_copy(raw: bytes, declared: str = "image/jpeg") -> tuple[bytes, str, 
         return raw, declared if declared in _SHOWN_TYPES else "image/jpeg", None, None
 
 
-def _entry(value, blobs: dict):
-    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)})."""
+def _entry(value, blobs: dict, uploads=None):
+    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)}). A photo
+    uploaded already (`uploads`: {"upload:<id>": its record}) was processed then: its entry is used as it is."""
+    if isinstance(value, str) and value in (uploads or {}):
+        return uploads[value]["entry"]
     if isinstance(value, str) and value.startswith("https://"):
         return {"url": value}
     m = _PREFIX.match(value) if isinstance(value, str) else None
@@ -143,15 +160,16 @@ def _entry(value, blobs: dict):
     return {"original": {"key": original, "prefix": prefix}, "display": {"key": display, "type": typ, "w": w, "h": h}}
 
 
-def _prepare(media: dict) -> dict:
+def _prepare(media: dict, uploads=None) -> dict:
     sets, blobs = {}, {}
     for field, value in media.items():
         if field == "photos":  # {"slots": {slot: entry}}, or {"text": value} for a value that isn't a dict
-            sets[field] = ({"slots": {slot: _entry(v, blobs) for slot, v in value.items()}} if isinstance(value, dict)
-                           else {"text": value})
+            sets[field] = ({"slots": {slot: _entry(v, blobs, uploads) for slot, v in value.items()}}
+                           if isinstance(value, dict) else {"text": value})
         else:
-            sets[field] = None if value is None else _entry(value, blobs)
-    return {"set": sets, "blobs": blobs}
+            sets[field] = None if value is None else _entry(value, blobs, uploads)
+    claims = [{k: u.get(k) for k in ("id", "user_id", "dealership_id")} for u in (uploads or {}).values()]
+    return {"set": sets, "blobs": blobs, "uploads": sorted(claims, key=lambda c: c["id"])}
 
 
 def _entries(doc: dict) -> list:
@@ -171,17 +189,24 @@ def _photos_field(v) -> bool:
 
 # ----------------------------------------------------------------------------- writes
 
-async def prepare(media: dict) -> dict:
+async def prepare(media: dict, uploads=None) -> dict:
     """Display copies for `media` ({"photos": {...}} and/or {"license_disk_photo": ...}, as the record held them),
-    made off the event loop. Done before a write's transaction; `put` then stores the result inside it."""
+    made off the event loop. Done before a write's transaction; `put` then stores the result inside it. Photos sent
+    as `upload:<id>` references use their upload (`uploaded`), processed when it arrived."""
     await tables()
-    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in FIELDS})
+    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in FIELDS}, uploads)
+
+
+_TTL_SET = [False]
 
 
 async def tables() -> None:
     """Create the tables before a transaction uses them (docstore.prepare)."""
     import docstore
-    await docstore.prepare(db, [MEDIA, BLOBS.COLL])
+    await docstore.prepare(db, [MEDIA, BLOBS.COLL, UPLOADS])
+    if not _TTL_SET[0]:  # an upload no car used is deleted after UPLOAD_HOURS (its bytes by the next sweep)
+        await db[UPLOADS].create_index("created_at", expireAfterSeconds=UPLOAD_HOURS * 3600)
+        _TTL_SET[0] = True
 
 
 async def put(sub_id: str, prepared: dict) -> None:
@@ -193,14 +218,181 @@ async def put(sub_id: str, prepared: dict) -> None:
     from core.util import now_utc
     async with docstore.transaction(db):  # the caller's, as a savepoint, when it has one
         await docstore.lock(SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
+        await _claim_uploads(prepared.get("uploads") or [])
         for key, (data, typ) in prepared["blobs"].items():
             await BLOBS.put(key, data, typ)
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
 
 
+async def _claim_uploads(claims: list) -> None:
+    """Use each upload once (#570 review): inside put's transaction and under the sweep lock, each must still exist,
+    be the same user's for the same dealership and be within UPLOAD_HOURS; it is then deleted (the manifest names its
+    bytes now). A second submission using it, or one whose upload expired or was swept since `uploaded` checked it,
+    is refused here and rolled back whole."""
+    from datetime import datetime, timedelta, timezone
+    if not claims:
+        return
+    rows = {r["id"]: r for r in await db[UPLOADS].find_locked({"id": {"$in": [c["id"] for c in claims]}})}
+    oldest = datetime.now(timezone.utc) - timedelta(hours=UPLOAD_HOURS)
+    for c in claims:
+        r = rows.get(c["id"]) or {}
+        at = r.get("created_at")
+        at = at.replace(tzinfo=timezone.utc) if isinstance(at, datetime) and at.tzinfo is None else at
+        if (r.get("user_id"), r.get("dealership_id")) != (c["user_id"], c["dealership_id"]) \
+                or not isinstance(at, datetime) or at < oldest:
+            raise UploadRefused("A photo didn't finish uploading. Please add it again.")
+    await db[UPLOADS].delete_many({"id": {"$in": sorted(rows)}})
+
+
 async def save(sub_id: str, **media) -> None:
     """prepare + put, for one write outside any transaction of the caller's."""
     await put(sub_id, await prepare(media))
+
+
+# ----------------------------------------------------------------------------- uploads (#565)
+
+class UploadRefused(ValueError):
+    """Not a photo this server keeps (the message says why, for the dealer)."""
+
+
+_METADATA_MARKERS = {0xE1, 0xED, 0xFE}  # APP1 (EXIF, XMP: camera, GPS, time), APP13 (IPTC), COM (comments)
+
+
+def strip_jpeg_metadata(raw: bytes) -> bytes:
+    """A JPEG without its metadata segments, the image data untouched (no second compression). Raises UploadRefused
+    if the segment structure is broken."""
+    if raw[:2] != b"\xff\xd8":
+        raise UploadRefused("That file isn't a photo the app can read.")
+    out, i = bytearray(raw[:2]), 2
+    while i + 4 <= len(raw):
+        if raw[i] != 0xFF:
+            raise UploadRefused("That file isn't a photo the app can read.")
+        marker = raw[i + 1]
+        if marker == 0xDA:  # start of scan: the image data follows, to the end
+            return bytes(out + raw[i:])
+        length = int.from_bytes(raw[i + 2:i + 4], "big")
+        if length < 2 or i + 2 + length > len(raw):
+            raise UploadRefused("That file isn't a photo the app can read.")
+        if marker not in _METADATA_MARKERS:
+            out += raw[i:i + 2 + length]
+        i += 2 + length
+    raise UploadRefused("That file isn't a photo the app can read.")
+
+
+def process_upload(raw: bytes) -> dict:
+    """One uploaded photo, processed once (on a worker thread): the type sniffed from the bytes (JPEG, PNG or WebP;
+    never the file name), the dimensions checked before decoding, upright, at most ORIGINAL_EDGE, without metadata;
+    plus its display copy and list thumbnail. {"original"|"display"|"thumb": (bytes, type), "w", "h"}."""
+    from core.storage import THUMBNAIL_EDGE
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format not in ("JPEG", "PNG", "WEBP"):
+                raise UploadRefused("Only JPEG, PNG or WebP photos can be added.")
+            if im.width * im.height > MAX_PIXELS:
+                raise UploadRefused("That photo is too large. Please use a smaller one.")
+            upright = im.format == "JPEG" and im.getexif().get(0x0112, 1) == 1  # no rotation to apply
+            img = ImageOps.exif_transpose(im).convert("RGB")
+    except (OSError, SyntaxError, Image.DecompressionBombError):
+        raise UploadRefused("That file isn't a photo the app can read.") from None
+    if max(img.size) > ORIGINAL_EDGE:
+        img.thumbnail((ORIGINAL_EDGE, ORIGINAL_EDGE), Image.LANCZOS)
+        upright = False
+    if upright:  # the app's own JPEG (resized on the phone): its metadata cut out, the image data kept as it is
+        original = strip_jpeg_metadata(raw)
+    else:
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=85, optimize=True)  # re-encoded from pixels: no EXIF, no profile, no comment
+        original = out.getvalue()
+    shown, w, h = img.copy(), *img.size
+    shown.thumbnail((DISPLAY_EDGE, DISPLAY_EDGE), Image.LANCZOS)
+    out = io.BytesIO()
+    shown.save(out, "WEBP", quality=DISPLAY_QUALITY, method=4)
+    display, display_size = out.getvalue(), shown.size
+    shown.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))
+    out = io.BytesIO()
+    shown.save(out, "JPEG", quality=72, optimize=True)  # as core.storage.thumbnail makes it (#160)
+    return {"original": (original, "image/jpeg"), "display": (display, "image/webp"),
+            "thumb": (out.getvalue(), "image/jpeg"), "w": w, "h": h, "display_size": display_size}
+
+
+async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) -> dict:
+    """Process and keep one uploaded photo for this user and dealership: {"ref": "upload:<id>", "w", "h"}. At most
+    UPLOAD_SLOTS are processed at once, on worker threads; a full queue is told to retry (503), so other requests
+    never wait behind photos. The same bytes are stored once (content-hash keys)."""
+    import uuid
+    from datetime import datetime, timezone
+    import docstore
+    from fastapi import HTTPException
+    if not raw:
+        raise HTTPException(400, "No photo was sent.")
+    if len(raw) > UPLOAD_MAX_BYTES:
+        raise HTTPException(413, "That photo is too large. Please use a smaller one.")
+    if _upload_waiting[0] >= UPLOAD_QUEUE:
+        raise HTTPException(503, "Photos are busy uploading. Trying again shortly.")
+    _upload_waiting[0] += 1
+    try:
+        await asyncio.wait_for(_upload_slots.acquire(), UPLOAD_WAIT_S)
+    except asyncio.TimeoutError:
+        raise HTTPException(503, "Photos are busy uploading. Trying again shortly.") from None
+    finally:
+        _upload_waiting[0] -= 1
+    work = asyncio.ensure_future(asyncio.to_thread(process_upload, raw))
+    work.add_done_callback(lambda _: _upload_slots.release())  # freed when the thread ends, even if the caller left
+    try:
+        p = await asyncio.shield(work)
+    except UploadRefused as e:
+        raise HTTPException(422, str(e)) from None
+    keys = {kind: _key(kind, p[kind][0]) for kind in ("original", "display", "thumb")}
+    shown = p["display_size"]
+    upload = {"id": uuid.uuid4().hex, "user_id": user_id, "dealership_id": dealership_id,
+              "created_at": datetime.now(timezone.utc), "thumb_key": keys["thumb"],
+              "entry": {"original": {"key": keys["original"], "prefix": "data:image/jpeg;base64,"},
+                        "display": {"key": keys["display"], "type": "image/webp", "w": shown[0], "h": shown[1]}}}
+    await tables()
+    async with docstore.transaction(db):
+        await docstore.lock(SWEEP_LOCK)  # the sweep sees these blobs only with the upload naming them
+        for kind, key in keys.items():
+            await BLOBS.put(key, *p[kind])
+        await db[UPLOADS].insert_one(upload)
+    return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"]}
+
+
+async def uploaded(media: dict, user_id: str, dealership_id: Optional[str]) -> dict:
+    """{"upload:<id>": upload} for every photo `media` names by reference, each uploaded by this user for this
+    dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used, someone else's)."""
+    refs = {v for v in (media.get("photos") or {}).values() if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
+    if not refs:
+        return {}
+    await tables()
+    rows = await db[UPLOADS].find({"id": {"$in": sorted(r[len(UPLOAD_PREFIX):] for r in refs)}}, {"_id": 0}).to_list(None)
+    mine = {UPLOAD_PREFIX + r["id"]: r for r in rows if r.get("user_id") == user_id and r.get("dealership_id") == dealership_id}
+    if refs - set(mine):
+        raise UploadRefused("A photo didn't finish uploading. Please add it again.")
+    return mine
+
+
+async def upload_thumbnail(photos, uploads: dict) -> Optional[str]:
+    """The list thumbnail (#160) of the first uploaded photo in THUMBNAIL_SLOTS order, made when it was uploaded."""
+    from core.storage import THUMBNAIL_SLOTS
+    for slot in THUMBNAIL_SLOTS:
+        up = uploads.get((photos or {}).get(slot))
+        if up and (got := await BLOBS.get(up["thumb_key"])):
+            return "data:image/jpeg;base64," + base64.b64encode(got[0]).decode("ascii")
+    return None
+
+
+async def upload_originals(photos: dict, uploads: dict) -> dict:
+    """`photos` with each upload reference replaced by the uploaded photo itself (a data URL), for a record that keeps
+    its photos in the compatible phase of the cutover (#552 review): an older server must never see a reference."""
+    blobs = await BLOBS.get_many(u["entry"]["original"]["key"] for u in uploads.values())
+    out = {}
+    for slot, v in photos.items():
+        if v in uploads:
+            v = _rebuilt(uploads[v]["entry"], blobs)
+            if not v:
+                raise UploadRefused("A photo didn't finish uploading. Please add it again.")
+        out[slot] = v
+    return out
 
 
 # ----------------------------------------------------------------------------- reads
@@ -255,27 +447,98 @@ async def with_originals(sub: dict) -> dict:
     return {**await originals(sub["id"]), **sub}
 
 
-async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
-    """The display copies of `fields` as data URLs ({"photos": {slot: ...}, "license_disk_photo": ...}), or None when
-    nothing is stored for the submission. A link stays a link; an empty slot is left out."""
+def _slots(doc: dict, fields) -> list:
+    """(field, slot, entry) for every photo of `fields` the manifest holds (slot None for the disc)."""
+    out = []
+    for f in fields:
+        v = (doc or {}).get(f)
+        if _photos_field(v):
+            out += [(f, s, e) for s, e in v["slots"].items() if isinstance(e, dict)]
+        elif isinstance(v, dict) and f != "photos":
+            out.append((f, None, v))
+    return out
+
+
+def photo_path(sub_id: str, digest: str) -> str:
+    return f"/api/submissions/{sub_id}/photos/{digest}"
+
+
+async def links(sub_id: str, sign, fields=FIELDS, agent: bool = False) -> Optional[dict]:
+    """How the app shows each photo of `fields` (#546): a link to its display copy, a file of its own the browser
+    caches, signed by `sign(path)` (a photo grant), plus `photo_details` (slot, url, width, height, hash). None when
+    nothing is stored for the submission. An older https link stays a link; a value that isn't an image is given
+    as it was, except to a cover agent (`agent`), who gets only the six slots' real images, never the disc."""
+    from core.cover_view import PHOTO_SLOTS, _image
     doc = await _manifest(sub_id, fields)
     if doc is None:
         return None
-    blobs = await BLOBS.get_many(e["display"]["key"] for e in _entries(doc) if "display" in e)
-
-    def url(e):
-        if not isinstance(e, dict):
-            return None
-        if "display" in e and (got := blobs.get(e["display"]["key"])):
-            return f"data:{got[1]};base64,{base64.b64encode(got[0]).decode('ascii')}"
-        return e.get("url") or (e.get("text") or None)
-
-    out: dict = {}
-    for f in fields:
-        if f in doc:
-            v = doc[f]
-            out[f] = {s: u for s, e in v["slots"].items() if (u := url(e))} if _photos_field(v) else url(v)
+    out: dict = {"photo_details": []}
+    for f, slot, e in _slots(doc, ("photos",) if agent else fields):
+        if agent and (slot not in PHOTO_SLOTS or e.get("display", {}).get("type", "image/webp") != "image/webp"):
+            continue
+        if "display" in e:
+            digest = e["display"]["key"].split("/", 1)[1]
+            path = photo_path(sub_id, digest)
+            url = f"{path}?access_token={sign(path)}"
+            out["photo_details"].append({"field": f, "slot": slot, "url": url, "w": e["display"]["w"],
+                                         "h": e["display"]["h"], "hash": digest})
+        elif "url" in e and (url := _image(e["url"]) if agent else e["url"]):
+            pass  # an older image-host link; for an agent, only as the allowlist cleans it (cover_view)
+        elif not agent and e.get("text"):
+            url = e["text"]
+        else:
+            continue
+        if slot is None:
+            out[f] = url
+        else:
+            out.setdefault(f, {})[slot] = url
+    if "photos" in doc and "photos" in fields:
+        out.setdefault("photos", {})
     return out
+
+
+async def display_ref(sub_id: str, digest: str, agent: bool = False) -> Optional[dict]:
+    """{"key", "field"} of the display copy `digest` if this submission's manifest names it (for a cover agent: one
+    of the six slots' WebP copies, never the disc), else None. Reads only the small manifest, so a browser's
+    revalidation is answered without reading the photo."""
+    from core.cover_view import PHOTO_SLOTS
+    key = f"display/{digest}"
+    for f, slot, e in _slots(await _manifest(sub_id), ("photos",) if agent else FIELDS):
+        if e.get("display", {}).get("key") != key:
+            continue
+        if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):
+            continue
+        return {"key": key, "field": f}
+    return None
+
+
+async def display_bytes(key: str) -> Optional[tuple]:
+    """(bytes, content type) of a display copy, from a bounded in-memory cache, so repeat views don't read Neon."""
+    return await _cached(key)
+
+
+# Recently served display copies, keyed by content hash (a key always holds the same bytes, so nothing goes stale).
+# Railway memory costs far less than Neon's data transfer. ponytail: one process's cache; shared or CDN if replicas grow.
+CACHE_BYTES = int(os.environ.get("PHOTO_CACHE_MB", "64")) * 1024 * 1024
+_CACHE: "OrderedDict[str, tuple]" = OrderedDict()
+_CACHED = [0]
+
+
+async def _cached(key: str) -> Optional[tuple]:
+    if key in _CACHE:
+        _CACHE.move_to_end(key)
+        return _CACHE[key]
+    got = await BLOBS.get(key)
+    if key in _CACHE:  # another request read the same photo while this one waited (#561 review): counted once
+        return _CACHE[key]
+    if got is None or len(got[0]) > CACHE_BYTES:
+        return got
+    _CACHE[key] = got
+    _CACHED[0] += len(got[0])
+    while _CACHED[0] > CACHE_BYTES:
+        _, (old, _t) = _CACHE.popitem(last=False)
+        _CACHED[0] -= len(old)
+    return got
 
 
 # ----------------------------------------------------------------------------- moving photos off existing records
@@ -350,16 +613,38 @@ async def sweep() -> int:
 
 
 async def _wanted(trash: str) -> set:
+    wanted = await _live_wanted()
+    for entry in await db[trash].find(TRASHED, {"_id": 0, "bundle": 1}).to_list(None):
+        wanted |= _bundle_keys(entry)
+    return wanted
+
+
+# The trash entries that can name photo store files: a car's or a person's (their manifest is bundled), and any whose
+# root is a record holding CarTrust supplier PDFs by key (#588, services.cartrust_store.HOLDERS). The same filter
+# chooses the trash entries R2's certified way back reads (#593) and the CarTrust way back walks.
+TRASHED = {"collection": {"$in": sorted({"submissions", "users", *CARTRUST_HOLDERS})}}
+
+
+async def _live_wanted() -> set:
+    """The blobs named by live manifests and pending uploads."""
     wanted = set()
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
             wanted |= _keys(doc)
-    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users"]}},
-                                      {"_id": 0, "bundle": 1}).to_list(None):
-        for part in entry.get("bundle") or []:
-            if part.get("collection") in (MEDIA, USER_MEDIA):
-                for doc in part.get("documents") or []:
-                    wanted |= _keys(doc)
+    from services import cartrust_files
+    wanted |= await cartrust_files.live_keys()  # the supplier's ownership PDFs a car's record names (#588)
+    return wanted
+
+
+def _bundle_keys(entry: dict) -> set:
+    """The blobs named by the manifests in one trash entry."""
+    wanted = set()
+    for part in entry.get("bundle") or []:
+        if part.get("collection") in (MEDIA, USER_MEDIA):
+            for doc in part.get("documents") or []:
+                wanted |= _keys(doc)
+    from services import cartrust_files
+    wanted |= cartrust_files.bundle_keys(entry)  # a trashed car's supplier PDFs (#588)
     return wanted
 
 
@@ -390,6 +675,8 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
+    from services import cartrust_files
+    await cartrust_files.move_existing(batch)  # #588: only for the holders the cutover was recorded with
     swept = await sweep()
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
@@ -499,4 +786,7 @@ async def restore_inline(batch: int = MOVE_BATCH) -> dict:
                 failed.append(sub_id)
         last = ids[-1]
     trash, trash_failed = await _restore_trashed()
-    return {"restored": restored, "trash": trash, "failed": failed + trash_failed, "uncovered": await uncovered()}
+    from services import cartrust_files
+    ct = await cartrust_files.restore_inline(batch)  # #588: the supplier's ownership PDFs back on their records too
+    return {"restored": restored, "trash": trash, "cartrust": ct["restored"] + ct["trash"],
+            "failed": failed + trash_failed + ct["failed"], "uncovered": await uncovered() + ct["uncovered"]}

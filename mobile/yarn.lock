@@ -886,20 +886,20 @@
     "@eslint/core" "^0.15.1"
     levn "^0.4.1"
 
-"@expo-google-fonts/antonio@0.4.1":
-  version "0.4.1"
-  resolved "https://registry.yarnpkg.com/@expo-google-fonts/antonio/-/antonio-0.4.1.tgz#fedd1295528f7bed6eb6fb44103176400b44870a"
-  integrity sha512-xvpuc7l5dYbIntkPpv1QuMPXXGrFpI1uH0iXjOs4oERXizXYGbZRp43tlb9DpABCHvnqwI0DhNaRdHonR7pFtg==
+"@expo-google-fonts/antonio@0.4.2":
+  version "0.4.2"
+  resolved "https://registry.yarnpkg.com/@expo-google-fonts/antonio/-/antonio-0.4.2.tgz#10f487afd79e0eb7b3eb48fba6706d54775fbfec"
+  integrity sha512-SjxNUii4e0HtnlFipg5DJAm2uyVdfnl/FwVD2p0TFVbENc5cpKkt/62SqpVgEZnIsdvRaP0s6tt95tEb2937pw==
 
 "@expo-google-fonts/material-symbols@^0.4.1":
   version "0.4.49"
   resolved "https://registry.yarnpkg.com/@expo-google-fonts/material-symbols/-/material-symbols-0.4.49.tgz#29bed0101d23e4f63b50994092fb892ff862e7de"
   integrity sha512-HtoaXYCk7A9kOjwoxrjq6i0iDtAoQnOPm31zUn+TgmKlHVUU+yyqvQDxN830MvGmBQV8eINv/SK7JRtWhB2xcg==
 
-"@expo-google-fonts/schibsted-grotesk@0.4.1":
-  version "0.4.1"
-  resolved "https://registry.yarnpkg.com/@expo-google-fonts/schibsted-grotesk/-/schibsted-grotesk-0.4.1.tgz#f6dbd7eb665aca02fd01e6763ac894dbc19e92a7"
-  integrity sha512-9G19avDunkW0xDtVXSSswzFNUWllhyhqp46yqZ/U6/6+LP4HAghqeNjazujutS1W7i23o3XeCQsmbAkD4mgzZg==
+"@expo-google-fonts/schibsted-grotesk@0.4.2":
+  version "0.4.2"
+  resolved "https://registry.yarnpkg.com/@expo-google-fonts/schibsted-grotesk/-/schibsted-grotesk-0.4.2.tgz#6e1b264e8dd8ad2bd34b89d486d5d42564dc7088"
+  integrity sha512-OqscHDqXmG/noftZFsGvGXiYoJGIZ1HFKXO7dNNEuitIKVA/qzNhrfoBK7upnxsVlC/AubnYEWeTS5QNw2A+HA==
 
 "@expo/cli@^57.0.35":
   version "57.0.35"
@@ -3115,6 +3115,13 @@ brace-expansion@^5.0.12:
   version "5.1.2"
   resolved "https://registry.yarnpkg.com/brace-expansion/-/brace-expansion-5.1.2.tgz#00a21136b1c780e3c7050614fd1cc78f0df2c093"
   integrity sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==
+  dependencies:
+    balanced-match "^4.0.2"
+
+brace-expansion@^5.0.8:
+  version "5.1.4"
+  resolved "https://registry.yarnpkg.com/brace-expansion/-/brace-expansion-5.1.4.tgz#cc914f4877f487e9bcb5c758fc5c6ac53e2bb322"
+  integrity sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==
   dependencies:
     balanced-match "^4.0.2"
 
@@ -6344,10 +6351,10 @@ lru-cache@^5.1.1:
   dependencies:
     yallist "^3.0.2"
 
-lucide-react-native@1.87.0:
-  version "1.87.0"
-  resolved "https://registry.yarnpkg.com/lucide-react-native/-/lucide-react-native-1.87.0.tgz#e45f81f5c87e98235a4cd0f9a996f6141792f3ed"
-  integrity sha512-b9zFehby7RfE41flhsv1ButhrfXKv+gm0faFO24BvyyKsBNxpzbq4sPqmzqfBhdV2ge34Mi5HdolAB3tmcpAzw==
+lucide-react-native@1.88.0:
+  version "1.88.0"
+  resolved "https://registry.yarnpkg.com/lucide-react-native/-/lucide-react-native-1.88.0.tgz#3ba841db2f22c3883e2d8b8c3775ac1c4079d917"
+  integrity sha512-n7YmlUVqND+UvdrVbYDzUtd954WgHuJfquI70jz7NsZSAIU5M9FscGxarTxCEWdkTUkB0oRjSYsIprt5FzBk6w==
 
 make-dir@^4.0.0:
   version "4.0.0"
@@ -6863,7 +6870,14 @@ minimatch@3.1.5, minimatch@^3.0.4, minimatch@^3.1.1, minimatch@^3.1.2, minimatch
   dependencies:
     brace-expansion "^1.1.7"
 
-minimatch@^10.2.2, minimatch@^10.2.6, minimatch@^11.0.5, minimatch@^11.0.8:
+minimatch@^10.2.2, minimatch@^10.2.6:
+  version "10.2.6"
+  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-10.2.6.tgz#fd956bbe0b77241e9f15ac5dccb1c638060968ef"
+  integrity sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==
+  dependencies:
+    brace-expansion "^5.0.8"
+
+minimatch@^11.0.5, minimatch@^11.0.8:
   version "11.0.10"
   resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.10.tgz#082ab490cc2f93849ecd04eed8175060fdd7c5c8"
   integrity sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==

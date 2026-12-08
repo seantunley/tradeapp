@@ -204,7 +204,7 @@ def test_a_failed_store_fails_the_download_with_a_plain_message(monkeypatch, on)
     from core import stored_documents as sd
     val_builder(monkeypatch)
 
-    def broken(pdf, key):
+    async def broken(pdf):
         raise RuntimeError("bucket secret-internals unavailable")
     monkeypatch.setattr(sd, "store_pdf", broken)
 
@@ -586,3 +586,29 @@ def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(mo
     replaced, both, kept = run(monkeypatch, scenario)
     assert replaced == [("sub-b", "valuation", 2)]
     assert both == [pdf, pdf] and len(kept) == 1                            # both served, only one stored
+
+
+def test_a_stale_copy_is_checked_without_reading_its_pdf(monkeypatch, on):
+    """#557: the latest copy's fingerprint is read first, from its small row; its PDF is read only when it matches."""
+    import docstore
+    seen: list = []
+    real = docstore._load
+    monkeypatch.setattr(docstore, "_load", lambda raw: (seen.append(raw), real(raw))[1])
+    calls = val_builder(monkeypatch)
+    first_b64, second_b64 = (base64.b64encode(f"%PDF-{n}".encode()).decode() for n in (1, 2))
+
+    async def scenario(api, tokens, db):
+        b = auth(tokens["b"])
+        await api.get(VAL, headers=b)                                       # version 1 stored
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"mileage": 81000}})
+        seen.clear()
+        changed = (await api.get(VAL, headers=b)).content                  # version 1 no longer matches
+        stale_reads = list(seen)
+        seen.clear()
+        again = (await api.get(VAL, headers=b)).content                    # version 2 matches: served
+        return changed, stale_reads, again, list(seen)
+
+    changed, stale_reads, again, match_reads = run(monkeypatch, scenario)
+    assert changed == b"%PDF-2" and again == b"%PDF-2" and len(calls) == 2
+    assert not any(first_b64 in raw for raw in stale_reads)                # the stale copy's PDF never left Postgres
+    assert sum(second_b64 in raw for raw in match_reads) == 1              # the matching one read once

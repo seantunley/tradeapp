@@ -171,6 +171,33 @@ def test_a_small_off_centre_barcode_is_found_then_read():
     assert _barcode_regions(Image.new("RGB", (400, 300), (200, 200, 200))) == []
 
 
+def test_an_over_exposed_tilted_disc_reads_darkened():
+    """#610: a phone photo through a windscreen, the disc washed out by the light (its grey levels lifted, so a thin
+    bar's grey sits above the local average the binarizer cuts at), the barcode tilted 15° under a glare band. Every
+    view misses it, in about half the budget; the same views darkened read it in the time that is left."""
+    import zxingcpp
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import _decode_barcode
+
+    code = Image.fromarray(zxingcpp.create_barcode(DISC, zxingcpp.BarcodeFormat.PDF417).to_image(scale=4)).convert("L")
+    code = code.resize((340, code.height * 340 // code.width), Image.BOX)
+    disc = Image.new("L", (460, code.height + 200), 235)
+    disc.paste(code, (60, 100))
+    photo = Image.new("L", (600, 1000), 90)
+    turned = disc.rotate(15, expand=True, resample=Image.BICUBIC, fillcolor=90)
+    photo.paste(turned, ((600 - turned.width) // 2, (1000 - turned.height) // 2))
+    glare = Image.new("L", photo.size, 0)
+    ImageDraw.Draw(glare).polygon([(0, 440), (600, 340), (600, 400), (0, 500)], fill=40)
+    photo = ImageChops.add(photo.filter(ImageFilter.GaussianBlur(0.8)), glare.filter(ImageFilter.GaussianBlur(15)))
+    shot = jpeg(photo.point([round(255 * (v / 255) ** (1 / 3)) for v in range(256)]).convert("RGB"))  # washed out
+
+    info = {}
+    assert _decode_barcode(shot, info=info) == DISC  # the production budget
+    assert info["pass"].endswith("-darkened"), info["pass"]  # no view as it is read it
+
+
 def decoy_photo(width):
     """A 2000x1500 photo with two patches of black and white specks in its corners, busier than any barcode (so the
     finder's first guess is wrong), and a disc `width` px wide, small in the middle."""

@@ -1,7 +1,9 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
+import { uploadInBackground } from "@/src/utils/photoUploads";
 import { vinProblem, vinUnknown } from "@/src/utils/vin";
-import { useMemo } from "react";
-import { Platform, Alert } from "react-native";
+import { useEffect, useMemo, useRef } from "react";
+import { authGeneration } from "@/src/context/authGeneration";
+import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
 import { type PhotoKey, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
@@ -9,6 +11,39 @@ import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFo
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 
 /** Photos, reconditioning items and form validation. */
+export type PhotoSource = "camera" | "gallery";
+
+/** A phone or tablet: the native apps, or the web app on a touch screen. A computer has a fine pointer. */
+export const isTouchScreen = (): boolean =>
+  Platform.OS !== "web" || (typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
+
+/** Opens the camera or the gallery and returns a data URL, or null when cancelled (#619). With no source, a phone opens
+ * the live camera straight away (the web app asks for it with capture=environment, because Android 13+'s Photo Picker
+ * never offers the camera for a plain file input, #616) and a computer opens the file picker. "gallery" always opens
+ * the library; the native app needs no photos permission for it, as the system picker shows only what the dealer
+ * chooses (#334 review). */
+export async function pickImage(source?: PhotoSource): Promise<string | null> {
+  const web = Platform.OS === "web";
+  const camera = (source ?? (isTouchScreen() ? "camera" : "gallery")) === "camera";
+  if (camera && !web && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+    toast.warning(
+      "Camera access needed",
+      "Enable camera access in Settings to take photos, or choose one from your library instead.",
+    );
+    return null;
+  }
+  const open = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+  const res = await open({
+    base64: true,
+    quality: 0.5,
+    allowsEditing: !web, // web crop UI is jank; skip it
+    mediaTypes: ImagePicker.MediaTypeOptions.Images,
+    cameraType: ImagePicker.CameraType.back, // the rear camera: on the web capture="environment", not the front one
+  });
+  if (res.canceled || !res.assets?.[0]) return null;
+  return toUploadDataUrl(res.assets[0]);
+}
+
 export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker>) {
   const {
     make,
@@ -75,90 +110,30 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     manualEntry,
     setManualEntry,
     bumpForm,
+    formEpoch,
   } = prev;
-  const pickPhoto = async (key: PhotoKey) => {
-    const b64 = await promptPickImage();
-    if (b64) setPhotos((p) => ({ ...p, [key]: b64 }));
-  };
-  /** Prompts the user to Take/Choose a photo and returns a data-URL or null.
-   *
-   * Platform behaviour:
-   *   • Native (iOS/Android): shows an action sheet with "Take Photo" /
-   *     "Choose from Library" / "Cancel". Requests the appropriate
-   *     permission before launching each source.
-   *   • Web: skips the action sheet entirely (Alert.alert can only show
-   *     an OK button in the browser) and opens the OS file picker
-   *     directly via `launchImageLibraryAsync`. On mobile browsers this
-   *     picker also offers "Take Photo" via the underlying <input
-   *     type=file capture=environment> element, so no functionality is
-   *     lost.
-   */
-  const promptPickImage = (): Promise<string | null> => {
-    if (Platform.OS === "web") {
-      // Direct-to-library on web — no permission gate needed, the
-      // browser handles it.
-      return (async () => {
-        const res = await ImagePicker.launchImageLibraryAsync({
-          base64: true,
-          quality: 0.5,
-          allowsEditing: false, // web crop UI is jank; skip it
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        });
-        if (res.canceled || !res.assets?.[0]) return null;
-        return toUploadDataUrl(res.assets[0]);
-      })();
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  /** A photo counts only for the session, form and screen that asked for it: one coming back from the camera or the
+   * gallery after a sign-out, a dealership switch, a form reset or leaving the screen is dropped, never kept or
+   * uploaded under the new one (#617 review). */
+  const pickForThisForm = async (source?: PhotoSource): Promise<string | null> => {
+    const session = authGeneration(), form = formEpoch.current;
+    let b64: string | null;
+    try {
+      b64 = await pickImage(source);
+    } catch {
+      toast.warning("Photo not added", "The camera or gallery couldn't be opened. Please try again.");
+      return null;
     }
-    return new Promise((resolve) => {
-      const done = (uri: string | null) => resolve(uri);
-      // iOS presents nothing (no permission prompt, no camera) while the alert is still closing: the picker never
-      // opened (#334). Each choice waits for the alert to go first.
-      const afterAlert = () => new Promise((r) => setTimeout(r, Platform.OS === "ios" ? 400 : 0));
-      Alert.alert(
-        "Add photo",
-        "Would you like to take a photo or choose one from your library?",
-        [
-          {
-            text: "Take Photo",
-            onPress: async () => {
-              await afterAlert();
-              const perm = await ImagePicker.requestCameraPermissionsAsync();
-              if (!perm.granted) {
-                toast.warning(
-                  "Camera access needed",
-                  "Enable camera access in Settings to take photos, or choose one from your library instead.",
-                );
-                return done(null);
-              }
-              const res = await ImagePicker.launchCameraAsync({
-                base64: true,
-                quality: 0.5,
-                allowsEditing: true,
-                mediaTypes: ImagePicker.MediaTypeOptions.Images,
-              });
-              if (res.canceled || !res.assets?.[0]) return done(null);
-              done(await toUploadDataUrl(res.assets[0]));
-            },
-          },
-          {
-            text: "Choose from Library",
-            onPress: async () => {
-              await afterAlert();
-              // No photos permission: the system picker shows only what the dealer chooses (#334 review).
-              const res = await ImagePicker.launchImageLibraryAsync({
-                base64: true,
-                quality: 0.5,
-                allowsEditing: true,
-                mediaTypes: ImagePicker.MediaTypeOptions.Images,
-              });
-              if (res.canceled || !res.assets?.[0]) return done(null);
-              done(await toUploadDataUrl(res.assets[0]));
-            },
-          },
-          { text: "Cancel", style: "cancel", onPress: () => done(null) },
-        ],
-        { cancelable: true, onDismiss: () => done(null) },
-      );
-    });
+    return b64 && alive.current && session === authGeneration() && form === formEpoch.current ? b64 : null;
+  };
+  /** A car photo: the camera on a phone, the file picker on a computer, or the gallery when asked (#619). */
+  const pickPhoto = async (key: PhotoKey, source?: PhotoSource) => {
+    const b64 = await pickForThisForm(source);
+    if (!b64) return;
+    setPhotos((p) => ({ ...p, [key]: b64 }));
+    uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
   };
   const addReconItem = () =>
     setReconItems((r) => [...r, { category: null, amount: "", photos: [] }]);
@@ -167,8 +142,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     patch: Partial<{ category: ReconCategory | null; amount: string; photos: string[]; area: string }>,
   ) => setReconItems((r) => r.map((x, ix) => (ix === i ? { ...x, ...patch } : x)));
   const removeReconItem = (i: number) => setReconItems((r) => r.filter((_, ix) => ix !== i));
-  const addReconPhoto = async (i: number) => {
-    const b64 = await promptPickImage();
+  const addReconPhoto = async (i: number, source?: PhotoSource) => {
+    const b64 = await pickForThisForm(source);
     if (!b64) return;
     setReconItems((r) =>
       r.map((x, ix) =>
@@ -265,7 +240,6 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
 
   return {
     pickPhoto,
-    promptPickImage,
     addReconItem,
     updateReconItem,
     removeReconItem,

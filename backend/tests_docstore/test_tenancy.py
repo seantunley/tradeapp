@@ -37,7 +37,8 @@ def jpeg_with_exif(text):
 
 AI_AT = {"generated_at": "2026-12-01T10:00:00.123456+00:00", "model": "gpt-5.2", "prompt_version": "vehicle-only-1",
          "requested_by_email": MARK}
-MARKET_ANALYSIS = {**AI_AT, "analysis": {  # routes/submission_ai.py market_analysis
+# A current market estimate (an older one is only "out of date": test_ai_market_honest).
+MARKET_ANALYSIS = {**AI_AT, "prompt_version": "vehicle-only-8", "analysis": {  # routes/submission_ai.py market_analysis
     "estimated_market_range_zar": {"low": 180000, "high": 260000, "typical": 215000},
     "retail_price_estimate_zar": 215000, "trade_price_estimate_zar": 183000, "margin_pct": 15, "confidence": "medium",
     "recon_impact_zar": 8001015009087,          # an ID number under a known numeric key
@@ -251,7 +252,11 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
              ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),
              # the same record's photos, through the same allowlist, loaded after the car opens (#513)
-             ("GET", "/api/submissions/{sub_id}/media")}
+             ("GET", "/api/submissions/{sub_id}/media"),
+             # one of those photos, by its link (#546): only an allowlisted photo's display copy, never the disc
+             ("GET", "/api/submissions/{sub_id}/photos/{digest}"),
+             # its market values, through the same allowlist, for the "Fetching" card's poll (#551)
+             ("GET", "/api/submissions/{sub_id}/market-values")}
 
 # Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
@@ -330,17 +335,27 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
         reports = (await api.get(f"/api/submissions/{SUB_B}/reports", headers=h)).json()["reports"]
         pdf = await api.get(f"/api/submissions/{SUB_B}/reports/landrover_osh.pdf", headers=h)
         media = (await api.get(f"/api/submissions/{SUB_B}/media", headers=h)).json()["media"]
-        return detail, cover, listed, reports, pdf.status_code, media
+        interior = await api.get(media["photos"]["interior"])  # the photo link, as an <img> loads it
+        return detail, cover, listed, reports, pdf.status_code, media, interior
 
-    detail, cover, listed, reports, pdf_status, media = run_as_dealer_a(monkeypatch, scenario)
+    detail, cover, listed, reports, pdf_status, media, interior = run_as_dealer_a(monkeypatch, scenario)
     card = next(s for s in listed if s["id"] == SUB_B)
-    # The record carries no photos (#546); /media gives the display copies through the same allowlist, no
-    # licence disc, and the cover view the same photos
+    # The record carries no photos (#546); /media links the display copies of the allowlisted photos, no licence disc,
+    # and the cover view the same photos
     assert not {"photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"} & set(detail)
-    assert set(media) == {"photos", "submitter_profile_pic"} and cover["submission"]["photos"] == media["photos"]
-    assert "license_disk_photo" not in cover["submission"]
+    assert set(media) == {"photos", "submitter_profile_pic", "photo_details"}
+    assert cover["submission"]["photos"] == media["photos"] and "license_disk_photo" not in cover["submission"]
+    own_link = f"/api/submissions/{SUB_B}/photos/"
+
+    def without_own_links(view):  # our photo links carry their grant after "?"; every other "?" is a leak
+        if isinstance(view, dict):
+            return {k: without_own_links(v) for k, v in view.items()}
+        if isinstance(view, list):
+            return [without_own_links(v) for v in view]
+        return "own photo link" if isinstance(view, str) and view.startswith(own_link) else view
+
     for view in (detail, cover, card, reports, media):
-        text = json.dumps(view)
+        text = json.dumps(without_own_links(view))
         for secret in (MARK, "777777", "ordered_by", "8001015009087", "62123456789", "R250 000", "Oak Street",
                        "evil.example", "?", "#", "data:text", "javascript:"):
             assert secret not in text, secret
@@ -361,12 +376,10 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     # and plain http refused), the six slots; inline photos are display copies, without metadata
     assert set(media["photos"]) == {"front", "interior"} and media["photos"]["front"] == f"{CLOUD}/front.jpg"
     assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
-    import base64
     import io
     from PIL import Image
-    assert media["photos"]["interior"].startswith("data:image/webp;base64,")
-    interior = base64.b64decode(media["photos"]["interior"].split(",", 1)[1])
-    assert MARK.encode() not in interior and not dict(Image.open(io.BytesIO(interior)).getexif())
+    assert media["photos"]["interior"].startswith(own_link) and interior.headers["content-type"] == "image/webp"
+    assert MARK.encode() not in interior.content and not dict(Image.open(io.BytesIO(interior.content)).getexif())
 
     # TradeAPP's AI write-ups: typed numbers and classified narrative only
     ma = detail["market_analysis"]
@@ -415,9 +428,8 @@ def test_ai_narrative_needs_a_verified_prompt_version_not_a_date():
         old = for_cover_agent({"market_analysis": {**dated_later, **stamp, "analysis": MARKET_ANALYSIS["analysis"]},
                                "tyre_estimate": {**dated_later, **stamp, "estimate": TYRE_ESTIMATE["estimate"]},
                                "vehicle_insights": {**dated_later, **stamp, "insights": VEHICLE_INSIGHTS["insights"]}})
-        assert old["market_analysis"]["analysis"] == {"estimated_market_range_zar": {"low": 180000, "high": 260000,
-                                                                                      "typical": 215000},
-                                                      "retail_price_estimate_zar": 215000, "confidence": "medium"}, stamp
+        # An unstamped or unknown market estimate is out of date: no figures and no text (#122, #371 review).
+        assert old["market_analysis"] == {"outdated": True}, stamp
         assert old["tyre_estimate"]["estimate"] == {"set_of_four_zar": {"low": 4800, "high": 7600, "typical": 6000},
                                                     "total_replacement_estimate_zar": 6800, "confidence": "high"}, stamp
         assert old["vehicle_insights"]["insights"] == {}, stamp
@@ -493,12 +505,13 @@ def test_the_prompt_version_names_the_prompt_code_that_was_checked():
     import inspect
     from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, VERIFIED_PROMPTS
     from routes import submission_ai
-    from services.market_analysis_context import _market_analysis_context
-    # The tyre estimate's and recall check's prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field
-    # lists (#537): both are part of the checked prompt code, so a field added to a list fails this too.
+    from services.market_analysis_context import _market_analysis_context, live_listings_lines
+    # The prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field lists (#537; the market estimate's
+    # too, #371): both are part of the checked prompt code, so a field added to a list fails this too. So is the
+    # helper that writes the market dossier's advert lines (live_listings_lines).
     src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
                                                    submission_ai.tyre_estimate, submission_ai.vehicle_insights,
-                                                   submission_ai._prompt_inputs))
+                                                   submission_ai._prompt_inputs, live_listings_lines))
     src += repr(sorted(submission_ai._PROMPT_INPUTS.items()))
     now = hashlib.sha256(src.replace("\r\n", "\n").encode()).hexdigest()[:16]
     assert now == AI_PROMPT_SOURCE, (

@@ -1,7 +1,8 @@
 /**
  * The interface icons, drawn from the Car Feed prototype's own symbols (docs/design/prototype-car-feed/index.html):
  * 24-unit line icons at a 1.75 stroke (`svg.i`). Phone tabs and glyphs use 22, desktop nav 16, small inline icons 16.
- * search, filter, bell, zap, up and downArrow have no prototype symbol and keep their earlier shapes.
+ * search, filter, bell, zap, up and downArrow have no prototype symbol and keep their earlier shapes; gallery (#619)
+ * is drawn in the same line style.
  */
 import React from "react";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
@@ -38,6 +39,7 @@ const ICONS = {
   chat: [["p", "M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"]],
   link: [["p", "M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"], ["p", "M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"]],
   camera: [["p", "M4 8h3l2-3h6l2 3h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"], ["c", 12, 13.5, 3.5]],
+  gallery: [["r", 3, 4, 18, 16, 2], ["c", 9, 10, 1.75], ["p", "M21 16l-4.5-4.5L7 20"]],
   barcode: [["p", "M4 6v12M7 6v12M10 6v12M14 6v12M16.5 6v12M20 6v12"]],
   user: [["c", 12, 8, 4], ["p", "M4 21a8 8 0 0116 0"]],
   search: [["c", 11, 11, 8], ["p", "m21 21-4.3-4.3"]],
