@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.car_name import model_label
+from core.pdf_support import tradeapp_logo  # the logo in the header (#677)
 import asyncio
 from typing import Any
 
@@ -54,11 +55,12 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
 
     # Header banner
     header_rows = [[
-        Paragraph(
-            f"<font color='white' size='16'><b>{provider_name}</b></font>"
-            f"<br/><font color='white' size='9'>{order.get('name') or report_type}</font>",
+        [*([logo, Spacer(1, 4)] if (logo := tradeapp_logo(10)) else []),  # the logo, not the name in text (#677)
+         Paragraph(
+            ("" if logo else f"<font color='white' size='16'><b>{provider_name}</b></font><br/>")
+            + f"<font color='white' size='9'>{order.get('name') or report_type}</font>",
             body,
-        ),
+        )],
         Paragraph(
             f"<font color='white' size='8'>VIN</font><br/>"
             f"<font color='white' size='10'><b>{order.get('vin') or '—'}</b></font>",

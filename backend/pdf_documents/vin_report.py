@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from core.pdf_support import tradeapp_logo  # the logo in the header (#677)
 from typing import Any
 
 from xml.sax.saxutils import escape
@@ -58,11 +59,12 @@ def _build_vin_report_pdf(order: dict) -> bytes:
 
     # ---- Brand header ----
     header_rows = [[
-        Paragraph(
-            "<font color='white' size='16'><b>TRADEAPP VIN REPORT</b></font><br/>"
+        [*([logo] if (logo := tradeapp_logo(10)) else []),  # the logo, not the name in text (#677)
+         Paragraph(
+            f"<font color='white' size='16'><b>{'VIN REPORT' if logo else 'TRADEAPP VIN REPORT'}</b></font><br/>"
             f"<font color='white' size='10'>{_esc(white_label(order.get('report_label') or order.get('report_type')))}</font>",
             body,
-        ),
+        )],
         Paragraph(
             "<font color='white' size='8'>VIN</font><br/>"
             f"<font color='white' size='11'><b>{_esc(order.get('vin') or '—')}</b></font>",
