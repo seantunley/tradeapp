@@ -23,6 +23,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from core.auth import WITHOUT_PHOTOS
 from core.db import db
 from core.util import SAST
 
@@ -51,7 +52,7 @@ def week_of(key: str) -> tuple[datetime, datetime]:
 async def _recipient(user_id) -> Optional[dict]:
     """The person as they are now, if they should still get the summary; None otherwise."""
     from core.tenancy import attach_group, live
-    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    user = await db.users.find_one({"id": user_id}, WITHOUT_PHOTOS)
     if not user or user.get("role") != "dealer" or not live(user) or user.get("security_locked_at"):
         return None
     if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat():
