@@ -43,13 +43,14 @@ def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypat
         missing = [(await api.get(p, headers=a)).status_code for p in ("/api/submissions/nope", "/api/submissions/nope/media")]
         owner, admin, original = await read("b"), await read("admin"), await read("b", "?original=1")
         again = (await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"]
-        # the sign-in check no longer reads the user's pictures; the Profile screen's /auth/me still has them
-        me = (await api.get("/api/auth/me", headers=auth(tokens["b"]))).json()["user"]
-        assert me["profile_pic"] == PIC and me["cover_photo"] == "https://evil.example/x.jpg"
         front, disc = owner[2]["photos"]["front"], owner[2]["license_disk_photo"]
         bare = lambda u: u.split("?")[0]  # noqa: E731
         files = {  # an <img> sends no header: the link's grant is the only sign-in
-            "front": await api.get(front), "disc": await api.get(disc),
+            "front": await api.get(front), "disc": await api.get(disc)}
+        etag = files["front"].headers["etag"]
+        files |= {  # the browser asks again on every view; the server checks access, then sends no bytes
+            "revalidated": await api.get(front, headers={"If-None-Match": etag}),
+            "revalidated, other dealer": await api.get(bare(front), headers={**a, "If-None-Match": etag}),
             "grant on another path": await api.get(bare(disc) + "?" + front.split("?")[1]),
             "no grant": await api.get(bare(front)),
             "unknown": await api.get("/api/submissions/sub-b/photos/" + "0" * 40, headers=auth(tokens["b"])),
@@ -69,16 +70,22 @@ def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypat
         assert full == light and not set(MEDIA) & set(full) and full["reference"] == "TA-9"
     media = owner[2]
     assert set(media) == {*MEDIA, "photo_details"} and set(admin[2]) == set(media)
-    assert again == media  # the same links all period: a reopened car's photos come from the browser's cache
-    # display copies are their own files at hashed links: WebP, 1000 px on the long edge, cacheable by the viewer only
+    assert again == media  # the same links all period: a reopened car's photos revalidate instead of downloading
+    # display copies are their own files at hashed links: WebP, 1000 px on the long edge
     assert media["photos"]["front"].startswith("/api/submissions/sub-b/photos/")
     assert {(d["slot"], d["w"], d["h"]) for d in media["photo_details"]} == {("front", 1000, 750), (None, 1000, 750)}
     assert media["photos"]["rear"] == PHOTOS["rear"]  # a value that isn't an image is kept as it is
     for name in ("front", "disc", "agent front"):
         r = files[name]
         assert r.status_code == 200 and r.headers["content-type"] == "image/webp", name
-        assert r.headers["cache-control"] == "private, max-age=86400, immutable", name
         assert Image.open(io.BytesIO(r.content)).size == (1000, 750)
+    # #561 review: a car photo is kept by the viewer's browser but checked with the server on every view (a sign-out
+    # or lost access is seen at once); the licence disc is never kept at all
+    assert files["front"].headers["cache-control"] == files["agent front"].headers["cache-control"] == "private, no-cache"
+    assert files["disc"].headers["cache-control"] == "private, no-store, max-age=0" and "etag" not in files["disc"].headers
+    assert files["revalidated"].status_code == 304 and files["revalidated"].content == b""
+    assert files["revalidated"].headers["cache-control"] == "private, no-cache"
+    assert files["revalidated, other dealer"].status_code == 403
     assert [files[k].status_code for k in ("grant on another path", "no grant", "unknown", "other dealer", "agent disc")] \
         == [401, 401, 404, 403, 404]
     assert files["unknown"].headers["cache-control"] == "private, no-store, max-age=0"

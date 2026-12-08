@@ -239,10 +239,10 @@ async def links(sub_id: str, sign, fields=FIELDS, agent: bool = False) -> Option
     return out
 
 
-async def display_file(sub_id: str, digest: str, agent: bool = False) -> Optional[tuple]:
-    """(bytes, content type) of the display copy `digest` if this submission's manifest names it (for a cover agent:
-    one of the six slots' WebP copies, never the disc), else None. Served from a bounded in-memory cache, so repeat
-    views of a photo don't read the database."""
+async def display_ref(sub_id: str, digest: str, agent: bool = False) -> Optional[dict]:
+    """{"key", "field"} of the display copy `digest` if this submission's manifest names it (for a cover agent: one
+    of the six slots' WebP copies, never the disc), else None. Reads only the small manifest, so a browser's
+    revalidation is answered without reading the photo."""
     from core.cover_view import PHOTO_SLOTS
     key = f"display/{digest}"
     for f, slot, e in _slots(await _manifest(sub_id), ("photos",) if agent else FIELDS):
@@ -250,8 +250,13 @@ async def display_file(sub_id: str, digest: str, agent: bool = False) -> Optiona
             continue
         if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):
             continue
-        return await _cached(key)
+        return {"key": key, "field": f}
     return None
+
+
+async def display_bytes(key: str) -> Optional[tuple]:
+    """(bytes, content type) of a display copy, from a bounded in-memory cache, so repeat views don't read Neon."""
+    return await _cached(key)
 
 
 # Recently served display copies, keyed by content hash (a key always holds the same bytes, so nothing goes stale).
@@ -266,6 +271,8 @@ async def _cached(key: str) -> Optional[tuple]:
         _CACHE.move_to_end(key)
         return _CACHE[key]
     got = await BLOBS.get(key)
+    if key in _CACHE:  # another request read the same photo while this one waited (#561 review): counted once
+        return _CACHE[key]
     if got is None or len(got[0]) > CACHE_BYTES:
         return got
     _CACHE[key] = got

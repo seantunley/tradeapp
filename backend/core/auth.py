@@ -266,13 +266,8 @@ async def reload_user(user: dict) -> dict:
     return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
 
 
-# The user's own pictures (base64, often hundreds of KB) stay in the database on every request's check (#546): only
-# GET /auth/me and the screens that show them read them.
-USER_PICTURES = ("profile_pic", "cover_photo")
-
-
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
-    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0, **{k: 0 for k in USER_PICTURES}})
+    user = await db.users.find_one({"id": decoded.get("sub")}, {"_id": 0})
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, SESSION_ENDED)

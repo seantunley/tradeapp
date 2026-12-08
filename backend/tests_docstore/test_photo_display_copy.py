@@ -40,3 +40,25 @@ def test_manifest_entries_keep_every_value_exactly():
     blobs = {}
     entry = _entry(jpeg, blobs)
     assert entry["display"]["type"] == "image/webp" and set(blobs) == {entry["original"]["key"], entry["display"]["key"]}
+
+
+def test_two_concurrent_misses_of_one_photo_are_counted_once(monkeypatch):
+    """#561 review: two requests that miss the cache for the same photo at once both read it, but it is cached and
+    counted once, so the cache's byte count stays true and its bound holds."""
+    import asyncio
+    from core import photo_store
+
+    class SlowBlobs:
+        async def get(self, key):
+            await asyncio.sleep(0.01)  # both requests are waiting here at once
+            return (b"x" * 1000, "image/webp")
+
+    monkeypatch.setattr(photo_store, "BLOBS", SlowBlobs())
+    monkeypatch.setattr(photo_store, "_CACHE", photo_store.OrderedDict())
+    monkeypatch.setattr(photo_store, "_CACHED", [0])
+
+    async def both():
+        return await asyncio.gather(photo_store.display_bytes("display/a"), photo_store.display_bytes("display/a"))
+
+    a, b = asyncio.run(both())
+    assert a == b and photo_store._CACHED == [1000] and list(photo_store._CACHE) == ["display/a"]

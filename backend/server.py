@@ -332,9 +332,10 @@ _PHOTO_PATH = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
 async def _no_cache_for_authed_api(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    # The one reviewed exception (#546): a photo served whole at its content-hashed path may be kept by the viewer's
-    # own browser (`private`, never a shared cache), so reopening a car downloads no photo again.
-    if path.startswith("/api/") and not (response.status_code == 200 and _PHOTO_PATH.fullmatch(path)
+    # The one reviewed exception (#546, #561 review): a car photo at its content-hashed path may be kept by the viewer's
+    # own browser (`private`, never a shared cache) and is revalidated on every view (`no-cache`: the server checks
+    # access each time and answers 304 without the bytes). The licence disc photo is not excepted (the route sets none).
+    if path.startswith("/api/") and not (response.status_code in (200, 304) and _PHOTO_PATH.fullmatch(path)
                                          and response.headers.get("Cache-Control") == PHOTO_CACHE_CONTROL):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
     # Security headers on every response (SEC-06). The API serves JSON and PDFs, never pages, so JSON gets a
