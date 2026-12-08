@@ -38,6 +38,9 @@ MEDIA = "submission_media"
 # Named here so the one sweep knows every holder of photo bytes, whichever PR writes them (#587 review):
 USER_MEDIA = "user_media"     # a person's profile picture and cover photo (core/user_photos, #585)
 UPLOADS = "photo_uploads"     # photos uploaded while the dealer works, not used yet (#565)
+# Records that name photo bytes in a field of their own row, not in a manifest: a draft's photos (#590) and an
+# advertising slot's image (#592). Named here, in every build, so no build's sweep knows fewer holders than another's.
+ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
 DISPLAY_QUALITY = int(os.environ.get("PHOTO_DISPLAY_QUALITY", "80"))  # WebP: looks the same as the JPEG on screen
@@ -105,16 +108,19 @@ def _key(kind: str, data: bytes) -> str:
 
 # ----------------------------------------------------------------------------- display copies (pure, run in a thread)
 
-def display_copy(raw: bytes, declared: str = "image/jpeg") -> tuple[bytes, str, Optional[int], Optional[int]]:
-    """(bytes, type, width, height) of the display copy of one photo's bytes. One that can't be decoded is shown as
-    it is (as JPEG, PNG or WebP only), so a photo is never lost to a failed conversion."""
+def display_copy(raw: bytes, declared: str = "image/jpeg",
+                 edge: Optional[int] = None) -> tuple[bytes, str, Optional[int], Optional[int]]:
+    """(bytes, type, width, height) of the display copy of one photo's bytes, `edge` px (default DISPLAY_EDGE) on the
+    long edge. One that can't be decoded is shown as it is (as JPEG, PNG or WebP only), so a photo is never lost to a
+    failed conversion."""
+    edge = edge or DISPLAY_EDGE
     try:
         with Image.open(io.BytesIO(raw)) as im:
             if im.width * im.height > MAX_PIXELS:
                 raise ValueError("too many pixels")
-            im.draft("RGB", (DISPLAY_EDGE, DISPLAY_EDGE))  # JPEGs decode straight at a reduced size
+            im.draft("RGB", (edge, edge))  # JPEGs decode straight at a reduced size
             img = ImageOps.exif_transpose(im).convert("RGB")
-        img.thumbnail((DISPLAY_EDGE, DISPLAY_EDGE), Image.LANCZOS)
+        img.thumbnail((edge, edge), Image.LANCZOS)
         out = io.BytesIO()
         img.save(out, "WEBP", quality=DISPLAY_QUALITY, method=4)  # no exif=, no icc_profile=: nothing but pixels
         return out.getvalue(), "image/webp", img.width, img.height
@@ -123,8 +129,9 @@ def display_copy(raw: bytes, declared: str = "image/jpeg") -> tuple[bytes, str, 
         return raw, declared if declared in _SHOWN_TYPES else "image/jpeg", None, None
 
 
-def _entry(value, blobs: dict):
-    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)})."""
+def _entry(value, blobs: dict, display: bool = True, edge: Optional[int] = None):
+    """The manifest entry for one stored value; the bytes it needs go into `blobs` ({key: (bytes, type)}). Without
+    `display` (a draft's photos: nothing shows them but the form that sends them back) only the original is kept."""
     if isinstance(value, str) and value.startswith("https://"):
         return {"url": value}
     m = _PREFIX.match(value) if isinstance(value, str) else None
@@ -136,11 +143,14 @@ def _entry(value, blobs: dict):
     if raw is None or prefix + base64.b64encode(raw).decode("ascii") != value:
         return {"text": value}  # not plain base64 (or too short to be a photo): kept exactly, inline
     declared = prefix[5:-8].lower() if prefix else "image/jpeg"
-    shown, typ, w, h = display_copy(raw, declared)
-    original, display = _key("original", raw), _key("display", shown)
+    original = _key("original", raw)
     blobs[original] = (raw, declared)
-    blobs[display] = (shown, typ)
-    return {"original": {"key": original, "prefix": prefix}, "display": {"key": display, "type": typ, "w": w, "h": h}}
+    if not display:
+        return {"original": {"key": original, "prefix": prefix}}
+    shown, typ, w, h = display_copy(raw, declared, edge)
+    shown_key = _key("display", shown)
+    blobs[shown_key] = (shown, typ)
+    return {"original": {"key": original, "prefix": prefix}, "display": {"key": shown_key, "type": typ, "w": w, "h": h}}
 
 
 def _prepare(media: dict) -> dict:
@@ -201,6 +211,50 @@ async def put(sub_id: str, prepared: dict) -> None:
 async def save(sub_id: str, **media) -> None:
     """prepare + put, for one write outside any transaction of the caller's."""
     await put(sub_id, await prepare(media))
+
+
+# ----------------------------------------------------------------------------- loose values (drafts, recon lines, ads)
+# The same entries and blobs for photos that aren't a car's two photo fields (#590, #591, #592). The record naming
+# them keeps the entries itself (ROW_REFS) or in the car's manifest (recon lines); the bytes go through store_blobs.
+
+async def prepare_values(values: dict, display: bool = True, edge: Optional[int] = None) -> dict:
+    """{"set": {name: entry}, "blobs": {...}} for `values` ({name: stored value}), made off the event loop."""
+    await tables()
+
+    def run():
+        blobs: dict = {}
+        return {"set": {k: _entry(v, blobs, display, edge) for k, v in values.items()}, "blobs": blobs}
+    return await asyncio.to_thread(run)
+
+
+async def store_blobs(blobs: dict) -> None:
+    """Store prepared bytes, inside the caller's transaction, which writes (or has locked) the row naming them: row
+    locks first, then the sweep lock, as `put` takes them, so the sweep never sees the bytes without their reference."""
+    import docstore
+    async with docstore.transaction(db):
+        await docstore.lock(SWEEP_LOCK)
+        for key, (data, typ) in blobs.items():
+            await BLOBS.put(key, data, typ)
+
+
+async def rebuild_values(entries: dict, strict: bool = False) -> dict:
+    """{name: value} exactly as stored, for {name: entry}. `strict`: raise Incomplete if any bytes are missing."""
+    keys = {e["original"]["key"] for e in entries.values() if isinstance(e, dict) and "original" in e}
+    blobs = await BLOBS.get_many(keys)
+    if strict and keys - set(blobs):
+        raise Incomplete(f"{len(keys - set(blobs))} photo(s) missing from the store")
+    return {k: _rebuilt(e, blobs) for k, e in entries.items()}
+
+
+async def display_values(entries: dict) -> dict:
+    """{name: display copy as a data URL} for {name: entry}; a link stays a link, text stays as it was."""
+    blobs = await BLOBS.get_many(e["display"]["key"] for e in entries.values() if isinstance(e, dict) and "display" in e)
+    out = {}
+    for k, e in entries.items():
+        got = isinstance(e, dict) and "display" in e and blobs.get(e["display"]["key"])
+        out[k] = (f"data:{got[1]};base64,{base64.b64encode(got[0]).decode('ascii')}" if got
+                  else _rebuilt(e, {}) if isinstance(e, dict) and ("text" in e or "url" in e) else None)
+    return out
 
 
 # ----------------------------------------------------------------------------- reads
@@ -339,7 +393,7 @@ async def sweep() -> int:
     import docstore
     import governance
     await tables()
-    await docstore.prepare(db, [governance.TRASH_COLLECTION, USER_MEDIA, UPLOADS])
+    await docstore.prepare(db, [governance.TRASH_COLLECTION, USER_MEDIA, UPLOADS, *ROW_REFS])
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)  # every put and every trash move or restore of
         # a manifest (trash.py) has committed or not started, so live and trash are read whole (#552 review)
@@ -354,20 +408,29 @@ async def _wanted(trash: str) -> set:
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
             wanted |= _keys(doc)
-    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users"]}},
+    for coll, field in ROW_REFS.items():  # only the field the server writes: a draft's own data is the dealer's text
+        for doc in await db[coll].find({}, {"_id": 0, field: 1}).to_list(None):
+            wanted |= _keys(doc.get(field))
+    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users", *ROW_REFS]}},
                                       {"_id": 0, "bundle": 1}).to_list(None):
         for part in entry.get("bundle") or []:
             if part.get("collection") in (MEDIA, USER_MEDIA):
                 for doc in part.get("documents") or []:
                     wanted |= _keys(doc)
+            elif part.get("collection") in ROW_REFS:
+                for doc in part.get("documents") or []:
+                    wanted |= _keys(doc.get(ROW_REFS[part["collection"]]))
     return wanted
 
 
 def _keys(doc) -> set:
-    """Every blob key a manifest or upload names, at any depth: its entries' `original`/`display` keys and an upload's
-    `thumb_key`."""
+    """Every blob key a manifest or upload names, at any depth, in lists too (a recon line's photos, #591): its
+    entries' `original`/`display` keys and an upload's `thumb_key`."""
     out = set()
-    if isinstance(doc, dict):
+    if isinstance(doc, list):
+        for v in doc:
+            out |= _keys(v)
+    elif isinstance(doc, dict):
         out |= {doc[k]["key"] for k in ("original", "display") if isinstance(doc.get(k), dict) and doc[k].get("key")}
         if isinstance(doc.get("thumb_key"), str):
             out.add(doc["thumb_key"])

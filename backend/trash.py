@@ -37,6 +37,7 @@ TRASH_RETENTION_DAYS = int(os.environ.get("TRASH_RETENTION_DAYS", "0"))
 
 
 _MEDIA_OF = {"submissions": "submission_media", "users": "user_media"}  # core.photo_store.MEDIA / USER_MEDIA
+_ROW_REFS = {"submission_drafts", "advertising_slots"}  # core.photo_store.ROW_REFS: rows naming photo bytes themselves
 
 
 async def _hold_photo_sweep() -> None:
@@ -65,6 +66,7 @@ async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason
         media = _MEDIA_OF.get(collection)
         if media:
             related = [*(related or []), (media, {"id": {"$in": [d.get("id") for d in docs if d.get("id")]}})]
+        if media or collection in _ROW_REFS:  # a draft's photos, an ad's image (#590, #592): the row names them
             await _hold_photo_sweep()
         bundle = [{"collection": collection, "documents": docs}]
         for coll, flt in related or []:
@@ -107,7 +109,7 @@ async def restore(db, trash_id: str) -> Optional[dict]:
         if not found:
             return None
         entry = found[0]
-        if any(p["collection"] in _MEDIA_OF.values() for p in entry["bundle"]):
+        if any(p["collection"] in {*_MEDIA_OF.values(), *_ROW_REFS} for p in entry["bundle"]):
             await _hold_photo_sweep()  # a photo manifest moves from the trash to live: never mid-sweep
         for part in entry["bundle"]:
             ids = [d["_id"] for d in part["documents"]]
