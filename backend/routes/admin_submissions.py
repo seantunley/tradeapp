@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from core import business_events
 from core.auth import require_admin
+from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
@@ -113,7 +114,7 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
         is_bimmer_supported_make,
     )
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "make_name", "make", "bimmer_spec"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -327,7 +328,7 @@ async def admin_submission_vin_history(
       • Excludes the caller's own submission (the one we're comparing
         FROM).
     """
-    current_sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    current_sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin"))  # #555
     if not current_sub:
         raise HTTPException(404, "Submission not found")
     vin = clean_vin(current_sub.get("vin"))

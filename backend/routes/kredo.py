@@ -40,6 +40,7 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
@@ -59,6 +60,11 @@ router = APIRouter()
 # Store each background market-values fetch here (keyed by submission
 # id) and remove it in the task's own done-callback.
 _IN_FLIGHT_MARKET_VALUES: dict[str, "asyncio.Task[dict]"] = {}
+
+# What the background market-values fetch reads of the car (#555): what it sends, and the failures in a row that its
+# back-off counts (market_values.failures, #551/#571).
+_MV_FETCH_FIELDS = car_fields("mileage", "make_name", "model_name", "derivative_name", "year_of_production",
+                              "market_values.failures")
 
 
 def _select_kredo_model_by_year(candidates: list[str], year: int) -> Optional[str]:
@@ -349,7 +355,7 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
     resolves the Kredo identifiers, hits `/value`, joins the flatfile row
     for M&M code + new_list_price, and writes the result back onto the
     submission. Always returns the persisted `market_values` dict."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, _MV_FETCH_FIELDS)
     if not sub:
         return {"status": "error", "error": "Submission not found", "fetched_at": now_utc()}
 
