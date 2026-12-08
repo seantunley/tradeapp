@@ -56,15 +56,15 @@ function Timeframe({ h }: { h: History }) {
 const placedAt = (r: Given) => r.my_cover?.updated_at || r.my_cover?.created_at;
 
 /**
- * "N covers given" in the timeframe (prototype vHistory). The covers load newest first a page at a time, so while an
- * unloaded page may still hold some from the timeframe the count reads "N+". Nothing until the first page is in.
+ * "N covers given" in the timeframe (prototype vHistory). The covers load a page at a time, ordered by when each was
+ * first placed, but a cover counts by when it was last changed, so any page not loaded yet may still hold some from
+ * the timeframe: while there is one (or one failed), the count is a lower bound, "N+" (#632 review). Nothing until the
+ * first page is in, and nothing when it failed: unknown, never "0 covers given".
  */
-export function givenSummary(g: Pick<GivenPages, "rows" | "more" | "busy">, inTimeframe: (iso: unknown) => boolean): string | null {
-  if (g.busy && !g.rows.length) return null;
+export function givenSummary(g: Pick<GivenPages, "rows" | "more" | "busy" | "failed">, inTimeframe: (iso: unknown) => boolean): string | null {
+  if (!g.rows.length && (g.busy || g.failed)) return null;
   const n = g.rows.filter((r) => inTimeframe(placedAt(r))).length;
-  const last = g.rows[g.rows.length - 1];
-  const plus = g.more && (!last || inTimeframe(placedAt(last)));
-  return plus ? `${n}+ covers given` : `${plural(n, "cover")} given`;
+  return g.more || g.failed ? `${n}+ covers given` : `${plural(n, "cover")} given`;
 }
 
 /** Above the tables: the timeframe, the summary, a refresh failure, and the tabs for a cover agent. */
