@@ -44,6 +44,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ## Git, pull requests and merging
 
 - Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
+- Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
 - Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected: PR required, an approval from someone other than the last pusher, code-owner review, stale approvals dismissed, required checks (backend, mobile, secrets), no bypass actors, no force-push.
 - Never add bypass rules, and never bypass the protection.
 - Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
@@ -116,7 +117,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ### No data-source names (5 Dec 2026)
 - Dealers and customers never learn where vehicle data comes from: not on screens, PDFs, report notes, labels, generated text, the privacy policy screen, or error messages. Never pass a vendor exception's text (`str(e)`) to a dealer.
 - Never name OutVIN, Kredo, CarTrust, Bimmervin, mbtools, JLR OSH or any other supplier. Say what the data is ("factory options", "accident and claim history", "ownership history").
-- Exceptions: TransUnion may be named (the "TransUnion trade" label is wanted), always in full, never "TU". NaTIS may be named in tester notes. Listing marketplaces (AutoTrader, WeBuyCars, Cars.co.za) may be named and shown with their logos to label links to their live listings (7 Dec 2026).
+- Exceptions: TransUnion may be named (the "TransUnion trade" label is wanted), always in full, never "TU". NaTIS may be named too, on dealer screens and in tester notes (owner, 8 Dec 2026). Listing marketplaces (AutoTrader, WeBuyCars, Cars.co.za) may be named and shown with their logos to label links to their live listings (7 Dec 2026).
 - Manufacturer names describing the car are fine. The admin cockpit, operations, partner-API admin and logs may name suppliers.
 - Grep user-visible strings for supplier names when touching report code.
 
@@ -172,7 +173,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ### Stored PDFs (6 Dec 2026, PR #384)
 - Stored PDF versions are on in hosted development (`STORED_DOCUMENTS_ENABLED=true`). The code default stays off.
 - Features the owner must test are switched on in development once merged; the reviewer's activation gaps are fixed in follow-ups before production. Merge clearance and activation permission are separate.
-- Storing the PDFs as base64 in Neon is accepted until private storage (#148); that work must move `stored_documents` too. Keeping the latest 5 versions per car, PDF type and audience is accepted (#364).
+- Storing the PDFs as base64 in Neon is accepted only until private storage (#148, Cloudflare R2); that work must move `stored_documents` too. #148 is moved up the queue, to follow the 8 December speed-and-cost work, because PDFs in Neon go against the design principle (owner, 8 Dec 2026).
+- Cover terms: dealers don't choose "Subject to view" or "Firm". A cover is marked "subject to view" only when the car is unseen ("Vehicle unseen" on submit), as the code does (owner, 8 Dec 2026). Keeping the latest 5 versions per car, PDF type and audience is accepted (#364).
 
 ### Other dealer-portal decisions (3 to 4 Dec 2026, #211)
 - Submit wizard: the Overall condition word is stored as its own field and shown to other dealers; the condition pills are numbers for the valuation (Poor 3, Fair 6, Good 9); picking Overall pre-sets the pills. Phone gets the same four steps stacked (step strip on top, no summary). Keep the paint and accident follow-ups, recon line photos, the "Vehicle unseen" toggle and "Enter manually".
