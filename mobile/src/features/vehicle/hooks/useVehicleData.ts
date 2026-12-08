@@ -124,24 +124,30 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }
   // One light read in flight per screen: each load (on open, on a change of scope, or a reload) aborts the one before,
   // so only the newest answer is applied and a late older one can't replace it or start a media load.
+  // readSub sets state only once its answer arrives, so the open/scope effect never sets state synchronously (the
+  // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
-  const loadSub = useCallback(async () => {
+  const readSub = useCallback(async () => {
     flight.current?.abort();
+    if (!id) return;
     const c = new AbortController();
     flight.current = c;
-    setLoadError(null);
-    setExpired(false);
     try {
-      const s = id ? (await apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal })).submission : undefined;
+      const s = (await apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal })).submission;
       if (!c.signal.aborted) applySub(s);
     } catch (e: any) {
       if (!c.signal.aborted) failSub(e);
     }
   }, [id, applySub, failSub]);
+  const loadSub = useCallback(() => {
+    setLoadError(null);
+    setExpired(false);
+    return readSub();
+  }, [readSub]);
   useEffect(() => {
-    void loadSub();
+    void readSub();
     return () => flight.current?.abort();
-  }, [loadSub, scope]);
+  }, [readSub, scope]);
   // Auto-load cached Kredo VIN history for admins on mount. `cache_only`
   // means we NEVER hit Kredo on page load — only surface a previously
   // fetched result. The user has to click the button to make a fresh call.
