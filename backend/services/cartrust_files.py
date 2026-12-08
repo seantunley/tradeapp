@@ -35,13 +35,10 @@ from typing import Optional
 import docstore
 from core import field_crypto, photo_store
 from core.db import db
-from services.cartrust_store import MAX_PDF_BYTES
+from services.cartrust_store import HOLDERS, MAX_PDF_BYTES
 
 logger = logging.getLogger(__name__)
 
-# The records that hold a CarTrust report, and where in them. A holder is added here, in the build whose sweep knows it.
-HOLDERS = {"submissions": "reports.kredo_cartrust",
-           "vin_report_orders": "result_data"}  # a standalone VIN order's ownership report (#589)
 # Each supplier document: the record's inline field -> (its key field, its field-encryption kind, its folder).
 FILES = {"pdf_b64": ("pdf_key", field_crypto.CARTRUST_PDF, "cartrust/pdf"),
          "certificate_b64": ("certificate_key", field_crypto.CARTRUST_CERT, "cartrust/certificate")}
@@ -149,6 +146,14 @@ async def value(report: dict, name: str):
         return inline
     key = (report or {}).get(FILES[name][0])
     return await _file(key) if isinstance(key, str) and key else None
+
+
+async def resolved(report: dict) -> dict:
+    """`report` with each supplier document as `value` gives it (the record's own, or its sealed file from the store),
+    for a check that opens them all: routes/cartrust_reports' `_sources` and `_decode` read either form. A document
+    named by key whose file is missing or damaged is b"" (opens to b""; `stored` still says it was named). Raises
+    Unavailable when the store can't be read just now."""
+    return {**(report or {}), **{n: await value(report, n) for n in FILES}}
 
 
 def stored(report: dict, name: str) -> bool:
@@ -310,18 +315,42 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
     return moved
 
 
-async def _back(report: dict) -> dict:
-    """{inline field: value sealed in place} for each document `report` names only by key, from the store; raises if
-    any is missing or damaged (the way back never leaves part of a report behind)."""
+DAMAGED = ("its own value on the record can't be opened; the way back won't certify it. Restore the "
+           "FIELD_ENCRYPTION_KEY that sealed it, or remove that value so the stored file goes back in its place")
+
+
+def _intact(report: dict) -> bool:
+    """Every supplier document a report names by key is held on the record itself, and opens there: what a server
+    from before #588 shows. A value on the record wins over a key (it may be newer, written by an older server), so it
+    is checked, never replaced; one that doesn't open fails the way back closed (DAMAGED)."""
+    return all(not report.get(k) or _inline_pdf(report.get(n), kind) is not None
+               for n, (k, kind, _f) in FILES.items())
+
+
+async def _back(report: dict, where: str) -> dict:
+    """{inline field: (value sealed in place, the PDF)} for each document `report` names only by key, from the store.
+    Raises if any is missing or damaged in the store, or if a keyed document's own value on the record is damaged
+    (the way back never certifies a report an older server can't open)."""
     out = {}
     for name, (key_field, kind, _f) in FILES.items():
-        if report.get(name) or not report.get(key_field):
+        key = report.get(key_field)
+        if not key:
             continue
-        pdf = open_file(await _file(report[key_field]), kind)
+        if report.get(name):
+            if _inline_pdf(report[name], kind) is None:
+                raise RuntimeError(f"cartrust files: the {name} of {where}: {DAMAGED}")
+            continue
+        pdf = open_file(await _file(key), kind)
         if not pdf:
-            raise RuntimeError(f"cartrust files: {report[key_field]} is not intact in the store")
-        out[name] = field_crypto.seal(base64.b64encode(pdf).decode("ascii"), kind)
+            raise RuntimeError(f"cartrust files: {key} ({where}) is not intact in the store")
+        out[name] = (field_crypto.seal(base64.b64encode(pdf).decode("ascii"), kind), pdf)
     return out
+
+
+def _verified(report, back: dict) -> bool:
+    """Each document put back is on the record and opens to the very PDF read from the store."""
+    return isinstance(report, dict) and all(_inline_pdf(report.get(n), FILES[n][1]) == pdf
+                                            for n, (_v, pdf) in back.items())
 
 
 def _refs(report) -> dict:
@@ -333,11 +362,12 @@ def _refs(report) -> dict:
 async def _restore_one(coll: str, doc_id: str) -> bool:
     """One record's supplier PDFs back on it, sealed in place as before the cutover: read from the store with no lock
     held, then written in one transaction on the locked row while its report still names the same files, and read
-    back before it commits. The key stays (the record's own value wins; the store keeps the file)."""
+    back (opened, the same PDF) before it commits. The key stays (the record's own value wins; the store keeps the
+    file). Raises when anything can't be put back intact (_back)."""
     prefix = HOLDERS[coll]
     paths = [f"{prefix}.{x}" for n, (k, _kind, _f) in FILES.items() for x in (n, k)]
     report = _at(await db[coll].find_one({"id": doc_id}, {"_id": 0, **{p: 1 for p in paths}}), prefix)
-    back = await _back(report) if isinstance(report, dict) else {}
+    back = await _back(report, f"{coll} {doc_id}") if isinstance(report, dict) else {}
     if not back:
         return False
     await docstore.prepare(db, [coll, "report_orders", "vin_report_orders"])
@@ -346,70 +376,86 @@ async def _restore_one(coll: str, doc_id: str) -> bool:
         now = _at(locked, prefix)
         if _refs(now) != _refs(report):
             return False  # changed meanwhile: the next run puts back what it names then
-        sets = {f"{prefix}.{n}": v for n, v in back.items()}
+        sets = {f"{prefix}.{n}": v for n, (v, _pdf) in back.items()}
         if coll == "submissions":
-            sets |= await _restamped(locked, _changed(locked, prefix, {**now, **back}))
+            sets |= await _restamped(locked, _changed(locked, prefix, {**now, **{n: v for n, (v, _p) in back.items()}}))
         await db[coll].update_one({"id": doc_id}, {"$set": sets})
-        after = _at(await db[coll].find_one({"id": doc_id}, {"_id": 0, **{p: 1 for p in sets}}), prefix) or {}
-        if any(after.get(n) != v for n, v in back.items()):
+        after = _at(await db[coll].find_one({"id": doc_id}, {"_id": 0, prefix: 1}), prefix)
+        if not _verified(after, back):
             raise RuntimeError(f"cartrust files: {coll} {doc_id} did not verify")  # rolled back
     return True
 
 
+def _trash_reports(entry: dict):
+    """(part index, document index, its report) for every holder's record in a trash entry, whatever its root."""
+    for pi, part in enumerate((entry or {}).get("bundle") or []):
+        prefix = HOLDERS.get(part.get("collection"))
+        for di, doc in enumerate(part.get("documents") or []) if prefix else []:
+            if isinstance(report := _at(doc, prefix), dict):
+                yield pi, di, report
+
+
+async def _trash_entries() -> list:
+    """The ids of the trash entries that can hold a holder's record: photo_store.TRASHED, the one filter the sweep
+    and R2's certified way back read the trash by."""
+    import governance
+    return [e["id"] for e in await db[governance.TRASH_COLLECTION].find(
+        photo_store.TRASHED, {"_id": 0, "id": 1}).to_list(None)]
+
+
 async def _restore_trashed() -> tuple[int, list]:
     """Records in the trash: their supplier PDFs back on them inside the entry, so an older server restoring one gets
-    them. Read from the store with no lock held; written on the entry's locked row while it is unchanged. (entries
-    fixed, failed ids)."""
+    them. Read from the store with no lock held; written on the entry's locked row while it is unchanged, and read
+    back (each opens to the same PDF) before it commits. (entries fixed, failed ids)."""
     import governance
     trash = governance.TRASH_COLLECTION
     fixed, failed = 0, []
-    for entry in await db[trash].find({"collection": {"$in": sorted(HOLDERS)}}, {"_id": 0, "id": 1}).to_list(None):
+    for entry_id in await _trash_entries():
         try:
-            seen = await db[trash].find_one({"id": entry["id"]}, {"_id": 0, "bundle": 1}) or {}
+            seen = await db[trash].find_one({"id": entry_id}, {"_id": 0, "bundle": 1}) or {}
             backs = {}
-            for pi, part in enumerate(seen.get("bundle") or []):
-                prefix = HOLDERS.get(part.get("collection"))
-                for di, doc in enumerate(part.get("documents") or []) if prefix else []:
-                    if back := await _back(_at(doc, prefix) or {}):
-                        backs[(pi, di)] = back
+            for pi, di, report in _trash_reports(seen):
+                if back := await _back(report, f"trash entry {entry_id}"):
+                    backs[(pi, di)] = back
             if not backs:
                 continue
             async with docstore.transaction(db):
-                locked = (await db[trash].find_locked({"id": entry["id"]}) or [None])[0]
+                locked = (await db[trash].find_locked({"id": entry_id}) or [None])[0]
                 if not locked or locked.get("bundle") != seen.get("bundle"):
                     raise RuntimeError("restored, purged or changed meanwhile")  # counted; the next run looks again
                 bundle = locked["bundle"]
                 for (pi, di), back in backs.items():
-                    _at(bundle[pi]["documents"][di], HOLDERS[bundle[pi]["collection"]]).update(back)
-                await db[trash].update_one({"id": entry["id"]}, {"$set": {"bundle": bundle}})
+                    _at(bundle[pi]["documents"][di], HOLDERS[bundle[pi]["collection"]]).update(
+                        {n: v for n, (v, _p) in back.items()})
+                await db[trash].update_one({"id": entry_id}, {"$set": {"bundle": bundle}})
+                after = {(pi, di): r for pi, di, r in _trash_reports(await db[trash].find_one({"id": entry_id}))}
+                if any(not _verified(after.get(at), back) for at, back in backs.items()):
+                    raise RuntimeError("did not verify")  # rolled back
             fixed += 1
         except Exception:
-            logger.exception("cartrust files: trash entry %s not restored", entry["id"])
-            failed.append(f"trash:{entry['id']}")
+            logger.exception("cartrust files: trash entry %s not restored", entry_id)
+            failed.append(f"trash:{entry_id}")
     return fixed, failed
 
 
-def _uncovered(report) -> bool:
-    return isinstance(report, dict) and any(report.get(k) and not report.get(n) for n, (k, _kind, _f) in FILES.items())
-
-
 async def uncovered() -> list:
-    """Every record, live or in the trash, naming a supplier PDF only by key: what a server from before #588 would
-    show without it. Empty: safe to deploy an older server."""
+    """Every record, live or in the trash, naming a supplier PDF by key without its own intact copy on the record:
+    what a server from before #588 would show without it (or couldn't open). Empty: safe to deploy an older server."""
     import governance
     out = []
     for coll, prefix in HOLDERS.items():
         last = ""
-        while ids := await _ids(coll, _holding(prefix, False), last, 500):
-            rows = await db[coll].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, **{
-                f"{prefix}.{x}": 1 for n, (k, _kind, _f) in FILES.items() for x in (n, k)}}).to_list(None)
-            out += [r["id"] for r in rows if _uncovered(_at(r, prefix))]
+        while ids := await _ids(coll, _holding(prefix, False), last, 50):
+            for doc_id in ids:  # one record's documents in memory at a time
+                r = await db[coll].find_one({"id": doc_id}, {"_id": 0, **{
+                    f"{prefix}.{x}": 1 for n, (k, _kind, _f) in FILES.items() for x in (n, k)}})
+                if not _intact(_at(r, prefix) or {}):
+                    out.append(doc_id)
             last = ids[-1]
-    for entry in await db[governance.TRASH_COLLECTION].find({"collection": {"$in": sorted(HOLDERS)}},
-                                                            {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
-        if any(_uncovered(_at(d, HOLDERS[p.get("collection")])) for p in entry.get("bundle") or []
-               if p.get("collection") in HOLDERS for d in p.get("documents") or []):
-            out.append(f"trash:{entry['id']}")
+    for entry_id in await _trash_entries():
+        entry = await db[governance.TRASH_COLLECTION].find_one({"id": entry_id}, {"_id": 0, "bundle": 1})
+        if any(not _intact(report) for _pi, _di, report in _trash_reports(entry)):
+            out.append(f"trash:{entry_id}")
     return out
 
 

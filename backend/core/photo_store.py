@@ -33,6 +33,7 @@ from PIL import Image, ImageOps
 
 from core.db import db
 from core.storage import BLOBS, thumbnail
+from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
 
@@ -618,7 +619,10 @@ async def _wanted(trash: str) -> set:
     return wanted
 
 
-TRASHED = {"collection": {"$in": ["submissions", "users"]}}  # the trash entries that can hold a manifest
+# The trash entries that can name photo store files: a car's or a person's (their manifest is bundled), and any whose
+# root is a record holding CarTrust supplier PDFs by key (#588, services.cartrust_store.HOLDERS). The same filter
+# chooses the trash entries R2's certified way back reads (#593) and the CarTrust way back walks.
+TRASHED = {"collection": {"$in": sorted({"submissions", "users", *CARTRUST_HOLDERS})}}
 
 
 async def _live_wanted() -> set:
