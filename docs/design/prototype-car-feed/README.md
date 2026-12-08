@@ -41,6 +41,7 @@ Sample cars: TA-24817 (ready to sell, 3 covers), TA-24830 (4 covers), TA-24788 (
 | Live listings (AutoTrader, WeBuyCars) | Sample listings; Cars.co.za links out | From the stored listings |
 | VIN reports | Sample reports; ordering only adds a row | Real orders (paid suppliers) |
 | Recon estimates, recalls, condition text | Illustrative only | From the backend or not shown; don't copy |
+| Extras fitted and Body panels (Submit; car pages, Give cover's open row) | Sample values on TA-24817 and TA-24860 | Stored on the car and shown to covering dealers (#631) |
 | Market and Industry news (Home) | Sample figures and headlines | **No source yet.** The owner decides before they ship (#477) |
 | Rewards | Off (#440) | Off unless the server switches it on |
 | Photos | Stock (see `ASSETS.md`) | Dealer photos |

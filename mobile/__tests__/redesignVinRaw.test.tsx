@@ -63,6 +63,7 @@ describe("Submit step 1", () => {
     licenseDiskInfo: null, scannedIdentity: false, webScanning: false, webScanError: null, manualEntry: false,
     yearOfProduction: null, yearRegistered: null, make: null, model: null, derivative: null, colour: null, mileage: "", bodyType: null, unseen: false,
     setYearRegistered: jest.fn(), setColour: jest.fn(), setMileage: jest.fn(), setBodyType: jest.fn(), setUnseen: jest.fn(), setManualEntry: jest.fn(),
+    extrasFitted: [], extrasOther: "", setExtrasFitted: jest.fn(), setExtrasOther: jest.fn(), // #631: step 1's Extras fitted, phone too
   }) as any;
   const cat = { values: {}, options: () => [], setters: {}, pick: jest.fn(), invalidate: jest.fn(), mmCode: null } as any;
 
