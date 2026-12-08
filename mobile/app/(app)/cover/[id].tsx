@@ -1,20 +1,32 @@
 /**
  * A car to cover (#621): dealers get the Car Feed car page for a covering dealer (redesign/give/CoverCar, prototype
  * `cover/<id>`); admins keep the classic vehicle page in cover mode.
+ *
+ * Every opening of a car is its own page (review of #626): a new car, the same car again (A → B → A), another user or
+ * acting dealership remounts CoverCar, so no sheet, report, cover form or late answer carries over from an earlier
+ * opening. Previous / Next's queue lives here, so it still loads once per user and dealership, not per car.
  */
 import React, { useEffect } from "react";
 import { View, ActivityIndicator, StyleSheet } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
-import { CoverCar } from "@/src/redesign/give/CoverCar";
+import { CoverCar, useQueue } from "@/src/redesign/give/CoverCar";
+import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 export default function CoverDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
-  if (user && user.role !== "admin" && id) return <CoverCar id={id} />; // one page across Previous / Next: the queue loads once
+  if (user && user.role !== "admin" && id) return <CoverOpening id={id} />;
   return <AdminRedirect id={id} />;
+}
+
+function CoverOpening({ id }: { id: string }) {
+  const scope = useScopeKey();
+  const queue = useQueue(scope);
+  const opening = `${scope}|${id}`; // a change remounts the page; so does A after B (B's page replaced A's)
+  return <CoverCar key={opening} id={id} opening={opening} queue={queue} />;
 }
 
 function AdminRedirect({ id }: { id?: string }) {

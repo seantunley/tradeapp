@@ -6,18 +6,15 @@
  * same sections in one column, with Place cover in a bar at the foot once the title scrolls away. A car out of the
  * live feed is read-only (#454).
  */
-import React, { useEffect, useState } from "react";
-import { Image, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { apiFetch, grantedUrl } from "@/src/api";
+import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { openAuthedPdfWeb } from "@/src/utils/authedPdf";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
+import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
@@ -37,8 +34,9 @@ import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
-/** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure. */
-function useQueue(scope: string) {
+/** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure.
+ *  Held by the route (app/(app)/cover/[id]), above the page, so it loads once per user and dealership. */
+export function useQueue(scope: string) {
   const [queue, setQueue] = useState<{ scope: string; ids: string[] }>({ scope, ids: [] });
   useEffect(() => {
     let live = true;
@@ -50,16 +48,17 @@ function useQueue(scope: string) {
   return queue.scope === scope ? queue.ids : []; // another scope's list never shows while this one loads
 }
 
-/** A report the seller ordered, as a PDF the server builds for this agent (vehicle_reports: the agent's own copy). */
-function openReport(subId: string, type: string) {
-  const path = `/api/submissions/${subId}/reports/${type}.pdf`;
-  if (Platform.OS === "web") {
-    void openAuthedPdfWeb(path, { isCurrent: () => true }).catch((e) => toast.error("Couldn't open the report", e));
-    return;
-  }
-  void grantedUrl(path).then((url) => WebBrowser.openBrowserAsync(url, { dismissButtonStyle: "close" }))
-    .catch((e) => toast.error("Couldn't open the report", e));
+/** A report the seller ordered, as a PDF the server builds for this agent (vehicle_reports: the agent's own copy),
+ *  through the shared guarded delivery (src/utils/guardedPdf): only while this opening is still the page and the
+ *  session it started in holds; a blocked tab or a refusal says so, a dropped answer says nothing. Called from the press. */
+function openReport(sub: any, type: string, isCurrent: () => boolean) {
+  void openGuardedPdf(`/api/submissions/${encodeURIComponent(sub.id)}/reports/${encodeURIComponent(type)}.pdf`,
+    `${type}_${sub.reference || sub.vin || sub.id}.pdf`, "view", { isCurrent, title: "VIN report" })
+    .catch((e) => { if (isCurrent()) toast.error("Couldn't open the report", e); });
 }
+
+/** The server's answer to an owner on a cover link (routes/cover: get_cover_submission): their own car opens as theirs. */
+const OWN_STOCK = "You cannot cover your own stock.";
 
 /** app.js vinSheet: the VIN reports the seller ordered; a finished one opens as its PDF. Nothing is ordered here. */
 function ReportsSheet({ open, onClose, d, onView }: { open: boolean; onClose: () => void; d: CarDetail; onView: (r: any) => void }) {
@@ -159,21 +158,29 @@ function Title({ d, now }: { d: CarDetail; now: number }) {
   );
 }
 
-export function CoverCar({ id }: { id: string }) {
+/**
+ * One opening of a car (`opening`: user, acting dealership and car). The route keys this page by it, so every opening
+ * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
+ * opening started answers into a page that is gone (useCarDetail's writes and this page's PDFs check that).
+ */
+export function CoverCar({ id, opening, queue }: { id: string; opening: string; queue: string[] }) {
   const desk = useDesk();
   const router = useRouter();
   const now = useNow();
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
-  // One opening per car, user and acting dealership: a write that answers after any of them changed moves nothing on.
-  const d = useCarDetail(id, `${scope}#car`);
-  const queue = useQueue(scope);
+  const d = useCarDetail(id, `${opening}#car`);
   const market = useMarket(d.sub, !!d.sub);
   const [reports, setReports] = useState(false);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const [place, setPlace] = useState(false);
+  const [placeOpening, setPlaceOpening] = useState(0); // each Place cover is its own sheet (remounted per open)
   const [bar, setBar] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const isCurrent = () => alive.current;
+  // An owner who followed a cover link to their own car (an old ?cover=1 link, a shared link): the cover endpoint
+  // refuses it without any owner-side read, and the car opens as theirs (VehicleRedesign).
+  const ownStock = d.errorStatus === 403 && d.error === OWN_STOCK;
+  useEffect(() => { if (ownStock) router.replace(`/vehicle/${id}` as never); }, [ownStock, id, router]);
   const sub = d.sub;
   const title = carTitle(sub);
   const at = queue.indexOf(id);
@@ -195,8 +202,8 @@ export function CoverCar({ id }: { id: string }) {
     </View>
   );
   if (!sub) {
-    const body = d.error ? (
-      <Callout lead="Couldn't open this car" testID="cover-car-error">{d.error}<Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
+    const body = d.error && !ownStock ? (
+      <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
     ) : <Text style={sand} testID="cover-car-loading">Loading the car…</Text>;
     return desk ? <Page>{nav}{body}</Page> : (
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}><PhoneHead /><View style={{ paddingHorizontal: LAYOUT.gutter, gap: 16 }}>{nav}{body}</View></SafeAreaView>
@@ -206,7 +213,7 @@ export function CoverCar({ id }: { id: string }) {
   const sheets = (
     <>
       <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); setViewing(r); }} />
-      <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => setViewing(null)} onOpenPdf={(type) => openReport(sub.id, type)} />
+      <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => setViewing(null)} onOpenPdf={(type) => openReport(sub, type, isCurrent)} />
     </>
   );
 
@@ -267,10 +274,11 @@ export function CoverCar({ id }: { id: string }) {
               {again ? `Declined ${rand(mine.price_zar)}` : mine ? `You covered ${rand(mine.price_zar)}` : left ? `Leaves the live feed in ${left}` : ""}
             </Text>
           </View>
-          {!mine || again ? <Btn small kind="primary" label={again ? "Give another price" : "Place cover"} onPress={() => setPlace(true)} testID="cover-place" /> : null}
+          {!mine || again ? <Btn small kind="primary" label={again ? "Give another price" : "Place cover"} onPress={() => { setPlaceOpening((n) => n + 1); setPlace(true); }} testID="cover-place" /> : null}
         </View>
       ) : null}
-      <PlaceSheet car={place ? sub : null} session={`${scope}#place`} onClose={() => setPlace(false)} onProcessed={(_id, m) => done(m)} />
+      <PlaceSheet key={placeOpening} car={place ? sub : null} session={`${opening}#place#${placeOpening}`}
+        onClose={() => setPlace(false)} onProcessed={(_id, m) => done(m)} />
       {sheets}
     </SafeAreaView>
   );
