@@ -386,8 +386,10 @@ _ATTRS: dict[str, tuple[tuple[re.Pattern, str], ...]] = {
     # word); Hi-Rider is Ford's raised 4x2 (#518), R/B (raised body) Toyota's.
     "drive": ((_rx(r"4x4|4wd|awd|all[\s-]?grip"), "4x4"),
               (_rx(r"4x2|2wd|fwd|rwd|hi[\s-]?rider|r/b|raised[\s-]?body"), "4x2")),
+    # SuperCab is also written "SUP/CAB" or "SUP CAB" (the catalogue) and "Sup/cab" (WeBuyCars, whose own body field
+    # then says "Single Cab": the variant is read first, so the cab it names wins).
     "body_type": ((_rx(r"d/?cab|d/c|dc|double[\s-]?cab"), "Double cab"), (_rx(r"s/?cab|s/c|sc|single[\s-]?cab"), "Single cab"),
-                  (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|super[\s-]?cab|club[\s-]?cab|king[\s-]?cab"),
+                  (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|sup(?:er)?[\s/-]?cab|club[\s-]?cab|king[\s-]?cab"),
                    "Extended cab"),
                   (_rx(r"hatch(?:back)?|h/b"), "Hatch"), (_rx(r"sedan|saloon"), "Sedan"), (_rx(r"coup[eé]"), "Coupe"),
                   (_rx(r"cabrio(?:let)?|convertible"), "Convertible"), (_rx(r"(?:station[\s-]?)?wagon|estate"), "Wagon"),
