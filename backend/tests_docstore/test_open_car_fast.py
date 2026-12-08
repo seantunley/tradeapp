@@ -180,3 +180,65 @@ def test_old_and_new_servers_side_by_side_and_the_way_back(monkeypatch):
     assert rebuilt["photos"] == before["photos"] and stored_disc == FRONT  # and the next move stores it
     assert restored == [1, 0] and back == before  # the way back: the record exactly as it was
     assert fps[0] == fps[1] == fps[2]  # the valuation PDF is built from the same inputs throughout
+
+
+def test_people_pictures_live_in_the_photo_store_and_show_as_links(monkeypatch):
+    """#585: a dealer's profile picture and cover photo move off their user record into the photo store. A car page and
+    the covers list show them as photo links in the car's context (revalidated on every view); a cover agent gets the
+    submitter's real images, as the record's allowlist gives them; the Profile screen, the admin's editor and the
+    valuation PDF get them as uploaded; the way back restores the record exactly."""
+    PROFILE, COVER = _img("JPEG", "green", (1206, 1206)), _img("JPEG", "navy", (1205, 678))
+
+    async def scenario(api, tokens, db):
+        from core import user_photos
+        from routes import submission_pdfs
+        b, a, adm = auth(tokens["b"]), auth(tokens["a"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PROFILE}})
+        await db.cover_offers.insert_one({"id": "cov-1", "submission_id": "sub-b", "agent_user_id": "ua", "status": "active",
+                                          "price_zar": 100000, "dealership_id": "DA"})
+        owner = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        before = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        fps = [(await submission_pdfs._valuation("sub-b", owner))[1]]
+        moved = await user_photos.move_existing()
+        record = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        fps.append((await submission_pdfs._valuation("sub-b", owner))[1])
+        media = (await api.get("/api/submissions/sub-b/media", headers=b)).json()["media"]
+        pic = await api.get(media["submitter_profile_pic"])
+        again = await api.get(media["submitter_profile_pic"], headers={"If-None-Match": pic.headers["etag"]})
+        bare = media["submitter_profile_pic"].split("?")[0]
+        refused = {"other dealer": (await api.get(bare, headers=a)).status_code,
+                   "someone else": (await api.get(bare.replace("/people/ub/", "/people/adm/"), headers=b)).status_code}
+        covers = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["covers"]
+        agent_pic = await api.get(covers[0]["agent_profile_pic"])
+        me = (await api.get("/api/auth/me", headers=b)).json()["user"]
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        as_agent = (await api.get("/api/submissions/sub-b/media", headers=a)).json()["media"]
+        agent_view = await api.get(as_agent["submitter_cover_photo"])
+        new_pic = _img("JPEG", "maroon", (800, 800))
+        saved = await api.post("/api/admin/dealers/ub/photos", headers=adm, json={"profile_pic": new_pic})
+        editor = (await api.get("/api/admin/dealers/ub", headers=adm)).json()["dealer"]
+        listed = next(d for d in (await api.get("/api/admin/dealers", headers=adm)).json()["dealers"] if d["id"] == "ub")
+        await user_photos.save("ub", profile_pic=PROFILE)  # as it was, for the round trip
+        restored = await user_photos.restore_inline()
+        back = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        return (moved, record, fps, media, pic, again, refused, agent_pic, me, as_agent, agent_view, saved.status_code,
+                editor, listed, new_pic, restored, before, back)
+
+    (moved, record, fps, media, pic, again, refused, agent_pic, me, as_agent, agent_view, saved, editor, listed,
+     new_pic, restored, before, back) = run(monkeypatch, scenario)
+    assert moved == 2 and not {"profile_pic", "cover_photo"} & set(record)  # the user record stays small
+    assert fps[0] == fps[1]  # the valuation PDF is built from the same picture
+    assert media["submitter_profile_pic"].startswith("/api/submissions/sub-b/people/ub/photos/")
+    assert pic.status_code == 200 and pic.headers["content-type"] == "image/webp"
+    assert pic.headers["cache-control"] == "private, no-cache" and Image.open(io.BytesIO(pic.content)).size == (1000, 1000)
+    assert again.status_code == 304 and again.content == b""  # a reopen: no picture bytes
+    assert refused == {"other dealer": 403, "someone else": 404}
+    assert agent_pic.status_code == 200  # the covering dealer's picture, for the car's owner
+    assert me["profile_pic"] == PROFILE and me["cover_photo"] == COVER  # the Profile screen: as uploaded
+    assert set(as_agent) == {"submitter_profile_pic", "submitter_cover_photo"}  # real images: both, as today
+    assert agent_view.status_code == 200 and agent_view.headers["content-type"] == "image/webp"
+    assert saved == 200 and editor["profile_pic"] == new_pic and editor["cover_photo"] == COVER
+    assert listed["has_photos"] is True and "profile_pic" not in listed and "cover_photo" not in listed
+    pics = ("profile_pic", "cover_photo")
+    assert restored == 2 and {k: back[k] for k in pics} == {k: before[k] for k in pics}  # the way back: exactly

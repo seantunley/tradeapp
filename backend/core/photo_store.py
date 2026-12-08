@@ -36,6 +36,7 @@ from core.storage import BLOBS, thumbnail
 logger = logging.getLogger(__name__)
 
 MEDIA = "submission_media"
+USER_MEDIA = "user_media"  # a person's own pictures (core/user_photos), on the same blobs
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
 DISPLAY_QUALITY = int(os.environ.get("PHOTO_DISPLAY_QUALITY", "80"))  # WebP: looks the same as the JPEG on screen
@@ -127,7 +128,7 @@ async def prepare(media: dict) -> dict:
 async def tables() -> None:
     """Create the tables before a transaction uses them (docstore.prepare)."""
     import docstore
-    await docstore.prepare(db, [MEDIA, BLOBS.COLL])
+    await docstore.prepare(db, [MEDIA, USER_MEDIA, BLOBS.COLL])
 
 
 async def put(sub_id: str, prepared: dict) -> None:
@@ -343,12 +344,13 @@ async def sweep() -> int:
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)  # every put has committed or not started: what is read here is whole
         wanted = set()
-        for doc in await db[MEDIA].find({}, {"_id": 0, **{f: 1 for f in FIELDS}}).to_list(None):
-            wanted |= _keys(doc)
-        for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
+        for coll in (MEDIA, USER_MEDIA):  # cars' photos and people's pictures
+            for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
+                wanted |= _keys(doc)
+        for entry in await db[governance.TRASH_COLLECTION].find({"collection": {"$in": ["submissions", "users"]}},
                                                                 {"_id": 0, "bundle": 1}).to_list(None):
             for part in entry.get("bundle") or []:
-                if part.get("collection") == MEDIA:
+                if part.get("collection") in (MEDIA, USER_MEDIA):
                     for doc in part.get("documents") or []:
                         wanted |= _keys(doc)
         gone = await BLOBS.keys() - wanted
@@ -356,8 +358,14 @@ async def sweep() -> int:
     return len(gone)
 
 
-def _keys(doc: dict) -> set:
-    return {e[k]["key"] for e in _entries(doc) for k in ("original", "display") if k in e}
+def _keys(doc) -> set:
+    """Every blob key a manifest names (a car's or a person's, core/user_photos): its entries' original and display."""
+    out = set()
+    if isinstance(doc, dict):
+        out |= {doc[k]["key"] for k in ("original", "display") if isinstance(doc.get(k), dict) and doc[k].get("key")}
+        for v in doc.values():
+            out |= _keys(v)
+    return out
 
 
 async def move_existing(batch: int = MOVE_BATCH) -> int:

@@ -14,7 +14,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import photo_store
+from core import photo_store, user_photos
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -553,11 +553,21 @@ async def _readable(sub_id: str, current: dict, projection: dict) -> dict:
     return sub
 
 
-async def _submitter_pictures(sub: dict) -> dict:
-    """The submitter's profile pic and cover photo, shown to every viewer (SD-7) through the view rules below."""
-    uid = sub.get("submitted_by_user_id") or sub.get("dealer_id")
-    u = (await db.users.find_one({"id": uid}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) if uid else None) or {}
-    return {f"submitter_{k}": u[k] for k in ("profile_pic", "cover_photo") if u.get(k)}
+def _submitter(sub: dict) -> Optional[str]:
+    return sub.get("submitted_by_user_id") or sub.get("dealer_id")
+
+
+async def _submitter_pictures(sub: dict, sign, agent: bool) -> tuple[dict, dict]:
+    """The submitter's profile pic and cover photo, shown to every viewer (SD-7): (links to their display copies in
+    core/user_photos (#585), the values still on the user's record if not moved yet, which win). A cover agent's
+    links are only for real images; the record's values go through the record's allowlist (the caller's)."""
+    uid = _submitter(sub)
+    if not uid:
+        return {}, {}
+    u = await db.users.find_one({"id": uid}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {}
+    linked = await user_photos.links(uid, sub["id"], sign, agent=agent)
+    return ({f"submitter_{k}": v for k, v in linked.items()},
+            {f"submitter_{k}": u[k] for k in user_photos.FIELDS if u.get(k)})
 
 
 async def _agent_view(current: dict, sub: dict) -> bool:
@@ -638,16 +648,18 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
                                             **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
-    pictures = await _submitter_pictures(sub)
+    sign = _photo_signer(current)
+    linked, pictures = await _submitter_pictures(sub, sign, agent)
     if original and not agent:
-        return {"media": {**await photo_store.originals(sub_id), **inline, **pictures}}
-    # Photo links (#546): each display copy is its own file at a hashed URL, cached by the viewer's browser; a cover
-    # agent's links are made for the allowlisted photos only (photo_store.links), and serve only those.
-    stored = await photo_store.links(sub_id, _photo_signer(current), ("photos",) if agent else photo_store.FIELDS,
-                                     agent=agent) or {}
-    if agent:  # the rest (a record not moved yet, the submitter's pictures) through the record's allowlist
-        return {"media": {**_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")), **stored}}
-    return {"media": {**stored, **inline, **pictures}}
+        return {"media": {**await photo_store.originals(sub_id), **inline, **linked, **pictures}}
+    # Photo links (#546, #585): each display copy is its own file at a hashed URL, cached by the viewer's browser; a
+    # cover agent's links are made for the allowlisted photos only (photo_store.links, user_photos.links), and the
+    # photo routes serve them only those.
+    stored = await photo_store.links(sub_id, sign, ("photos",) if agent else photo_store.FIELDS, agent=agent) or {}
+    if agent:  # the rest (a record not moved yet, pictures still on the user's record) through the record's allowlist
+        return {"media": {**stored, **linked,
+                          **_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id"))}}
+    return {"media": {**stored, **inline, **linked, **pictures}}
 
 
 def _photo_signer(current: dict):
@@ -671,14 +683,42 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     if ref["field"] == "license_disk_photo":
         got = await photo_store.display_bytes(ref["key"])
         return Response(content=got[0], media_type=got[1]) if got else Response(status_code=404)
+    return await _kept_photo(request, ref["key"], digest)
+
+
+async def _kept_photo(request: Request, key: str, digest: str) -> Response:
+    """A photo the viewer's browser may keep but revalidates on every view: 304 without reading it when it has it."""
     etag = f'"{digest}"'  # the content hash: a changed photo has another
     kept = {"Cache-Control": PHOTO_CACHE_CONTROL, "ETag": etag}
     if etag in [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]:
         return Response(status_code=304, headers=kept)
-    got = await photo_store.display_bytes(ref["key"])
+    got = await photo_store.display_bytes(key)
     if not got:
         raise HTTPException(404, "Photo not found")
     return Response(content=got[0], media_type=got[1], headers=kept)
+
+
+@router.get("/submissions/{sub_id}/people/{user_id}/photos/{digest}")
+async def get_person_photo(sub_id: str, user_id: str, digest: str, request: Request,
+                           current: dict = Depends(get_user_flexible)):
+    """A person's picture shown with a car (#585): its submitter's profile picture and cover photo (to every viewer
+    of the car, SD-7), or the profile picture of a dealer who covered it (to the car's owner and admins, as the cover
+    list shows them). The car's access check runs on every request; a cover agent from another dealership gets the
+    submitter's real images only, as the record's allowlist gives them. Revalidated on every view, like car photos."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1})
+    agent = await _agent_view(current, sub)
+    if user_id == _submitter(sub):
+        fields = user_photos.FIELDS
+    elif not agent and await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": user_id},
+                                                      {"_id": 0, "id": 1}):
+        fields = ("profile_pic",)
+    else:
+        fields = ()
+    ref = fields and re.fullmatch(r"[0-9a-f]{16,64}", digest) and await user_photos.display_ref(
+        user_id, digest, fields, agent=agent)
+    if not ref:
+        raise HTTPException(404, "Photo not found")
+    return await _kept_photo(request, ref["key"], digest)
 
 
 # Kept by the viewer's browser only, and revalidated on every view (#561 review). A longer, unchecked cache

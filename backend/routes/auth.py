@@ -212,8 +212,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             "archived_at": user.get("archived_at"),
             "dealer_info": user.get("dealer_info"),
             "company_info": user.get("company_info"),
-            "profile_pic": user.get("profile_pic"),
-            "cover_photo": user.get("cover_photo"),
+            **await _own_pictures(user),  # the Profile screen's, from the photo store (#585)
             "dealership_id": dealership_id,
             "referral_code": referral_code,
             "referred_by": referred_by_payload,
@@ -529,9 +528,19 @@ async def logout():
     return {"ok": True}
 
 
+async def _own_pictures(user: dict) -> dict:
+    """The user's profile picture and cover photo as uploaded, for the Profile screen: from the photo store (#585), or
+    still on their record if not moved yet (that wins). Read only here, never on every request's check."""
+    from core import user_photos
+    on_record = await db.users.find_one({"id": user["id"]}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {}
+    pics = await user_photos.with_originals({"id": user["id"], **on_record})
+    return {f: pics.get(f) for f in user_photos.FIELDS}
+
+
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
     current["active"] = current.get("active", True)
+    current.update(await _own_pictures(current))
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

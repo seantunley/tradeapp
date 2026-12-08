@@ -5,6 +5,7 @@ import { buildDealerMessage, buildWhatsappUrl } from "@/src/utils/whatsapp";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, Button, ICON_STROKE, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { waited } from "@/src/features/admin-overview/tasks";
+import { photoUri } from "@/src/utils/vehicle-detail";
 
 /** Top of an open submission: which car, who sent it, how long it has waited, and the actions on it. */
 export function SubmissionHeader({ screen }: { screen: WebAdminDashboardVM }) {
@@ -95,7 +96,7 @@ export function SubmissionHeader({ screen }: { screen: WebAdminDashboardVM }) {
           }}
         >
           {selected.submitter_profile_pic ? (
-            <Image source={{ uri: selected.submitter_profile_pic }} style={{ width: 36, height: 36 }} />
+            <Image source={{ uri: photoUri(selected.submitter_profile_pic) }} style={{ width: 36, height: 36 }} />
           ) : (
             <User size={18} strokeWidth={ICON_STROKE} color={c.textSecondary} />
           )}

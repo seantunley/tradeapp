@@ -293,6 +293,14 @@ async def admin_list_dealers(
     for d in dealers:
         ds = ds_map.get(d.get("dealership_id") or "")
         d["dealership"] = ds  # {id, name, active, ...} or None
+    # Whether a dealer has pictures (the list shows an icon); the pictures live in the photo store (#585) and the
+    # photo editor reads them from GET /admin/dealers/{id}.
+    from core import user_photos
+    manifests = await db[user_photos.COLL].find({"id": {"$in": [d["id"] for d in dealers]}},
+                                                {"_id": 0, "id": 1, **{f: 1 for f in user_photos.FIELDS}}).to_list(None)
+    with_pics = {m["id"] for m in manifests if any(m.get(f) for f in user_photos.FIELDS)}
+    for d in dealers:
+        d["has_photos"] = bool(d["id"] in with_pics or d.get("profile_pic") or d.get("cover_photo"))
 
     # Enrich with "referred_by" — a small subset of the referrer's user doc
     # (name + dealership) so the admin cockpit can display "Referred by …"
@@ -470,8 +478,14 @@ async def admin_upload_dealer_photos(
             )
     if not updates:
         raise HTTPException(400, "Provide profile_pic and/or cover_photo")
-    await db.users.update_one({"id": dealer_id}, {"$set": updates})
-    fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+    # Kept in the photo store, not on the user's record (#585): with their display copies, in one transaction with
+    # the record losing any copy it still held.
+    from core import user_photos
+    await docstore.prepare(db, ["users", user_photos.COLL, "photo_blobs"])
+    async with docstore.transaction(db):
+        await user_photos.save(dealer_id, **updates)
+        await db.users.update_one({"id": dealer_id}, {"$unset": {f: "" for f in updates}})
+    fresh = await user_photos.with_originals(await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0}))
     return {"dealer": fresh}
 
 
@@ -480,7 +494,8 @@ async def admin_get_dealer(dealer_id: str, current: dict = Depends(require_admin
     user = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
-    return {"dealer": user}
+    from core import user_photos
+    return {"dealer": await user_photos.with_originals(user)}  # the photo editor shows them as uploaded (#585)
 
 
 @router.delete("/admin/dealers/{dealer_id}")
@@ -502,8 +517,11 @@ async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_ad
             409,
             f"Dealer has {sub_count} submission(s). Archive them instead to keep their history.",
         )
+    from core import user_photos
+    await docstore.prepare(db, [user_photos.COLL])  # created before the transaction uses it
     entry = await trash.move_to_trash(db, "users", {"id": dealer_id}, label=f"Dealer user {user.get('email')}",
-                                      reason="Removed by an admin")
+                                      reason="Removed by an admin",
+                                      related=[(user_photos.COLL, {"id": dealer_id})])  # their pictures too (#585)
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 

@@ -10,8 +10,9 @@ import asyncio
 
 
 async def main() -> None:
-    from core import photo_store
+    from core import photo_store, user_photos
     print(f"photos restored on {await photo_store.restore_inline()} submission records")
+    print(f"pictures restored on {await user_photos.restore_inline()} user records (#585)")
 
 
 if __name__ == "__main__":

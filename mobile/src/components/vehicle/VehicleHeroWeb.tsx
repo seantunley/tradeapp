@@ -15,6 +15,7 @@ import { View, Text, Image, StyleSheet } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import type { Submission } from "@/src/types/vehicle";
 import { getMakeIcon } from "@/src/utils/makeIcons";
+import { photoUri } from "@/src/utils/vehicle-detail";
 
 type Props = {
   submission: Submission;
@@ -164,7 +165,7 @@ export default function VehicleHeroWeb({ submission: sub }: Props) {
         <View style={styles.coverFrame}>
           {sub.submitter_cover_photo ? (
             <Image
-              source={{ uri: sub.submitter_cover_photo }}
+              source={{ uri: photoUri(sub.submitter_cover_photo) }}
               style={styles.coverImg}
               resizeMode="contain"
             />
@@ -178,7 +179,7 @@ export default function VehicleHeroWeb({ submission: sub }: Props) {
           <View style={styles.avatarFrame}>
             {sub.submitter_profile_pic ? (
               <Image
-                source={{ uri: sub.submitter_profile_pic }}
+                source={{ uri: photoUri(sub.submitter_profile_pic) }}
                 style={styles.avatarImg}
                 resizeMode="contain"
               />

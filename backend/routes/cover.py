@@ -781,6 +781,13 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
         c["agent_dealership_name"] = d.get("name") or ""
         c["agent_dealership_province"] = d.get("province")  # the dealership's province (#211)
         c["agent_profile_pic"] = a.get("profile_pic")
+    # Pictures moved to the photo store (#585): a cached link to the display copy, valid only with this car.
+    from core import user_photos
+    from core.auth import sign_photo_grant
+    sign = lambda p: sign_photo_grant(p, current.get("_session") or {}, current)  # noqa: E731
+    pics = {uid: (await user_photos.links(uid, sub_id, sign, ("profile_pic",))).get("profile_pic") for uid in agent_ids}
+    for c in covers:
+        c["agent_profile_pic"] = c["agent_profile_pic"] or pics.get(c["agent_user_id"])
     return {"covers": covers, "counts": counts}
 
 
