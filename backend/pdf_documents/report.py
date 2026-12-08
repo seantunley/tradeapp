@@ -1,6 +1,7 @@
 """PDF of a single ordered vehicle report (spec, history, CarTrust and the rest), white-labelled."""
 from __future__ import annotations
 
+from core.car_name import model_label
 import asyncio
 from typing import Any
 
@@ -82,7 +83,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
 
     # Meta row
     meta_rows = [[
-        Paragraph(f"<b>{sub.get('year') or ''} {sub.get('make_name') or ''} {sub.get('model_name') or ''}</b>", body),
+        Paragraph(f"<b>{sub.get('year') or ''} {sub.get('make_name') or ''} {model_label(sub.get('model_name'))}</b>", body),
         Paragraph(f"<b>Reference:</b> {sub.get('reference') or sub.get('id', '')[:8]}", small),
         Paragraph(
             f"<b>Report Date:</b> {(order.get('delivered_at') or order.get('ordered_at') or '')[:10]}",
@@ -102,7 +103,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
     if order.get("mocked"):
         story.append(Spacer(1, 6))
         story.append(Paragraph(
-            "<i>MOCK DATA — this dossier is generated locally while the real provider APIs are being integrated. Structure mirrors the live provider response.</i>",
+            "<i>MOCK DATA — this dossier is built locally while the real provider APIs are being integrated. Structure mirrors the live provider response.</i>",
             small,
         ))
 

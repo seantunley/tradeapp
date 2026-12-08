@@ -7,7 +7,8 @@ import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "expo-router";
+import { Redirect, useFocusEffect } from "expo-router";
+import { useFeatures } from "@/src/utils/features";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { apiFetch } from "@/src/api";
@@ -67,6 +68,8 @@ type RewardsSummary = {
 
 /** Dealer portal redesign (#211): the design's Rewards (#2d) while the flag is on. */
 export default function RewardsEntry() {
+  const { rewards, loaded } = useFeatures(); // a module switched on later (#440): off, its address goes home
+  if (!rewards) return loaded ? <Redirect href="/" /> : null;
   return REDESIGN ? <RewardsRedesign /> : <RewardsScreen />;
 }
 

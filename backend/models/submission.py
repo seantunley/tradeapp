@@ -29,6 +29,12 @@ class VehicleSubmission(BaseModel):
     # file. Backend stamps a sentinel `FREETEXT` M&M code, skips the
     # Kredo variant lookup, and flags the submission for admin review.
     manual_entry: Optional[bool] = False
+    # The TransUnion lookup the dealer saw before submitting (POST /kredo/tu-values, `quote_id`): submitting accepts
+    # its trade value as the valuation (#331, services/tu_valuation.py).
+    tu_quote_id: Optional[str] = Field(default=None, max_length=64)
+    # The registration plate the dealer typed (or the disc's), as the app sends it: kept so the TransUnion quote can
+    # be checked against it (#331) and the TU refresh can find a plate without a scanned disc.
+    license_number: Optional[str] = Field(default=None, max_length=20)
 
     # Auto-filled from the license disc scan (may be "TBC")
     colour: str
@@ -98,6 +104,21 @@ class VehicleSubmission(BaseModel):
         """PDF paragraphs are markup (pdf_safety.py): angle brackets typed into a car's details would be read as
         formatting on a TradeAPP document (#162). They become the look-alike quotation marks instead."""
         return value.replace("<", "\u2039").replace(">", "\u203a") if isinstance(value, str) else value
+
+    @field_validator("vin")
+    @classmethod
+    def _vin(cls, value):
+        """A VIN not yet known (missing, blank or "TBC" in any case or spacing) is stored as "TBC" (None stays None);
+        any other must be a VIN (#456), stored without spaces and in upper case."""
+        from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
+        if value is None:
+            return None
+        if vin_unknown(value):
+            return "TBC"
+        vin = typed_vin(value)
+        if not VIN_RE.match(vin):
+            raise ValueError(VIN_RULE)
+        return vin
 
     @field_validator("photos")
     @classmethod

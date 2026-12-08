@@ -205,7 +205,8 @@ export function DealTrackingCard({
                 placeholder="0"
                 placeholderTextColor={colors.textDisabled}
                 keyboardType="numeric"
-                editable={!readOnly && !dealSaving}
+                // A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added.
+                editable={!readOnly && !dealSaving && !(deal?.done === true && deal?.purchase_price_zar != null)}
               />
             </View>
             {deal?.purchased_at ? (

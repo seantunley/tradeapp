@@ -1,3 +1,4 @@
+import { carName } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, ScrollView, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -166,7 +167,7 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
                       </View>
                       <View style={styles.homeRecentMain}>
                         <Text style={styles.homeRecentTitle} numberOfLines={1}>
-                          {s.year} {s.make_name} {s.model_name}
+                          {carName(s.year, s.make_name, s.model_name)}
                         </Text>
                         {sub ? (
                           <Text style={styles.homeRecentSub} numberOfLines={1}>
