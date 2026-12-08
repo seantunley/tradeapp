@@ -10,6 +10,7 @@ import trash
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from core import business_events
 from core.auth import require_admin
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
@@ -54,7 +55,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
         }
         try:
             await db.reward_ledger.insert_one(doc)
-        except Exception as e:
+        except Exception as e:  # silent-ok: a duplicate means the point was already awarded; every other failure is logged below
             # Partial unique index (type=earn, sub_id) blocks concurrent duplicates.
             # Anything else we log and swallow — rewards must never break pricing.
             if "duplicate" not in str(e).lower():
@@ -83,7 +84,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     }
     try:
         await db.reward_ledger.insert_one(ref_doc)
-    except Exception as e:
+    except Exception as e:  # silent-ok: a duplicate means the referral point already exists; every other failure is logged below
         if "duplicate" not in str(e).lower():
             logger.warning("Referral point insert failed (non-blocking): %s", e)
 
@@ -264,6 +265,8 @@ async def admin_decline(
         "priced_at": None,
     }
     await db.submissions.update_one({"id": sub_id}, {"$set": update})
+    await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
+                               "submissions", sub_id, dealership_id=sub.get("dealership_id"))
     try:
         await send_push(
             recipients=[sub["dealer_id"]],
@@ -300,6 +303,8 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
                      ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id}),
                      ("market_estimate_history", {"submission_id": sub_id})],
         )
+    await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
+                               "submissions", sub_id, trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 

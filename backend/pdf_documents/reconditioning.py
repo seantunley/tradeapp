@@ -139,7 +139,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
     def _fmt_km(v):
         try:
             return f"{int(v):,} km" if v is not None else "—"
-        except Exception:
+        except Exception:  # silent-ok: display fallback for a value that won't format
             return str(v) if v else "—"
 
     veh_rows = [

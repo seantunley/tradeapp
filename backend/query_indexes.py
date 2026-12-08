@@ -36,6 +36,8 @@ QUERY_INDEXES = {
     "partner_api_calls": ["started_at"],
     "password_resets": ["created_at"],
     "push_tokens": ["updated_at"],
+    "audit_events": ["at"],  # the log scans and the audit screen read date windows (#293)
+    "system_logs": ["at"],
     "scan_events": ["at"],
     "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
     "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
