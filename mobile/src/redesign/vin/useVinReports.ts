@@ -9,7 +9,7 @@
  * field until it changes, a refusal under the form, and a placed order is a toast with the form cleared.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -26,6 +26,8 @@ export type { Order } from "./model";
 export function useVinReports() {
   const router = useRouter();
   const owner = useAuth().user?.id;
+  /** The report open in the sheet: the route's orderId, so a link to an order opens it in the sheet. */
+  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const orders = useScopedLoad(async (signal) => {
     const r: any = await apiFetch("/api/vin-reports/mine", { signal });
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
@@ -142,6 +144,9 @@ export function useVinReports() {
     unsure: !!unsure, checkAgain: () => unsure && lookUp(unsure), tryAgain: () => unsure && send(unsure),
     order, download: (o: Order) => openVinReportPdf(o, "download").catch((e) => toast.error("Couldn't open the report PDF", e)),
     scan: () => router.push({ pathname: "/(app)/scan", params: { returnPath: "vinReports" } } as never),
+    openId: (typeof orderId === "string" && orderId) || null,
+    open: (id: string) => router.setParams({ orderId: id } as never),
+    close: () => router.setParams({ orderId: undefined } as never),
   };
 }
 

@@ -1,23 +1,26 @@
 /**
  * VIN reports (Car Feed #482, prototype `#vin`: app.js vVin, desktop.css `.vin-two`). Desktop: the reports table with
  * its search beside the New VIN report form (400 wide), filling the window. Phone: title, search, the reports as
- * cards, then the form. Reports are the dealer's own orders; a missing field is said under that field only.
+ * cards, then the form. Reports are the dealer's own orders; a missing field is said under that field only. A report
+ * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { heading, TYPE } from "../fonts";
+import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Columns, Main, Page, PageHead, Rail } from "../Page";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
 import { C, radius, railWidth, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Tag } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
-import { GAP_FIELD, matching, statusOf, type Order } from "./model";
+import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
 import { useVinReports, type VinReports } from "./useVinReports";
+import { apiFetch } from "@/src/api";
 import { withoutSource } from "@/src/utils/dataSources";
+import { Sheet } from "../Sheet";
 
 const SUB = "Accident & claim history, ownership and spec reports, linked to the VIN.";
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -25,13 +28,86 @@ const sand = [TYPE.textSm, { color: C.sand }];
 const reportOf = (o: Order) => o.report_label || o.report_type || "Report";
 const failText = (o: Order) => (o.status === "failed" && o.error ? withoutSource(o.error, "The report couldn't be completed.") : null);
 
+/** A ready report's button: as in the prototype (`viewreport`), it opens the report sheet, which has the PDF. */
 function Pdf({ o, v }: { o: Order; v: VinReports }) {
   if (o.status !== "completed") return null;
-  return <Btn small label="Download PDF" onPress={() => v.download(o)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`Download the ${reportOf(o)} PDF for ${o.vin ?? "this VIN"}`} />;
+  return <Btn small label="Download PDF" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`Download PDF: ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
+}
+
+const GONE = "This report isn't available.";
+
+/** One order read for the sheet (a stored record: never a supplier call), by id; a change of id drops a late answer. */
+function useOrder(id: string | null) {
+  const [got, setGot] = useState<{ id: string; order?: Order & { result_data?: unknown }; error?: string } | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    const c = new AbortController();
+    apiFetch(`/api/vin-reports/${encodeURIComponent(id)}`, { signal: c.signal })
+      .then((r: any) => !c.signal.aborted && setGot(r?.order ? { id, order: r.order } : { id, error: GONE }))
+      .catch((e: any) => !c.signal.aborted && setGot({ id, error: e?.status === 403 || e?.status === 404 ? GONE : "Couldn't open this report." }));
+    return () => c.abort();
+  }, [id, tries]);
+  const now = got?.id === id ? got : null;
+  return { order: now?.order ?? null, error: now?.error ?? null, retry: () => { setGot(null); setTries((n) => n + 1); } };
+}
+
+/** The report sheet (prototype `reportSheet`): the report's name, the car and VIN, its lines on hairlines, then the PDF
+ * and Close (desktop: Close, then the PDF, on the right). A processing or failed order says so instead. */
+function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
+  const desk = useDesk();
+  const { order, error, retry } = useOrder(id);
+  const [busy, setBusy] = useState(false);
+  const known = order ?? v.orders.find((o) => o.id === id) ?? null;
+  const ready = order?.status === "completed";
+  const lines = ready ? reportLines(order) : null;
+  const pdf = async () => {
+    if (!order || busy) return;
+    setBusy(true);
+    try { await v.download(order); } finally { setBusy(false); }
+  };
+  const btn = desk ? { minWidth: 140 } : null;
+  const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
+  const get = ready ? <Btn key="pdf" kind="primary" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
+  return (
+    <Sheet open={!!id} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" actions={desk ? <>{close}{get}</> : <>{get}{close}</>}>
+      <View style={{ gap: 12 }}>
+        {known ? <Text style={[TYPE.textMd, { color: C.sand }]}>{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
+        {error ? (
+          <View style={s.inline}>
+            <Text role="alert" style={[TYPE.textSm, { color: C.sand, flexShrink: 1 }]} testID="vin-sheet-error">{error}</Text>
+            {error === GONE ? null : <Btn small label="Retry" onPress={retry} testID="vin-sheet-retry" />}
+          </View>
+        ) : !order ? (
+          <Text style={sand}>Opening the report…</Text>
+        ) : lines ? (
+          <>
+            {lines.blocks.map((b, i) => (
+              <View key={i} style={{ gap: 4 }}>
+                {b.title ? <Text style={[heading(600), { fontSize: 18, lineHeight: 22, color: C.white }]}>{b.title}</Text> : null}
+                <Rows>{b.rows.map(([k, val], j) => <Row key={j} label={k} value={<Text style={s.val}>{val}</Text>} />)}</Rows>
+              </View>
+            ))}
+            {lines.notes.map((n) => <Text key={n} style={sand}>{n}</Text>)}
+          </>
+        ) : (
+          <Rows>
+            <Row label="Status" value={<Tag {...statusOf(order)} />} />
+            {order.ordered_at ? <Row label="Ordered" value={dayMonthYear(order.ordered_at)} /> : null}
+            {failText(order) ? <Text role="alert" style={[TYPE.textSm, { color: C.red, paddingVertical: 12 }]}>{failText(order)}</Text>
+              : order.status === "failed" || order.status === "expired" ? null
+              : <Text style={[sand, { paddingVertical: 12 }]}>{"It usually arrives within 1–2 minutes. We'll notify you when it's ready."}</Text>}
+          </Rows>
+        )}
+      </View>
+    </Sheet>
+  );
 }
 
 /** `.dtab` columns: Car and VIN, Report (ordered on), Status, Download PDF. */
 const columns = (v: VinReports): Col<Order>[] => [
+  // `.th.dthumb`: an order keeps the make and VIN, not the car's photo, so the slate the prototype shows for a VIN without one.
+  { key: "photo", label: "", width: 72, render: () => <View style={[s.th, { height: 48, borderRadius: 8 }]} /> },
   { key: "car", label: "Car and VIN", flex: 1.3, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{o.make || "Vehicle"}</Text>
@@ -53,6 +129,7 @@ const columns = (v: VinReports): Col<Order>[] => [
 function Card({ o, v, last }: { o: Order; v: VinReports; last: boolean }) {
   return (
     <View style={[s.card, !last && s.line]} testID={`vin-order-${o.id}`}>
+      <View style={[s.th, { height: 56, borderRadius: 12 }]} />
       <View style={s.cardInfo}>
         <Text style={[TYPE.displaySm, { color: C.white }]}>{o.make || "Vehicle"}</Text>
         <Text style={sand}>{[o.vin, reportOf(o), o.ordered_at && dayMonthYear(o.ordered_at)].filter(Boolean).join(" · ")}</Text>
@@ -205,6 +282,7 @@ function Screen() {
           </Main>
           <Rail width={width >= 1200 ? 400 : railWidth(width)}><Form v={v} desk /></Rail>
         </Columns>
+        <ReportSheet id={v.openId} v={v} />
       </Page>
     );
   }
@@ -214,6 +292,7 @@ function Screen() {
       {search}
       <Reports v={v} q={q} desk={false} />
       <Form v={v} desk={false} />
+      <ReportSheet id={v.openId} v={v} />
     </Page>
   );
 }
@@ -221,6 +300,7 @@ function Screen() {
 const s = StyleSheet.create({
   card: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 16 },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
+  th: { width: 72, backgroundColor: C.slate },
   cardInfo: { flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 },
   cardEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
   inline: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -228,4 +308,6 @@ const s = StyleSheet.create({
   chevron: { position: "absolute", right: 14, pointerEvents: "none" },
   /** The table is as tall as its rows, and scrolls them once it reaches the foot of the window (`.vscroll`). */
   hug: { flexGrow: 0, flexBasis: "auto", marginTop: 14 },
+  /** A report line's value: bold white on the right, wrapping under a long label (`.rows b`). */
+  val: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
 });

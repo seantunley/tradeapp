@@ -1,6 +1,7 @@
 /** VIN reports: the checks before an order is sent, the key for one press of Order, and what an order's state means. */
-import { withoutSource } from "@/src/utils/dataSources";
+import { SOURCE_NAMES, withoutSource } from "@/src/utils/dataSources";
 import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
+import { dayMonthYear, km } from "../format";
 
 export const CARTRUST = "kredo_cartrust";
 
@@ -58,6 +59,71 @@ export function statusOf(o: Order): { label: string; tone: "green" | "dim" | "re
   if (o.status === "failed") return { label: "Failed", tone: "red" };
   if (o.status === "expired") return { label: "Expired", tone: "red" };
   return { label: "Processing", tone: "dim" };
+}
+
+/** One block of a report's lines in the report sheet (`.rows`): an optional heading, then label and value pairs. */
+export type Lines = { title?: string; rows: [string, string][] };
+
+const plain = (v: unknown) => (typeof v === "string" || typeof v === "number") && String(v).trim() !== "";
+const words = (k: string) => k.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+/** A finished report's lines as the report sheet shows them (prototype `reportSheet`), and notes said under them.
+ * Only named fields are shown, never a whole record: the server's dealer view already hides ID numbers, contacts and
+ * links (#466), and a line naming a data source is dropped. Every detail is in the PDF. */
+export function reportLines(o: { report_type?: string; result_data?: any }): { blocks: Lines[]; notes: string[] } {
+  const r = linesOf(o);
+  const named = (t?: string) => !!t && SOURCE_NAMES.test(t);
+  return { notes: r.notes, blocks: r.blocks.map((b) => ({ title: named(b.title) ? "Details" : b.title, rows: b.rows.filter(([k, v]) => !named(`${k} ${v}`)) })) };
+}
+
+function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Lines[]; notes: string[] } {
+  const d = o.result_data;
+  if (!d || typeof d !== "object") return { blocks: [], notes: ["No details came back for this report."] };
+  if (o.report_type === "vin_history") {
+    const claims: any[] = Array.isArray(d.claims) ? d.claims : [];
+    const rows: [string, string][] = [["Claims on file", String(claims.length)]];
+    for (const c of claims.slice(0, 10)) {
+      const what = [Array.isArray(c?.damage_locations) && c.damage_locations.length ? c.damage_locations.join(", ") : "",
+        Number(c?.mileage_at_claim) > 0 ? km(Number(c.mileage_at_claim)).replace(/ /g, " ") : ""].filter(Boolean).join(" · "); // a mileage never splits
+      rows.push([c?.accident_date || c?.creation_date ? `Claim · ${dayMonthYear(c.accident_date || c.creation_date)}` : "Claim · undated", what || "Recorded"]);
+    }
+    return { blocks: [{ rows }], notes: claims.length > 10 ? [`The PDF lists all ${claims.length} claims.`] : [] };
+  }
+  if (o.report_type === CARTRUST) {
+    const sum = d.ownership_summary || {};
+    const NOTE: Record<string, string> = {
+      pending: "NaTIS owners query pending.", no_record: "No ownership record returned.",
+      not_included: "Ownership history not included in this report.", unknown: "Ownership details couldn't be read: open the PDF.",
+    };
+    if (d.ownership_status !== "populated") return { blocks: [], notes: [NOTE[d.ownership_status] ?? NOTE.unknown] };
+    const rows: [string, string][] = [];
+    if (Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
+    if (sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
+    for (const e of Array.isArray(sum.timeline) ? sum.timeline : []) {
+      if (!plain(e?.name)) continue;
+      rows.push([e.kind === "current" ? "Current owner" : "Previous owner", e.date_iso ? `${e.name} · ${dayMonthYear(e.date_iso)}` : e.name]);
+    }
+    return { blocks: [{ rows }], notes: [] };
+  }
+  if (o.report_type === "kredo_service_history") {
+    // The server's cleaned view (core.cover_view.service_history_view), section by section (#434); a part that
+    // couldn't be retrieved is said, never shown as an empty report.
+    const PARTS: Record<string, string> = { history: "service records", vehicle: "vehicle details" };
+    const blocks: Lines[] = ["history", "vehicle"].flatMap((p) => (Array.isArray(d.reports?.[p]?.sections) ? d.reports[p].sections : []))
+      .map((sec: any) => ({ title: sec?.title || "Details", rows: (Array.isArray(sec?.rows) ? sec.rows : []).map((r: any) => [String(r?.label ?? ""), plain(r?.value) ? String(r.value) : "—"] as [string, string]) }));
+    const notes = (Array.isArray(d.unavailable) ? d.unavailable : []).filter((p: string) => PARTS[p])
+      .map((p: string) => `The ${PARTS[p]} couldn't be retrieved for this VIN. Please contact TradeAPP if you need them.`);
+    if (!blocks.length && !notes.length) notes.push("No service records came back for this VIN.");
+    if (d.shortened) notes.push("Part of this report could not be shown in full. Contact TradeAPP if you need it.");
+    return { blocks, notes };
+  }
+  // Factory options and spec reports: the vehicle summary, then how many options were decoded.
+  const summary = d.summary || d.header || d.vehicle;
+  const rows = Object.entries(summary && typeof summary === "object" ? summary : {})
+    .filter(([k, v]) => plain(v) && !SOURCE_NAMES.test(`${k} ${v}`)).slice(0, 8).map(([k, v]) => [words(k), String(v)] as [string, string]);
+  const options = d.options || d.factory_options || d.equipment;
+  if (Array.isArray(options) && options.length) rows.push(["Factory options", `${options.length} decoded`]);
+  return rows.length ? { blocks: [{ rows }], notes: [] } : { blocks: [], notes: ["No details came back for this report."] };
 }
 
 /** The orders a search matches: car (make), VIN or report, any case; an empty search keeps them all. */

@@ -31,7 +31,6 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { openVinReportPdf } from "@/src/utils/vinReportPdf";
-import { REDESIGN } from "@/src/redesign/tokens";
 import { newRequestId, outcomeOf } from "@/src/redesign/vin/model";
 import { findAttempt, sendAttempt, type Attempt, type Outcome } from "@/src/redesign/vin/order";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
@@ -45,13 +44,13 @@ type ReportEntry = {
 };
 
 /**
- * Dealer portal redesign (#211): the list and the order form are one screen (#2b), so a dealer coming back from the disc
- * scan lands on it too. Viewing one order (orderId) and admins keep today's screen.
+ * Dealers only ever get the Car Feed screen (#623, #622): the list and the order form are one screen, so a dealer coming
+ * back from the disc scan lands on it too, and an order (orderId) opens in its report sheet. Admins keep the classic
+ * screen below.
  */
 export default function VinReportsNewEntry() {
   const { user } = useAuth();
-  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
-  return REDESIGN && user?.role === "dealer" && !orderId ? <VinReportsRedesign /> : <VinReportsNewScreen />;
+  return user?.role === "admin" ? <VinReportsNewScreen /> : <VinReportsRedesign />;
 }
 
 function VinReportsNewScreen() {
