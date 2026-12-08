@@ -1,6 +1,6 @@
 /** #631: Submit's Extras fitted chips and Body panels map choose what the server stores, and the car pages read it. */
 import { describe, expect, it, jest } from "@jest/globals";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -19,8 +19,9 @@ function Harness({ children }: { children: (vm: any) => React.ReactNode }) {
   const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
   const [extrasOther, setExtrasOther] = useState("");
   const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
-  last = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels };
-  return <>{children(last)}</>;
+  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels };
+  useEffect(() => { last = vm; }); // the test reads the latest, after each render commits
+  return <>{children(vm)}</>;
 }
 
 describe("Extras fitted", () => {
