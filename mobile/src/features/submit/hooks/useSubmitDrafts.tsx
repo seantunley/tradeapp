@@ -4,6 +4,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
+import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
 import { RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
 import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
@@ -89,6 +90,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         rear: d.photos.rear ?? "",
         interior: d.photos.interior ?? "",
       });
+      Object.values(d.photos).forEach((v) => typeof v === "string" && uploadInBackground(v)); // a draft or re-submit too (#565)
     }
     setMileage(d.mileage != null ? formatMoneyInput(String(d.mileage)) : "");
     setPaintEvidence(!!d.paint_evidence);
@@ -166,8 +168,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setResubmitLoading(true);
     (async () => {
       try {
-        const res = await apiFetch(`/api/submissions/${id}`);
-        const sub = res?.submission;
+        // The record has no photos (#546): they come as uploaded from /media, so the new version keeps them
+        // at full size.
+        const [res, med] = await Promise.all([
+          apiFetch(`/api/submissions/${id}`),
+          apiFetch(`/api/submissions/${id}/media?original=1`),
+        ]);
+        const sub = res?.submission ? { ...res.submission, ...(med?.media || {}) } : null;
         if (!sub) throw new Error("not found");
         // Guard: only priced valuations inside the 14d window can be
         // re-submitted. Backend enforces the same rule but a friendly
