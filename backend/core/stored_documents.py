@@ -49,7 +49,7 @@ import docstore
 from core.auth import reload_user
 from core.config import logger
 from core.db import db
-from core.storage import load_pdf, store_pdf
+from core.storage import load_pdf, pdfs_in_r2, store_pdf
 from core.util import now_utc
 
 MAX_PDF_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_BYTES") or 10 * 1024 * 1024)
@@ -57,7 +57,8 @@ MAX_VERSIONS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_VERSIONS") or 5))
 # Every kind (valuation, profit, reconditioning, five report types) for the owner and one cover agent's view.
 MAX_PER_CAR = max(MAX_VERSIONS, int(os.environ.get("STORED_DOCUMENTS_MAX_PER_CAR") or MAX_VERSIONS * 8 * 2))
 MAX_CAR_BYTES = max(MAX_PDF_BYTES, int(os.environ.get("STORED_DOCUMENTS_MAX_CAR_BYTES") or 50 * 1024 * 1024))
-MAX_TOTAL_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_TOTAL_BYTES") or 2 * 1024 * 1024 * 1024)  # every car
+# Every car's stored PDFs together: 2 GB in the database, 20 GB once they go to R2 (owner, 8 December 2026, #148).
+MAX_TOTAL_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_TOTAL_BYTES") or (20 if pdfs_in_r2() else 2) * 1024 ** 3)
 MAX_BUILDS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_BUILDS") or 4))
 MAX_WAITING = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_WAITING") or MAX_BUILDS * 4))  # queued for a slot
 ADMISSION_WAIT = 30  # seconds a download waits for a build slot, or for its key's build, before 503

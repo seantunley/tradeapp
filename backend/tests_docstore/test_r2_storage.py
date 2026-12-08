@@ -169,6 +169,26 @@ def test_a_sealed_namespace_is_encrypted_before_upload_and_bound_to_its_name(fak
         store.url_for(key)  # a sealed file has no direct link
 
 
+def test_a_disc_photo_is_sealed_among_plain_car_photos_and_needs_the_key(fake, monkeypatch):
+    from core import field_crypto
+    from core.r2 import R2Blobs
+    store = R2Blobs("photos")  # not a sealed namespace: only the disc photo is sealed (owner, 8 December 2026)
+    disc, car = b"\xff\xd8\xff\xe0disc" + os.urandom(2000), b"\xff\xd8\xff\xe0car" + os.urandom(2000)
+
+    async def go():
+        await store.put("original/disc", disc, "image/jpeg", sealed=True)
+        await store.put("original/car", car, "image/jpeg")
+        return await store.get_many(["original/disc", "original/car"])
+
+    assert asyncio.run(go()) == {"original/disc": (disc, "image/jpeg"), "original/car": (car, "image/jpeg")}
+    assert fake.objects["photos/original/disc"][0].startswith(b"fe1:") and disc not in fake.objects["photos/original/disc"][0]
+    assert fake.objects["photos/original/car"][0] == car  # car photos: R2's own encryption only
+    monkeypatch.setattr(field_crypto, "KEYS", [os.urandom(32)])  # without the field encryption key
+    with pytest.raises(ValueError):
+        asyncio.run(store.get("original/disc"))
+    assert asyncio.run(store.get("original/car")) == (car, "image/jpeg")
+
+
 def test_failures_are_retried_a_bounded_number_of_times(fake):
     from core.r2 import R2Blobs
     store = R2Blobs("photos")
@@ -280,6 +300,8 @@ def test_the_copy_verifies_resumes_and_the_drop_refuses_until_everything_is_in_r
         blobs = [_blob(n) for n in range(3)]
         for key, data in blobs:
             await pg.put(key, data, "image/jpeg")
+        await db.submission_media.insert_one({"id": "sub-b", "license_disk_photo": {  # blob 2 is a disc photo
+            "original": {"key": blobs[2][0], "prefix": "data:image/jpeg;base64,"}}})
         await db.stored_documents.insert_one({"id": "sd-1", "submission_id": "sub-b", "kind": "valuation",
                                               "audience": "owner", "version": 1, "sha256": sha, "size_bytes": len(pdf),
                                               "stored": {"pdf_b64": base64.b64encode(pdf).decode()}})
@@ -318,6 +340,7 @@ def test_the_copy_verifies_resumes_and_the_drop_refuses_until_everything_is_in_r
                        "pdf_bytes_freed": len(pdf)}
     assert left == [] and row["stored"] == {"r2": f"pdf/{sha}"} and pdf_back == pdf
     assert served == {k: (d, "image/jpeg") for k, d in blobs}  # every photo still readable, now from R2
+    assert [fake.objects["photos/" + k][0].startswith(b"fe1:") for k, _ in blobs] == [False, False, True]  # the disc
     assert all(n.split("/")[0] in ("photos", "documents") and len(n.split("/")[-1]) >= 40 for n in fake.objects)
 
 
@@ -347,9 +370,15 @@ def test_a_dealer_cannot_fetch_another_dealers_photos_or_pdfs_from_r2(fake, monk
     from PIL import Image
     Image.new("RGB", (1600, 1200), "red").save(front, "JPEG")
     photo = "data:image/jpeg;base64," + base64.b64encode(front.getvalue()).decode()
+    disc = io.BytesIO()
+    Image.new("RGB", (800, 500), "blue").save(disc, "JPEG")
+    disc = "data:image/jpeg;base64," + base64.b64encode(disc.getvalue()).decode()
 
     async def scenario(api, tokens, db):
-        await photo_store.save("sub-b", photos={"front": photo})
+        await photo_store.save("sub-b", photos={"front": photo}, license_disk_photo=disc)
+        keys = photo_store._keys(await db.submission_media.find_one({"id": "sub-b"}, {"_id": 0}))
+        disc_keys = photo_store._keys({"license_disk_photo": (await db.submission_media.find_one(
+            {"id": "sub-b"}, {"_id": 0}))["license_disk_photo"]})
         a, b = auth(tokens["a"]), auth(tokens["b"])
         media_paths = ("/api/submissions/sub-b/media", "/api/submissions/sub-b/media?original=1")
         other = [(await api.get(p, headers=a)).status_code for p in media_paths]
@@ -358,11 +387,14 @@ def test_a_dealer_cannot_fetch_another_dealers_photos_or_pdfs_from_r2(fake, monk
         other_pdf = (await api.get("/api/submissions/sub-b/valuation.pdf", headers=a)).status_code
         rows = await db.stored_documents.find({"submission_id": "sub-b"}, {"_id": 0}).to_list(None)
         swept = await stored_documents.sweep_r2()  # every R2 copy is named by a row: none deleted
-        return other, own, pdfs, other_pdf, rows, swept
+        return other, own, pdfs, other_pdf, rows, swept, keys, disc_keys
 
-    other, own, pdfs, other_pdf, rows, swept = run(monkeypatch, scenario)
+    other, own, pdfs, other_pdf, rows, swept, keys, disc_keys = run(monkeypatch, scenario)
     assert other == [403, 403] and other_pdf == 403
     assert own["photos"]["front"] == photo  # the original, read back from R2
+    assert own["license_disk_photo"] == disc  # the disc, sealed in R2, back byte for byte through the route
+    assert len(disc_keys) == 2 and len(keys) == 4  # the disc's original and display copy; the car photo's two
+    assert all(fake.objects["photos/" + k][0].startswith(b"fe1:") == (k in disc_keys) for k in keys)
     assert [p.status_code for p in pdfs] == [200, 200] and pdfs[0].content == pdfs[1].content and len(built) == 1
     assert len(rows) == 1 and set(rows[0]["stored"]) == {"r2"} and swept == 0
     names = set(fake.objects)

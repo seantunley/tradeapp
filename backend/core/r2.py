@@ -8,9 +8,10 @@ its own crypto beyond core.field_crypto.
   logged: botocore's own logger is held at WARNING, which never prints a request.
 - **Object names** carry no personal data: "<namespace>/<kind>/<content hash>", e.g. "photos/display/3fa9…",
   "documents/pdf/91c2…". A namespace is one file type; a later file type is a new namespace, not new plumbing.
-- **Sealed namespaces** (stored PDFs, which hold owners' names) are encrypted before upload with the field
-  encryption key (core/field_crypto, AES-256-GCM bound to the object's name) and opened after download, so the bucket
-  key alone never reads them. R2's own encryption at rest is in addition.
+- **Sealed files**: a sealed namespace (stored PDFs, which hold owners' names) and, in the photo namespace, each
+  licence disc photo (originals and display copies; owner, 8 December 2026) are encrypted before upload with the
+  field encryption key (core/field_crypto, AES-256-GCM bound to the object's name) and opened after download, so the
+  bucket key alone never reads them. Car photos rely on R2's own encryption at rest, which every file also has.
 - **Bounded**: 5 s to connect, 30 s to read, 3 attempts in all (botocore's standard retry mode), at most CONCURRENCY
   calls at once per store.
 
@@ -35,6 +36,7 @@ logging.getLogger("botocore").setLevel(logging.WARNING)  # its DEBUG output prin
 VARS = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_BUCKET")
 CONCURRENCY = 8
 LINK_SECONDS = 300
+SEALED = field_crypto.PREFIX.encode() + b":"  # how a sealed file starts; a JPEG, PNG or WebP never does
 
 
 def missing() -> list:
@@ -94,8 +96,8 @@ class R2Blobs:
 
     # ------------------------------------------------------------------ synchronous calls, run on a worker thread
 
-    def _put(self, key: str, data: bytes, content_type: str) -> None:
-        body = field_crypto.seal_bytes(data, self.name(key)) if self.sealed else data
+    def _put(self, key: str, data: bytes, content_type: str, sealed: bool) -> None:
+        body = field_crypto.seal_bytes(data, self.name(key)) if self.sealed or sealed else data
         self._c().put_object(Bucket=self.bucket, Key=self.name(key), Body=body, ContentType=content_type,
                              ContentMD5=base64.b64encode(hashlib.md5(body).digest()).decode())  # noqa: S324 (R2's check)
 
@@ -109,7 +111,7 @@ class R2Blobs:
             raise
         with r["Body"] as body:
             data = body.read()
-        if self.sealed:
+        if self.sealed or data.startswith(SEALED):  # a sealed namespace, or one sealed file (a disc photo)
             data = field_crypto.open_bytes(data, self.name(key))
         return data, r.get("ContentType") or "application/octet-stream"
 
@@ -134,10 +136,11 @@ class R2Blobs:
 
     # ------------------------------------------------------------------ the store's calls
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(self, key: str, data: bytes, content_type: str, sealed: bool = False) -> None:
         """Store `data` under `key`. Always uploaded (an upload of the same name replaces it), never skipped on a
-        guess that it is there: a put that returns has stored these bytes."""
-        await self._run(self._put, key, data, content_type)
+        guess that it is there: a put that returns has stored these bytes. `sealed`: this one file is sealed (in a
+        sealed namespace every file is)."""
+        await self._run(self._put, key, data, content_type, sealed)
 
     async def get(self, key: str):
         """(bytes, content type), or None when there is no such file. A sealed file that won't open raises."""
@@ -159,7 +162,8 @@ class R2Blobs:
 
     def url_for(self, key: str, seconds: int = LINK_SECONDS) -> str:
         """A link to one file that works for `seconds` (signed with the key; the bucket stays private). Not for a
-        sealed namespace, whose files only TradeAPP can open. No route uses it today: they stream (see the module)."""
+        sealed namespace, whose files only TradeAPP can open (nor for a single sealed file, a disc photo: its link would
+        give the sealed bytes). Unused (owner, 8 December 2026): every file is streamed through the app (see above)."""
         if self.sealed:
             raise ValueError("a sealed file has no direct link")
         return self._c().generate_presigned_url("get_object", Params={"Bucket": self.bucket, "Key": self.name(key)},
@@ -183,12 +187,12 @@ async def _verified(names) -> dict:
     return {r["id"]: r["sha256"] for r in rows}
 
 
-async def _copy_one(store: R2Blobs, key: str, data: bytes, typ: str) -> int:
+async def _copy_one(store: R2Blobs, key: str, data: bytes, typ: str, sealed: bool = False) -> int:
     """Upload one file, read it back and compare its hash, then record it as verified. Returns its size. Raises when
     the copy doesn't match (nothing recorded, so the next run copies it again)."""
     from core.db import db
     from core.util import now_utc
-    await store.put(key, data, typ)
+    await store.put(key, data, typ, sealed=sealed)
     back = await store.get(key)
     if back is None or _sha(back[0]) != _sha(data) or back[1] != typ:
         raise RuntimeError(f"R2 copy of {store.name(key)} did not verify")
@@ -203,12 +207,31 @@ async def _ids(coll: str, last: str, flt: dict) -> list:
             .sort("id", 1).limit(BATCH).to_list(BATCH)]
 
 
+async def _disc_keys() -> set:
+    """The blobs of every licence disc photo a manifest names, a live car's or a trashed one's: sealed in R2."""
+    import governance
+    from core import photo_store
+    from core.db import db
+    out = set()
+    for doc in await db[photo_store.MEDIA].find({}, {"_id": 0, "license_disk_photo": 1}).to_list(None):
+        out |= photo_store._keys({"license_disk_photo": doc.get("license_disk_photo")})
+    for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
+                                                            {"_id": 0, "bundle": 1}).to_list(None):
+        for part in entry.get("bundle") or []:
+            if part.get("collection") == photo_store.MEDIA:
+                for doc in part.get("documents") or []:
+                    out |= photo_store._keys({"license_disk_photo": doc.get("license_disk_photo")})
+    return out
+
+
 async def copy_photos(store: R2Blobs) -> dict:
-    """Every photo blob in Postgres (photo_blobs) copied to `store` and verified, one at a time. A blob whose bytes
-    don't match its own content hash is reported, never copied (nor ever removed from Postgres)."""
+    """Every photo blob in Postgres (photo_blobs) copied to `store` and verified, one at a time; a licence disc photo's
+    blobs sealed. A blob whose bytes don't match its own content hash is reported, never copied (nor ever removed from
+    Postgres)."""
     from core.db import db
     from core.storage import PostgresBlobs
     pg, out, last = PostgresBlobs(), {"copied": 0, "already": 0, "bytes": 0, "failed": 0}, ""
+    discs = await _disc_keys()
     while ids := await _ids(PostgresBlobs.COLL, last, {}):
         done = await _verified(store.name(k) for k in ids)
         for key in ids:
@@ -221,7 +244,7 @@ async def copy_photos(store: R2Blobs) -> dict:
                     continue  # swept meanwhile
                 if _sha(got[0])[:len(key.split("/")[-1])] != key.split("/")[-1]:
                     raise RuntimeError(f"photo blob {key} doesn't match its own hash in Postgres; left as it is")
-                out["bytes"] += await _copy_one(store, key, *got)
+                out["bytes"] += await _copy_one(store, key, *got, sealed=key in discs)
                 out["copied"] += 1
             except Exception:
                 out["failed"] += 1

@@ -50,10 +50,10 @@ async def store_pdf(pdf: bytes) -> dict:
     """The stored form of a generated PDF (core/stored_documents, #383), kept in its stored_documents row. With
     MEDIA_STORE=r2: a pointer, {"r2": "pdf/<sha256>"}, to the PDF sealed in R2 (#148). Otherwise the bytes themselves,
     base64: {"pdf_b64": ...}."""
-    if MEDIA_STORE == "r2" and (docs := documents()):
+    if pdfs_in_r2():
         from core.r2 import pdf_key
         key = pdf_key(hashlib.sha256(pdf).hexdigest())
-        await docs.put(key, pdf, "application/pdf")
+        await documents().put(key, pdf, "application/pdf")
         return {"r2": key}
     return {"pdf_b64": base64.b64encode(pdf).decode("ascii")}
 
@@ -116,8 +116,9 @@ class PostgresBlobs:
         from core.db import db
         return db[self.COLL]
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
-        """Store `data` under `key` (content-addressed: a key already stored holds the same bytes, so it is kept)."""
+    async def put(self, key: str, data: bytes, content_type: str, sealed: bool = False) -> None:
+        """Store `data` under `key` (content-addressed: a key already stored holds the same bytes, so it is kept).
+        `sealed` matters only in R2 (the database is not a file host)."""
         if not await self._c.find_one({"id": key}, {"_id": 0, "id": 1}):
             await self._c.update_one({"id": key}, {"$set": {"type": content_type, "size": len(data),
                                                             "data": base64.b64encode(data).decode("ascii")}},
@@ -154,8 +155,8 @@ class Tiered:
     def __init__(self, first, then):
         self.first, self.then = first, then
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
-        await self.first.put(key, data, content_type)
+    async def put(self, key: str, data: bytes, content_type: str, sealed: bool = False) -> None:
+        await self.first.put(key, data, content_type, sealed=sealed)
 
     async def get_many(self, keys) -> dict:
         keys = set(keys)
@@ -207,6 +208,11 @@ def r2_store(namespace: str, sealed: bool = False):
 def documents():
     """Stored PDFs in R2 (sealed: they hold owners' names), or None without R2."""
     return r2_store("documents", sealed=True)
+
+
+def pdfs_in_r2() -> bool:
+    """Whether new stored PDFs go to R2: MEDIA_STORE=r2 and R2 configured."""
+    return MEDIA_STORE == "r2" and documents() is not None
 
 
 def configuration_problem() -> Optional[str]:

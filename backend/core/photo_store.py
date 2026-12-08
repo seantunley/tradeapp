@@ -3,7 +3,8 @@ disc reader and the start-up move call for photos; it alone uses the blob store 
 
 A car's record used to hold its photos as base64 (about 4 MB), so every read of the record moved them all. Now:
 
-* the photo bytes are blobs keyed by content hash (core.storage: the database today, private R2 later, #148):
+* the photo bytes are blobs keyed by content hash (core.storage: the database, or private R2 with MEDIA_STORE=r2,
+  #148, where the disc photo's blobs are also sealed with the field encryption key):
   `original/<hash>` is the photo as uploaded, `display/<hash>` a WebP about DISPLAY_EDGE px on the long edge,
   re-encoded from pixels, so it carries no metadata;
 * `submission_media` holds one small manifest per submission (`id` = the submission's id) naming them, under the
@@ -106,7 +107,8 @@ def _prepare(media: dict) -> dict:
                            else {"text": value})
         else:
             sets[field] = None if value is None else _entry(value, blobs)
-    return {"set": sets, "blobs": blobs}
+    # The disc photo's blobs are sealed before they go to R2 (owner, 8 December 2026, #148).
+    return {"set": sets, "blobs": blobs, "sealed": _keys({"license_disk_photo": sets.get("license_disk_photo")})}
 
 
 def _entries(doc: dict) -> list:
@@ -149,7 +151,7 @@ async def put(sub_id: str, prepared: dict) -> None:
     async with docstore.transaction(db):  # the caller's, as a savepoint, when it has one
         await docstore.lock(SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
         for key, (data, typ) in prepared["blobs"].items():
-            await BLOBS.put(key, data, typ)
+            await BLOBS.put(key, data, typ, sealed=key in prepared.get("sealed", ()))
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
 
 
