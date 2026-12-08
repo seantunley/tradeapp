@@ -113,7 +113,7 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
             if chosen is not None:
                 wait = float(chosen)
             elif economy.enabled() and schedule == "shared":
-                wait = economy.until_shared_wake()
+                wait = economy.interval(every_s)  # a daily job: once a day, on a shared wake-up (#559)
             elif economy.enabled() and schedule == "activity" and _activity["count"] == seen and error is None:
                 # nothing was written while this pass ran: nothing new to look at until something is
                 wait, listen = economy.until_shared_wake(), activity

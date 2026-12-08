@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-236 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+250 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -38,7 +38,11 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/audit` | admin |  |
+| GET | `/api/admin/audit` | admin | `errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286). |
+| GET | `/api/admin/audit/events` | admin | The named business events (#282), grouped, for the audit screen's filter. |
+| GET | `/api/admin/audit/export.csv` | admin |  |
+| GET | `/api/admin/audit/integrity` | admin | Is the trail append-only at the database (read from the triggers actually there), is sealing running, are seals signed with a key, and what did the last verific |
+| POST | `/api/admin/audit/verify` | admin | Verify the trail against its seals now. Every seal is checked unless `limit` asks for only the newest (the result is then "incomplete"). `anchor` is a value sav |
 | GET | `/api/admin/audit/{collection}/{entity_id}` | admin |  |
 
 ## admin/covers
@@ -80,6 +84,21 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/admin/dealerships/{dealership_id}` | admin |  |
 | POST | `/api/admin/dealerships/{dealership_id}/users` | admin | Admin adds a new user to an existing dealership. |
 
+## admin/findings
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/findings` | admin | What the log scans found (#293), newest first. `status`: open (the default), acknowledged, or all. |
+| POST | `/api/admin/findings/scan` | admin | Run the log scans now instead of waiting for the next pass. |
+| GET | `/api/admin/findings/summary` | admin | Open findings counted by severity and by kind, and when the scan last ran: the cockpit's badge. |
+| POST | `/api/admin/findings/{finding_id}/acknowledge` | admin | A finding stays open until an admin acknowledges it with a note saying what was checked or done. |
+
+## admin/governance
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/governance/health` | admin | What has gone wrong with the trail and the logs themselves on this server since it started: audit events whose write failed (waiting, written late, lost), degra |
+
 ## admin/makes-catalogue
 
 | Method | Path | Access | Summary |
@@ -115,6 +134,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/report-orders` | admin | Platform-wide VIN-report orders ledger. |
+
+## admin/reports
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/reports` | admin |  |
+| GET | `/api/admin/reports/{name}` | admin | One report for a period (the last 7 days unless `since` and `until` are given, as YYYY-MM-DD or ISO). |
+| GET | `/api/admin/reports/{name}/export.csv` | admin |  |
 
 ## admin/reward-redemptions
 
@@ -162,6 +189,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/system-logs` | admin |  |
+| GET | `/api/admin/system-logs/export.csv` | admin |  |
 
 ## admin/trash
 
@@ -236,6 +264,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/changes` | no session |  |
+
+## client-errors
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/client-errors` | no session |  |
 
 ## cover
 
