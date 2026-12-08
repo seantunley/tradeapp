@@ -248,7 +248,9 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              ("GET", "/api/cover/submissions/{sub_id}"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
              ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers"),
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
-             ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf")}
+             ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),
+             # the same record's photos, through the same allowlist, loaded after the car opens (#513)
+             ("GET", "/api/submissions/{sub_id}/media")}
 
 # Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.
@@ -326,11 +328,15 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
         listed = (await api.get("/api/cover/submissions", headers=h)).json()["submissions"]
         reports = (await api.get(f"/api/submissions/{SUB_B}/reports", headers=h)).json()["reports"]
         pdf = await api.get(f"/api/submissions/{SUB_B}/reports/landrover_osh.pdf", headers=h)
-        return detail, cover, listed, reports, pdf.status_code
+        media = (await api.get(f"/api/submissions/{SUB_B}/media", headers=h)).json()["media"]
+        return detail, cover, listed, reports, pdf.status_code, media
 
-    detail, cover, listed, reports, pdf_status = run_as_dealer_a(monkeypatch, scenario)
+    detail, cover, listed, reports, pdf_status, media = run_as_dealer_a(monkeypatch, scenario)
     card = next(s for s in listed if s["id"] == SUB_B)
-    for view in (detail, cover, card, reports):
+    # /media is the full view's media, no more (#513): the same allowlisted photos, no licence disc
+    assert media == {k: detail[k] for k in ("photos", "license_disk_photo", "submitter_profile_pic",
+                                            "submitter_cover_photo") if k in detail}
+    for view in (detail, cover, card, reports, media):
         text = json.dumps(view)
         for secret in (MARK, "777777", "ordered_by", "8001015009087", "62123456789", "R250 000", "Oak Street",
                        "evil.example", "?", "#", "data:text", "javascript:"):
@@ -483,8 +489,12 @@ def test_the_prompt_version_names_the_prompt_code_that_was_checked():
     from core.cover_view import AI_PROMPT_SOURCE, AI_PROMPT_VERSION, VERIFIED_PROMPTS
     from routes import submission_ai
     from services.market_analysis_context import _market_analysis_context
+    # The tyre estimate's and recall check's prompts read the car through _prompt_inputs and the _PROMPT_INPUTS field
+    # lists (#537): both are part of the checked prompt code, so a field added to a list fails this too.
     src = "".join(inspect.getsource(f) for f in (_market_analysis_context, submission_ai.market_analysis,
-                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights))
+                                                   submission_ai.tyre_estimate, submission_ai.vehicle_insights,
+                                                   submission_ai._prompt_inputs))
+    src += repr(sorted(submission_ai._PROMPT_INPUTS.items()))
     now = hashlib.sha256(src.replace("\r\n", "\n").encode()).hexdigest()[:16]
     assert now == AI_PROMPT_SOURCE, (
         f"The AI write-up prompt code changed ({now}). Check it still carries vehicle data only, then set a new "

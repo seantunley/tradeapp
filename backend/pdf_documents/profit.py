@@ -1,6 +1,7 @@
 """The profit analysis PDF: purchase, reconditioning, sale and margin for one vehicle."""
 from __future__ import annotations
 
+from core.car_name import model_label
 import asyncio
 from datetime import datetime, timezone
 from typing import Optional
@@ -103,7 +104,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
     vehicle_title = " ".join([
         str(sub.get("year") or ""),
         str(sub.get("make_name") or ""),
-        str(sub.get("model_name") or ""),
+        model_label(sub.get("model_name")),
     ]).strip() or "Vehicle"
     derivative = str(sub.get("derivative_name") or "").strip()
     header_left = [

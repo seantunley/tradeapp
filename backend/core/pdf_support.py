@@ -11,6 +11,7 @@ from typing import Optional
 
 import httpx
 
+from core import pdf_seal
 from core.config import logger, ROOT_DIR
 
 
@@ -183,6 +184,7 @@ def _compute_valuation_pdf_etag(
             "expired": expired,
             "submitter": submitter or {},
             "dealership": dealership or {},
+            "seal": pdf_seal.identity(),  # sealing switched on, or a new certificate, rebuilds stored copies (#489)
         },
         sort_keys=True,
         default=str,

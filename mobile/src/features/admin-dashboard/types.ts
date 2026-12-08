@@ -42,6 +42,12 @@ export type Submission = {
 };
 
 export type SubmissionFull = Submission & {
+  /** The car's ownership report as the admin detail returns it (#468); `has_original_pdf` from the server (#469). */
+  reports?: {
+    kredo_cartrust?: {
+      status?: string; ordered_at?: string | null; completed_at?: string | null; has_original_pdf?: boolean; has_certificate?: boolean;
+    } | null;
+  } | null;
   submitter_profile_pic?: string | null;
   submitter_cover_photo?: string | null;
   photos?: Record<string, string>;

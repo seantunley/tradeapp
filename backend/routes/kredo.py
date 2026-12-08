@@ -439,7 +439,7 @@ async def kredo_makes(current: dict = Depends(get_current_user)):
     try:
         raw = await get_kredo_client().makes()
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_makes") from e
     return {"makes": raw.get("data") or [], "source": "kredo"}
 
 
@@ -450,7 +450,7 @@ async def kredo_models(make: str, current: dict = Depends(get_current_user)):
     try:
         raw = await get_kredo_client().models(make)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_models") from e
     return {"models": raw.get("data") or [], "make": make, "source": "kredo"}
 
 
@@ -461,7 +461,7 @@ async def kredo_years(make: str, model: str, current: dict = Depends(get_current
     try:
         raw = await get_kredo_client().years(make, model)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_years") from e
     return {"years": raw.get("data") or [], "make": make, "model": model, "source": "kredo"}
 
 
@@ -477,7 +477,7 @@ async def kredo_derivatives(
     try:
         raw = await get_kredo_client().derivatives(make, model, year)
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "catalogue_derivatives") from e
     return {
         "derivatives": raw.get("data") or [],
         "make": make,
@@ -514,7 +514,7 @@ async def kredo_value(
             condition=payload.condition,
         )
     except KredoAPIError as e:
-        raise _kredo_502(e) from e
+        raise _kredo_502(e, "value") from e
     return _parse_kredo_value(raw)
 
 

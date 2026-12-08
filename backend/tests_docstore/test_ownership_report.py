@@ -175,7 +175,7 @@ def test_tyre_and_recalls_absent_cleanly_when_not_run():
 def test_a_corrupt_vendor_pdf_gives_the_json_with_a_note_and_nothing_at_all_is_refused():
     from pdf_documents.cartrust import ReportEmpty, render_ownership_report
     from services.cartrust_ownership import UNREADABLE_PDF, _pdf_extract_ownership_summary, _pdf_extract_sections
-    assert _pdf_extract_ownership_summary(vendor_pdf())["count"] == 2  # the app's owner-history peek reads it too
+    assert _pdf_extract_ownership_summary(vendor_pdf())["count"] == 3  # every confirmed owner row, its ID cell dropped (#473)
     assert _pdf_extract_sections(b"%PDF-1.4 not really a pdf") == ([], {UNREADABLE_PDF})
     text = pdf_text(render(pdf=b"%PDF-1.4 not really a pdf"))
     assert "Financial Interest" in text and "SAMPLE BANK" in text and "could not be read" in text
@@ -218,6 +218,17 @@ STORED = {"status": "completed", "pdf_b64": base64.b64encode(VENDOR).decode(), "
           "ownership_status": "populated", "ordered_at": "2026-12-01T10:00:00+00:00",
           "ownership_summary": {"count": 2, "last_change": "2026-04-14",
                                 "timeline": [{"name": "EXAMPLE HOLDINGS", "kind": "current", "date_iso": "2026-04-14"}]}}
+
+
+def _stamp(report: dict) -> None:
+    """A stored report derived by the current version (#473): the status poll leaves it alone."""
+    from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION, source_fingerprint
+    report["ownership_derivation"] = {"v": OWNERSHIP_DERIVATION_VERSION,  # what verifying it finds: unchanged
+                                      "source": source_fingerprint(report["callback_payload"],
+                                                                   base64.b64decode(report["pdf_b64"]))}
+
+
+_stamp(STORED)
 ORDER = {"id": "o1", "user_id": "u1", "status": "completed", "report_type": "kredo_cartrust", "vin": SUB["vin"],
          "make": "Testmake", "report_label": "NaTIS Ownership History", "kredo_ack": {"client_guid": "guid-1"},
          "kredo_client_guid": "guid-1", "registration_number": "XYZ123GP", "result_data": STORED}
@@ -391,10 +402,12 @@ def test_ordering_returns_no_vendor_acknowledgement_or_payload(monkeypatch, stor
 
 
 def test_a_stored_error_reaches_a_dealer_only_as_a_fixed_message():
-    from core.cover_view import REPORT_FAILED, ownership_report_view, vin_order_view
+    from core.cover_view import REPORT_FAILED, failed_message, ownership_report_view, vin_order_view
     view = ownership_report_view({"status": "failed", "error": "Kredo upstream said: boom at 10.0.0.1"})
-    order = vin_order_view({**ORDER, "status": "failed", "error": "CarTrust: boom"})
-    assert view["error"] == REPORT_FAILED and order["error"] == REPORT_FAILED
+    stored = {**ORDER, "status": "failed", "error": "CarTrust: boom"}
+    order = vin_order_view(stored)
+    assert view["error"] == REPORT_FAILED
+    assert order["error"] == failed_message(stored) and "boom" not in order["error"] and "CarTrust" not in order["error"]
 
 
 def test_identifiers_of_any_shape_are_hidden_and_vehicle_ones_kept():

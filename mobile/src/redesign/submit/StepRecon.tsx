@@ -1,57 +1,66 @@
-/** Step 4 Recon & submit (#5a-4): recon lines (category, area, amount, photos) and the estimate. No fee (#209). */
+/** Recon (app.js vSubmit step 4, `.recon`): recon lines (category, area, cost, photos) and the estimate. No fee (#209). */
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { MAX_RECON_PHOTOS, RECON_CATEGORIES } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
-import { body, heading } from "../fonts";
+import { heading, TYPE } from "../fonts";
 import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
-import { useTokens } from "../tokens";
-import { Btn, Field } from "../ui";
-import { Box, Select } from "./controls";
+import { C } from "../tokens";
+import { Btn, Field, Label } from "../ui";
+import { Select } from "./controls";
 import { digits, grouped } from "./model";
 import { UnseenNote } from "./StepService";
 
-export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean }) {
-  const t = useTokens();
-  if (vm.unseen) return <UnseenNote what="a recon estimate" />;
-  const iconBtn = (name: "camera" | "x", onPress: () => void, label: string, testID: string, disabled?: boolean) => (
-    <Pressable onPress={disabled ? undefined : onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}
-      style={({ hovered }: any) => [s.icon, { opacity: disabled ? 0.4 : 1, backgroundColor: hovered ? t.selected : "transparent" }]}>
-      <NavIcon name={name} size={name === "x" ? 12 : 16} color={t.text} />
+/** `.round`: a 44 circle (36 on desktop) with a mist stroke. */
+function Round({ name, onPress, label, testID, disabled, size }: { name: "camera" | "x"; onPress: () => void; label: string; testID: string; disabled?: boolean; size: number }) {
+  return (
+    <Pressable onPress={disabled ? undefined : onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} testID={testID}
+      style={({ hovered }: any) => [s.round, { width: size, height: size, opacity: disabled ? 0.4 : 1, borderColor: hovered ? C.sand : C.mist }]}>
+      <NavIcon name={name} size={size > 40 ? 22 : 16} color={C.white} />
     </Pressable>
   );
+}
+
+export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean }) {
+  if (vm.unseen) return <UnseenNote what="a recon estimate" />;
+  const round = narrow ? 44 : 36;
   return (
-    <Box label="Reconditioning costs">
-      <View style={{ gap: 8 }}>
+    <View>
+      <Label>Reconditioning costs</Label>
+      <View style={{ gap: 8, marginTop: 6 }}>
         {vm.reconItems.map((r, i) => {
           const category = (
-            <View style={narrow ? null : { width: 200 }}>
-              <Select title="Recon category" value={r.category} options={[...RECON_CATEGORIES]} placeholder="Category"
+            <View style={narrow ? { flex: 1, minWidth: 0 } : { width: 200 }}>
+              <Select title="Category" value={r.category} options={[...RECON_CATEGORIES]}
                 onChange={(c) => vm.updateReconItem(i, { category: c })} testID={`recon-cat-${i}`} />
             </View>
           );
           const area = (
-            <Field value={r.area ?? ""} onChangeText={(v) => vm.updateReconItem(i, { area: v })} placeholder="Area, e.g. rear bumper"
-              maxLength={60} style={[{ borderRadius: 8 }, narrow ? null : { flex: 1, minWidth: 0 }]} testID={`recon-area-${i}`} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Field value={r.area ?? ""} onChangeText={(v) => vm.updateReconItem(i, { area: v })} placeholder="Area, e.g. rear bumper"
+                accessibilityLabel="What needs doing" maxLength={60} testID={`recon-area-${i}`} />
+            </View>
           );
           const amount = (
-            <Field value={digits(r.amount) ? `R ${grouped(r.amount)}` : ""} onChangeText={(v) => vm.updateReconItem(i, { amount: digits(v) })}
-              placeholder="R 0" keyboardType="number-pad" style={[body(600), { borderRadius: 8 }, narrow ? { flex: 1 } : { width: 160 }]} testID={`recon-amount-${i}`} />
+            <View style={narrow ? { flex: 1, minWidth: 0 } : { width: 180 }}>
+              <Field prefix="R" value={grouped(r.amount)} onChangeText={(v) => vm.updateReconItem(i, { amount: digits(v) })}
+                placeholder="0" accessibilityLabel="Cost" keyboardType="number-pad" testID={`recon-amount-${i}`} />
+            </View>
           );
           const full = (r.photos?.length ?? 0) >= MAX_RECON_PHOTOS;
           const tools = (
             <>
-              {iconBtn("camera", () => vm.addReconPhoto(i), "Add a photo", `recon-photo-${i}`, full)}
-              {iconBtn("x", () => vm.removeReconItem(i), "Remove line", `recon-remove-${i}`)}
+              <Round name="camera" onPress={() => vm.addReconPhoto(i)} label="Add a photo" testID={`recon-photo-${i}`} disabled={full} size={round} />
+              <Round name="x" onPress={() => vm.removeReconItem(i)} label="Remove line" testID={`recon-remove-${i}`} size={round} />
             </>
           );
           return (
-            <View key={i} style={{ gap: 6 }}>
+            <View key={i} style={{ gap: 8 }}>
               {narrow ? (
                 <>
-                  {category}{area}
+                  <View style={s.row}>{category}{area}</View>
                   <View style={s.row}>{amount}{tools}</View>
                 </>
               ) : (
@@ -60,11 +69,11 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
               {r.photos?.length ? (
                 <View style={[s.row, { flexWrap: "wrap" }]}>
                   {r.photos.map((p, pi) => (
-                    <View key={pi} style={[s.thumb, { borderColor: t.divider }]}>
+                    <View key={pi} style={s.thumb}>
                       <Image source={{ uri: p }} style={StyleSheet.absoluteFill} />
-                      <Pressable onPress={() => vm.removeReconPhoto(i, pi)} accessibilityLabel="Remove photo" testID={`recon-photo-remove-${i}-${pi}`}
-                        style={[s.thumbX, { backgroundColor: t.bg }]}>
-                        <NavIcon name="x" size={10} color={t.text} />
+                      <Pressable onPress={() => vm.removeReconPhoto(i, pi)} accessibilityRole="button" accessibilityLabel="Remove photo"
+                        testID={`recon-photo-remove-${i}-${pi}`} style={s.thumbX}>
+                        <NavIcon name="x" size={12} color={C.white} />
                       </Pressable>
                     </View>
                   ))}
@@ -75,20 +84,20 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
         })}
       </View>
       <View style={s.foot}>
-        <Btn label="+ Add recon line" onPress={vm.addReconItem} testID="recon-add" />
-        <Text style={[body(400), { fontSize: 13, color: t.muted }]}>
+        <Btn small label="+ Add recon line" onPress={vm.addReconItem} testID="recon-add" />
+        <Text style={[TYPE.textMd, { color: C.sand }]}>
           {"Recon estimate  "}
-          <Text style={[heading(600), { fontSize: 22, color: t.text }]}>{rand(vm.reconTotal)}</Text>
+          <Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{rand(vm.reconTotal)}</Text>
         </Text>
       </View>
-    </Box>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  icon: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  foot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 10, gap: 12 },
-  thumb: { width: 56, height: 42, borderRadius: 6, borderWidth: 1, overflow: "hidden" },
-  thumbX: { position: "absolute", top: 2, right: 2, width: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  round: { borderRadius: 999, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  foot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", marginTop: 12, gap: 12 },
+  thumb: { width: 72, height: 48, borderRadius: 8, borderWidth: 1, borderColor: C.mist, overflow: "hidden" },
+  thumbX: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.overPhoto },
 });

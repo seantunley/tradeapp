@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -215,7 +216,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
         <View style={styles.detailsList}>
           <DetailRow label="Year Registered" value={String(sub.year_registered ?? sub.year)} />
           <DetailRow label="Make" value={sub.make_name} />
-          <DetailRow label="Model" value={sub.model_name} />
+          <DetailRow label="Model" value={modelLabel(sub.model_name)} />
           <DetailRow label="Derivative" value={sub.derivative_name} />
           <DetailRow
             label="Mileage"

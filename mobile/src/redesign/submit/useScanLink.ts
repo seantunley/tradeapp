@@ -30,7 +30,7 @@ export function useScanLink(vm: Vm, setLinked: (id: string | null) => void) {
     setSeen({ typed, sent, draft, link, car: seen.car + (another ? 1 : 0) });
     if (typed !== seen.typed) {
       if (reg) vm.setManualLicenseNumber(reg.toUpperCase());
-      if (vin) vm.setVin(vin.toUpperCase());
+      if (vin) vm.setVin(vin); // raw: the one VIN rule judges it at step 1 (#456); never upper-cased first
     }
     if (another) setLinked(null);
   }

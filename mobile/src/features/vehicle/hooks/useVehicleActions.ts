@@ -135,7 +135,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
                 );
                 if (!cancelled) {
                   setSub(patched.submission);
-                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked. Your invoice was not affected.`);
+                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
                 }
               } catch (patchErr: any) {
                 toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");

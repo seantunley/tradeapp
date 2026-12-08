@@ -1,32 +1,37 @@
-/** The bar on pages outside the dealer layout (Support, Privacy): the dealer menu when signed in on a wide screen,
- * else the logo with one link on the right. */
+/**
+ * `.pubbar`: the bar on pages outside the dealer layout (Request access, Reset password, Why TradeAPP, Privacy,
+ * Support): the logo, and its buttons on the right. Signed in, the page takes the dealer's own bar instead (the top bar
+ * on the desktop, the logo bar on the phone), as the prototype does.
+ */
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
-import { TextLink, useWide } from "../auth/parts";
+import { useWide } from "../auth/parts";
+import { PhoneHead } from "../Page";
 import { Logo, TopBar } from "../TopBar";
-import { useTokens } from "../tokens";
+import { C, LAYOUT } from "../tokens";
 import { Btn } from "../ui";
 
-export function PublicBar({ back }: { back?: { label: string; to: string } }) {
-  const t = useTokens();
+export function PublicBar({ right, signedOut }: { right?: React.ReactNode; back?: unknown; signedOut?: boolean }) {
   const router = useRouter();
   const wide = useWide();
   const { user } = useAuth();
-  if (wide && user && !back) return <TopBar />;
+  if (user && !signedOut) return wide ? <TopBar /> : <PhoneHead />;
   return (
-    <View style={[s.bar, { borderBottomColor: t.divider, paddingHorizontal: wide ? 28 : 16 }]}>
-      <Logo height={wide ? 26 : 22} />
-      <View style={{ flex: 1 }} />
-      {back ? <TextLink label={back.label} onPress={() => router.push(back.to as never)} />
-        : user ? <TextLink label="← Home" onPress={() => router.push("/" as never)} />
-        : <Btn kind="primary" label="Sign in" onPress={() => router.push("/(auth)/login")} />}
+    <View style={[s.bar, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} role="banner">
+      <Pressable onPress={() => router.push("/(auth)/login")} accessibilityRole="link" accessibilityLabel="TradeApp, sign in">
+        <Logo height={wide ? 26 : 22} />
+      </Pressable>
+      <View style={s.right}>
+        {right ?? <Btn small label="Sign in" onPress={() => router.push("/(auth)/login")} testID="pubbar-signin" />}
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  bar: { flexDirection: "row", alignItems: "center", gap: 22, paddingVertical: 14, borderBottomWidth: 1 },
+  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.mist },
+  right: { flexDirection: "row", gap: 10 },
 });
