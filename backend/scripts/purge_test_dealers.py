@@ -103,6 +103,8 @@ async def main() -> int:
     print(f"deleted report_orders:   {r.deleted_count}")
     r = await db.stored_documents.delete_many({"submission_id": {"$in": del_sub_ids}})  # their stored PDFs (#383)
     print(f"deleted stored_documents: {r.deleted_count}")
+    r = await db.market_estimate_history.delete_many({"submission_id": {"$in": del_sub_ids}})  # kept estimates (#371)
+    print(f"deleted estimate history: {r.deleted_count}")
     r = await db.reward_ledger.delete_many({"user_id": {"$in": del_user_ids}})
     print(f"deleted reward_ledger:   {r.deleted_count}")
     r = await db.reward_redemptions.delete_many({"user_id": {"$in": del_user_ids}})
