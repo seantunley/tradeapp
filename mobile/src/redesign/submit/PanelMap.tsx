@@ -32,8 +32,9 @@ const MICRONS_MAX = 5000;
 
 const detail = (p: MarkedPanel) => [p.state ?? "", p.microns ? `${p.microns} microns` : ""].filter(Boolean).join(" · ");
 
-export function PanelMap({ vm }: { vm: SubmitVehicleVM }) {
+export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
+  const tap = desk ? "Click" : "Tap";
   const marks = vm.markedPanels;
   const of = (id: string) => marks.find((p) => p.panel === id);
   /** Change one panel; a panel left with no damage and no reading isn't marked. Kept in PANELS's order. */
@@ -48,9 +49,9 @@ export function PanelMap({ vm }: { vm: SubmitVehicleVM }) {
   return (
     <View style={{ marginTop: 6 }}>{/* the step's 16 gap plus this: the design's 22 */}
       <Sec title="Body panels" style={{ marginTop: 0 }}
-        right={<Text style={[TYPE.textSm, { color: C.sand }]}>Click a panel to mark damage or a paint-meter reading</Text>} />
-      <View style={s.dmg} testID="panel-map">
-        <View style={s.car} role="group" accessibilityLabel="Body panels, seen from above, front at the top">
+        right={<Text style={[TYPE.textSm, { color: C.sand }]}>{tap} a panel to mark damage or a paint-meter reading</Text>} />
+      <View style={[s.dmg, !desk && s.dmgPhone]} testID="panel-map">
+        <View style={[s.car, !desk && s.carPhone]} role="group" accessibilityLabel="Body panels, seen from above, front at the top">
           {WHEELS.map(([x, y]) => <View key={`${x}-${y}`} style={[s.wheel, { left: x - 6, top: y }]} />)}
           {PANELS.map(([id, label]) => {
             const [x, y, w, h, r, glass] = GEO[id];
@@ -87,7 +88,7 @@ export function PanelMap({ vm }: { vm: SubmitVehicleVM }) {
           ) : (
             <>
               <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>No panel selected</Text>
-              <Text style={[TYPE.textSm, { color: C.sand }]}>Click a panel on the car to mark scratches, dents, a respray or a panel that needs replacing.</Text>
+              <Text style={[TYPE.textSm, { color: C.sand }]}>{tap} a panel on the car to mark scratches, dents, a respray or a panel that needs replacing.</Text>
             </>
           )}
           <View style={s.legend}>
@@ -108,7 +109,9 @@ export function PanelMap({ vm }: { vm: SubmitVehicleVM }) {
 
 const s = StyleSheet.create({
   dmg: { flexDirection: "row", alignItems: "flex-start", gap: 32, marginTop: 4 },
+  dmgPhone: { flexDirection: "column", alignItems: "stretch", gap: 18 }, // styles.css: the car centred above its editor
   car: { width: 240, height: 384, position: "relative" },
+  carPhone: { alignSelf: "center" },
   wheel: { position: "absolute", width: 10, height: 40, borderRadius: 4, backgroundColor: C.mist },
   pn: { position: "absolute" },
   ed: { flex: 1, minWidth: 0, gap: 12 },

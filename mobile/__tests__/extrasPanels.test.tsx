@@ -38,8 +38,9 @@ describe("Extras fitted", () => {
 
 describe("Body panels", () => {
   it("marks a panel's damage and reading, in the server's panel order, and No damage unmarks it", async () => {
-    await render(<Harness>{(vm) => <PanelMap vm={vm} />}</Harness>);
+    await render(<Harness>{(vm) => <PanelMap vm={vm} desk />}</Harness>);
     expect(screen.getByText("No panels marked yet")).toBeTruthy();
+    expect(screen.getByText("Click a panel to mark damage or a paint-meter reading")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("panel-left_front_door"));
     await fireEvent.changeText(screen.getByTestId("panel-microns"), "180");
     await fireEvent.press(screen.getByTestId("panel-bonnet"));
@@ -50,6 +51,14 @@ describe("Body panels", () => {
     expect(screen.getByText("180 microns")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
     expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: 180 }]);
+  });
+
+  it("works the same on a phone (owner, 8 Dec), saying tap", async () => {
+    await render(<Harness>{(vm) => <PanelMap vm={vm} desk={false} />}</Harness>);
+    expect(screen.getByText("Tap a panel to mark damage or a paint-meter reading")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    await fireEvent.press(screen.getByTestId("pstate-Scratches"));
+    expect(last.markedPanels).toEqual([{ panel: "roof", state: "Scratches", microns: null }]);
   });
 });
 

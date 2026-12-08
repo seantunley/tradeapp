@@ -54,7 +54,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
               </Box>
             ))}
           </Grid>
-          {desk ? <PanelMap vm={vm} /> : null}
+          <PanelMap vm={vm} desk={desk} />
         </>
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
