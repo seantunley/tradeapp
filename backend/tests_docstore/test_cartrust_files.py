@@ -376,6 +376,41 @@ def test_the_way_back_never_certifies_a_damaged_value_beside_a_key(monkeypatch):
     assert _decode(car_n["pdf_b64"]) == b"%PDF newer"  # the newer value on the record is kept
 
 
+def test_the_weekly_check_opens_moved_reports_from_the_store(monkeypatch):
+    """#572's weekly check of stored reports reads each document as its readers do (cartrust_files.resolved): a report
+    whose PDF and certificate moved to the store is checked from there and is not damaged; once a file is missing from
+    the store, it is reported, the certificate's too."""
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from core import field_crypto, photo_store
+        from routes import cartrust_reports
+        from services import cartrust_files
+        from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION, source_fingerprint
+        from services.cartrust_store import seal_pdf
+        seal = lambda pdf, kind: seal_pdf(base64.b64encode(pdf).decode(), kind)  # noqa: E731
+        stamp = {"v": OWNERSHIP_DERIVATION_VERSION, "source": source_fingerprint({}, REPORT_PDF)}
+        for car in ("sub-b", "car-c"):
+            await db.submissions.update_one({"id": car}, {"$set": {"dealership_id": "DB", "reports.kredo_cartrust": {
+                "status": "completed", "ownership_derivation": stamp,
+                "pdf_b64": seal(REPORT_PDF, field_crypto.CARTRUST_PDF),
+                "certificate_b64": seal(CERT_PDF, field_crypto.CARTRUST_CERT)}}}, upsert=True)
+        await cartrust_files.confirm_cutover("test")
+        await photo_store.move_existing()
+        moved = await cartrust_reports.verify_stored_reports()
+        gone = (await db.submissions.find_one({"id": "car-c"}))["reports"]["kredo_cartrust"]
+        await photo_store.BLOBS.delete([gone["certificate_key"]])
+        no_cert = await cartrust_reports.verify_stored_reports(now=10 ** 10)
+        await photo_store.BLOBS.delete([gone["pdf_key"]])
+        no_pdf = await cartrust_reports.verify_stored_reports(now=10 ** 11)
+        return moved, no_cert, no_pdf
+
+    moved, no_cert, no_pdf = run(monkeypatch, scenario)
+    assert moved["checked"] == 2 and moved["damaged"] == [] and moved["done"]
+    assert no_cert["damaged"] == [("submissions", "car-c", "its certificate can't be opened")]
+    assert no_pdf["damaged"] == [("submissions", "car-c", "its PDF can't be opened")]
+
+
 def test_in_r2_the_file_is_sealed_twice_and_the_way_back_brings_it_home(fake, monkeypatch):  # noqa: F811
     """MEDIA_STORE=r2: a new car's PDF goes to R2 (sealed under its kind, then under its object name), is served from
     there, is named by the references R2's copy, drop and way back certify, and comes back into Postgres, certified."""

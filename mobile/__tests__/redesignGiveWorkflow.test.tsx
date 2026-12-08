@@ -1,11 +1,11 @@
 /**
- * Review on #508: the desktop Give cover workflow, rendered (the table, the car open beside it, the confirmation).
+ * Review on #508: the desktop Give cover workflow, rendered (the table, the car open under its row (#615), the confirmation).
  * Give → the next car; decline (#464: the car leaves this dealer's Waiting) → the next car; reprice after the owner
  * declined (#460); the live-feed cutoff (#454, can_place_cover); a confirmation left open when the car leaves the
  * feed; and a change of acting dealership while a car is open.
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void };
@@ -25,7 +25,8 @@ jest.mock("@/src/redesign/give/useGiveCover", () => ({ useGiveCover: () => mockG
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/give/CarDetailView", () => ({ CarDetailView: () => null })); // its own tests: redesignGiveDetail
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
@@ -39,8 +40,14 @@ jest.mock("@/src/redesign/Sheet", () => {
     (open ? React.createElement(View, { testID: testID ?? "sheet" }, React.createElement(Text, null, title), typeof children === "string" ? React.createElement(Text, null, children) : children, actions) : null) };
 });
 jest.mock("@/src/redesign/submit/controls", () => ({ Select: () => null }));
+let mockWidth = 1440; // the browser window: the table's columns follow it (review #618)
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true, default: () => ({ width: mockWidth, height: 900, scale: 1, fontScale: 1 }),
+}));
 
 const { GiveRedesign } = require("@/src/redesign/give/GiveRedesign");
+const { layoutFor } = require("@/src/redesign/give/OpenCar");
+const { tableFit } = require("@/src/redesign/give/GiveDesktop");
 
 const car = (id: string, extra: object = {}) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}`, can_place_cover: true, ...extra });
 const detail = (id: string, extra: object = {}) => ({ submission: { id, make_name: "VW", model_name: id, tu_values_trade: 250000, tu_values_retail: 290000 },
@@ -66,6 +73,8 @@ async function typeAndConfirm(amount: string) {
 beforeEach(() => {
   mockPending = [];
   mockActing = null;
+  mockPush.mockClear();
+  mockWidth = 1440;
   mockG = {
     res: ["a", "b", "c"].map((id) => car(id)), fresh: [], tab: "waiting", counts: { waiting: 3, given: 0, declined: 0 },
     f: { q: "", newOnly: false, prov: null, body: null, mil: [] }, set: jest.fn(), setTab: jest.fn(), sort: "new", setSort: jest.fn(),
@@ -75,8 +84,74 @@ beforeEach(() => {
   };
 });
 
+describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {
+  it("lists the prototype's columns: trade and retail values and the covers standing, yours included", async () => {
+    mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
+    await render(<GiveRedesign />);
+    for (const h of ["Car", "Province", "Mileage", "Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
+    expect(screen.queryByText("Gearbox · fuel")).toBeNull();
+    expect(screen.getByText("R 250 000")).toBeTruthy();
+    expect(screen.getByText("R 290 000")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("incl. yours")).toBeTruthy();
+  });
+
+  it("clicking a row opens the car under it, in place; clicking it again shuts it", async () => {
+    await render(<GiveRedesign />);
+    const row = () => screen.getByTestId("give-table-row-b");
+    expect(row().props.accessibilityState?.expanded).toBe(false);
+    await openRow("b", detail("b", { submission: { ...detail("b").submission, reconditioning_total_zar: 3200 } }));
+    expect(row().props.accessibilityState?.expanded).toBe(true);
+    const open = screen.getByTestId("give-table-open-b");
+    expect(within(open).getByTestId("open-car")).toBeTruthy();
+    for (const k of ["Condition", "Service history", "Gearbox · fuel", "Recon estimate", "Where"]) expect(within(open).getByText(k)).toBeTruthy();
+    expect(within(open).getByText("R 3 200")).toBeTruthy();
+    expect(within(open).getByTestId("cover-value")).toBeTruthy();
+    for (const k of ["Take off R 5 000", "Take off R 1 000", "Add R 1 000", "Add R 5 000"]) expect(within(open).getByLabelText(k)).toBeTruthy();
+    expect(within(open).getByText(/other dealers never do/)).toBeTruthy();
+    expect(within(open).getByTestId("cover-decline")).toBeTruthy();
+    expect(within(open).getByTestId("cover-give")).toBeTruthy();
+    expect(screen.queryByTestId("give-table-open-a")).toBeNull(); // only that row opens
+    await fireEvent.press(row());
+    expect(screen.queryByTestId("open-car")).toBeNull();
+    expect(row().props.accessibilityState?.expanded).toBe(false);
+  });
+
+  it("\"Details, reports and photos\" goes to the full car page", async () => {
+    await render(<GiveRedesign />);
+    await openRow("a");
+    await fireEvent.press(screen.getByText("Details, reports and photos"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/vehicle/[id]", params: { id: "a", cover: "1" } });
+  });
+});
+
+describe("Give cover at every desktop width (review #618)", () => {
+  it("opens a car in three columns when wide, two from the narrowest desktop window, stacked below", () => {
+    expect(layoutFor(1216).cols).toBe(3); // 420 photos + 220 facts + 520 cover + gaps
+    expect(layoutFor(1215).cols).toBe(2);
+    expect(layoutFor(960 - 124).cols).toBe(2); // a 960 window less the gutters and the table's padding
+    expect(layoutFor(767).cols).toBe(1);
+  });
+
+  it("slims the table as the window narrows: the province joins the car's line, then the photo goes", () => {
+    expect(tableFit(1440)).toMatchObject({ photo: true, province: true });
+    expect(tableFit(1280)).toMatchObject({ photo: true, province: true });
+    expect(tableFit(1024)).toMatchObject({ photo: true, province: false });
+    expect(tableFit(960)).toMatchObject({ photo: false, province: false });
+  });
+
+  it("at 1024 wide the province is in the car's line instead of its own column", async () => {
+    mockWidth = 1024;
+    mockG.res = [car("a", { dealership_province: "Gauteng", body_type: "SUV" })];
+    await render(<GiveRedesign />);
+    expect(screen.queryByText("Province")).toBeNull();
+    expect(screen.getByText("TA-a · SUV · Gauteng")).toBeTruthy();
+    for (const h of ["Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
+  });
+});
+
 describe("Give cover on the desktop: give, decline, reprice (#508 review)", () => {
-  it("give: confirm sends one cover, then the next car opens beside the table", async () => {
+  it("give: confirm sends one cover, then the next car opens under its row", async () => {
     await render(<GiveRedesign />);
     await openRow("a");
     await typeAndConfirm("250 000");
@@ -143,5 +218,68 @@ describe("Give cover on the desktop: give, decline, reprice (#508 review)", () =
     expect(screen.queryByTestId("open-car")).toBeNull();
     expect(screen.queryByTestId("confirm-cover")).toBeNull();
     expect(posts()).toEqual([]);
+  });
+});
+
+describe("a write that answers after its row was shut or switched (review #618)", () => {
+  async function giveOn(id: string) {
+    await openRow(id);
+    await typeAndConfirm("250 000");
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    expect(posts().map((p) => p.path)).toEqual([`/api/submissions/${id}/covers`]);
+  }
+  const movedNothing = () => {
+    expect(mockG.flash).not.toHaveBeenCalled();
+    expect(mockG.reload).not.toHaveBeenCalled();
+  };
+  const gets = () => mockPending.filter((p) => p.method === "GET").map((p) => p.path);
+
+  it("the row shut while giving: the late success opens nothing and says nothing", async () => {
+    await render(<GiveRedesign />);
+    await giveOn("a");
+    await fireEvent.press(screen.getByTestId("give-table-row-a")); // shut
+    await answer("/api/submissions/a/covers", {}, "POST");
+    movedNothing();
+    expect(screen.queryByTestId("open-car")).toBeNull();
+    expect(gets()).toEqual([]); // b, the car after a, does not open
+  });
+
+  it("switched to another row while giving: that row stays open", async () => {
+    await render(<GiveRedesign />);
+    await giveOn("a");
+    await openRow("c");
+    await answer("/api/submissions/a/covers", {}, "POST");
+    movedNothing();
+    expect(screen.getByTestId("give-table-open-c")).toBeTruthy();
+    expect(screen.queryByTestId("give-table-open-b")).toBeNull();
+    expect(gets()).toEqual([]);
+  });
+
+  it("A, then B, then A again: the first opening's late success leaves A's new opening alone", async () => {
+    await render(<GiveRedesign />);
+    await giveOn("a");
+    await openRow("b");
+    await openRow("a");
+    await answer("/api/submissions/a/covers", {}, "POST");
+    movedNothing();
+    expect(screen.getByTestId("give-table-open-a")).toBeTruthy();
+    expect(gets()).toEqual([]);
+    await typeAndConfirm("251 000"); // the new opening still works, and moves on when it answers
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    await answer("/api/submissions/a/covers", {}, "POST");
+    expect(mockG.flash).toHaveBeenCalledTimes(1);
+    expect(gets()).toEqual(["/api/cover/submissions/b"]);
+  });
+
+  it("a decline that answers after the acting dealership changed moves nothing on", async () => {
+    const view = await render(<GiveRedesign />);
+    await openRow("a");
+    await fireEvent.press(screen.getByTestId("cover-decline"));
+    mockActing = "D2";
+    await view.rerender(<GiveRedesign />);
+    await answer("/api/cover/submissions/a/decline", {}, "POST");
+    movedNothing();
+    expect(screen.queryByTestId("open-car")).toBeNull();
+    expect(gets()).toEqual([]);
   });
 });
