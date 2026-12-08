@@ -281,3 +281,73 @@ def test_a_changed_ruling_replaces_the_old_credits_in_one_step():
     first, retry, second, live, total = _with_db(scenario)
     assert first == (1, 3) and retry == (0, 0) and second == (3, 1)
     assert live == ["outcome:o5:r2:get:accuracy"] and total == 5  # nothing deleted
+
+
+def _live(db, oid):
+    return db.dealer_rating_events.find({"source.id": oid, "voided": {"$ne": True}}, {"_id": 0, "event_key": 1}).to_list(None)
+
+
+@needs_db
+def test_a_newer_ruling_with_no_credit_still_blocks_an_older_one():
+    """#195 review: a revised no-fault dispute gives no credit, so no event marks its revision. The ruling state
+    does, so a late older ruling (a retry of the first, or a replacement) can't bring obsolete credits back."""
+    async def scenario(db):
+        base = {"id": "o7", "cover_offer_id": "c7", "giver_dealership_id": "G", "getter_dealership_id": "O",
+                "closed_at": _ago(1)}
+        first = await dr.record_outcome_events(db, {**base, "outcome": "honoured"})
+        cleared = await dr.replace_outcome_events(db, {**base, "outcome": "disputed", "fault": "none", "revision": 2},
+                                                  reason="ruled no fault", by="ops1")
+        refused = []
+        for late in (lambda: dr.record_outcome_events(db, {**base, "outcome": "honoured"}),
+                     lambda: dr.replace_outcome_events(db, {**base, "outcome": "withdrawn_by_giver", "revision": 1},
+                                                       reason="late")):
+            try:
+                await late()
+                refused.append(False)
+            except ValueError:
+                refused.append(True)
+        ruling = await db.dealer_rating_rulings.find_one({"outcome_id": "o7"}, {"_id": 0})
+        return first, cleared, refused, await _live(db, "o7"), ruling
+
+    first, cleared, refused, live, ruling = _with_db(scenario)
+    assert first == 3 and cleared == (3, 0) and refused == [True, True]
+    assert live == [] and ruling["revision"] == 2 and ruling["credits"] == 0
+
+
+@needs_db
+def test_the_same_revision_with_other_facts_is_refused_and_a_retry_keeps_an_appeals_void():
+    async def scenario(db):
+        base = {"id": "o8", "cover_offer_id": "c8", "giver_dealership_id": "G", "getter_dealership_id": "O",
+                "closed_at": _ago(1)}
+        await dr.record_outcome_events(db, {**base, "outcome": "honoured"})
+        with pytest.raises(ValueError):
+            await dr.record_outcome_events(db, {**base, "outcome": "withdrawn_by_getter"})  # same revision, other facts
+        await dr.void_events(db, "cover_outcome", "o8", reason="appeal upheld", by="ops1")
+        again = await dr.record_outcome_events(db, {**base, "outcome": "honoured"})  # a retry of the same ruling
+        with pytest.raises(ValueError):  # outcome events never go round the ruling's path
+            await dr.record_event(db, event_key="outcome:o8:r9:give:honour", dealership_id="G", side=dr.GIVE,
+                                  component="honour", value=1, source={"type": "cover_outcome", "id": "o8"})
+        with pytest.raises(ValueError):  # a newer ruling needs a reason
+            await dr.record_outcome_events(db, {**base, "outcome": "honoured", "revision": 1})
+        return again, await _live(db, "o8"), await db.dealer_rating_events.count_documents({"source.id": "o8"})
+
+    again, live, total = _with_db(scenario)
+    assert again == 0 and live == [] and total == 3  # the appeal's void stands; nothing deleted
+
+
+@needs_db
+def test_a_first_ruling_and_its_replacement_written_at_once_end_on_the_newer_one():
+    async def scenario(db):
+        base = {"id": "o9", "cover_offer_id": "c9", "giver_dealership_id": "G", "getter_dealership_id": "O",
+                "closed_at": _ago(1)}
+        results = await asyncio.gather(
+            dr.record_outcome_events(db, {**base, "outcome": "honoured"}),
+            dr.replace_outcome_events(db, {**base, "outcome": "disputed", "fault": "giver", "revision": 1}, reason="ruled"),
+            return_exceptions=True)
+        ruling = await db.dealer_rating_rulings.find_one({"outcome_id": "o9"}, {"_id": 0, "revision": 1})
+        return results, sorted(e["event_key"] for e in await _live(db, "o9")), ruling
+
+    results, live, ruling = _with_db(scenario)
+    # whichever ran first, the newer ruling stands: the first is either recorded then replaced, or refused as late
+    assert not any(isinstance(r, Exception) and not isinstance(r, ValueError) for r in results), results
+    assert live == ["outcome:o9:r1:give:honour"] and ruling["revision"] == 1

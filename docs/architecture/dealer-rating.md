@@ -27,6 +27,7 @@ declines (`cover_declines`) and timestamps.
 | `cover_outcomes` | cover the owner takes | `id`, `cover_offer_id` |
 | `dealer_rating_events` | scored fact about a dealership | `id`, `event_key` |
 | `dealer_scores` | dealership (latest snapshot) | `id`, `dealership_id` |
+| `dealer_rating_rulings` | outcome (its current ruling) | `outcome_id` |
 
 `cover_outcomes` holds both parties' answers (`giver_outcome`, `getter_outcome`), the agreed `outcome`
 (`honoured`, `renegotiated`, `withdrawn_by_giver`, `withdrawn_by_getter`, `disputed`) and, where operations
@@ -40,10 +41,17 @@ owner), a `component`, and a `value` from 0 (bad) to 1 (good). `event_key` names
 upheld appeal is reversible. The scoring job checks each value again when it reads it (a number from 0 to
 1, not NaN or infinity), so one bad row can't spoil every score.
 
-A changed ruling is a new `revision` of the outcome (`r1`, `r2`, ...), with keys of its own.
-`replace_outcome_events` records the new revision's events and voids every earlier revision's in one
-transaction, so a scoring run sees the old credits or the new ones, never both. It refuses a revision older
-than one already recorded, so a late retry can't undo a newer ruling.
+A changed ruling is a new `revision` of the outcome (`r1`, `r2`, ...), with keys of its own. Every
+outcome's credits take one path (`record_outcome_events` for the first ruling, `replace_outcome_events` for a
+later one; `record_event` refuses an outcome's events), under a lock per outcome and in one transaction.
+`dealer_rating_rulings` holds each outcome's current revision and a digest of what it decided, even when the
+ruling gives no credit at all (a no-fault dispute). So:
+
+- an older revision than the one held is refused, so a late retry can't undo a newer ruling;
+- the same revision again with the same facts changes nothing (a retry keeps an appeal's void), and with other
+  facts is refused (a change is a new revision);
+- a newer revision voids every earlier revision's events and records its own, so a scoring run sees the old
+  credits or the new ones, never both; it needs a reason.
 
 `dealer_scores` is rebuilt from the events by `recompute_scores`. Changing a weight or boundary means
 running it again, not migrating data. Each run has a `run_id` (by default the day; ids must sort in time

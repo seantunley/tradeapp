@@ -21,6 +21,8 @@ The weights, thresholds and tier boundaries are starting values, to be tuned whi
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import uuid
@@ -231,8 +233,19 @@ def _valid_event(side: str, component: str, value: float) -> None:
 async def record_event(db, *, event_key: str, dealership_id: str, side: str, component: str, value: float,
                        at: Optional[str] = None, user_id: Optional[str] = None, source: Optional[dict] = None,
                        submission_id: Optional[str] = None, cover_offer_id: Optional[str] = None) -> bool:
-    """Store one scored fact. `event_key` names the fact (for example "outcome:<id>:give:honour"): the same key
-    is stored once, so callers may retry. Returns False when it was already recorded."""
+    """Store one scored fact that isn't a cover outcome's (a response time, a peer answer). `event_key` names the fact:
+    the same key is stored once, so callers may retry. Returns False when it was already recorded. A cover outcome's
+    credits go only through record_outcome_events / replace_outcome_events, which keep its ruling's revision."""
+    if (source or {}).get("type") == "cover_outcome":
+        raise ValueError("a cover outcome's events are recorded with record_outcome_events or replace_outcome_events")
+    return await _insert_event(db, event_key=event_key, dealership_id=dealership_id, side=side, component=component,
+                               value=value, at=at, user_id=user_id, source=source, submission_id=submission_id,
+                               cover_offer_id=cover_offer_id)
+
+
+async def _insert_event(db, *, event_key: str, dealership_id: str, side: str, component: str, value: float,
+                        at: Optional[str] = None, user_id: Optional[str] = None, source: Optional[dict] = None,
+                        submission_id: Optional[str] = None, cover_offer_id: Optional[str] = None) -> bool:
     _valid_event(side, component, value)
     if not event_key or not dealership_id:
         raise ValueError("a rating event needs an event_key and a dealership_id")
@@ -248,11 +261,6 @@ async def record_event(db, *, event_key: str, dealership_id: str, side: str, com
     return True
 
 
-async def record_outcome_events(db, outcome_doc: dict) -> int:
-    """Record the events of a closed cover outcome; returns how many were new."""
-    return sum([await record_event(db, **event) for event in outcome_events(outcome_doc)])
-
-
 async def void_events(db, source_type: str, source_id: str, *, reason: str, by: Optional[str] = None,
                       extra: Optional[dict] = None) -> int:
     """Take a source's events out of the scores (an upheld appeal). Events are never deleted: the row stays,
@@ -263,23 +271,70 @@ async def void_events(db, source_type: str, source_id: str, *, reason: str, by: 
     return getattr(result, "modified_count", 0) or 0
 
 
+def _ruling_fingerprint(outcome_doc: dict) -> str:
+    """What a ruling decides, as a digest: the credits it gives (who, which component, how much, when) and the facts
+    they come from. The same revision recorded again must carry the same facts."""
+    facts = {"outcome": outcome_doc.get("outcome"), "fault": outcome_doc.get("fault"),
+             "events": sorted((e["event_key"], e["dealership_id"], e["user_id"], e["value"], e["at"])
+                              for e in outcome_events(outcome_doc))}
+    return hashlib.sha256(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+async def _apply_ruling(db, outcome_doc: dict, *, reason: Optional[str], by: Optional[str]) -> tuple[int, int]:
+    """The one path every cover outcome's credits take (#195 review). Under a lock per outcome, in one transaction:
+
+      * `dealer_rating_rulings` holds the outcome's current revision and what it decided, even when it gives no
+        credit at all (a no-fault dispute), so a later ruling is always known;
+      * an older revision than the one held is refused (a late retry can't undo a newer ruling);
+      * the same revision again is a retry: with the same facts it changes nothing (an appeal's void stays), with
+        different facts it is refused;
+      * a newer revision voids every earlier revision's events and records its own; it needs a reason.
+
+    Returns (voided, recorded)."""
+    rev = _revision(outcome_doc)
+    oid = outcome_doc["id"]
+    fingerprint = _ruling_fingerprint(outcome_doc)  # also checks the outcome and fault
+    async with docstore.transaction(db):
+        await docstore.lock(f"dealer_rating:outcome:{oid}")
+        held = await db.dealer_rating_rulings.find_one({"outcome_id": oid}, {"_id": 0, "revision": 1, "fingerprint": 1})
+        if held is not None:
+            if rev < held["revision"]:
+                raise ValueError(f"outcome {oid} already has revision {held['revision']}; revision {rev} is out of date")
+            if rev == held["revision"]:
+                if fingerprint != held.get("fingerprint"):
+                    raise ValueError(f"outcome {oid} revision {rev} was recorded with other facts; a change is a new revision")
+                return 0, 0
+            if not (reason or "").strip():
+                raise ValueError("a replaced ruling needs a reason")
+        voided = 0
+        if held is not None:
+            voided = await void_events(db, "cover_outcome", oid, reason=reason, by=by, extra={"source.revision": {"$ne": rev}})
+        recorded = sum([await _insert_event(db, **event) for event in outcome_events(outcome_doc)])
+        stamp = now_utc()
+        await db.dealer_rating_rulings.update_one(
+            {"outcome_id": oid},
+            {"$set": {"revision": rev, "fingerprint": fingerprint, "outcome": outcome_doc.get("outcome"),
+                      "fault": outcome_doc.get("fault"), "credits": len(outcome_events(outcome_doc)),
+                      "updated_at": stamp, "updated_by": by, "reason": reason},
+             "$setOnInsert": {"created_at": stamp}},
+            upsert=True)
+    return voided, recorded
+
+
+async def record_outcome_events(db, outcome_doc: dict) -> int:
+    """Record a closed cover outcome's first ruling (usually revision 0); returns how many events were new. A retry
+    with the same facts records nothing; a newer revision goes through replace_outcome_events."""
+    return (await _apply_ruling(db, outcome_doc, reason=None, by=None))[1]
+
+
 async def replace_outcome_events(db, outcome_doc: dict, *, reason: str, by: Optional[str] = None) -> tuple[int, int]:
     """A ruling changed: record the outcome's new `revision` and void every earlier revision's events, in one
-    transaction, so a scoring run sees the old credits or the new ones, never both or neither. Safe to retry
-    (the new keys are stored once, the old events are already void). Refuses an older revision than one
-    already recorded, so a late retry can't undo a newer ruling. Returns (voided, recorded)."""
-    rev = _revision(outcome_doc)
-    if rev < 1:
+    transaction, so a scoring run sees the old credits or the new ones, never both or neither. Safe to retry.
+    Refuses revision 0, a revision older than the one held, and the held revision with other facts.
+    Returns (voided, recorded)."""
+    if _revision(outcome_doc) < 1:
         raise ValueError("a replacement ruling is revision 1 or later")
-    source = {"source.type": "cover_outcome", "source.id": outcome_doc["id"]}
-    async with docstore.transaction(db):
-        await docstore.lock(f"dealer_rating:outcome:{outcome_doc['id']}")
-        if await db.dealer_rating_events.find_one({**source, "source.revision": {"$gt": rev}}, {"_id": 0, "id": 1}):
-            raise ValueError(f"outcome {outcome_doc['id']} already has a revision after {rev}")
-        voided = await void_events(db, "cover_outcome", outcome_doc["id"], reason=reason, by=by,
-                                   extra={"source.revision": {"$ne": rev}})
-        recorded = await record_outcome_events(db, outcome_doc)
-    return voided, recorded
+    return await _apply_ruling(db, outcome_doc, reason=reason, by=by)
 
 
 def _tally(events: Iterable[dict], now: datetime) -> tuple[dict, dict]:
