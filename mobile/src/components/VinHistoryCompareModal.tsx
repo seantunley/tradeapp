@@ -25,6 +25,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
+import { photoUri } from "@/src/utils/vehicle-detail";
 
 // ---- Types ---------------------------------------------------------------
 type MatchSub = {
@@ -72,7 +73,7 @@ const pick = <T,>(v: T | null | undefined, fallback: string = "—") =>
 
 function heroPhoto(m: MatchSub): string | null {
   const p = m.photos || {};
-  return (p.front || p.side || p.back || null) as string | null;
+  return photoUri(p.front || p.side || p.back) || null;
 }
 
 // ---- Component -----------------------------------------------------------

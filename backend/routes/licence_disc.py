@@ -674,8 +674,9 @@ async def attach_license_disk(
         "engine_number": new_engine,
         "license_disk_data": disk_uploaded or payload.license_disk_data,
     }
-    if disk_photo_uploaded:
-        update["license_disk_photo"] = disk_photo_uploaded
+    # The disc photo lives beside the record (core/photo_store), with its display copy made now.
+    from core import photo_store
+    media = await photo_store.prepare({"license_disk_photo": disk_photo_uploaded} if disk_photo_uploaded else {})
 
     # Audit trail — record who attached the disc + when. Non-billable.
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -695,6 +696,14 @@ async def attach_license_disk(
     })
     update["license_disk_history"] = disk_history
 
-    await db.submissions.update_one({"id": sub_id}, {"$set": update})
-    fresh = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    import docstore
+    await docstore.prepare(db, ["submissions"])
+    async with docstore.transaction(db):  # the record and its disc photo change together
+        # On the record too in the compatible phase of the cutover (photo_store.off_record unset, #552 review).
+        if media["set"] and not photo_store.off_record():
+            update["license_disk_photo"] = disk_photo_uploaded
+        await db.submissions.update_one({"id": sub_id}, {"$set": update, **(
+            {"$unset": {"license_disk_photo": ""}} if media["set"] and photo_store.off_record() else {})})
+        await photo_store.put(sub_id, media)
+    fresh = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0, "license_disk_photo": 0})
     return {"ok": True, "submission": fresh, "vin": new_vin}

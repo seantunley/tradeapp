@@ -33,10 +33,11 @@ FLAGS = {"a": False, "b": False, "c": False, "d": True, "e": True, "f": False}
 def test_nested_exclusions_become_path_deletes():
     assert NUL_ROWS in _RAW_ONLY
     args: list = []
-    col = _read_col(LIST_EXCLUDE, {"dealership_id": "x"}, [("created_at", -1)], args)
+    col = _read_col(LIST_EXCLUDE, {"dealership_id": "x"}, [("created_at", -1)], args, '"s"."t"')
     assert col.count("#-") == 3 and "coalesce(raw_only," in col
     assert args == [["photos"], ["market_values", "pdf_base64"], ["reports", "kredo_cartrust", "certificate_b64"],
-                    ["reports", "kredo_cartrust", "pdf_b64"]]
+                    ["reports", "kredo_cartrust", "pdf_b64"], '"s"."t"']  # the table, for the statement's own check
+    assert "raw_only" not in _read_col(LIST_EXCLUDE, {}, None, [])  # no column yet (#594): never named
     # a number would be an array index to #-, a field name to Mongo: left to _project
     args = []
     assert "#-" not in _read_col({"deal.0.price": 0, "a.-1": 0, "b.$": 0}, {}, None, args) and args == []
@@ -63,6 +64,40 @@ async def _flags(db, coll):
     async with pool.acquire() as c:
         rows = await c.fetch(f"SELECT doc->>'id' AS id, raw_only, ({_RAW_ONLY}) AS now FROM {db[coll]._tbl}")
     return {r["id"]: r["raw_only"] for r in rows}, [r["id"] for r in rows if r["raw_only"] is not r["now"]]
+
+
+async def _note(db, coll):
+    """The mark on the table's raw_only column ('backfilled <trigger xmin> <function xmin>', #596)."""
+    pool = await db.client._pool.get()
+    async with pool.acquire() as c:
+        return await c.fetchval("SELECT col_description($1::text::regclass, (SELECT attnum FROM pg_attribute "
+                                "WHERE attrelid = $1::text::regclass AND attname = 'raw_only'))", db[coll]._tbl)
+
+
+async def _trusted(db, coll):
+    """Would a read use the table's flags now (the check every projected read makes, #596)?"""
+    pool = await db.client._pool.get()
+    async with pool.acquire() as c:
+        return await c.fetchval(f"SELECT {docstore._trusted_sql('$1::text::regclass')}", db[coll]._tbl)
+
+
+async def _sql(db, *statements):
+    pool = await db.client._pool.get()
+    async with pool.acquire() as c:
+        for s in statements:
+            await c.execute(s)
+
+
+def _right(whole, got):
+    """`got` (read under LIST_EXCLUDE) is what projecting the whole documents gives."""
+    from docstore import _project
+    return got == [_project(dict(d), LIST_EXCLUDE) for d in whole]
+
+
+def _rule(expr=None):
+    """CREATE OR REPLACE of the trigger's function (same OID): docstore's rule, or `expr` in its place."""
+    body = docstore._RAW_ONLY_SRC if expr is None else f" BEGIN NEW.raw_only := {expr}; RETURN NEW; END "
+    return f"CREATE OR REPLACE FUNCTION {docstore._RAW_ONLY_FN}() RETURNS trigger LANGUAGE plpgsql AS $f${body}$f$"
 
 
 async def _old_table(db, docs):
@@ -196,22 +231,18 @@ def test_rows_from_before_the_column_read_correctly_and_are_backfilled():
             after, bad = await _flags(db, "subs")
             again = await backfill_raw_only(db, batch=4)
             got_after = await db.subs.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)
-            tbl = db.subs._tbl
-            pool = await client._pool.get()
-            async with pool.acquire() as conn:
-                note = await conn.fetchval(f"SELECT col_description('{tbl}'::regclass, "
-                                           f"(SELECT attnum FROM pg_attribute WHERE attrelid = '{tbl}'::regclass "
-                                           "AND attname = 'raw_only'))")
-            return got, before, n, after, bad, again, got_after, note
+            note = await _note(db, "subs")
+            return got, before, n, after, bad, again, got_after, note, await _trusted(db, "subs")
         finally:
             await _drop(client, db)
 
-    got, before, n, after, bad, again, got_after, note = asyncio.run(go())
+    got, before, n, after, bad, again, got_after, note, trusted = asyncio.run(go())
     expected = [_project(dict(d), LIST_EXCLUDE) for d in DOCS]
     assert got == expected and got_after == expected
     assert set(before.values()) == {None}
-    assert n == len(DOCS) and bad == [] and again == 0 and note == "backfilled"
+    assert n == len(DOCS) and bad == [] and again == 0 and note.startswith("backfilled ") and len(note.split()) == 3
     assert after == FLAGS
+    assert trusted is True  # reads use the flags once the backfill has marked the table (#596)
 
 
 @db_only
@@ -219,9 +250,9 @@ def test_a_busy_old_table_is_used_at_once_without_the_column_and_the_next_start_
     """#594: a long transaction holds a table made before #549. First use gives up on raw_only's column and trigger
     within COMMIT_ORDER_LOCK_TIMEOUT_MS (logged), instead of waiting for ever with every query queued behind it;
     reads (a NUL and an exponent row still read whole) and writes work without the column, which no SQL names; the
-    next start, with nothing in the way, adds both and reads use them."""
+    next start, with nothing in the way, adds both, and reads use them once backfill_raw_only has set them (#596)."""
     import logging
-    from docstore import AsyncIOMotorClient, _project
+    from docstore import AsyncIOMotorClient, _project, backfill_raw_only
     monkeypatch.setattr(docstore, "COMMIT_ORDER_LOCK_TIMEOUT_MS", 300)
 
     async def go():
@@ -249,19 +280,24 @@ def test_a_busy_old_table_is_used_at_once_without_the_column_and_the_next_start_
             later._ready = False                          # as the next start sees it, with nothing in the way
             again = await later.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)
             flags, bad = await _flags(db, "subs")
-            return got, waited, written, without, later._has_raw_only, again, flags, bad
+            with_it, unmarked = later._has_raw_only, await _trusted(db, "subs")
+            await backfill_raw_only(db)
+            backfilled = await later.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)
+            return got, waited, written, without, (with_it, unmarked), again, flags, await _trusted(db, "subs"), \
+                backfilled
         finally:
             await _drop(client, db)
 
     with caplog.at_level(logging.ERROR, logger="docstore"):
-        got, waited, written, without, with_it, again, flags, bad = asyncio.run(go())
+        got, waited, written, without, with_it, again, flags, trusted, backfilled = asyncio.run(go())
     expected = [_project(dict(d), LIST_EXCLUDE) for d in DOCS]
     assert waited < 3 and got == expected                              # gave up on the lock; same results
     assert any("could not add the raw_only column" in r.getMessage() for r in caplog.records)
     assert without is False
     assert written == [{"id": "f", "note": "x\x00y"}, {"id": "g", "big": 2e30}]  # NUL and exponent kept exactly
-    assert with_it is True and set(flags.values()) == {None}            # the next start added column and trigger
-    assert again == expected[:5] + written                              # read through coalesce(raw_only, ...) now
+    assert set(flags.values()) == {None}                                # the next start added column and trigger
+    assert with_it == (True, False) and again == expected[:5] + written  # not marked yet: worked out from `raw`
+    assert trusted is True and backfilled == again                      # read through coalesce(raw_only, ...) now
 
 
 @db_only
@@ -297,3 +333,273 @@ def test_a_write_during_the_backfill_keeps_the_flag_right():
     waited, n, read, (flags, bad) = asyncio.run(go())
     assert waited and bad == [] and read == {"id": "a", "s": "late\x00"}
     assert flags == {**FLAGS, "a": True}
+
+
+@db_only
+def test_a_running_server_stops_using_the_flags_the_moment_the_trigger_is_off(monkeypatch, caplog):
+    """#596, one process, no restart: the trigger is disabled, rows change (a NUL and an exponent arrive, a NUL leaves:
+    their flags go stale) and one is added, then it is enabled again. Every read stays right, because each statement
+    checks the trigger and the mark itself; trusting the stale flags would have read lossy values. A backfill while it
+    is off skips the table (logged); after it is back, the next one recomputes the flags and reads use them again."""
+    import logging
+    from docstore import AsyncIOMotorClient, backfill_raw_only
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        c = db.subs
+        trusted, right = [], []
+
+        async def read():
+            whole = await c.find({}).sort("id", 1).to_list(None)
+            right.append(_right(whole, await c.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)))
+            trusted.append(await _trusted(db, "subs"))
+
+        try:
+            await c.insert_many([{"_id": i, **d} for i, d in enumerate(DOCS)])
+            await read()                                                       # a new table: marked, used
+            await _sql(db, f"ALTER TABLE {c._tbl} DISABLE TRIGGER docstore_raw_only")
+            await c.update_one({"id": "a"}, {"$set": {"note": "x\x00y"}})      # stays False, should be True
+            await c.update_one({"id": "b"}, {"$set": {"big": 7e33}})           # stays False, should be True
+            await c.update_one({"id": "d"}, {"$set": {"reports": {}}})         # stays True, should be False
+            await c.insert_one({"_id": 9, "id": "g", "s": "\x00"})             # NULL: worked out from `raw`
+            await read()                                                       # off
+            skipped = await backfill_raw_only(db)
+            await read()                                                       # skipped: still not used
+            await _sql(db, f"ALTER TABLE {c._tbl} ENABLE ALWAYS TRIGGER docstore_raw_only")
+            await read()                                                       # back on: new xmin, mark stale
+            _, stale = await _flags(db, "subs")
+            with monkeypatch.context() as m:                                   # what trusting them would read
+                m.setattr(docstore, "_trusted_sql", lambda rel: f"{rel} IS NOT NULL")
+                wrong = await c.find({"id": {"$in": ["a", "b"]}}, LIST_EXCLUDE).sort("id", 1).to_list(None)
+            n = await backfill_raw_only(db)
+            await read()
+            flags, bad = await _flags(db, "subs")
+            return trusted, right, skipped, stale, wrong, n, flags, bad
+        finally:
+            await _drop(client, db)
+
+    with caplog.at_level(logging.WARNING, logger="docstore"):
+        trusted, right, skipped, stale, wrong, n, flags, bad = asyncio.run(go())
+    assert right == [True] * 5
+    assert trusted == [True, False, False, False, True]
+    assert skipped == 0 and any("not docstore's as it should be" in r.getMessage() for r in caplog.records)
+    assert sorted(stale) == ["a", "b", "d", "g"]
+    assert wrong[0]["note"] != "x\x00y" and not isinstance(wrong[1]["big"], float)  # stale flags would be lossy
+    assert n == 4 and bad == [] and flags == {**FLAGS, "a": True, "b": True, "d": False, "g": True}
+
+
+@db_only
+def test_a_write_in_a_replica_session_still_sets_the_flag():
+    """#596: a trigger made before (enabled 'O') is set to ALWAYS at the next start, so a write with
+    session_replication_role = replica (a logical replication apply, a restore) still sets raw_only, and reads keep
+    using the flags."""
+    from docstore import AsyncIOMotorClient, backfill_raw_only
+    from docstore.values import _dump, _jsonb_text, _key
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        tbl = db.subs._tbl
+        try:
+            await db.subs.insert_many([{"_id": i, **d} for i, d in enumerate(DOCS)])
+            await _sql(db, f"ALTER TABLE {tbl} ENABLE TRIGGER docstore_raw_only")  # as made before #596
+            db.subs._ready = False                                                  # the next start
+            await db.subs.find_one({"id": "f"})
+            await backfill_raw_only(db)
+            pool = await client._pool.get()
+            async with pool.acquire() as conn:
+                enabled = await conn.fetchval("SELECT tgenabled::text FROM pg_trigger WHERE tgrelid = $1::text::regclass "
+                                              "AND tgname = 'docstore_raw_only'", tbl)
+                await conn.execute("SET session_replication_role = replica")
+                try:
+                    raw = _dump({"_id": 0, "id": "a", "s": "x\x00y", "photos": PDF})
+                    await conn.execute(f"UPDATE {tbl} SET raw = $2, doc = $3::jsonb WHERE _id = $1",
+                                       _key(0), raw, _jsonb_text(raw))
+                finally:
+                    await conn.execute("RESET session_replication_role")
+            read = await db.subs.find_one({"id": "a"}, {"_id": 0, "photos": 0})
+            return enabled, read, await _trusted(db, "subs"), await _flags(db, "subs")
+        finally:
+            await _drop(client, db)
+
+    enabled, read, trusted, (flags, bad) = asyncio.run(go())
+    assert enabled == "A" and trusted is True
+    assert bad == [] and flags["a"] is True and read == {"id": "a", "s": "x\x00y"}
+
+
+@db_only
+def test_the_function_replaced_in_place_is_caught(monkeypatch, caplog):
+    """#596: CREATE OR REPLACE FUNCTION keeps the function's OID, so the trigger's own row doesn't change, but it
+    writes a new pg_proc row version. Rows written under a wrong replacement are not trusted (reads stay right). A
+    backfill run while the wrong rule is still in place marks nothing (its body isn't docstore's), nor are the flags
+    used after the rule is put back, until the backfill recomputes them and marks the table under it."""
+    import logging
+    from docstore import AsyncIOMotorClient, backfill_raw_only
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        c = db.subs
+
+        async def state():
+            whole = await c.find({}).sort("id", 1).to_list(None)
+            return await _trusted(db, "subs"), _right(whole, await c.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None))
+
+        try:
+            await c.insert_many([{"_id": i, **d} for i, d in enumerate(DOCS)])
+            before = await _trusted(db, "subs")
+            first_note = await _note(db, "subs")
+            try:
+                await _sql(db, _rule("false"))                                 # a wrong rule, same OID
+                await c.update_one({"id": "a"}, {"$set": {"note": "x\x00y"}})  # flag False: stale
+                during = await state()
+                n_wrong = await backfill_raw_only(db)                         # the wrong rule still in place
+                after_wrong = await state(), await _note(db, "subs") == first_note
+                # Were the body check ever to miss one, the backfill's own check of every flag still marks nothing.
+                with monkeypatch.context() as m:
+                    m.setattr(docstore, "_TRIGGER_OK", docstore._TRIGGER_OK.split(" AND md5(")[0])
+                    await backfill_raw_only(db)
+                    checked = await state(), await _note(db, "subs") == first_note
+            finally:
+                await _sql(db, _rule())                                        # the rule put back
+            put_back = await _trusted(db, "subs")
+            n = await backfill_raw_only(db)
+            return (before, during, n_wrong, after_wrong, checked, put_back, n, await _trusted(db, "subs"),
+                    await _flags(db, "subs"))
+        finally:
+            await _drop(client, db)
+
+    with caplog.at_level(logging.WARNING, logger="docstore"):
+        before, during, n_wrong, (after_wrong, unmarked), (checked, still_unmarked), put_back, n, trusted, \
+            (flags, bad) = asyncio.run(go())
+    assert before is True and during == (False, True)
+    assert n_wrong == 0 and after_wrong == (False, True) and unmarked  # reads right; the mark left as it was
+    assert any("not docstore's as it should be" in r.getMessage() for r in caplog.records)
+    assert checked == (False, True) and still_unmarked
+    assert any("came out different from the check" in r.getMessage() for r in caplog.records)
+    assert put_back is False
+    assert n == 1 and trusted is True and bad == [] and flags["a"] is True
+
+
+@db_only
+def test_the_trigger_changing_during_a_backfill_leaves_the_table_unmarked(monkeypatch):
+    """#596: the backfill takes the mark before its pass. The trigger is disabled, a row changed and the trigger
+    enabled again while it runs: the mark it then writes no longer matches, so reads don't use the flags (and stay
+    right) until the next backfill, which marks the table."""
+    from docstore import AsyncIOMotorClient, _project, backfill_raw_only
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        c = db.subs
+        try:
+            await _old_table(db, DOCS)
+            await c.find_one({"id": "f"})                       # first use: column and trigger, not yet marked
+            real_mark = docstore._raw_only_mark
+
+            async def mark_then_change(conn, tbl):
+                mark = await real_mark(conn, tbl)
+                await _sql(db, f"ALTER TABLE {tbl} DISABLE TRIGGER docstore_raw_only")
+                await c.update_one({"id": "a"}, {"$set": {"note": "x\x00y"}})
+                await _sql(db, f"ALTER TABLE {tbl} ENABLE ALWAYS TRIGGER docstore_raw_only")
+                return mark
+
+            with monkeypatch.context() as m:
+                m.setattr(docstore, "_raw_only_mark", mark_then_change)
+                await backfill_raw_only(db, batch=2)
+            unmarked = await _trusted(db, "subs")
+            got = await c.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)
+            again = await backfill_raw_only(db, batch=2)
+            return unmarked, got, again, await _trusted(db, "subs"), await _flags(db, "subs")
+        finally:
+            await _drop(client, db)
+
+    unmarked, got, again, trusted, (flags, bad) = asyncio.run(go())
+    docs = [dict(d) for d in DOCS]
+    docs[0]["note"] = "x\x00y"
+    assert unmarked is False and got == [_project(d, LIST_EXCLUDE) for d in docs]
+    assert again == 0 and trusted is True and bad == [] and flags == {**FLAGS, "a": True}
+
+
+@db_only
+def test_a_write_in_flight_under_a_replaced_function_is_waited_for():
+    """#596: a transaction inserts a row under a wrong function (its flag stale) and is still open when the rule is put
+    back and the backfill starts. Nothing locks the table against that, so the backfill waits for writes already in
+    flight before its pass: the row is checked, and the table is marked only with every flag right."""
+    from docstore import AsyncIOMotorClient, backfill_raw_only
+    from docstore.values import _dump, _jsonb_text, _key
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        c = db.subs
+        restored = False
+        try:
+            await c.insert_many([{"_id": i, **d} for i, d in enumerate(DOCS)])
+            pool = await client._pool.get()
+            try:
+                await _sql(db, _rule("false"))
+                async with pool.acquire() as writer:
+                    tx = writer.transaction()
+                    await tx.start()
+                    raw = _dump({"_id": 9, "id": "g", "s": "\x00"})
+                    await writer.execute(f"INSERT INTO {c._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
+                                         _key(9), raw, _jsonb_text(raw))
+                    await _sql(db, _rule())
+                    restored = True
+                    backfill = asyncio.create_task(backfill_raw_only(db))
+                    await asyncio.sleep(1)
+                    waited = not backfill.done()
+                    await tx.commit()
+                await backfill
+            finally:
+                if not restored:
+                    await _sql(db, _rule())
+            read = await c.find_one({"id": "g"}, {"_id": 0, "photos": 0})
+            return waited, read, await _trusted(db, "subs"), await _flags(db, "subs")
+        finally:
+            await _drop(client, db)
+
+    waited, read, trusted, (flags, bad) = asyncio.run(go())
+    assert waited and read == {"id": "g", "s": "\x00"}
+    assert trusted is True and bad == [] and flags == {**FLAGS, "g": True}
+
+
+@db_only
+def test_the_wait_for_writes_in_flight_is_bounded(monkeypatch, caplog):
+    """#596 review: a write transaction left open doesn't hold the backfill, or its connection, for ever. After
+    RAW_ONLY_WAIT_S it leaves the tables unmarked (logged) for the next start, and reads stay right meanwhile."""
+    import logging
+    from docstore import AsyncIOMotorClient, _project, backfill_raw_only
+    monkeypatch.setattr(docstore, "RAW_ONLY_WAIT_S", 0.5)
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        c = db.subs
+        try:
+            await _old_table(db, DOCS)
+            await c.find_one({"id": "f"})                       # first use: column and trigger, not yet marked
+            pool = await client._pool.get()
+            async with pool.acquire() as writer:
+                tx = writer.transaction()
+                await tx.start()
+                await writer.execute("SELECT txid_current()")   # a transaction that writes, left open
+                started = asyncio.get_running_loop().time()
+                n = await asyncio.wait_for(backfill_raw_only(db), 10)
+                took = asyncio.get_running_loop().time() - started
+                unmarked = await _trusted(db, "subs")
+                got = await c.find({}, LIST_EXCLUDE).sort("id", 1).to_list(None)
+                await tx.rollback()
+            n2 = await backfill_raw_only(db)                     # the next start
+            return n, took, unmarked, got, n2, await _trusted(db, "subs")
+        finally:
+            await _drop(client, db)
+
+    with caplog.at_level(logging.WARNING, logger="docstore"):
+        n, took, unmarked, got, n2, trusted = asyncio.run(go())
+    assert n == 0 and took < 5 and unmarked is False
+    assert got == [_project(dict(d), LIST_EXCLUDE) for d in DOCS]
+    assert any("still open after" in r.getMessage() for r in caplog.records)
+    assert n2 == len(DOCS) and trusted is True

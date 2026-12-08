@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useEffect, useState } from "react";
 
-import { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
+import { sameCar, useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 
 type Call = { path: string; signal?: AbortSignal; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockCalls: Call[] = [];
@@ -191,5 +191,16 @@ describe("car media after a light open", () => {
     expect(calls("/api/submissions/A/media")).toHaveLength(2);
     await answer(last("/api/submissions/A/media"), media({ photos: { front: "f" } }));
     expect(hook.result.current.sub.photos).toEqual({ front: "f" });
+  });
+});
+
+describe("a record for the same car keeps its media (#546)", () => {
+  it("any setSub with a record (deal, reload, licence disc) keeps the photos already shown", () => {
+    const shown = { id: "A", reference: "TA-A", photos: { front: "f" }, submitter_profile_pic: "p" };
+    expect(sameCar(shown, { id: "A", reference: "TA-A2" })).toEqual({ id: "A", reference: "TA-A2", photos: { front: "f" }, submitter_profile_pic: "p" });
+    expect(sameCar(shown, { id: "A", photos: undefined }).photos).toBeUndefined(); // a /media snapshot clears one
+    expect(sameCar(shown, { id: "B" })).toEqual({ id: "B" }); // another car never inherits them
+    expect(sameCar(shown, null)).toBeNull();
+    expect(sameCar(null, { id: "A" })).toEqual({ id: "A" });
   });
 });
