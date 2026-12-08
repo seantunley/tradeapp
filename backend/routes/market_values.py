@@ -11,6 +11,7 @@ from routes.kredo import _ensure_market_values
 from services.kredo_client import get_kredo_client, KredoAPIError
 
 from core.auth import get_current_user
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.tenancy import owns
@@ -36,7 +37,7 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     returns the cached snapshot with `locked: true`. Loading placeholders
     and previously-errored snapshots can still be retried.
     """
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values"))  # the fetch reads its own (#555)
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
@@ -156,6 +157,11 @@ async def fetch_tu_values(
         return await _fetch_tu_values(payload, current)
 
 
+# What a lookup from a submission reads (the two extractors above, mileage and year), not the whole car (#555).
+_TU_FIELDS = car_fields("vin", "license_disk_info", "license_number", "license_plate", "registration",
+                        "license_disk_data", "mileage", "year_of_production", "year", "year_registered")
+
+
 async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
     """Fetch TransUnion trade + retail values via Kredo's TU Values
     passthrough. Preferred form:
@@ -171,7 +177,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
     """
     sub = None
     if payload.submission_id:
-        sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0})
+        sub = await db.submissions.find_one({"id": payload.submission_id}, _TU_FIELDS)
         if not sub:
             raise HTTPException(404, "Submission not found")
         if not await owns(current, sub):

@@ -40,6 +40,7 @@ from services.referral import allocate_unique_code  # noqa: F401 (kept for parit
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
@@ -349,7 +350,8 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
     resolves the Kredo identifiers, hits `/value`, joins the flatfile row
     for M&M code + new_list_price, and writes the result back onto the
     submission. Always returns the persisted `market_values` dict."""
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(  # what the lookup sends (#555)
+        "mileage", "make_name", "model_name", "derivative_name", "year_of_production"))
     if not sub:
         return {"status": "error", "error": "Submission not found", "fetched_at": now_utc()}
 

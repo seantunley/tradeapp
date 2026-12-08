@@ -27,6 +27,7 @@ from services.kredo_support import _condition_label_from_score, _extract_plate_f
 from core import field_crypto
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
 from core.db import db
@@ -79,7 +80,12 @@ async def kredo_cartrust_order(
             403,
             "Admins cannot order reports on behalf of a dealer. The dealer must place the order themselves.",
         )
-    sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0})
+    # What the order sends and checks (#555), not the photos or the other reports. The disc photo is kept for the plate
+    # fallback in _place_cartrust_order.
+    sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(
+        "vin", "reports.kredo_cartrust", "license_plate", "licence_no", "plate", "license_disk_data",
+        "license_disk_photo", "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
+        "model_name", "derivative_name", "engine_number", "colour", "year"))
     if not sub:
         raise HTTPException(404, "Submission not found")
     # Access control — dealers only their own dealership.

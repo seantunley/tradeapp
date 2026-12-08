@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 # Viewing reports follows the cover-read rule (owner, admin, or a cover agent pricing the car); ordering is
@@ -116,7 +117,7 @@ async def order_submission_report(
             403,
             "Admins cannot order reports on behalf of a dealer. The dealer must place the order themselves.",
         )
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "make_name", "make", "reference"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
