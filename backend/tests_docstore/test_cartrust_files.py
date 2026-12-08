@@ -193,6 +193,55 @@ def test_the_move_and_the_way_back_are_exact_and_fail_closed(monkeypatch):
     assert lost["failed"] == ["car-l"] and lost["uncovered"] == ["car-l"]
 
 
+def test_the_way_back_never_certifies_a_damaged_value_beside_a_key(monkeypatch):
+    """#624 review: a record (live, or in a trash entry) naming a good file by key, with its own value on the record
+    damaged, is not safe for an older server, which reads only that value. The way back fails closed on it (failed and
+    uncovered), never overwrites it, and certifies once the damaged value is removed (the stored file goes back,
+    verified). A newer intact value beside a key is kept and certifies."""
+    _fresh(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        import trash
+        from core import field_crypto, photo_store
+        from services import cartrust_files
+        from services.cartrust_store import seal_pdf
+        seal = lambda pdf, kind: seal_pdf(base64.b64encode(pdf).decode(), kind)  # noqa: E731
+        good = {"pdf_b64": seal(REPORT_PDF, field_crypto.CARTRUST_PDF),
+                "certificate_b64": seal(CERT_PDF, field_crypto.CARTRUST_CERT)}
+        for car in ("sub-b", "car-t", "car-n"):
+            await db.submissions.update_one({"id": car}, {"$set": {"dealership_id": "DB", "reports.kredo_cartrust": {
+                "status": "completed", **good}}}, upsert=True)
+        await cartrust_files.confirm_cutover("test")
+        await photo_store.move_existing()
+        entry = await trash.move_to_trash(db, "submissions", {"id": "car-t"}, label="t", reason="test")
+        broken = good["pdf_b64"][:-12] + "AAAAAAAAAAAA"  # sealed, but won't open
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.pdf_b64": broken}})
+        locked = await db.trash.find_one({"id": entry["id"]})
+        locked["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]["certificate_b64"] = broken
+        await db.trash.update_one({"id": entry["id"]}, {"$set": {"bundle": locked["bundle"]}})
+        newer = seal(b"%PDF newer", field_crypto.CARTRUST_PDF)  # an older server's newer value, beside the key
+        await db.submissions.update_one({"id": "car-n"}, {"$set": {"reports.kredo_cartrust.pdf_b64": newer}})
+        refused = await photo_store.restore_inline()
+        kept = (await _report(db))["pdf_b64"]
+        await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"reports.kredo_cartrust.pdf_b64": ""}})
+        locked["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"].pop("certificate_b64")
+        await db.trash.update_one({"id": entry["id"]}, {"$set": {"bundle": locked["bundle"]}})
+        fixed = await photo_store.restore_inline()
+        car_n = (await db.submissions.find_one({"id": "car-n"}))["reports"]["kredo_cartrust"]
+        bundle = (await db.trash.find_one({"id": entry["id"]}))["bundle"][0]["documents"][0]["reports"]["kredo_cartrust"]
+        return entry["id"], broken, refused, kept, fixed, await _report(db), car_n, bundle
+
+    entry, broken, refused, kept, fixed, report, car_n, bundle = run(monkeypatch, scenario)
+    from core import field_crypto
+    from routes.cartrust_reports import _decode
+    assert set(refused["failed"]) == {"sub-b", f"trash:{entry}"} and set(refused["uncovered"]) == set(refused["failed"])
+    assert kept == broken  # never overwritten
+    assert fixed["failed"] == [] and fixed["uncovered"] == []
+    assert _decode(report["pdf_b64"]) == REPORT_PDF and report["pdf_key"]
+    assert _decode(bundle["certificate_b64"], field_crypto.CARTRUST_CERT) == CERT_PDF
+    assert _decode(car_n["pdf_b64"]) == b"%PDF newer"  # the newer value on the record is kept
+
+
 def test_in_r2_the_file_is_sealed_twice_and_the_way_back_brings_it_home(fake, monkeypatch):  # noqa: F811
     """MEDIA_STORE=r2: a new car's PDF goes to R2 (sealed under its kind, then under its object name), is served from
     there, is named by the references R2's copy, drop and way back certify, and comes back into Postgres, certified."""
