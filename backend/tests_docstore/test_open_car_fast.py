@@ -21,10 +21,6 @@ FRONT, DISC, PIC = _img("JPEG", "red"), _img("JPEG", "blue"), _img("PNG", "green
 PHOTOS = {"front": FRONT, "rear": "data:image/jpeg;base64,QkJCQg=="}  # rear isn't a real image: an agent never sees it
 
 
-def _size(data_url: str) -> tuple:
-    return Image.open(io.BytesIO(base64.b64decode(data_url.split(",", 1)[1]))).size
-
-
 def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypatch):
     async def scenario(api, tokens, db):
         from core import photo_store
@@ -46,26 +42,57 @@ def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypat
         denied = [(await api.get(p, headers=a)).status_code for p in ("/api/submissions/sub-b", "/api/submissions/sub-b/media")]
         missing = [(await api.get(p, headers=a)).status_code for p in ("/api/submissions/nope", "/api/submissions/nope/media")]
         owner, admin, original = await read("b"), await read("admin"), await read("b", "?original=1")
+        again = (await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"]
+        front, disc = owner[2]["photos"]["front"], owner[2]["license_disk_photo"]
+        bare = lambda u: u.split("?")[0]  # noqa: E731
+        files = {  # an <img> sends no header: the link's grant is the only sign-in
+            "front": await api.get(front), "disc": await api.get(disc)}
+        etag = files["front"].headers["etag"]
+        files |= {  # the browser asks again on every view; the server checks access, then sends no bytes
+            "revalidated": await api.get(front, headers={"If-None-Match": etag}),
+            "revalidated, other dealer": await api.get(bare(front), headers={**a, "If-None-Match": etag}),
+            "grant on another path": await api.get(bare(disc) + "?" + front.split("?")[1]),
+            "no grant": await api.get(bare(front)),
+            "unknown": await api.get("/api/submissions/sub-b/photos/" + "0" * 40, headers=auth(tokens["b"])),
+            "other dealer": await api.get(bare(front), headers=a)}
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         agent, agent_original = await read("a"), await read("a", "?original=1")
-        return not_moved, moved, record, denied, missing, owner, admin, original, agent, agent_original
+        files["agent front"] = await api.get(agent[2]["photos"]["front"])
+        files["agent disc"] = await api.get(bare(disc), headers=a)  # the disc's own path, as a cover agent
+        return not_moved, moved, record, denied, missing, owner, admin, original, again, files, agent, agent_original
 
-    not_moved, moved, record, denied, missing, owner, admin, original, agent, agent_original = run(monkeypatch, scenario)
+    not_moved, moved, record, denied, missing, owner, admin, original, again, files, agent, agent_original = \
+        run(monkeypatch, scenario)
     assert not_moved["photos"] == PHOTOS and not_moved["license_disk_photo"] == DISC  # before the move: as stored
     assert moved == [1, 0] and not set(MEDIA) & set(record) and record["thumbnail"] == FRONT
     assert denied == [403, 403] and missing == [404, 404]
     for full, light, _ in (owner, admin, agent):
         assert full == light and not set(MEDIA) & set(full) and full["reference"] == "TA-9"
     media = owner[2]
-    assert set(media) == set(MEDIA) and admin[2] == media
-    # display copies: WebP, 1000 px on the long edge; a value that isn't an image is kept as it is
-    assert media["photos"]["front"].startswith("data:image/webp;base64,") and _size(media["photos"]["front"]) == (1000, 750)
-    assert media["photos"]["rear"] == PHOTOS["rear"]
-    assert media["license_disk_photo"].startswith("data:image/webp;base64,")
+    assert set(media) == {*MEDIA, "photo_details"} and set(admin[2]) == set(media)
+    assert again == media  # the same links all period: a reopened car's photos revalidate instead of downloading
+    # display copies are their own files at hashed links: WebP, 1000 px on the long edge
+    assert media["photos"]["front"].startswith("/api/submissions/sub-b/photos/")
+    assert {(d["slot"], d["w"], d["h"]) for d in media["photo_details"]} == {("front", 1000, 750), (None, 1000, 750)}
+    assert media["photos"]["rear"] == PHOTOS["rear"]  # a value that isn't an image is kept as it is
+    for name in ("front", "disc", "agent front"):
+        r = files[name]
+        assert r.status_code == 200 and r.headers["content-type"] == "image/webp", name
+        assert Image.open(io.BytesIO(r.content)).size == (1000, 750)
+    # #561 review: a car photo is kept by the viewer's browser but checked with the server on every view (a sign-out
+    # or lost access is seen at once); the licence disc is never kept at all
+    assert files["front"].headers["cache-control"] == files["agent front"].headers["cache-control"] == "private, no-cache"
+    assert files["disc"].headers["cache-control"] == "private, no-store, max-age=0" and "etag" not in files["disc"].headers
+    assert files["revalidated"].status_code == 304 and files["revalidated"].content == b""
+    assert files["revalidated"].headers["cache-control"] == "private, no-cache"
+    assert files["revalidated, other dealer"].status_code == 403
+    assert [files[k].status_code for k in ("grant on another path", "no grant", "unknown", "other dealer", "agent disc")] \
+        == [401, 401, 404, 403, 404]
+    assert files["unknown"].headers["cache-control"] == "private, no-store, max-age=0"
     assert original[2]["photos"] == PHOTOS and original[2]["license_disk_photo"] == DISC  # Edit & Re-submit: as uploaded
     for _, _, m in (agent, agent_original):  # the cover-agent allowlist: real images only, never the disc or an original
-        assert set(m) == {"photos", "submitter_profile_pic"} and set(m["photos"]) == {"front"}
-        assert m["photos"]["front"].startswith("data:image/webp;base64,") and _size(m["photos"]["front"]) == (1000, 750)
+        assert set(m) == {"photos", "submitter_profile_pic", "photo_details"} and set(m["photos"]) == {"front"}
+        assert [d["slot"] for d in m["photo_details"]] == ["front"]
 
 
 def test_a_pdf_is_built_from_the_same_inputs_after_the_move(monkeypatch):
