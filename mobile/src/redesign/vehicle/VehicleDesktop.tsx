@@ -70,7 +70,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         {openN ? `${openN} cover${openN > 1 ? "s" : ""} · ${range}` : "No open covers yet"}
       </Text>
       <Text style={[sand, { textAlign: "right", maxWidth: 300 }]}>
-        {[openN ? "When you sell, press Deal done and choose the dealer who covered it. Covers stay open until you record the outcome." : "Dealers in the network see this car and place covers without seeing each other's.", feedLine(x.sub)].filter(Boolean).join(" ")}
+        {[openN ? "When you sell, press Deal done and choose the dealer who covered it. Covers stay open until you record the outcome." : null, feedLine(x.sub)].filter(Boolean).join(" ")}
       </Text>
       {x.canEdit ? (
         <View style={s.btns}>
