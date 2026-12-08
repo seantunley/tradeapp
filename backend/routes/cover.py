@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core import business_events, cover_view, live_changes
 import docstore
@@ -418,6 +419,9 @@ COVER_MAX_ZAR = 100_000_000    # above this is one too
 COVER_NOTE_MAX = 1_000
 COVER_HISTORY_CAP = 50         # earlier versions kept on a cover (#443 review)
 
+# What placing and declining a cover read of the car: access, its deal state and its name for the push (#555).
+_CAR_CHECK = car_fields(*DEAL, *TITLE)
+
 
 class CoverOfferIn(BaseModel):
     """A cover: whole rand within sane bounds (#161). Strict: 99.9, true and "50000" are refused, not rounded."""
@@ -449,7 +453,7 @@ async def place_cover_offer(
             403,
             "Your account has been suspended. Please contact TradeAPP to reactivate before placing covers.",
         )
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):  # own dealership or any in the group
@@ -472,7 +476,7 @@ async def place_cover_offer(
             await docstore.lock(cover_state_lock(sub_id))
             # The car as it is now: an outcome or a re-submission committed while this request waited for the lock
             # means no cover, new or renewed (#231).
-            car = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+            car = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
             if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
                 raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
@@ -681,7 +685,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
     if not is_manager(current):
         raise HTTPException(403, "Only managers on this dealership can decline covers. Please ask your admin to "
                                  "enable manager access.")
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
@@ -689,7 +693,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
     async with write_guard(sub.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
         now = datetime.now(timezone.utc)
-        sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+        sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
         if not sub or not await owns(current, sub):  # the car as it is now: moved or deleted while waiting
             raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
         me = await db.users.find_one({"id": current["id"]}, {"_id": 0, "is_manager": 1, "is_pricing_agent": 1})
