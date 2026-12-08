@@ -143,3 +143,66 @@ def test_startup_warning_is_development_only(monkeypatch, caplog):
     monkeypatch.setattr(config, "APP_ECONOMY_MODE", False)
     startup._report_configuration()
     assert "DEVELOPMENT ECONOMY MODE ENABLED" not in caplog.text
+
+
+DAY = 24 * 3600
+
+
+def _runs_over(days, normal_s, start):
+    """Pass times of a job loop that runs, then sleeps economy.interval(normal_s), on a fake clock."""
+    now, runs = start, []
+    while now < start + days * DAY:
+        runs.append(now)
+        now += economy.interval(normal_s, now=now)
+    return runs
+
+
+def test_economy_jobs_keep_their_own_rate_on_the_shared_wake_up(monkeypatch):
+    """#559: a daily job runs once a day in economy mode, not at every six-hourly wake-up; shorter jobs still wake
+    with the shared wake-up (four times a day), and every pass after the first lands on a shared wake-up."""
+    start = 1796169600 + 1234  # 00:20:34 UTC, a restart part-way through a slot
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    for normal_s, per_day in ((300, 4), (3600, 4), (6 * 3600, 4), (12 * 3600, 2), (DAY, 1)):
+        runs = _runs_over(7, normal_s, start)
+        assert len(runs) == 1 + 7 * per_day, normal_s  # the start-up pass, then per_day a day
+        assert all(t % economy.SHARED_WAKE_S == 0 for t in runs[1:])  # Neon still wakes only at the shared times
+        assert all(b - a == max(normal_s, economy.SHARED_WAKE_S) for a, b in zip(runs[1:], runs[2:]))
+    monkeypatch.setenv("APP_ECONOMY_MODE", "false")
+    assert len(_runs_over(7, DAY, start)) == 7  # normal mode: the plain interval, unchanged
+    assert economy.interval(DAY) == DAY and economy.interval(300) == 300
+
+
+def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch):
+    """The real re-check loop on a fake clock: 18 searches a pass, so 18 a day (was 72)."""
+    import asyncio
+    from services import live_listings as ll, market_listings as ml
+
+    clock = {"now": 1796169600 + 1234}
+    passes = []
+
+    class Stop(Exception):
+        pass
+
+    async def fake_pass(now=None):
+        passes.append(clock["now"])
+        return {}
+
+    async def fake_sleep(seconds):
+        clock["now"] += seconds
+        if clock["now"] >= passes[0] + 3 * DAY:
+            raise Stop
+
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    monkeypatch.setattr(economy.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(ml, "run_pass", fake_pass)
+    monkeypatch.setattr(ml.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(ll, "on_fresh_read", ll.on_fresh_read)  # start() rebinds it; restored afterwards
+
+    async def run():
+        with pytest.raises(Stop):
+            await ml.start(set())
+
+    asyncio.run(run())
+    assert len(passes) == 1 + 3  # the start-up pass, then one a day
+    assert [b - a for a, b in zip(passes[1:], passes[2:])] == [DAY, DAY]
+    assert ml.ops_jobs.reading(ml.JOB)["interval_seconds"] <= DAY  # the cockpit's next run is the real one

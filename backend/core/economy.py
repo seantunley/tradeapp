@@ -1,4 +1,5 @@
 """Development cost controls. Never changes APP_ENV or security policy."""
+import math
 import os
 import time
 
@@ -36,5 +37,8 @@ def until_shared_wake(now: float | None = None) -> float:
 
 
 def interval(normal_s: float, now: float | None = None) -> float:
-    """How long a routine job waits before its next pass: `normal_s`, or in economy mode until the shared wake-up."""
-    return until_shared_wake(now) if enabled() else normal_s
+    """How long a routine job waits before its next pass: `normal_s`, or in economy mode until the first shared
+    wake-up at least `normal_s` away, so a daily job still runs once a day (on a shared wake-up), not four times (#559)."""
+    if not enabled():
+        return normal_s
+    return until_shared_wake(now) + SHARED_WAKE_S * (max(1, math.ceil(normal_s / SHARED_WAKE_S)) - 1)
