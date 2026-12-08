@@ -53,29 +53,51 @@ def off_record() -> bool:
     the record as well (as servers before #546 read them) and the start-up move doesn't run, so an older server, in a
     deploy's overlap or after a rollback, sees every photo; this build already shows the display copies wherever the
     record has none. PHOTOS_OFF_RECORD=1, set once only this build runs: writes keep photos in the store only and the
-    start-up move takes them off existing records (the savings). Tests run with it on unless they say otherwise."""
+    start-up move takes them off existing records (the savings). Writes go off-record only when the cutover is also
+    recorded (`_CONFIRMED`, read at start-up, #552 review): the flag alone, set too early, changes nothing.
+    Tests run with both on unless they say otherwise."""
+    confirmed = _CONFIRMED[0]
+    if confirmed is None:  # not read yet (load_cutover): only tests count it as recorded
+        from core.config import APP_ENV
+        confirmed = APP_ENV == "test"
+    return flag_set() and confirmed
+
+
+def flag_set() -> bool:
+    """PHOTOS_OFF_RECORD=1 for this process (the operator's half of the cutover)."""
     from core.config import APP_ENV
     return os.environ.get("PHOTOS_OFF_RECORD", "1" if APP_ENV == "test" else "") == "1"
 
 
-# The destructive steps (moving photos off existing records, and the sweep that deletes unused bytes) also need an
-# operator's recorded confirmation that every older server is drained, a backup taken and the rollback rehearsed
-# (scripts/photos_cutover.py, #552 review). The rollback script withdraws it, so a restart can't move them again.
+# The cutover also needs an operator's recorded confirmation that every older server is drained, a backup taken and
+# the rollback rehearsed (scripts/photos_cutover.py, #552 review); the rollback script withdraws it. A server reads it
+# at start-up (load_cutover): one started before the confirmation keeps writing photos on records until it restarts,
+# the safe direction. The destructive steps (the move, the sweep) check the recorded value itself every time.
 CUTOVER = "photo-cutover"
+_CONFIRMED: list = [None]  # None until load_cutover reads it
 
 
 async def cutover_confirmed() -> bool:
     return bool(await db.migrations.find_one({"id": CUTOVER, "confirmed": True}, {"_id": 0, "id": 1}))
 
 
+async def load_cutover() -> bool:
+    """Read the recorded cutover into this process (start-up). In tests it counts as recorded, as the flag does."""
+    from core.config import APP_ENV
+    _CONFIRMED[0] = APP_ENV == "test" or await cutover_confirmed()
+    return _CONFIRMED[0]
+
+
 async def confirm_cutover(by: str, steps: dict) -> None:
     from core.util import now_utc
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": True, "by": by, "steps": steps,
                                                               "confirmed_at": now_utc()}}, upsert=True)
+    _CONFIRMED[0] = True
 
 
 async def withdraw_cutover() -> None:
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": False}}, upsert=True)
+    _CONFIRMED[0] = False
 
 
 def _key(kind: str, data: bytes) -> str:
@@ -321,7 +343,8 @@ async def sweep() -> int:
     await tables()
     await docstore.prepare(db, [governance.TRASH_COLLECTION, USER_MEDIA, UPLOADS])
     async with docstore.transaction(db):
-        await docstore.lock(SWEEP_LOCK)  # every put has committed or not started: what is read here is whole
+        await docstore.lock(SWEEP_LOCK)  # every put and every trash move or restore of
+        # a manifest (trash.py) has committed or not started, so live and trash are read whole (#552 review)
         wanted = await _wanted(governance.TRASH_COLLECTION)
         gone = await BLOBS.keys() - wanted
         await BLOBS.delete(gone)
