@@ -16,7 +16,7 @@ def test_routine_jobs_share_one_wake_up(monkeypatch):
     monkeypatch.setenv("APP_ECONOMY_MODE", "true")
     midnight = datetime(2026, 12, 4, tzinfo=timezone.utc).timestamp()
     assert economy.interval(300, now=midnight + 60) == SIX_HOURS - 60  # until 06:00 UTC
-    assert economy.interval(24 * 3600, now=midnight + 60) == SIX_HOURS - 60  # the daily jobs wake with it
+    assert economy.interval(24 * 3600, now=midnight + 60) == 4 * SIX_HOURS - 60  # daily: the wake-up a day on (#559)
     assert economy.interval(300, now=midnight) == SIX_HOURS  # never zero: no busy loop at the boundary
 
 
