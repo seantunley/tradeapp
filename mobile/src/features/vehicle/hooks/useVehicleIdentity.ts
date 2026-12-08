@@ -21,20 +21,20 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
     fetchTuValues,
   } = prev;
   // Resolve the initial TU-values state off the submission payload the
-  // first time it lands (or whenever the vin / fetched_at change).
+  // first time it lands (or whenever the vin / stored answer change).
   useEffect(() => {
     const resolved = _tuFromSub(sub);
     if (resolved) {
       setTuValues(resolved);
       return;
     }
-    // No cache yet and VIN is present — fire the fetch once, with
-    // auto-retry enabled. Manual Refresh calls remain single-shot
-    // because they're already a user-initiated retry.
+    // TransUnion hasn't answered for this car yet and VIN is present: one
+    // lookup, marked as the page's own (the server won't repeat an answer
+    // or retry a recent failure for it, #553). Refresh asks again.
     if (sub && sub.vin && String(sub.vin).toUpperCase() !== "TBC") {
-      if (tuValues.kind === "idle") fetchTuValues({ autoRetry: true });
+      if (tuValues.kind === "idle") fetchTuValues({ auto: true });
     }
-  }, [sub?.id, sub?.tu_values_fetched_at, sub?.vin, _tuFromSub, fetchTuValues]);
+  }, [sub?.id, sub?.tu_values_fetched_at, sub?.tu_values_last_attempt_at, sub?.vin, _tuFromSub, fetchTuValues]);
  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Manual identity edit (Phase 2 web-desktop only) ───────────────
