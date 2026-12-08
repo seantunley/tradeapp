@@ -202,39 +202,60 @@ def test_list_until_follows_every_write_and_the_clock(monkeypatch):
     assert r["w back"] == {"w"}
 
 
-def test_an_old_writer_reopening_a_car_never_hides_it(monkeypatch):
-    """Review of #574 (P1): a writer that doesn't work list_until out (an older release during a deploy or after a
-    rollback, plain SQL) re-opens a retracted car and an archived one, leaving their stored values as they were. The
-    database's trigger clears those values (in `doc` and `raw`), so both cars are judged by their dates and show. A
-    write by such a writer that changes nothing list_until depends on leaves it alone."""
+def test_other_writers_reopening_a_car_never_hide_it(monkeypatch):
+    """Review of #574 (P1): writers that don't work list_until out re-open retracted and archived cars and leave the
+    stored value as it was: an older release (through docstore, without the hook), plain SQL that writes `raw` in
+    another format, a replica session (session_replication_role = replica), and plain SQL with the table's triggers
+    disabled. Each stored value now ends in a digest of fields that changed, so the read finds it stale, judges the car
+    by its dates and lists it. Nothing is rewritten by the database (`raw` stays as written), and a write that
+    changes nothing list_until depends on leaves the value in use."""
+    import json
+
     async def scenario(api, tokens, db):
-        import docstore
         a = auth(tokens["a"])
         ids = lambda: api.get("/api/submissions/my", headers=a)  # noqa: E731
         base = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo"}
         await db.submissions.insert_many([
             {**base, "id": "gone", "status": "priced", "created_at": _ago(2), "retracted": True},
             {**base, "id": "old", "status": "priced", "created_at": _ago(90)},
-            {**base, "id": "kept", "status": "priced", "created_at": _ago(90)}])
-        r = {"guarded": await docstore.guarded(db.submissions), "before": {s["id"] for s in (await ids()).json()["submissions"]}}
-        restore = _old_writer(monkeypatch)
-        await db.submissions.update_one({"id": "gone"}, {"$set": {"retracted": False}})     # a rolled-back re-submit
-        await db.submissions.update_one({"id": "old"}, {"$set": {"status": "pending"}})      # re-opened for valuation
-        await db.submissions.update_one({"id": "kept"}, {"$set": {"colour": "Red"}})          # nothing it depends on
+            {**base, "id": "kept", "status": "priced", "created_at": _ago(90)},
+            {**base, "id": "sql", "status": "declined", "created_at": _ago(90)},
+            {**base, "id": "replica", "status": "priced", "created_at": _ago(2), "retracted": True},
+            {**base, "id": "untriggered", "status": "priced", "created_at": _ago(90)}])
+        stored = {s["id"]: s["list_until"] for s in await db.submissions.find({"dealership_id": "DA"}, {"_id": 0}).to_list(None)}
+        r = {"before": {s["id"] for s in (await ids()).json()["submissions"]}}
+
+        restore = _old_writer(monkeypatch)  # an older release
+        await db.submissions.update_one({"id": "gone"}, {"$set": {"retracted": False}})  # a rolled-back re-submit
+        await db.submissions.update_one({"id": "old"}, {"$set": {"status": "pending"}})  # re-opened for valuation
+        await db.submissions.update_one({"id": "kept"}, {"$set": {"colour": "Red"}})  # nothing it depends on
         restore()
-        whole = {s["id"]: s.get("list_until") for s in await db.submissions.find(  # read from `raw`
-            {"id": {"$in": ["gone", "old", "kept"]}}, {"_id": 0}).to_list(None)}
-        trimmed = {s["id"]: s.get("list_until") for s in await db.submissions.find(  # read from `doc`
-            {"id": {"$in": ["gone", "old", "kept"]}}, {"_id": 0, "id": 1, "list_until": 1}).to_list(None)}
-        r.update(whole=whole, trimmed=trimmed, after={s["id"] for s in (await ids()).json()["submissions"]})
+
+        tbl, pool = db.submissions._tbl, await db.client._pool.get()
+
+        async def sql_update(c, sub_id, changes):  # `raw` rewritten as Postgres prints jsonb, not as json_util would
+            doc = json.loads(await c.fetchval(f"SELECT doc::text FROM {tbl} WHERE doc->>'id' = $1", sub_id))
+            doc.update(changes)
+            text = json.dumps(doc, separators=(",", ":"))
+            await c.execute(f"UPDATE {tbl} SET raw = $2, doc = $2::jsonb WHERE doc->>'id' = $1", sub_id, text)
+
+        async with pool.acquire() as c:
+            await sql_update(c, "sql", {"status": "pending"})
+            async with c.transaction():
+                await c.execute("SET LOCAL session_replication_role = replica")
+                await sql_update(c, "replica", {"retracted": False})
+            async with c.transaction():
+                await c.execute(f"ALTER TABLE {tbl} DISABLE TRIGGER USER")
+                await sql_update(c, "untriggered", {"created_at": _ago(1)})
+                await c.execute(f"ALTER TABLE {tbl} ENABLE TRIGGER USER")
+        after = {s["id"]: s.get("list_until") for s in await db.submissions.find({"dealership_id": "DA"}, {"_id": 0}).to_list(None)}
+        r.update(stored=stored, after=after, listed={s["id"] for s in (await ids()).json()["submissions"]})
         return r
 
     r = run(monkeypatch, scenario)
-    assert r["guarded"] and r["before"] == set()  # retracted, and archived: neither listed
-    assert r["whole"]["gone"] is None and r["whole"]["old"] is None  # cleared in the stored text
-    assert r["trimmed"]["gone"] is None and r["trimmed"]["old"] is None  # and in the jsonb the SQL reads
-    assert isinstance(r["whole"]["kept"], str) and r["trimmed"]["kept"] == r["whole"]["kept"]
-    assert r["after"] == {"gone", "old"}
+    assert r["before"] == set()  # retracted or archived: none listed
+    assert r["after"] == r["stored"]  # every value left exactly as it was: nothing rewritten
+    assert r["listed"] == {"gone", "old", "sql", "replica", "untriggered"}  # "kept" is still archived, and still known
 
 
 def test_a_rule_or_setting_change_makes_stored_values_unknown(monkeypatch):

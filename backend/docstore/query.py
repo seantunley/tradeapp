@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import math
 import re
@@ -28,6 +29,37 @@ _TYPE_ALIASES = {
 }
 _TYPE_CODES = {1: "double", 2: "string", 3: "object", 4: "array", 7: "objectId", 8: "bool", 9: "date",
                10: "null", 11: "regex", 16: "int", 18: "long", 19: "decimal"}
+
+
+# ----------------------------------------------------------------------------- derived fields (#556)
+# A derived value ends in "#" and the md5 of the fields it was worked out from, each as "<jsonb type>:<text>" the way
+# Postgres prints them (jsonb_typeof, ->>), joined by \x1f. Python and SQL produce the same text for strings, booleans,
+# null, missing fields and ordinary numbers; where they might not (an object, a date, an unusual number) the value
+# just doesn't count as fresh, so a reader works it out instead. Equal texts mean equal values, so a fresh value is
+# never one worked out from other fields than those stored now.
+
+def _typed_text(doc: dict, field: str) -> str:
+    if field not in doc:
+        return "missing:"
+    v = doc[field]
+    if v is None:
+        return "null:"
+    if isinstance(v, bool):
+        return "boolean:" + ("true" if v else "false")
+    if isinstance(v, str):
+        return "string:" + v
+    if isinstance(v, int) or (isinstance(v, float) and math.isfinite(v)):
+        return "number:" + json.dumps(v)
+    return "other:" + repr(v)  # never matches SQL's text: such a value is never fresh
+
+
+def derived_digest(doc: dict, depends) -> str:
+    return hashlib.md5("\x1f".join(_typed_text(doc, f) for f in depends).encode("utf-8")).hexdigest()
+
+
+def derived_fresh(doc: dict, field: str, depends) -> bool:
+    value = doc.get(field)
+    return isinstance(value, str) and value.endswith("#" + derived_digest(doc, depends))
 
 
 def _regex(pattern: Any, options: str = "") -> re.Pattern:
@@ -139,6 +171,9 @@ def _match(doc: dict, flt: dict | None) -> bool:
                 return False
         elif key == "$comment":
             continue
+        elif key == "$derived":  # {"field", "depends", "fresh"}: is the field's value fresh, as wanted? (#556)
+            if derived_fresh(doc, spec["field"], spec["depends"]) != bool(spec["fresh"]):
+                return False
         elif key.startswith("$"):
             raise NotImplementedError(f"docstore: top-level operator {key} is not supported")
         elif not _field_match(_values(doc, key.split(".")), spec):
@@ -288,6 +323,20 @@ class _Where:
                 del self.args[mark:]  # drop parameters of a clause we didn't use
         return " AND ".join(clauses) if clauses else None
 
+    def derived(self, spec: dict) -> str:
+        """`$derived` (#556): the field's value is fresh (it ends in the digest of its fields as stored now,
+        derived_digest), or not. Checked per row by the reading statement itself. Python can find a value fresh where
+        SQL doesn't (an unusual number's text), never the reverse, so a fresh row here is fresh there."""
+        texts = []
+        for f in spec["depends"]:
+            p = f"{self.arg([f])}::text[]"
+            texts.append(f"coalesce(jsonb_typeof(doc #> {p}), 'missing') || ':' || coalesce(doc #>> {p}, '')")
+        v = f"{self.arg([spec['field']])}::text[]"
+        fresh = (f"coalesce(jsonb_typeof(doc #> {v}) = 'string' AND right(doc #>> {v}, 33) = "
+                 f"'#' || md5(concat_ws(chr(31), {', '.join(texts)})), false)")
+        self.exact = False
+        return f"({fresh})" if spec["fresh"] else f"(NOT {fresh})"
+
     def filter(self, flt: dict | None) -> str | None:
         if not flt:
             return None
@@ -304,6 +353,8 @@ class _Where:
                 else:
                     self.exact = False
                     del self.args[mark:]  # one branch can't be narrowed, so the OR can't be either
+            elif key == "$derived":
+                clauses.append(self.derived(spec))
             elif key.startswith("$"):
                 self.exact = False
                 continue
