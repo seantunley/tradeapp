@@ -27,7 +27,7 @@ export type Preview = {
   token: string;
 };
 
-type Confirmed = { summary: string; filename: string };
+type Confirmed = { summary: string; filename: string; file_saved?: boolean };
 
 export default function FlatfileUploader({
   onDone,
@@ -52,11 +52,16 @@ export default function FlatfileUploader({
         method: "POST",
         body: JSON.stringify({ token: preview.token, acknowledged: understood }),
       })) as Confirmed;
-      toast.success("Catalogue replaced", res.summary);
+      toast.success(
+        "Catalogue replaced",
+        res.file_saved === false
+          ? `${res.summary}. The copy of the file kept on the server could not be saved; the catalogue itself is updated.`
+          : res.summary,
+      );
       setPreview(null);
       if (onDone) onDone();
     } catch (e: any) {
-      toast.error("The catalogue was not replaced", e, "Something went wrong. Upload the file again.");
+      toast.error("The catalogue was not replaced", e, "Something went wrong. Nothing was changed; try again.");
     } finally {
       setBusy(false);
     }

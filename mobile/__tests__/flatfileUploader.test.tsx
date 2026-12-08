@@ -71,10 +71,11 @@ describe("catalogue file uploader", () => {
   it("needs no tick without warnings", async () => {
     await upload([]);
     expect(screen.queryByTestId("flatfile-understand")).toBeNull();
-    mockApi.mockResolvedValueOnce({ summary: "done" });
+    mockApi.mockResolvedValueOnce({ summary: "done", file_saved: false });
     await fireEvent.press(screen.getByTestId("flatfile-replace"));
     await tick();
     expect(JSON.parse(mockApi.mock.calls[1][1].body)).toEqual({ token: "tok-1", acknowledged: false });
+    expect(String(mockToast.success.mock.calls[0][1])).toMatch(/could not be saved; the catalogue itself is updated/);
   });
 
   it("Cancel drops the preview and sends nothing", async () => {

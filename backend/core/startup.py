@@ -103,13 +103,14 @@ async def verify_catalogue() -> None:
     One REPEATABLE READ transaction under the reload lock (#543 review): the marker, the rows, their digest and the
     checksum recorded all come from one snapshot, so a recorded checksum describes exactly the rows validated, and a
     row changed meanwhile is caught by the next start. A reload waits for the check; one that committed after the
-    snapshot makes this check's marker or row writes fail to serialize (compare-and-set), and the check runs again."""
+    snapshot cannot exist (the lock is taken before the snapshot); a direct write that races the check makes its
+    writes fail to serialize (compare-and-set), and the check runs again."""
     import asyncpg
     from pymongo.errors import DuplicateKeyError
     for attempt in range(3):
         try:
-            async with docstore.transaction(db, isolation="repeatable_read"):
-                await docstore.lock(CATALOGUE_LOCK)
+            # The lock is taken before the snapshot, so a reload that held it has committed and is seen.
+            async with docstore.transaction(db, isolation="repeatable_read", lock=CATALOGUE_LOCK):
                 return await _verify_catalogue_snapshot()
         except (asyncpg.exceptions.SerializationError, asyncpg.exceptions.DeadlockDetectedError, DuplicateKeyError):
             if attempt == 2:
@@ -237,7 +238,7 @@ def _start_thumbnail_backfill() -> None:
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
     "access_requests", "ai_usage", "audit_events", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
-    "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
+    "catalogue_previews", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
     "market_listings",
     "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
     "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",

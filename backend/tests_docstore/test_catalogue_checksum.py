@@ -109,8 +109,8 @@ def test_monthly_reload_is_cheap_at_start_and_never_undone_by_the_older_bundled_
         await db.vehicle_specs.insert_many([{**r, "id": f"x{i}", "spec_source": "kredo"} for i, r in enumerate(older)])
         await startup.verify_catalogue()  # adopted: equals the bundled file
         monthly = [{"make": "VW", "model": "Polo", "kw": 70}, {"make": "VW", "model": "Golf"}, {"make": "VW", "model": "Up"}]
-        deleted, inserted, changes = await vehicles._replace_kredo_specs([dict(r) for r in monthly])
-        assert (deleted, inserted, changes) == (3, 3, {"added": 1, "removed": 1, "changed": 1, "price_changed": 0})
+        deleted, inserted, report = await vehicles._replace_kredo_specs([dict(r) for r in monthly])
+        assert (deleted, inserted, report["changes"]) == (3, 3, {"added": 1, "removed": 1, "changed": 1, "price_changed": 0})
 
         reads = catalogue_reads(monkeypatch)
         await startup.verify_catalogue()  # the redeploy: bundled file is still `older`
@@ -176,8 +176,8 @@ def test_row_changed_between_validation_and_checksum_is_not_blessed(monkeypatch,
 
 
 def test_reload_committing_during_the_check_is_never_undone(monkeypatch, tmp_path):
-    """#543 review: a reload holds the lock when the check starts. The check's snapshot is then older than the
-    reload; its repair must not overwrite the reload (its writes fail to serialize and it checks again)."""
+    """#543 review: a reload holds the lock when the check starts. The check waits for the lock and only then takes
+    its snapshot, which includes the reload, so its repair never undoes it."""
     async def t(db):
         bundled = [{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}, {"make": "BMW", "model": "X5"}]
         monthly = [{"make": "VW", "model": "Up"}, {"make": "VW", "model": "Golf", "kw": 81}]
@@ -369,3 +369,97 @@ def test_catalogue_upload_blocking_checks(monkeypatch, tmp_path):
     assert missing.status_code == 400 and "Kilowatts" in missing.json()["detail"]
     assert too_few.status_code == 400 and "only 3 vehicles" in too_few.json()["detail"] and "7" in too_few.json()["detail"]
     assert "token" not in too_few.json() and staged == 0 and rows == 7
+
+
+def seeded_rows(n: int, year: int = 2024) -> list[dict]:
+    return [{"make": "VW", "model": "M", "derivative": f"D{i}", "year_of_production": year} for i in range(n)]
+
+
+def test_reload_before_the_preview_comparison_is_what_the_preview_sees(monkeypatch, tmp_path):
+    """#543 re-review: a reload is committing when a preview starts. The preview waits for the reload lock, then
+    takes its snapshot: its size gate and numbers describe the reloaded catalogue (8 vehicles), so a 3-vehicle file
+    is refused, although the catalogue held only 2 when the upload began."""
+    _, vehicles = uploads(monkeypatch, tmp_path)
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await vehicles._replace_kredo_specs(seeded_rows(2))
+        hold, entered, real_insert = asyncio.Event(), asyncio.Event(), docstore.Collection.insert_many
+
+        async def paused_insert(self, *a, **k):
+            if not entered.is_set():  # the reload's first insert: it holds the lock here
+                entered.set()
+                await hold.wait()
+            return await real_insert(self, *a, **k)
+        monkeypatch.setattr(docstore.Collection, "insert_many", paused_insert)
+        reload = asyncio.create_task(vehicles._replace_kredo_specs(seeded_rows(8)))
+        await entered.wait()
+        preview = asyncio.create_task(api.post(URL_UPLOAD, headers=admin, files=csv_file()))
+        await waiting_for_reload_lock(db)
+        hold.set()
+        await reload
+        return await preview, await db.catalogue_previews.count_documents({})
+
+    preview, staged = run_api(monkeypatch, scenario)
+    assert preview.status_code == 400 and "the current catalogue has 8" in preview.json()["detail"]
+    assert staged == 0
+
+
+def test_direct_edit_after_the_preview_refuses_the_confirm(monkeypatch, tmp_path):
+    """#543 re-review: the confirm re-checks the loaded catalogue's checksum, not only the marker's digest, so an
+    edit made outside a reload after the preview is caught. Nothing changes and the preview is kept."""
+    _, vehicles = uploads(monkeypatch, tmp_path)
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await vehicles._replace_kredo_specs(seeded_rows(4))
+        token = (await api.post(URL_UPLOAD, headers=admin, files=csv_file())).json()["token"]
+        before = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+        await db.vehicle_specs.update_one({"derivative": "D1"}, {"$set": {"new_list_price_zar": 1.0}})
+        refused = await api.post(URL_CONFIRM, headers=admin, json={"token": token, "acknowledged": True})
+        after = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+        return (refused, before["digest"] == after["digest"], await db.vehicle_specs.count_documents({}),
+                await db.catalogue_previews.count_documents({}))
+
+    refused, same_marker, rows, staged = run_api(monkeypatch, scenario)
+    assert refused.status_code == 409 and "changed after this preview" in refused.json()["detail"]
+    assert same_marker and rows == 4 and staged == 1
+
+
+def test_failed_confirm_rolls_back_and_the_preview_can_be_confirmed_again(monkeypatch, tmp_path):
+    """#543 re-review: the swap, the use of the preview and the audit event are one transaction. If the audit
+    can't be written, none of it happens and the same token works on retry. A file that can't be saved in the
+    container afterwards is reported (file_saved: false), never a failed confirm."""
+    import governance
+    _, vehicles = uploads(monkeypatch, tmp_path)
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await vehicles._replace_kredo_specs(seeded_rows(4))
+        token = (await api.post(URL_UPLOAD, headers=admin, files=csv_file())).json()["token"]
+        before = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+        real_record = governance.record
+
+        async def audit_down(*a, **k):
+            raise RuntimeError("audit store unavailable")
+        monkeypatch.setattr(governance, "record", audit_down)
+        try:
+            failed = (await api.post(URL_CONFIRM, headers=admin, json={"token": token, "acknowledged": True})).status_code
+        except RuntimeError:
+            failed = "raised"
+        after_failure = (await db.catalogue_versions.find_one({"_id": "vehicle_specs"}))["digest"] == before["digest"]
+        state = (after_failure, await db.vehicle_specs.count_documents({}), await db.catalogue_previews.count_documents({}))
+        monkeypatch.setattr(governance, "record", real_record)
+
+        def disk_full(rows):
+            raise OSError("no space left on device")
+        monkeypatch.setattr(vehicles, "_write_kredo_specs", disk_full)
+        retried = await api.post(URL_CONFIRM, headers=admin, json={"token": token, "acknowledged": True})
+        events = await db.audit_events.count_documents({"event": "vehicle_specs.upload_confirmed"})
+        return failed, state, retried, await db.vehicle_specs.count_documents({}), events
+
+    failed, (unchanged, rows, staged), retried, rows_after, events = run_api(monkeypatch, scenario)
+    assert failed in (500, "raised")
+    assert unchanged and rows == 4 and staged == 1  # rolled back: old catalogue, preview kept
+    assert retried.status_code == 200 and retried.json()["file_saved"] is False
+    assert rows_after == 3 and events == 1

@@ -220,7 +220,7 @@ async def lock(key: str) -> None:
 
 
 @contextlib.asynccontextmanager
-async def transaction(db: "Database", isolation: Optional[str] = None):
+async def transaction(db: "Database", isolation: Optional[str] = None, lock: Optional[str] = None):
     """Run several writes, across any collections, as one PostgreSQL transaction: all of them (and their audit
     entries) commit together or none do. Nested use becomes a savepoint (and keeps its parent's isolation).
 
@@ -230,6 +230,9 @@ async def transaction(db: "Database", isolation: Optional[str] = None):
 
     isolation="repeatable_read": every read sees one snapshot, and a write to a row another transaction changed
     after it raises asyncpg's SerializationError (the caller retries). Default: READ COMMITTED.
+    lock: the lock(key) of the same name, taken BEFORE the transaction begins and held until it ends, so a
+    repeatable-read snapshot is taken only once the lock is held: it already includes every change committed under
+    that lock (taken inside, the snapshot would date from before the wait).
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
@@ -239,6 +242,8 @@ async def transaction(db: "Database", isolation: Optional[str] = None):
         hooks = _AFTER_COMMIT.set(mine)
         try:
             async with outer.transaction():
+                if lock is not None:
+                    await outer.execute("SELECT pg_advisory_xact_lock(hashtext($1))", lock)
                 yield
         finally:
             _AFTER_COMMIT.reset(hooks)
@@ -252,13 +257,22 @@ async def transaction(db: "Database", isolation: Optional[str] = None):
     await db._ensure_schema(pool)
     committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
-        async with conn.transaction(isolation=isolation):
-            token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
-            try:
-                yield
-            finally:
-                _TX_CONN.reset(token)
-                _AFTER_COMMIT.reset(hooks)
+        if lock is not None:  # a session lock, same key space as lock(): conflicts with it on other connections
+            await conn.execute("SELECT pg_advisory_lock(hashtext($1))", lock)
+        try:
+            async with conn.transaction(isolation=isolation):
+                token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
+                try:
+                    yield
+                finally:
+                    _TX_CONN.reset(token)
+                    _AFTER_COMMIT.reset(hooks)
+        finally:
+            if lock is not None:
+                try:
+                    await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", lock)
+                except Exception:  # a broken connection: its session, and the lock with it, is gone already
+                    logging.getLogger(__name__).warning("Could not release lock %r", lock, exc_info=True)
     for fn in committed:
         after_commit(fn)
 
