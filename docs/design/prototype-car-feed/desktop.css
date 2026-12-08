@@ -724,3 +724,9 @@ p,li,.sub,.small,.hint,.lead{text-wrap:pretty}
 .todo-new .btn{flex:none}
 .gd-tabs{flex:none;margin:4px 0 12px}
 .mc-locked{display:flex;align-items:baseline;gap:10px;justify-content:flex-end;margin:0}
+/* My car, neater (owner, 8 Dec, #531): covers narrower, the side wider so its tabs never scroll; covers as tall as their rows */
+.mc-grid{grid-template-columns:minmax(0,1.6fr) minmax(460px,1fr)}
+.mc-cov{align-self:start;max-height:100%}
+/* under 1280 the covers table needs the full width: covers on top, gauge and tabs side by side below; the page scrolls */
+@media (max-width:1279px){.mc{height:auto;overflow:visible}.mc-grid{grid-template-columns:minmax(0,1fr);flex:none}.mc-cov{max-height:none;overflow:visible}.mc-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));align-items:start;overflow:visible}}
+.mc-tabs .sitebtns{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}

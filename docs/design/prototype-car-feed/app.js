@@ -717,7 +717,7 @@ function carDesk(c, covers, t, s, val, tl, state, tabsHtml, gal) {
     <div class="mc-grid">
       <div class="mc-cov">${covers.length ? coverTable(c, covers, val, true) : `<div class="mc-empty"><h2>Covers</h2><p class="sand">No covers yet. Dealers in the network will see this vehicle and place blind covers.</p></div>`}</div>
       <aside class="mc-side">
-      ${covers.length && c.tu.trade ? `<section class="panel mc-gauge"><h2>Where the covers sit</h2>${carGauge(c, covers, val)}</section>` : `<section class="panel mc-gauge"><h2>Where the covers sit</h2><p class="sand small">Covers show here against the trade value as they land.</p></section>`}
+      ${covers.length && c.tu.trade ? `<section class="panel mc-gauge"><h2>Where the covers sit</h2>${carGauge(c, covers, val)}</section>`  : "" /* no covers: the Covers block says so; the gauge waits for the first one (#531) */}
       <section class="panel side-tabs mc-tabs">${tabsHtml}</section></aside>
     </div></div>`;
 }
