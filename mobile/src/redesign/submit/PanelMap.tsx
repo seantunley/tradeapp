@@ -18,26 +18,28 @@ import { digits } from "./model";
 
 /**
  * Original top-view vehicle artwork. Each path sits within its own non-overlapping
- * rectangular touch target; the targets include the adjacent trim and wheel arches
- * so thin side panels are easy to tap. Left/right are from the vehicle's perspective.
+ * rectangular touch target. All path endpoints AND Bézier control points are inset
+ * from its hit bounds, so even curved edges cannot enter another panel's button.
+ * Keep reflection/trim details inside their associated panel where possible.
+ * Left/right are from the vehicle's perspective.
  */
 type PanelShape = { d: string; hit: [number, number, number, number]; glass?: boolean; label: [number, number] };
-const GEO: Record<string, PanelShape> = {
-  front_bumper: { d: "M43 48 Q43 24 61 20 Q120 9 179 20 Q197 24 197 48 Q180 42 170 48 Q120 37 70 48 Q60 42 43 48Z", hit: [36, 12, 168, 37], label: [120, 29] },
-  bonnet: { d: "M70 50 Q120 39 170 50 L162 118 Q120 110 78 118Z", hit: [70, 49, 100, 71], label: [120, 83] },
-  windscreen: { d: "M78 121 Q120 111 162 121 L170 157 Q120 147 70 157Z", hit: [70, 120, 100, 39], glass: true, label: [120, 139] },
-  roof: { d: "M72 160 Q120 150 168 160 L163 247 Q120 256 77 247Z", hit: [70, 159, 100, 94], label: [120, 205] },
-  rear_window: { d: "M77 250 Q120 259 163 250 L170 283 Q120 295 70 283Z", hit: [70, 253, 100, 34], glass: true, label: [120, 273] },
-  boot: { d: "M70 287 Q120 299 170 287 L178 335 Q120 347 62 335Z", hit: [62, 287, 116, 50], label: [120, 313] },
-  rear_bumper: { d: "M44 338 Q120 354 196 338 Q195 358 181 364 Q120 379 59 364 Q45 358 44 338Z", hit: [36, 337, 168, 35], label: [120, 355] },
-  left_front_fender: { d: "M43 50 Q55 44 68 50 L76 118 L68 120 L40 120 Q36 97 39 71Z", hit: [18, 49, 52, 71], label: [54, 94] },
-  left_front_door: { d: "M40 122 L67 122 L69 158 L74 202 L39 202 Q38 162 40 122Z", hit: [18, 120, 52, 84], label: [49, 177] },
-  left_rear_door: { d: "M39 205 L74 205 L76 247 L68 283 L40 283Z", hit: [18, 204, 52, 83], label: [49, 238] },
-  left_rear_quarter: { d: "M40 286 L68 286 L60 334 L43 336 Q36 310 40 286Z", hit: [18, 287, 44, 50], label: [49, 311] },
-  right_front_fender: { d: "M197 50 Q185 44 172 50 L164 118 L172 120 L200 120 Q204 97 201 71Z", hit: [170, 49, 52, 71], label: [186, 94] },
-  right_front_door: { d: "M200 122 L173 122 L171 158 L166 202 L201 202 Q202 162 200 122Z", hit: [170, 120, 52, 84], label: [191, 177] },
-  right_rear_door: { d: "M201 205 L166 205 L164 247 L172 283 L200 283Z", hit: [170, 204, 52, 83], label: [191, 238] },
-  right_rear_quarter: { d: "M200 286 L172 286 L180 334 L197 336 Q204 310 200 286Z", hit: [178, 287, 44, 50], label: [191, 311] },
+export const PANEL_GEOMETRY: Record<string, PanelShape> = {
+  front_bumper: { d: "M43 47 Q43 24 61 20 Q120 13 179 20 Q197 24 197 47 Q180 42 170 47 Q120 37 70 47 Q60 42 43 47Z", hit: [36, 12, 168, 37], label: [120, 29] },
+  bonnet: { d: "M72 52 Q120 50 168 52 L162 118 Q120 110 78 118Z", hit: [70, 49, 100, 71], label: [120, 83] },
+  windscreen: { d: "M78 123 Q120 121 162 123 L168 157 Q120 147 72 157Z", hit: [70, 120, 100, 39], glass: true, label: [120, 139] },
+  roof: { d: "M72 162 Q120 160 168 162 L163 247 Q120 251 77 247Z", hit: [70, 159, 100, 94], label: [120, 205] },
+  rear_window: { d: "M77 255 Q120 261 163 255 L168 282 Q120 285 72 282Z", hit: [70, 253, 100, 34], glass: true, label: [120, 273] },
+  boot: { d: "M70 289 Q120 299 170 289 L176 334 Q120 335 64 334Z", hit: [62, 287, 116, 50], label: [120, 313] },
+  rear_bumper: { d: "M44 339 Q120 354 196 339 Q195 358 181 364 Q120 370 59 364 Q45 358 44 339Z", hit: [36, 337, 168, 35], label: [120, 355] },
+  left_front_fender: { d: "M43 52 Q55 50 66 52 L68 118 L40 118 Q36 97 39 71Z", hit: [18, 49, 52, 71], label: [54, 94] },
+  left_front_door: { d: "M40 122 L66 122 L68 158 L68 202 L39 202 Q38 162 40 122Z", hit: [18, 120, 52, 84], label: [49, 177] },
+  left_rear_door: { d: "M39 206 L68 206 L68 247 L66 283 L40 283Z", hit: [18, 204, 52, 83], label: [49, 238] },
+  left_rear_quarter: { d: "M40 289 L60 289 L60 334 L43 335 Q36 310 40 289Z", hit: [18, 287, 44, 50], label: [49, 311] },
+  right_front_fender: { d: "M197 52 Q185 50 174 52 L172 118 L200 118 Q204 97 201 71Z", hit: [170, 49, 52, 71], label: [186, 94] },
+  right_front_door: { d: "M200 122 L174 122 L172 158 L172 202 L201 202 Q202 162 200 122Z", hit: [170, 120, 52, 84], label: [191, 177] },
+  right_rear_door: { d: "M201 206 L172 206 L172 247 L174 283 L200 283Z", hit: [170, 204, 52, 83], label: [191, 238] },
+  right_rear_quarter: { d: "M200 289 L180 289 L180 334 L197 335 Q204 310 200 289Z", hit: [178, 287, 44, 50], label: [191, 311] },
 };
 const NONE = "No damage";
 /** desktop.css `.pn.s-*` and `.legend i`. */
@@ -159,13 +161,13 @@ function CarArtwork({ marks, selected, hovered, focused }: {
         ))}
         <Path d="M43 48 Q43 24 61 20 Q120 9 179 20 Q197 24 197 48 Q208 71 202 119 L201 204 L200 285 Q205 318 196 338 Q195 358 181 364 Q120 379 59 364 Q45 358 44 338 Q35 318 40 285 L39 204 L38 119 Q32 71 43 48Z" fill="url(#panelTrim)" stroke="#76818B" strokeWidth={1.5} />
         {PANELS.map(([id]) => {
-          const shape = GEO[id];
+          const shape = PANEL_GEOMETRY[id];
           const mark = marks.find((p) => p.panel === id);
           const colour = mark?.state ? FILL[mark.state] : undefined;
           const surface = shape.glass ? "panelGlass" : id.startsWith("left_") ? "panelLeftFlank" : id.startsWith("right_") ? "panelRightFlank" : id.endsWith("bumper") ? "panelBumper" : "panelMetal";
           return (
             <G key={id}>
-              <Path d={shape.d} fill={`url(#${surface})`} stroke="#34404B" strokeWidth={1.05} strokeLinejoin="round" />
+              <Path testID={`panel-art-${id}`} d={shape.d} fill={`url(#${surface})`} stroke="#34404B" strokeWidth={1.05} strokeLinejoin="round" />
               {colour ? <Path d={shape.d} fill={colour} fillOpacity={0.63} stroke={colour} strokeWidth={1.6} strokeLinejoin="round" /> : null}
             </G>
           );
@@ -173,13 +175,13 @@ function CarArtwork({ marks, selected, hovered, focused }: {
         {/* Distinct window glass, panel lines, handles, mirrors and lamp units. */}
         <G strokeLinejoin="round">
           {/* Sculpted bonnet, roof and reflected studio softboxes. */}
-          <Path d="M76 53 Q103 45 119 46 L107 111 Q92 111 80 115Z M76 164 Q95 157 113 157 L110 249 Q91 249 80 245Z" fill="url(#panelReflection)" opacity={0.46} />
+          <Path d="M76 55 Q103 52 119 52 L107 111 Q92 111 80 115Z M76 165 Q95 162 113 162 L110 248 Q91 248 80 245Z" fill="url(#panelReflection)" opacity={0.46} />
           <Path d="M164 54 L156 114 Q151 112 144 111 L154 52Z M164 165 L158 246 Q153 247 148 248 L154 162Z" fill="#354450" opacity={0.13} />
-          <Path d="M81 124 Q104 116 124 118 L99 151 Q84 152 74 155Z M80 253 L101 257 L119 286 Q94 287 76 281Z" fill="url(#panelReflection)" opacity={0.35} />
+          <Path d="M81 125 Q104 122 124 123 L99 151 Q84 152 74 155Z M80 256 L101 260 L119 282 Q94 283 76 281Z" fill="url(#panelReflection)" opacity={0.35} />
           <Path d="M43 64 Q38 83 43 109 M197 64 Q202 83 197 109 M43 291 Q38 310 46 328 M197 291 Q202 310 194 328" fill="none" stroke="#EEF4F8" strokeOpacity={0.62} strokeWidth={1.6} strokeLinecap="round" />
           <Path d="M46 66 Q43 88 47 112 M194 66 Q197 88 193 112 M47 293 Q44 314 51 329 M193 293 Q196 314 189 329" fill="none" stroke="#26323D" strokeOpacity={0.42} strokeWidth={1.1} />
-          <Path d="M61 127 L67 128 L69 158 L71 169 L60 168Z M179 127 L173 128 L171 158 L169 169 L180 168Z M60 209 L72 209 L74 246 L63 272 L60 267Z M180 209 L168 209 L166 246 L177 272 L180 267Z" fill="url(#panelGlass)" stroke="#72818D" strokeWidth={0.9} />
-          <Path d="M40 121 Q24 112 18 120 Q15 126 22 132 L40 137Z M200 121 Q216 112 222 120 Q225 126 218 132 L200 137Z" fill="url(#panelMetal)" stroke="#54616D" strokeWidth={1.2} />
+          <Path d="M59 127 L65 128 L67 158 L67 169 L60 168Z M181 127 L175 128 L173 158 L173 169 L180 168Z M60 209 L66 209 L67 246 L63 272 L60 267Z M180 209 L174 209 L173 246 L177 272 L180 267Z" fill="url(#panelGlass)" stroke="#72818D" strokeWidth={0.9} />
+          <Path d="M40 122 Q24 121 19 124 Q19 129 22 132 L40 137Z M200 122 Q216 121 221 124 Q221 129 218 132 L200 137Z" fill="url(#panelMetal)" stroke="#54616D" strokeWidth={1.2} />
           <Path d="M20 128 L35 133 M220 128 L205 133" stroke="#26343F" strokeWidth={2.5} />
           <Path d="M45 40 Q52 29 67 27 L65 39 L45 47Z M195 40 Q188 29 173 27 L175 39 L195 47Z" fill="url(#panelHeadlamp)" stroke="#7E9EAD" strokeWidth={1} />
           <Path d="M48 39 L64 31 M192 39 L176 31" stroke="#FFFFFF" strokeWidth={1.4} strokeLinecap="round" />
@@ -190,25 +192,32 @@ function CarArtwork({ marks, selected, hovered, focused }: {
           <Path d="M45 339 L63 343 L65 354 L48 350Z M195 339 L177 343 L175 354 L192 350Z" fill="url(#panelTailLamp)" stroke="#F08A8B" strokeWidth={1.1} />
           <Path d="M49 345 L61 348 M191 345 L179 348" stroke="#FFB5B5" strokeWidth={1.3} strokeLinecap="round" />
           <Rect x="105" y="347" width="30" height="9" rx="2" fill="#3F4B57" stroke="#CED5DC" strokeWidth={0.7} />
-          <Path d="M87 57 L91 107 M153 57 L149 107 M86 165 Q120 159 154 165 M85 240 Q120 248 155 240 M79 328 Q120 338 161 328" fill="none" stroke="#E6ECF1" strokeOpacity={0.48} strokeWidth={1.2} strokeLinecap="round" />
+          <Path d="M87 57 L91 107 M153 57 L149 107 M86 165 Q120 159 154 165 M85 240 Q120 248 155 240 M79 328 Q120 333 161 328" fill="none" stroke="#E6ECF1" strokeOpacity={0.48} strokeWidth={1.2} strokeLinecap="round" />
           <Path d="M44 187v10 M44 248v10 M196 187v10 M196 248v10" stroke="#424E59" strokeWidth={4} strokeLinecap="round" />
           <Path d="M44 187v8 M44 248v8 M196 187v8 M196 248v8" stroke="#DDE4E9" strokeWidth={2} strokeLinecap="round" />
           <Path d="M44 145 L43 178 M43 213 L43 240 M196 145 L197 178 M197 213 L197 240" stroke="#E3E8ED" strokeOpacity={0.7} strokeWidth={1.1} strokeLinecap="round" />
           <Path d="M80 150 Q120 141 160 150 M82 258 Q120 267 158 258" fill="none" stroke="#8599A8" strokeOpacity={0.65} />
           <Path d="M83 148 L114 142 M123 143 L155 148" stroke="#17232D" strokeWidth={1.5} strokeLinecap="round" />
-          {[266, 271, 276, 281].map((y, i) => <Path key={y} d={`M${84 - i * 2} ${y} Q120 ${y + 8} ${156 + i * 2} ${y}`} fill="none" stroke="#C6D3DF" strokeOpacity={0.17} strokeWidth={0.65} />)}
+          {[261, 266, 271, 276].map((y, i) => <Path key={y} d={`M${84 - i * 2} ${y} Q120 ${y + 5} ${156 + i * 2} ${y}`} fill="none" stroke="#C6D3DF" strokeOpacity={0.17} strokeWidth={0.65} />)}
           <Path d="M51 361 Q120 374 189 361" fill="none" stroke="#D7E0E7" strokeOpacity={0.65} strokeWidth={1.2} />
         </G>
         {/* Draw selection last so the outline stays visible over trim. */}
         {PANELS.map(([id]) => {
-          const shape = GEO[id];
+          const shape = PANEL_GEOMETRY[id];
           if (id === selected) return <SelectionGlow key={`${id}-${marks.find((p) => p.panel === id)?.state ?? ""}`} d={shape.d} />;
-          if (id === focused) return <G key={id}><Path d={shape.d} fill="none" stroke="#202832" strokeWidth={3.2} strokeLinejoin="round" /><Path d={shape.d} fill="none" stroke="#FFFFFF" strokeWidth={1.8} strokeLinejoin="round" /></G>;
+          if (id === focused) return null;
           return id === hovered ? <Path key={id} d={shape.d} fill="#FFFFFF" fillOpacity={0.09} stroke={C.sand} strokeWidth={1.6} strokeLinejoin="round" /> : null;
         })}
+        {/* Keyboard focus is a dark dashed ring with a light underlay, not the solid selection glow. */}
+        {focused && PANEL_GEOMETRY[focused] ? (
+          <G>
+            <Path d={PANEL_GEOMETRY[focused].d} fill="none" stroke="#FFFFFF" strokeWidth={4} strokeLinejoin="round" />
+            <Path testID="panel-focus-outline" d={PANEL_GEOMETRY[focused].d} fill="none" stroke="#202832" strokeWidth={2.5} strokeDasharray="4 3" strokeLinejoin="round" />
+          </G>
+        ) : null}
         {/* Small non-colour cues also distinguish a reading-only panel from an unmarked panel. */}
         {marks.map((mark) => {
-          const shape = GEO[mark.panel];
+          const shape = PANEL_GEOMETRY[mark.panel];
           if (!shape) return null;
           const [x, y] = shape.label;
           const symbol = mark.state ? SYMBOL[mark.state] : mark.microns ? "µm" : undefined;
@@ -251,12 +260,12 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
       <View style={[s.dmg, !desk && s.dmgPhone]} testID="panel-map">
         <View style={[s.diagram, !desk && s.carPhone]} role="group" accessibilityLabel="Body panels, seen from above, front at the top">
           <Text style={s.orientation} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">↑ FRONT</Text>
-          <View style={s.car}>
+          <View style={s.car} testID="panel-map-vehicle">
             <Text style={[s.sideLabel, { left: 0 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">L</Text>
             <Text style={[s.sideLabel, { right: 0 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">R</Text>
             <CarArtwork marks={marks} selected={sel} hovered={hovered} focused={focused} />
             {PANELS.map(([id, label]) => {
-              const [x, y, w, h] = GEO[id].hit;
+              const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
               const mark = of(id);
               const on = sel === id;
               return (
