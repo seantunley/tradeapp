@@ -686,8 +686,11 @@ async def attach_license_disk(
     import docstore
     await docstore.prepare(db, ["submissions"])
     async with docstore.transaction(db):  # the record and its disc photo change together
-        await db.submissions.update_one({"id": sub_id}, {"$set": update,
-                                                         **({"$unset": {"license_disk_photo": ""}} if media["set"] else {})})
+        # On the record too in the compatible phase of the cutover (photo_store.off_record unset, #552 review).
+        if media["set"] and not photo_store.off_record():
+            update["license_disk_photo"] = disk_photo_uploaded
+        await db.submissions.update_one({"id": sub_id}, {"$set": update, **(
+            {"$unset": {"license_disk_photo": ""}} if media["set"] and photo_store.off_record() else {})})
         await photo_store.put(sub_id, media)
     fresh = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0, "license_disk_photo": 0})
     return {"ok": True, "submission": fresh, "vin": new_vin}

@@ -62,3 +62,15 @@ def test_two_concurrent_misses_of_one_photo_are_counted_once(monkeypatch):
 
     a, b = asyncio.run(both())
     assert a == b and photo_store._CACHED == [1000] and list(photo_store._CACHE) == ["display/a"]
+
+
+def test_photo_and_download_grants_never_reach_the_access_log():
+    """#561 review: uvicorn logs each request's path and query; a grant there would be a working link in the logs."""
+    import logging
+    import core.auth  # noqa: F401  (installs the filter)
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, "%s - \"%s %s HTTP/%s\" %d",
+                               ("1.2.3.4:5", "GET", "/api/submissions/s/photos/ab12?access_token=eyJ.a.b&x=1", "1.1", 200),
+                               None)
+    assert all(f.filter(record) for f in logging.getLogger("uvicorn.access").filters)
+    line = record.getMessage()
+    assert "eyJ" not in line and "access_token=…&x=1" in line and "/photos/ab12" in line

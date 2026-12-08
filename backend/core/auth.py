@@ -1,7 +1,9 @@
 """Passwords, sign-in tokens, the current user and the permission checks (admin, manager, cover agent)."""
 from __future__ import annotations
 
+import logging
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -214,6 +216,21 @@ def sign_photo_grant(path: str, session: dict, user: dict) -> str:
         if session.get(k):
             payload[k] = session[k]
     return jwt_keys.encode(payload)
+
+
+# uvicorn's access log prints every request's path and query string: a photo or download grant there would sit in the
+# logs as a working link until it expires (#561 review). It is printed as `access_token=…` instead.
+_GRANT_IN_URL = re.compile(r"((?:access_)?token=)[^&\s\"']+")
+
+
+class _NoGrantsInAccessLog(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_GRANT_IN_URL.sub(r"\1…", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_NoGrantsInAccessLog())
 
 
 async def _user_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,

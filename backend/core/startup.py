@@ -180,6 +180,9 @@ def _start_photo_move() -> None:
     from core import photo_store
     if APP_ENV == "test":  # tests run photo_store.move_existing themselves
         return
+    if not photo_store.off_record():  # the compatible phase of the cutover (#552 review): photos stay on records
+        logger.info("Photo move paused: PHOTOS_OFF_RECORD is not set (compatible phase, #546)")
+        return
 
     async def run():
         try:

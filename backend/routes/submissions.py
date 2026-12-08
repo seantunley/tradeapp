@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import trash
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
@@ -102,8 +102,9 @@ async def create_submission(
 
 
 def _pop_media(doc: dict) -> dict:
-    """The photo fields taken off a new record, for core.photo_store."""
-    return {f: doc.pop(f) for f in photo_store.FIELDS if f in doc}
+    """The photo fields for core.photo_store: taken off the new record, or, in the compatible phase of the cutover
+    (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read them."""
+    return {f: doc.pop(f) if photo_store.off_record() else doc[f] for f in photo_store.FIELDS if f in doc}
 
 
 async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:

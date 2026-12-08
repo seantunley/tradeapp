@@ -1,19 +1,30 @@
-"""Rollback of #546: put every car's photos back on its submission record, so a server from before the photo store
-shows and prints them. Run with THIS build, before deploying the older one:
+"""Rollback of #546: put every car's photos back on its submission record (live and in the trash), so a server from
+before the photo store shows and prints them. Fails closed: exits 1 unless every stored photo is verified back on its
+record. Cutover and rollback (see PR #552):
 
-    cd backend && PYTHONPATH=. python scripts/photos_back_on_records.py
-
-Idempotent and verified per car (core/photo_store.restore_inline); the photo store keeps its copies. Starting this
-build again moves the photos off the records again (that is rolling forward).
+1. Pause the move: unset PHOTOS_OFF_RECORD (this build then keeps photos on records for every new write, and the
+   start-up move doesn't run) and let the deploy finish, so only this build runs.
+2. Run, with this build:  cd backend && PYTHONPATH=. python scripts/photos_back_on_records.py
+3. Only if it exits 0: deploy the older build.
 """
 import asyncio
+import sys
 
 
-async def main() -> None:
-    from core import photo_store, user_photos
-    print(f"photos restored on {await photo_store.restore_inline()} submission records")
-    print(f"pictures restored on {await user_photos.restore_inline()} user records (#585)")
+async def main() -> int:
+    from core import photo_store
+    if photo_store.off_record():
+        print("PHOTOS_OFF_RECORD is set: unset it and redeploy first (new writes would keep photos off records)")
+        return 1
+    result = await photo_store.restore_inline()
+    print(f"photos restored on {result['restored']} records and {result['trash']} trash entries")
+    if result["failed"] or result["uncovered"]:
+        print(f"NOT SAFE to deploy an older build: {len(result['failed'])} failed, "
+              f"{len(result['uncovered'])} without all their photos on the record; run again or investigate")
+        return 1
+    print("every stored photo is on its record: safe to deploy an older build")
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(asyncio.run(main()))
