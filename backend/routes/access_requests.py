@@ -14,9 +14,6 @@ outlives it.
 """
 from __future__ import annotations
 
-import asyncio
-
-from core import economy  # the shared wake-up in economy mode
 import html
 import logging
 import uuid
@@ -108,9 +105,11 @@ async def purge_expired() -> int:
         if ids:
             await db.access_requests.delete_many({"id": {"$in": ids}})
             await db.notify_outbox.delete_many({"id": {"$in": keys}})
-        await db[governance.AUDIT_COLLECTION].delete_many({"$or": [
+        from core import audit_integrity
+        await audit_integrity.remove_entries(db, {"$or": [  # the trail is append-only: retention goes through its door (#284)
             {"entity_id": {"$in": ids + keys}},
-            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]})
+            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]},
+            f"access requests: personal details deleted after {RETENTION_DAYS} days (#241)")
         if ids:
             await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")
     return len(ids)
@@ -118,9 +117,6 @@ async def purge_expired() -> int:
 
 async def purge_loop() -> None:
     """Daily, started at server start (server.py)."""
-    while True:
-        try:
-            await purge_expired()
-        except Exception:  # noqa: BLE001 - keep the job alive; tomorrow's run retries
-            logger.exception("access request retention sweep failed")
-        await asyncio.sleep(economy.interval(24 * 3600))
+    from core import job_loop
+    # tomorrow's run retries a failed one; in economy mode it runs at the shared wake-up
+    await job_loop.run_tracked("access_request_retention", 24 * 3600, purge_expired, logger)

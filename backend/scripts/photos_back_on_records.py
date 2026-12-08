@@ -16,6 +16,7 @@ async def main() -> int:
     if photo_store.off_record():
         print("PHOTOS_OFF_RECORD is set: unset it and redeploy first (new writes would keep photos off records)")
         return 1
+    await photo_store.withdraw_cutover()  # no server moves or sweeps again until a new confirmation
     result = await photo_store.restore_inline()
     print(f"photos restored on {result['restored']} records and {result['trash']} trash entries")
     if result["failed"] or result["uncovered"]:

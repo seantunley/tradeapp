@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import asyncio
 
-from core import economy  # the shared wake-up in economy mode
 import logging
 import statistics
 import time
@@ -93,7 +92,7 @@ async def _write_decodes(queue: asyncio.Queue) -> None:
         except asyncio.CancelledError:
             dropped += 1  # stopped mid-write (shutdown): this row is lost too
             raise
-        except Exception:
+        except Exception:  # silent-ok: _write_failed counts the lost row and logs it (at most once a minute)
             _write_failed()
         finally:
             queue.task_done()
@@ -165,18 +164,14 @@ def start(background: set) -> None:
     """At start-up: the server decode writer, and purge now and every PURGE_EVERY_SECONDS."""
     start_writer()  # stopped by server.py's shutdown (stop_writer)
 
-    async def run():
-        while True:
-            try:
-                gone = await purge()
-                if gone:
-                    logger.info("Scan events purged: %d", gone)
-            except Exception:
-                logger.exception("Scan event purge failed; it runs again later")
-            await asyncio.sleep(economy.interval(PURGE_EVERY_SECONDS))
-    task = asyncio.create_task(run(), name="scan-event-purge")
-    background.add(task)
-    task.add_done_callback(background.discard)
+    from core import job_loop
+
+    async def once():
+        gone = await purge()
+        if gone:
+            logger.info("Scan events purged: %d", gone)
+    # a tracked job (core/job_loop.py): in economy mode it runs at the shared wake-up
+    job_loop.start("scan_event_purge", PURGE_EVERY_SECONDS, once, background, logger)
 
 
 def _median(rows: list) -> Optional[int]:
