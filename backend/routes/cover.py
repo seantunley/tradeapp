@@ -408,6 +408,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     if "photos" not in sub:
         links = await photo_store.links(sub_id, lambda p: sign_photo_grant(p, current.get("_session") or {}, current),
                                         ("photos",), agent=True)
+    sub = await photo_store.with_recon(sub)  # recon line photos' display copies (#591), through the same allowlist
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(

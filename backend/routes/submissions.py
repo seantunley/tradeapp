@@ -80,7 +80,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     doc.update(await _valued(doc, payload.tu_quote_id, current))
-    media = await _media(doc, current)  # the photos live beside the record, not in it (#546)
+    media = await _prepared_media(doc, current)  # the photos live beside the record, not in it (#546, #591)
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -152,6 +152,19 @@ async def _body_within(request: Request, limit: int) -> bytes:
         if len(body) > limit:
             raise too_large
     return bytes(body)
+
+
+async def _prepared_media(doc: dict, current: dict) -> dict:
+    """_media, and the new record's recon lines' photos (#591), prepared for core.photo_store before the write's
+    transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
+    knows them); the lines keep them too in the compatible phase, as _media's fields do."""
+    media = await _media(doc, current)
+    if photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON))):
+        recon = await photo_store.prepare_recon(doc[photo_store.RECON])
+        if photo_store.off_record():
+            doc[photo_store.RECON] = photo_store.recon_without_photos(doc[photo_store.RECON])
+        media = {**media, "set": {**media["set"], **recon["set"]}, "blobs": {**media["blobs"], **recon["blobs"]}}
+    return media
 
 
 async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
@@ -282,7 +295,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    media = await _media(doc, current)
+    media = await _prepared_media(doc, current)
     try:
         async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
             await db.submissions.insert_one(doc)
@@ -677,6 +690,9 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
     # before; once the photos are off the records it is light whatever is asked.
     sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
+    # Recon lines whose photos moved to the store show their display copies, to every app, old and new (#591); a cover
+    # agent's allowlist below checks each one.
+    sub = await photo_store.with_recon(sub)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -745,22 +761,28 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     """A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the
     submitter's pictures (shown to every viewer, SD-7), with get_submission's access check. A cover agent from another
     dealership gets them through the same allowlist as the record (real images only, never the disc). `original=1`
-    gives the photos as uploaded, for Edit & Re-submit: never to a cover agent. Nothing is enriched or written."""
+    gives the photos as uploaded, for Edit & Re-submit: never to a cover agent; with the recon lines, their photos as
+    uploaded too (#591). Nothing is enriched or written."""
     sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                            **({photo_store.RECON: 1} if original else {}),
                                             **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
     sign = _photo_signer(current)
     linked, pictures = await _submitter_pictures(sub, sign, agent)
     if original and not agent:
-        return {"media": {**await photo_store.originals(sub_id), **inline, **linked, **pictures}}
+        stored = await photo_store.originals(sub_id)
+        if isinstance(sub.get(photo_store.RECON), list):  # the recon lines with their photos as uploaded (#591)
+            stored[photo_store.RECON] = (await photo_store.with_recon(sub, original=True))[photo_store.RECON]
+        return {"media": {**stored, **inline, **linked, **pictures}}
     # Photo links (#546, #585): each display copy is its own file at a hashed URL, cached by the viewer's browser; a
     # cover agent's links are made for the allowlisted photos only (photo_store.links, user_photos.links), and the
     # photo routes serve them only those.
     stored = await photo_store.links(sub_id, sign, ("photos",) if agent else photo_store.FIELDS, agent=agent) or {}
-    if agent:  # the rest (a record not moved yet, pictures still on the user's record) through the record's allowlist
-        return {"media": {**stored, **linked,
-                          **_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id"))}}
+    if agent:  # the rest (a record not moved yet, pictures still on the user's record) through the record's allowlist;
+        # the car's stored photo links win over its record (main), a picture on the user's record over its link (#585)
+        return {"media": {**linked, **_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")),
+                          **stored}}
     return {"media": {**stored, **inline, **linked, **pictures}}
 
 
