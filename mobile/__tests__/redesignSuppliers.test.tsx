@@ -122,6 +122,54 @@ describe("Recon suppliers", () => {
     expect(screen.queryByTestId("supplier-row-s1")).toBeNull();
   });
 
+  // Review of #635: an action belongs to the session and screen it began in.
+  const deletes = () => mockApi.mock.calls.filter(([, i]) => i?.method === "DELETE").length;
+  const held = () => {
+    let answer!: (v: boolean) => void;
+    mockConfirm.mockImplementationOnce(() => new Promise<boolean>((r) => { answer = r; }));
+    return (v: boolean) => answer(v);
+  };
+
+  it("a yes given after the session changed deletes nothing", async () => {
+    const { bumpAuthGeneration } = require("@/src/context/authGeneration");
+    const { toast } = require("@/src/components/feedback/toast");
+    toast.success.mockClear();
+    await open();
+    const answer = held();
+    await act(async () => { fireEvent.press(screen.getByTestId("supplier-delete-s1")); });
+    bumpAuthGeneration(); // another account, a sign-out, or a dealership switch while the question is open
+    await act(async () => { answer(true); });
+    expect(deletes()).toBe(0);
+    expect(toast.success).not.toHaveBeenCalledWith("Supplier deleted", expect.anything());
+  });
+
+  it("pressing Delete again while it is asked or running sends one delete", async () => {
+    await open();
+    const answer = held();
+    await act(async () => { fireEvent.press(screen.getByTestId("supplier-delete-s1")); });
+    await act(async () => { fireEvent.press(screen.getByTestId("supplier-delete-s1")); });
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    await act(async () => { answer(true); });
+    expect(deletes()).toBe(1);
+  });
+
+  it("a delete answered after the screen closed shows and reloads nothing", async () => {
+    const { toast } = require("@/src/components/feedback/toast");
+    toast.success.mockClear();
+    await open();
+    mockConfirm.mockResolvedValueOnce(true);
+    let finish!: () => void;
+    const base = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation((path, init) => (init?.method === "DELETE"
+      ? new Promise((r) => { finish = () => r({ ok: true }); }) : base(path, init)));
+    await act(async () => { fireEvent.press(screen.getByTestId("supplier-delete-s1")); });
+    const loads = mockApi.mock.calls.filter(([p, i]) => p === "/api/suppliers" && !i?.method).length;
+    await act(async () => { screen.unmount(); });
+    await act(async () => { finish(); });
+    expect(toast.success).not.toHaveBeenCalledWith("Supplier deleted", expect.anything());
+    expect(mockApi.mock.calls.filter(([p, i]) => p === "/api/suppliers" && !i?.method).length).toBe(loads);
+  });
+
   it("a failed load offers Retry", async () => {
     mockApi.mockRejectedValueOnce(new Error("offline"));
     await open();

@@ -8,13 +8,14 @@
  * (GET /api/suppliers); managerial users add, edit and delete (POST, PUT, DELETE /api/suppliers), and the server
  * enforces the same rule; everyone else on the dealership reads. A deleted supplier stays on the PDFs it is already on.
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth, type User } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { body, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
 import { Sheet } from "../Sheet";
@@ -50,6 +51,14 @@ function Screen() {
   const [nameError, setNameError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const flight = useRef(false);
+  const deleting = useRef(new Set<string>()); // a supplier's delete runs once, however often it is pressed
+  // An action belongs to the session it began in (src/context/authGeneration: a sign-in or out, another account, a
+  // dealership switch) and to this screen (remounted per scope): checked again right before its request and before
+  // anything it shows afterwards, so an old intent never runs or reports under a new session.
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const begin = () => authGeneration();
+  const still = (gen: number) => alive.current && gen === authGeneration();
 
   const openForm = (s: Supplier | null) => {
     setTarget(s);
@@ -64,6 +73,7 @@ function Screen() {
     if (flight.current) return;
     const name = form.name.trim();
     if (!name) { setNameError("Enter the supplier's name before saving."); return; }
+    const gen = begin();
     flight.current = true;
     setSaving(true);
     try {
@@ -71,6 +81,7 @@ function Screen() {
       const r = target
         ? await apiFetch(`/api/suppliers/${target.id}`, { method: "PUT", body: payload })
         : await apiFetch("/api/suppliers", { method: "POST", body: payload });
+      if (!still(gen)) return; // the session or screen changed meanwhile: nothing shown, no reload
       const saved: Supplier = r.supplier;
       setList((prev) => [...(prev ?? []).filter((x) => x.id !== saved.id), saved].sort(byName));
       reload(); // and the server's list, which also drops a load started before the save
@@ -78,26 +89,32 @@ function Screen() {
       flight.current = false;
       setOpen(false);
     } catch (e: any) {
-      toast.error("Couldn't save the supplier", e);
+      if (still(gen)) toast.error("Couldn't save the supplier", e);
     } finally {
       flight.current = false;
-      setSaving(false);
+      if (alive.current) setSaving(false);
     }
   };
 
   const remove = async (s: Supplier) => {
-    const yes = await dialog.confirm({
-      title: "Delete supplier?", confirmLabel: "Delete", destructive: true,
-      message: `Remove "${s.name}" from your supplier list? Suppliers already assigned to a submission's recon lines stay on those PDFs.`,
-    });
-    if (!yes) return;
+    if (deleting.current.has(s.id)) return;
+    deleting.current.add(s.id);
+    const gen = begin(); // before the question: a yes given after a session change is not this session's yes
     try {
+      const yes = await dialog.confirm({
+        title: "Delete supplier?", confirmLabel: "Delete", destructive: true,
+        message: `Remove "${s.name}" from your supplier list? Suppliers already assigned to a submission's recon lines stay on those PDFs.`,
+      });
+      if (!yes || !still(gen)) return;
       await apiFetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
+      if (!still(gen)) return;
       setList((prev) => (prev ?? []).filter((x) => x.id !== s.id));
       reload();
       toast.success("Supplier deleted", `${s.name} is no longer in your suppliers.`);
     } catch (e: any) {
-      toast.error("Couldn't delete the supplier", e);
+      if (still(gen)) toast.error("Couldn't delete the supplier", e);
+    } finally {
+      deleting.current.delete(s.id);
     }
   };
 
