@@ -31,6 +31,16 @@ def diagnostic_budget(normal: float, cold: float = 15.0) -> float:
     return cold if enabled() else normal
 
 
+QUIET_WARN_S = 3600  # in economy mode, warnings raised on a timer reach the system log at most hourly
+
+
+def warn_every(normal_s: float) -> float:
+    """How often a repeating warning about something outside the database (refused requests) may be written to the
+    system log. Each one is a database write, so in economy mode a steady trickle of refusals (bots on a public
+    development address) would keep Neon from ever suspending. The counts are kept in memory either way."""
+    return QUIET_WARN_S if enabled() else normal_s
+
+
 def until_shared_wake(now: float | None = None) -> float:
     """Seconds to the next shared wake-up: in (EARLY_WAKE_S, SHARED_WAKE_S + EARLY_WAKE_S]. A wake-up due within
     EARLY_WAKE_S is the one just served (the sleep woke a moment early), so the one after it is meant: a job runs

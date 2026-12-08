@@ -1,6 +1,7 @@
 """#261: scan events. Signed-in users only, a closed set of checked fields (nothing else is stored), capped per user
 even under concurrent requests, purged on a schedule; admins read the figures for the last 7 and 30 days."""
 import asyncio
+import itertools
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -120,10 +121,12 @@ def test_pass_names_are_the_decoders_views(monkeypatch):
 
     from test_licence_disc import decoder, jpeg
     ld = decoder()
-    photo = jpeg(Image.new("RGB", (1200, 900), (200, 200, 200)))  # small: every view is tried, the enlarged ones too
+    # Small (under 1600 px): every view is tried, the enlarged ones too; 400x300 keeps 130 decodes of up to 130 views
+    # quick (#544 review: 1200x900 took about 70 s).
+    photo = jpeg(Image.new("RGB", (400, 300), (200, 200, 200)))
     reported = []
     for n in range(1, len(ld.PASSES) + 1):  # the n-th view reads it
-        count = iter(range(1, 100))
+        count = itertools.count(1)  # as many views as the decoder has (a fixed range ran out at 99)
         monkeypatch.setattr(ld, "_read_disc", lambda view, n=n: "x" if next(count) == n else None)
         info = {}
         assert ld._decode_barcode(photo, 60, info) == "x"

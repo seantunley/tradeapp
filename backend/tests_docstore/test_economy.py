@@ -222,3 +222,23 @@ def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch, early):
     assert len(passes) == 1 + 3  # the start-up pass, then one a day
     assert [b - a for a, b in zip(passes[1:], passes[2:])] == pytest.approx([DAY, DAY])
     assert ml.ops_jobs.reading(ml.JOB)["interval_seconds"] <= DAY + early  # the cockpit's next run is the real one
+
+
+def test_refusal_warnings_reach_the_system_log_hourly_in_economy_mode(monkeypatch, caplog):
+    """Bots refused at the edge of a public development address must not keep the database awake: each warning is a
+    system-log write. Outside economy mode it stays once a minute; the counts are kept either way."""
+    import logging
+    from core import economy, edge_refusals
+    assert economy.warn_every(60) == 60
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    assert economy.warn_every(60) == economy.QUIET_WARN_S
+    edge_refusals.reset()
+    clock = [1_000_000.0]
+    monkeypatch.setattr(edge_refusals.time, "time", lambda: clock[0])
+    with caplog.at_level(logging.WARNING, logger="edge"):
+        for _ in range(30):  # one refusal a minute for half an hour
+            edge_refusals.note("origin_gate", 403)
+            clock[0] += 60
+    assert len([r for r in caplog.records if r.name == "edge"]) == 1
+    assert edge_refusals.snapshot()["origin_gate"]["count"] == 30
+    edge_refusals.reset()
