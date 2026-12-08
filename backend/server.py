@@ -535,6 +535,8 @@ async def seed_data():
     register_job("catalogue_preview_retention", preview_task)
     from services import market_listings  # the vehicle market database: fresh reads stored, open cars re-checked (#345)
     register_job(market_listings.JOB, market_listings.start(_BACKGROUND_TASKS))
+    from routes import cartrust_reports as _cartrust_reports  # the weekly check of stored ownership reports (#572)
+    _cartrust_reports.start_report_check(_BACKGROUND_TASKS)  # registered by job_loop.start
 
     _report_configuration()
 
