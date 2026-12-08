@@ -157,9 +157,14 @@ async def fetch_tu_values(
         return await _fetch_tu_values(payload, current)
 
 
-# What a lookup from a submission reads (the two extractors above, mileage and year), not the whole car (#555).
+# What a lookup from a submission reads, not the whole car (#555): the two extractors above, mileage and year, and the
+# stored answer, its inputs, the lookup claim and the last failure, which the paid-lookup guard reuses and backs off on
+# (#553, #571). Use it for every read of the car in this lookup, the claim's re-read too.
 _TU_FIELDS = car_fields("vin", "license_disk_info", "license_number", "license_plate", "registration",
-                        "license_disk_data", "mileage", "year_of_production", "year", "year_registered")
+                        "license_disk_data", "mileage", "year_of_production", "year", "year_registered",
+                        "tu_values_trade", "tu_values_retail", "tu_values_list_price", "tu_values_mm_code",
+                        "tu_values_result_code", "tu_values_result_description", "tu_values_fetched_at",
+                        "tu_values_last_attempt_at", "tu_values_key", "tu_values_claim", "tu_values_failure")
 
 
 async def _fetch_tu_values(payload: TUValuesRequest, current: dict):

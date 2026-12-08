@@ -80,11 +80,11 @@ async def kredo_cartrust_order(
             403,
             "Admins cannot order reports on behalf of a dealer. The dealer must place the order themselves.",
         )
-    # What the order sends and checks (#555), not the photos or the other reports. The disc photo is kept for the plate
-    # fallback in _place_cartrust_order.
+    # What the order sends and checks (#555), not the photos or the other reports. The disc photo is read only when the
+    # plate must be recovered from it (_disc_photo).
     sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(
         "vin", "reports.kredo_cartrust", "license_plate", "licence_no", "plate", "license_disk_data",
-        "license_disk_photo", "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
+        "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
         "model_name", "derivative_name", "engine_number", "colour", "year"))
     if not sub:
         raise HTTPException(404, "Submission not found")
@@ -133,6 +133,14 @@ async def kredo_cartrust_order(
         raise
 
 
+async def _disc_photo(sub_id: str) -> Optional[str]:
+    """The licence-disc photo as uploaded, read only when the plate must be recovered from it (#555): a second, narrow
+    read instead of carrying the photo on every order. The one place an order reads it, so when the photos move to
+    their own store (#552) its original is read here, and a record not moved yet still has it inline."""
+    row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "license_disk_photo": 1})
+    return (row or {}).get("license_disk_photo")
+
+
 async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> dict:
 
     dealer_info = current.get("dealer_info") or {}
@@ -148,11 +156,10 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
     # is stored with the submission and we can re-OCR it on-demand right here
     # to recover the registration. We then persist the recovered plate
     # on the submission so subsequent orders / retries are instant.
-    if not licence_no and sub.get("license_disk_photo"):
+    disc_photo = None if licence_no else await _disc_photo(sub["id"])
+    if disc_photo:
         try:
-            recovered = await _ocr_plate_from_disk_photo(
-                sub["license_disk_photo"]
-            )
+            recovered = await _ocr_plate_from_disk_photo(disc_photo)
         except Exception:
             logger.exception(
                 "cartrust_order: license-disk photo re-OCR threw for %s",
