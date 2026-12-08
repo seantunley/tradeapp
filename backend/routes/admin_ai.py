@@ -1,5 +1,5 @@
 """Admin API for the app's AI layer: which provider and model power the text AI, and the ChatGPT sign-in (a
-test-only mode that serves only the admin who connected it, see services/ai_settings.py).
+test-only mode that serves every user where it is allowed, never the commercial service: see services/ai_settings.py).
 
     GET  /api/admin/ai                        provider, models, revision, ChatGPT connection status
     POST /api/admin/ai/chatgpt/start          start a sign-in: a code to enter at OpenAI

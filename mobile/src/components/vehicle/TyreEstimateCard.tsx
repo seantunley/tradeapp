@@ -57,7 +57,7 @@ export function TyreEstimateCard({
   );
 
   const summary = tyreEstimate?.generated_at
-    ? `Generated ${new Date(tyreEstimate.generated_at).toLocaleString()}`
+    ? `Updated ${new Date(tyreEstimate.generated_at).toLocaleString()}`
     : "Not yet estimated";
 
   return (
@@ -160,7 +160,7 @@ export function TyreEstimateCard({
           ) : null}
 
           {tyreEstimate.inputs_unverified ? (
-            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.</Text>
+            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.</Text>
           ) : null}
           {tyreEstimate.estimate.disclaimer ? (
             <Text style={styles.disclaimer}>{tyreEstimate.estimate.disclaimer}</Text>
@@ -170,8 +170,8 @@ export function TyreEstimateCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="disc-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Estimate for a GPT-5.2 tyre-replacement price based on this vehicle&apos;s
-            OEM tyre spec and current SA aftermarket pricing.
+            Tap Estimate for an estimated tyre-replacement cost for this vehicle&apos;s
+            OEM tyre spec. It is general guidance, not a supplier quote.
           </Text>
         </View>
       )}

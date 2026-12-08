@@ -1,6 +1,7 @@
 """The reconditioning sheet PDF: every reconditioning item with photos and the total."""
 from __future__ import annotations
 
+from core.car_name import model_label
 import asyncio
 from datetime import datetime, timezone
 from typing import Optional
@@ -128,7 +129,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
     # ---- Vehicle summary ----
     year = sub.get("year") or sub.get("year_registered") or ""
     make = sub.get("make_name") or ""
-    deriv = sub.get("derivative_name") or sub.get("model_name") or ""
+    deriv = sub.get("derivative_name") or model_label(sub.get("model_name"))
     title_line = f"{year} {make}".strip()
     story.append(Paragraph(title_line or "Vehicle", h_title))
     if deriv:

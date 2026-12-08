@@ -6,10 +6,12 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
-import { COLUMN, REDESIGN, useTokens } from "@/src/redesign/tokens";
+import { dealerWideFrom, REDESIGN, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { TopBar } from "@/src/redesign/TopBar";
 import { TabBar } from "@/src/redesign/TabBar";
+import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
+import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -29,13 +31,16 @@ export default function AppLayout() {
   // see nothing — the gate below returns false and the wrap renders
   // null. Admins have a dedicated WebAdminDashboard above, so this
   // chrome is scoped to dealers only.
-  const isWebDealerWide =
-    Platform.OS === "web" && width >= COLUMN.wideFrom && isDealer;
-  // Dealer portal redesign (#211), behind EXPO_PUBLIC_DEALER_REDESIGN: the design's top bar and 1280 column on the
-  // desktop, its five-tab bar on the phone. Admin screens are unchanged.
+  // Dealer portal redesign (#211, re-skinned to Car Feed in #476), behind EXPO_PUBLIC_DEALER_REDESIGN: the top bar and
+  // full window on the desktop (from 960 wide; no centred column), the five-tab bar on the phone. Admin and classic screens are unchanged
+  // (classic keeps its 1024 breakpoint).
   const redesign = REDESIGN && isDealer;
+  const isWebDealerWide =
+    Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
   const t = useTokens();
   const fontsReady = useRedesignAssets(redesign);
+  useToastPill(redesign); // the redesign's toast look while a dealer is in it
+  const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
 
   // Active-pill resolution: Expo Router's usePathname() returns paths
   // WITHOUT the (app) group prefix, so we match on the simple suffix.
@@ -74,7 +79,7 @@ export default function AppLayout() {
     );
   }
 
-  // Barlow is bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
+  // The fonts are bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
   if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
@@ -84,6 +89,7 @@ export default function AppLayout() {
   return (
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       <DealershipSwitcher />
+      {redesign ? <SkipLink /> : null}
       {redesign && isWebDealerWide ? <TopBar /> : null}
       {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.topNav} testID="web-top-nav">
@@ -133,7 +139,7 @@ export default function AppLayout() {
           </View>
         </View>
       ) : null}
-      <View style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
+      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
@@ -241,8 +247,10 @@ export default function AppLayout() {
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />
+        <Tabs.Screen name="design" options={{ href: null }} />
+        <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>
-      </View>
+      </Area>
       {!redesign && isWebDealerWide ? (
         <View style={webChromeStyles.footer} testID="web-footer">
           <View style={webChromeStyles.footerInner}>
@@ -273,11 +281,11 @@ export default function AppLayout() {
 }
 
 /**
- * Redesign: every dealer page sits in the top bar's centred 1280 column (each page sets its own side padding); the
+ * Redesign: every dealer page sits in the top bar's 1600 column (each page sets its own side padding); the
  * background still fills the window.
  */
 const layoutStyles = StyleSheet.create({
-  column: { width: "100%", maxWidth: COLUMN.maxWidth, alignSelf: "center" },
+  column: { width: "100%" },
 });
 
 // =====================================================================

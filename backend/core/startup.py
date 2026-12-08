@@ -32,6 +32,7 @@ def _report_configuration() -> None:
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
         "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
         "Kredo market values and reports": ("KREDO_API_KEY",),
+        "Factory options reports (OutVIN)": ("OUTVIN_USERNAME", "OUTVIN_PASSWORD"),
         "Anti-bot check on public forms (Turnstile)": ("TURNSTILE_SECRET",),
         "Android push (FCM)": ("FCM_SERVICE_ACCOUNT_FILE",),
         "iOS push (APNs)": ("APNS_KEY_FILE", "APNS_KEY_ID", "APNS_TEAM_ID"),
@@ -176,6 +177,19 @@ async def _backfill_thumbnails(batch: int = 25) -> int:
     return done
 
 
+def _start_report_seal() -> None:
+    """Ownership reports stored before #466 are sealed in the background (services/cartrust_store: bounded batches
+    from a checkpoint; resumes on the next start). Start-up doesn't wait for it."""
+    from core.config import APP_ENV
+    from services.cartrust_store import seal_stored_reports
+    if APP_ENV == "test":  # tests run the bounded step (migrate_step) themselves; no runner in the background
+        return
+
+    task = asyncio.create_task(seal_stored_reports(db), name="cartrust-seal")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
 def _start_thumbnail_backfill() -> None:
     async def run():
         try:
@@ -190,9 +204,11 @@ def _start_thumbnail_backfill() -> None:
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
-    "access_requests", "ai_usage", "audit_events", "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
+    "access_requests", "ai_usage", "audit_events", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
+    "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "login_failures", "login_lock_notices",
+    "market_listings",
     "migrations", "notify_outbox", "operations_settings", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
-    "scan_events", "scan_links", "security_approvals", "security_events", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+    "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submissions", "support_feedback_quota", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 
@@ -218,16 +234,17 @@ async def _seed_and_migrate():
         logger.info(f"Seeded admin: {ADMIN_EMAIL}")
 
     await _merge_legacy_password_hash()
+    from routes import cartrust_reports
+    cartrust_reports.start_ownership_rederive(_BACKGROUND)  # #467: stored ownership reports derived again, in the background
     from core.auth import load_mfa_test_since
     await load_mfa_test_since()  # MFA_TEST_OFF: sessions it allows count from when it was last turned on
     await _first_security_operator()
     from core import field_crypto
     await field_crypto.migrate(db)  # SEC-03: seals ID and bank account numbers still stored plain
+    _start_report_seal()  # #466: ownership reports stored before sealing: sealed, links removed, in the background
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
     _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
-    from core import cover_expiry
-    cover_expiry.start(_BACKGROUND)  # #211: covers close after 14 days, and both dealers are told
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes

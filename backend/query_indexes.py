@@ -39,6 +39,8 @@ QUERY_INDEXES = {
     "dealer_rating_events": ["at"],  # the scoring job reads a date window
     "cover_outcomes": ["created_at"],
     "scan_events": ["at"],
+    "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
+    "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
 }
 
 

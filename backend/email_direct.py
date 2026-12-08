@@ -35,9 +35,9 @@ async def send_via_resend(*, to: str, subject: str, html: str, from_name: str) -
                 },
             )
         if resp.status_code >= 400:
-            logger.warning("Resend send to %s failed: status=%s body=%s", to, resp.status_code, resp.text[:300])
+            logger.warning("Resend send failed: status=%s", resp.status_code)
             return False
         return True
     except Exception as e:
-        logger.warning("Resend send to %s failed: %s", to, e)
+        logger.warning("Resend send failed: %s", type(e).__name__)
         return False

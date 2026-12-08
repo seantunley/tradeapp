@@ -2,6 +2,7 @@
 rejected (refunded) once, never both."""
 from conftest import use_test_db
 import asyncio
+import docstore
 import os
 import uuid
 
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 
 
 def run(monkeypatch, scenario):
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module, switched on for these tests (#440)
     os.environ.setdefault("JWT_SECRET", "test-only")
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
@@ -52,6 +54,7 @@ def run(monkeypatch, scenario):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     return asyncio.run(go())
 

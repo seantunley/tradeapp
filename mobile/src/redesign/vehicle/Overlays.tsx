@@ -23,6 +23,7 @@ export function Overlays({ v }: { v: any }) {
         year={sub.year_of_production ?? sub.year}
         yearFrom={sub.variant_manufacture_range?.min ?? null}
         yearTo={sub.variant_manufacture_range?.max ?? null}
+        submissionId={sub.id}
       />
       <PhotoCarousel photos={v.carouselPhotos} initialIndex={v.carouselIdx ?? 0} visible={v.carouselIdx !== null} onClose={() => v.setCarouselIdx(null)} />
       <ConfirmReportModal

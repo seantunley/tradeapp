@@ -111,7 +111,7 @@ export function CoverOffersReceivedCard({
             const displayName =
               (c.agent_name && c.agent_name.trim()) ||
               (c.agent_dealership_name && c.agent_dealership_name.trim()) ||
-              "Anonymous dealer";
+              "Unnamed dealer";
             return (
               <View
                 key={c.id}

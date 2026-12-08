@@ -19,6 +19,7 @@ TOKEN = "s" * 32
 
 def test_ready_means_started_not_draining_writable_and_schema_present(monkeypatch):
     from core import ops_readiness as r
+    monkeypatch.setattr(r, "CACHE_S", 0)  # each call asks the database (reuse: test_readiness_shared.py)
 
     async def scenario(api, tokens, db):
         out = {}
