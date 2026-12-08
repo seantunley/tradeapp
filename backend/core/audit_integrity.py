@@ -25,8 +25,18 @@ What each layer stops, and what it does not:
    anyone can compute, is accepted only from the sealed history before the key.
    TRUNCATE is refused even in maintenance. The changes themselves go through two narrow functions
    (`tradeapp_audit_remove`, `tradeapp_audit_redact`, SECURITY DEFINER): only inside maintenance, never on the record
-   of maintenance, only the fields in REDACTABLE, and a seal only marked and signed again. Under #325 they are owned
-   by the owner role and the app's role may only call them, so it needs no UPDATE or DELETE at all.
+   of maintenance, only the fields in REDACTABLE and only by removing values or replacing them with a marker
+   ("[REDACTED]"), an entry compared as the app reads it (NULs included), and a seal only marked (with this
+   maintenance's reason and a current time) and signed again. Under #325 they are owned by the owner role and the
+   app's role may only call them, so it needs no UPDATE or DELETE at all. `check_guard` checks each function's exact
+   arguments and result, its body, SECURITY DEFINER, its fixed search_path, that it is owned by the audit table's
+   owner, that no overload exists and that nobody but the owner and the app's role may call it.
+
+   The maintenance setting is NOT authorization. Any session, the app's role included, can set it, and so can call
+   the two functions. What the setting and the functions buy is a narrow, recorded door: a change is limited in what
+   it can be, is written to the bypass record, and must match a signed `audit.maintenance` event. Against someone
+   holding the app's role on purpose, the proof is the seals signed with AUDIT_SEAL_KEY (held outside the database)
+   and the anchor kept outside TradeAPP; verifying both stays mandatory.
 
 3. Seals. A background job gives every entry a seal once it is 30 seconds old: a digest of the entry, chained to
    the seal before it, with a running number. Each seal is signed over everything in it that can change (the
@@ -62,6 +72,7 @@ import hmac
 import json
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -81,7 +92,7 @@ LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks fo
 BATCH = 2000
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
-               "app_role_can_change_rows": None, "sealing": "not started",
+               "app_role_can_change_rows": None, "app_role_can_replace_functions": None, "sealing": "not started",
                "last_seal_at": None, "sealed_last_pass": 0, "waiting_to_age": 0, "last_reconcile_at": None, "last_verify": None}
 _SEEN: dict = {}  # per database schema: the highest seal this process has seen (number, chain)
 _SAID: set = set()  # problems already logged by the sealer, so a standing one is said once, not every minute
@@ -213,11 +224,45 @@ END """
 # marked and signed again, never re-chained.
 REDACTABLE = ("changes", "document", "details", "summary", "actor_name", "actor_email", "ip", "user_agent", "sec03_scrubbed")
 _REMOVE_FN, _REDACT_FN = "tradeapp_audit_remove", "tradeapp_audit_redact"
+_FN_ARGS = {_REMOVE_FN: ("ids text[], seal_raws text[]", "integer"),
+            _REDACT_FN: ("entry_id text, new_raw text, seal_raw text", "boolean")}
+_FN_CONFIG = ["search_path=pg_catalog, pg_temp"]
 _FN_BATCH = 1000
 _NUL_SQL = r"'(?<!\\)((?:\\\\)*)\\u0000'"  # docstore.values._NUL_ESCAPE: jsonb can't hold an escaped NUL; raw keeps it
+# A redaction may keep a value, remove it (null or the key left out) or replace it with a marker like "[REDACTED]":
+# never write new text into the trail (#373 review). Python side: _masked.
+MARKER_SQL = r"'^\[[^][]{1,80}\]$'"
+MARKER = re.compile(r"\[[^\[\]]{1,80}\]")
+
+
+def _parsed(x: str) -> str:
+    """SQL: the stored text `x` read as jsonb, losing nothing. jsonb can't hold a NUL, so docstore's `doc` column drops
+    it, and two texts differing only by a NUL would look the same there (a NUL slipped into who did it would pass a
+    comparison of `doc`). Here every escaped backslash is doubled first, then each NUL becomes the text backslash-u0000:
+    one-to-one, so the comparison sees exactly what the app reads from `raw`."""
+    return rf"regexp_replace(replace({x}, '\\', '\\\\'), {_NUL_SQL}, '\1\\\\u0000', 'g')::jsonb"
+
+
+def _stored_doc(x: str) -> str:
+    """SQL: the `doc` column for stored text `x`, as docstore writes it (NULs dropped)."""
+    return rf"regexp_replace({x}, {_NUL_SQL}, '\1', 'g')::jsonb"
+
+
+def _mark_ok(m: str) -> str:
+    """SQL: `m` is a well-formed removed/rewritten mark: exactly {at, reason}, the reason this maintenance was opened
+    with, and a time within a day of now (#373 review: the mark's shape and meaning, not only its presence)."""
+    # CASE, not AND: SQL doesn't promise to test the type before reading the keys or casting the time
+    return (f"(CASE WHEN jsonb_typeof({m}) IS DISTINCT FROM 'object' THEN false "
+            f"WHEN (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys({m}) k) IS DISTINCT FROM ARRAY['at', 'reason'] THEN false "
+            f"WHEN {m} ->> 'reason' IS DISTINCT FROM left(current_setting('{_SETTING}', true), 200) THEN false "
+            f"WHEN coalesce({m} ->> 'at' !~ '^\\d{{4}}-\\d{{2}}-\\d{{2}}T\\d{{2}}:\\d{{2}}', true) THEN false "
+            f"ELSE ({m} ->> 'at')::timestamptz BETWEEN now() - interval '1 day' AND now() + interval '1 day' END)")
+
+
+_HEX64 = r"'^[0-9a-f]{64}$'"
 _REMOVE_BODY = """
 DECLARE
-  n integer := 0; i integer; ev text; old_seal jsonb; new_seal jsonb;
+  n integer := 0; i integer; ev text; old_seal_raw text; old_seal jsonb; new_seal jsonb;
 BEGIN
   IF coalesce(current_setting('%(setting)s', true), '') = '' THEN
     RAISE EXCEPTION 'tradeapp_audit_remove runs only inside audit maintenance' USING ERRCODE = '42501';
@@ -232,16 +277,19 @@ BEGIN
     IF ev = 'audit.maintenance' THEN
       RAISE EXCEPTION 'the record of audit maintenance is never removed' USING ERRCODE = '42501';
     END IF;
-    SELECT doc INTO old_seal FROM %(seals)s WHERE doc ->> 'id' = ids[i] FOR UPDATE;
+    SELECT raw INTO old_seal_raw FROM %(seals)s WHERE doc ->> 'id' = ids[i] FOR UPDATE;
     IF FOUND THEN
       IF seal_raws[i] IS NULL THEN
         RAISE EXCEPTION 'entry %% is sealed: its seal must be marked removed', ids[i] USING ERRCODE = '22023';
       END IF;
-      new_seal := regexp_replace(seal_raws[i], %(nul)s, '\\1', 'g')::jsonb;
-      IF (old_seal - ARRAY['removed', 'mac']) IS DISTINCT FROM (new_seal - ARRAY['removed', 'mac']) OR NOT new_seal ? 'removed' THEN
-        RAISE EXCEPTION 'a removed entry''s seal may only be marked removed and signed again' USING ERRCODE = '42501';
+      old_seal := %(old_seal)s;
+      new_seal := %(new_seal_rm)s;
+      IF old_seal ? 'removed' OR (old_seal - ARRAY['removed', 'mac']) IS DISTINCT FROM (new_seal - ARRAY['removed', 'mac'])
+         OR NOT %(removed_ok)s OR NOT coalesce(new_seal ->> 'mac' ~ %(hex64)s, false) THEN
+        RAISE EXCEPTION 'a removed entry''s seal may only be marked removed (at, and this maintenance''s reason) and signed again'
+          USING ERRCODE = '42501';
       END IF;
-      UPDATE %(seals)s SET raw = seal_raws[i], doc = new_seal WHERE doc ->> 'id' = ids[i];
+      UPDATE %(seals)s SET raw = seal_raws[i], doc = %(seal_doc_rm)s WHERE doc ->> 'id' = ids[i];
     END IF;
     DELETE FROM %(audit)s WHERE doc ->> 'id' = ids[i];
     n := n + 1;
@@ -250,35 +298,68 @@ BEGIN
 END """
 _REDACT_BODY = """
 DECLARE
-  old jsonb; nd jsonb; old_seal jsonb; new_seal jsonb;
+  old_raw text; o jsonb; nd jsonb; old_seal_raw text; old_seal jsonb; new_seal jsonb;
   allowed text[] := ARRAY[%(redactable)s];
 BEGIN
   IF coalesce(current_setting('%(setting)s', true), '') = '' THEN
     RAISE EXCEPTION 'tradeapp_audit_redact runs only inside audit maintenance' USING ERRCODE = '42501';
   END IF;
-  SELECT doc INTO old FROM %(audit)s WHERE doc ->> 'id' = entry_id FOR UPDATE;
+  SELECT raw INTO old_raw FROM %(audit)s WHERE doc ->> 'id' = entry_id FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  IF old ->> 'event' = 'audit.maintenance' THEN
+  o := %(old_entry)s;
+  nd := %(new_entry)s;
+  IF o ->> 'event' = 'audit.maintenance' THEN
     RAISE EXCEPTION 'the record of audit maintenance is never rewritten' USING ERRCODE = '42501';
   END IF;
-  nd := regexp_replace(new_raw, %(nul)s, '\\1', 'g')::jsonb;
-  IF (old - allowed) IS DISTINCT FROM (nd - allowed) THEN
+  IF (o - allowed) IS DISTINCT FROM (nd - allowed) THEN
     RAISE EXCEPTION 'redaction may change only %(redactable_text)s: what happened, who, when and to what stay as they are'
       USING ERRCODE = '42501';
   END IF;
-  UPDATE %(audit)s SET raw = new_raw, doc = nd WHERE doc ->> 'id' = entry_id;
-  SELECT doc INTO old_seal FROM %(seals)s WHERE doc ->> 'id' = entry_id FOR UPDATE;
+  IF nd -> 'sec03_scrubbed' IS DISTINCT FROM o -> 'sec03_scrubbed' AND nd -> 'sec03_scrubbed' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'redaction may only mark an entry scrubbed (true)' USING ERRCODE = '42501';
+  END IF;
+  -- Every value, at any depth, is kept, removed (null, or its key left out) or replaced by a marker ("[REDACTED]");
+  -- nothing is added and no text is written in (#373 review).
+  IF EXISTS (
+    WITH RECURSIVE w(ov, nv) AS (
+      SELECT o -> f, nd -> f FROM unnest(allowed) f WHERE f <> 'sec03_scrubbed' AND nd ? f
+      UNION ALL
+      SELECT c.ov, c.nv FROM w CROSS JOIN LATERAL (
+        SELECT w.ov -> k AS ov, w.nv -> k AS nv
+          FROM jsonb_object_keys(CASE WHEN jsonb_typeof(w.nv) = 'object' AND jsonb_typeof(w.ov) = 'object'
+                                       AND w.ov IS DISTINCT FROM w.nv THEN w.nv ELSE '{}'::jsonb END) k
+        UNION ALL
+        SELECT w.ov -> i, w.nv -> i
+          FROM generate_series(0, CASE WHEN jsonb_typeof(w.nv) = 'array' AND jsonb_typeof(w.ov) = 'array'
+                                        AND w.ov IS DISTINCT FROM w.nv THEN jsonb_array_length(w.nv) - 1 ELSE -1 END) i
+      ) c
+    )
+    SELECT 1 FROM w WHERE NOT (
+      w.nv IS NOT DISTINCT FROM w.ov
+      OR jsonb_typeof(w.nv) = 'null'
+      OR (w.ov IS NOT NULL AND jsonb_typeof(w.nv) = 'string' AND (w.nv #>> '{}') ~ %(marker)s)
+      OR (jsonb_typeof(w.nv) = 'object' AND jsonb_typeof(w.ov) = 'object')
+      OR (jsonb_typeof(w.nv) = 'array' AND jsonb_typeof(w.ov) = 'array' AND jsonb_array_length(w.nv) <= jsonb_array_length(w.ov))
+    )
+  ) THEN
+    RAISE EXCEPTION 'redaction may only remove values or replace them with a marker such as [REDACTED], never write new ones'
+      USING ERRCODE = '42501';
+  END IF;
+  UPDATE %(audit)s SET raw = new_raw, doc = %(entry_doc)s WHERE doc ->> 'id' = entry_id;
+  SELECT raw INTO old_seal_raw FROM %(seals)s WHERE doc ->> 'id' = entry_id FOR UPDATE;
   IF FOUND THEN
     IF seal_raw IS NULL THEN
       RAISE EXCEPTION 'entry %% is sealed: its seal must be brought up to date', entry_id USING ERRCODE = '22023';
     END IF;
-    new_seal := regexp_replace(seal_raw, %(nul)s, '\\1', 'g')::jsonb;
+    old_seal := %(old_seal)s;
+    new_seal := %(new_seal_rd)s;
     IF (old_seal - ARRAY['digest', 'rewritten', 'mac']) IS DISTINCT FROM (new_seal - ARRAY['digest', 'rewritten', 'mac'])
-       OR NOT new_seal ? 'rewritten' THEN
-      RAISE EXCEPTION 'a rewritten entry''s seal may only take its new digest, be marked rewritten and be signed again'
+       OR NOT %(rewritten_ok)s OR NOT coalesce(new_seal ->> 'digest' ~ %(hex64)s, false)
+       OR NOT coalesce(new_seal ->> 'mac' ~ %(hex64)s, false) THEN
+      RAISE EXCEPTION 'a rewritten entry''s seal may only take its new digest, be marked rewritten (at, and this maintenance''s reason) and be signed again'
         USING ERRCODE = '42501';
     END IF;
-    UPDATE %(seals)s SET raw = seal_raw, doc = new_seal WHERE doc ->> 'id' = entry_id;
+    UPDATE %(seals)s SET raw = seal_raw, doc = %(seal_doc_rd)s WHERE doc ->> 'id' = entry_id;
   END IF;
   RETURN true;
 END """
@@ -299,9 +380,59 @@ def _function_plan(db) -> dict:
     """The retention and redaction functions: {name: (signature, returns, body)}."""
     schema = docstore._ident(db._schema)
     fill = {"setting": _SETTING, "batch": _FN_BATCH, "audit": db[docstore.AUDIT_COLLECTION]._tbl, "seals": db[SEALS]._tbl,
-            "nul": _NUL_SQL, "redactable": ", ".join(f"'{f}'" for f in REDACTABLE), "redactable_text": ", ".join(REDACTABLE)}
-    return {_REMOVE_FN: (f"{schema}.{_REMOVE_FN}(ids text[], seal_raws text[])", "integer", _REMOVE_BODY % fill),
-            _REDACT_FN: (f"{schema}.{_REDACT_FN}(entry_id text, new_raw text, seal_raw text)", "boolean", _REDACT_BODY % fill)}
+            "redactable": ", ".join(f"'{f}'" for f in REDACTABLE), "redactable_text": ", ".join(REDACTABLE),
+            "marker": MARKER_SQL, "hex64": _HEX64,
+            "old_entry": _parsed("old_raw"), "new_entry": _parsed("new_raw"), "entry_doc": _stored_doc("new_raw"),
+            "old_seal": _parsed("old_seal_raw"), "new_seal_rm": _parsed("seal_raws[i]"), "seal_doc_rm": _stored_doc("seal_raws[i]"),
+            "new_seal_rd": _parsed("seal_raw"), "seal_doc_rd": _stored_doc("seal_raw"),
+            "removed_ok": _mark_ok("(new_seal -> 'removed')"), "rewritten_ok": _mark_ok("(new_seal -> 'rewritten')")}
+    return {name: (f"{schema}.{name}({_FN_ARGS[name][0]})", _FN_ARGS[name][1], body % fill)
+            for name, body in ((_REMOVE_FN, _REMOVE_BODY), (_REDACT_FN, _REDACT_BODY))}
+
+
+# Everything about the two functions that decides what they do and who may run them (#373 review): one function per
+# name (an overload could stand in), its exact arguments and result, SECURITY DEFINER, the fixed search_path, the
+# body, an owner that is the audit table's owner (the role trusted with the trail), and who may execute it.
+_FUNCTIONS_SQL = (
+    "SELECT p.proname, p.prosrc, p.prosecdef, p.proconfig, pg_get_function_identity_arguments(p.oid) AS args, "
+    "pg_get_function_result(p.oid) AS returns, pg_get_userbyid(p.proowner) AS owner, "
+    "p.proowner = (SELECT c.relowner FROM pg_class c WHERE c.oid = to_regclass($3::text)) AS trusted_owner, "
+    "pg_has_role(current_user, p.proowner, 'MEMBER') AS replaceable, "
+    "has_function_privilege(current_user, p.oid, 'EXECUTE') AS callable, current_user::text AS me, "
+    "ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END "
+    "      FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE') AS executors "
+    "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = ANY($2::text[])")
+
+
+def _function_problems(plan: dict, functions: list) -> list[str]:
+    """What is wrong with the retention and redaction functions as found (rows of _FUNCTIONS_SQL)."""
+    app_role = os.environ.get("AUDIT_APP_ROLE", "").strip()
+    problems = []
+    for name, (_sig, returns, body) in plan.items():
+        found = [f for f in functions if f["proname"] == name]
+        if not found:
+            problems.append(f"no {name} function (retention and redaction go through it)")
+            continue
+        if len(found) > 1:
+            problems.append(f"{len(found)} functions are named {name}: only the expected one may exist")
+        f = next((f for f in found if f["args"] == _FN_ARGS[name][0]), found[0])
+        if f["args"] != _FN_ARGS[name][0] or f["returns"] != returns:
+            problems.append(f"the {name} function takes or returns something other than expected")
+        if not f["prosecdef"] or (f["prosrc"] or "").strip() != body.strip():
+            problems.append(f"the {name} function is not the expected one")
+        if list(f["proconfig"] or []) != _FN_CONFIG:
+            problems.append(f"the {name} function does not run with search_path pg_catalog, pg_temp")
+        if not f["trusted_owner"]:
+            problems.append(f"the {name} function is owned by {f['owner']}, not by the audit table's owner")
+        extra = sorted(set(f["executors"] or []) - {f["owner"], f["me"], *([app_role] if app_role else [])})
+        if "PUBLIC" in extra:
+            problems.append(f"anyone (PUBLIC) may call {name}")
+        if [r for r in extra if r != "PUBLIC"]:
+            problems.append(f"roles other than the owner and AUDIT_APP_ROLE may call {name}: "
+                            f"{', '.join(r for r in extra if r != 'PUBLIC')}")
+        if not f["callable"]:
+            problems.append(f"this role may not call {name} (grant EXECUTE to the app's role)")
+    return problems
 
 
 async def check_guard(db, conn=None) -> list[str]:
@@ -327,10 +458,7 @@ async def check_guard(db, conn=None) -> list[str]:
             "OR has_table_privilege(current_user, c.oid, 'TRUNCATE')) "
             "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2::text[])",
             db._schema, [t for t in plan if t != BYPASS])
-        functions = await c.fetch(
-            "SELECT p.proname, p.prosrc, p.prosecdef, has_function_privilege(current_user, p.oid, 'EXECUTE') AS callable "
-            "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = ANY($2::text[])",
-            db._schema, [_REMOVE_FN, _REDACT_FN])
+        functions = await c.fetch(_FUNCTIONS_SQL, db._schema, [_REMOVE_FN, _REDACT_FN], db[docstore.AUDIT_COLLECTION]._tbl)
         return rows, owned, privileged, functions
 
     if conn is not None:
@@ -349,16 +477,10 @@ async def check_guard(db, conn=None) -> list[str]:
                 problems.append(f"{table}: the trigger refusing {what} is disabled")
             elif found[0]["kind"] != kind or found[0]["proname"] != fn or found[0]["prosrc"].strip() != body.strip():
                 problems.append(f"{table}: the trigger refusing {what} is not the expected one")
-    for name, (_sig, _returns, body) in _function_plan(db).items():
-        found = [f for f in functions if f["proname"] == name]
-        if not found:
-            problems.append(f"no {name} function (retention and redaction go through it)")
-        elif not found[0]["prosecdef"] or found[0]["prosrc"].strip() != body.strip():
-            problems.append(f"the {name} function is not the expected one")
-        elif not found[0]["callable"]:
-            problems.append(f"this role may not call {name} (grant EXECUTE to the app's role)")
+    problems += _function_problems(_function_plan(db), functions)
     STATE["guard_problems"] = problems
     STATE["app_role_can_remove_guard"] = bool(owned)
+    STATE["app_role_can_replace_functions"] = any(f["replaceable"] for f in functions)
     STATE["app_role_can_change_rows"] = bool(owned or privileged)
     STATE["guard"] = "installed" if not problems else "incomplete: " + "; ".join(problems[:3])
     return problems
@@ -391,10 +513,23 @@ async def install_guard(db) -> bool:
                         await conn.execute(f"DROP TRIGGER IF EXISTS {fn}_truncate ON {tbl}")
                         await conn.execute(f"CREATE TRIGGER {fn}_truncate BEFORE TRUNCATE ON {tbl} FOR EACH STATEMENT EXECUTE FUNCTION {schema}.{fn}()")
                     app_role = os.environ.get("AUDIT_APP_ROLE", "").strip()
-                    for _name, (sig, returns, body) in _function_plan(db).items():
+                    found = await conn.fetch(_FUNCTIONS_SQL, db._schema, [_REMOVE_FN, _REDACT_FN],
+                                             db[docstore.AUDIT_COLLECTION]._tbl)
+                    for f in found:  # an overload could stand in for the expected function: none may exist
+                        if f["args"] != _FN_ARGS[f["proname"]][0]:
+                            await conn.execute(f"DROP FUNCTION {schema}.{f['proname']}({f['args']})")
+                    for name, (sig, returns, body) in _function_plan(db).items():
                         await conn.execute(f"CREATE OR REPLACE FUNCTION {sig} RETURNS {returns} LANGUAGE plpgsql SECURITY DEFINER "
                                            f"SET search_path = pg_catalog, pg_temp AS $fn${body}$fn$")
                         await conn.execute(f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC")
+                        for f in found:  # owned by the audit table's owner; only the owner and the app's role may call it
+                            if f["proname"] == name and f["args"] == _FN_ARGS[name][0]:
+                                if not f["trusted_owner"]:
+                                    owner = await conn.fetchval("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = to_regclass($1)",
+                                                                db[docstore.AUDIT_COLLECTION]._tbl)
+                                    await conn.execute(f"ALTER FUNCTION {sig} OWNER TO {docstore._ident(owner)}")
+                                for role in set(f["executors"] or []) - {"PUBLIC", f["owner"], f["me"], app_role}:
+                                    await conn.execute(f"REVOKE ALL ON FUNCTION {sig} FROM {docstore._ident(role)}")
                         if app_role:  # under #325 this runs as the owner role; the app's role may only call them
                             await conn.execute(f"GRANT EXECUTE ON FUNCTION {sig} TO {docstore._ident(app_role)}")
                     problems = await check_guard(db, conn)
@@ -463,6 +598,27 @@ def _resigned(seal: dict, changes: dict) -> str:
     return docstore.values._dump({**updated, "mac": mac})
 
 
+async def _door_reason(conn) -> str:
+    """The reason this maintenance was opened with: a removed or rewritten mark must carry it (the database checks)."""
+    return await conn.fetchval("SELECT current_setting($1, true)", _SETTING) or ""
+
+
+def _masked(old, new):
+    """`new` (a redacted value) as the trail accepts it: at every depth each value kept as it was, removed (None, or
+    its key left out) or replaced by a marker such as "[REDACTED]". Where `new` does anything else (an e-mail address
+    partly masked, a JSON text written again, a value cut short with a note), that whole value becomes "[REDACTED]":
+    more is hidden, never less, and nothing new is written in."""
+    if new is None or (type(new) is type(old) and new == old):
+        return new
+    if isinstance(new, str) and MARKER.fullmatch(new):
+        return new
+    if isinstance(new, dict) and isinstance(old, dict):
+        return {k: _masked(old[k], v) for k, v in new.items() if k in old}
+    if isinstance(new, list) and isinstance(old, list) and len(new) <= len(old):
+        return [_masked(o, n) for o, n in zip(old, new)]
+    return "[REDACTED]"
+
+
 def _maintenance_conn():
     conn = docstore._TX_CONN.get()
     if conn is None:
@@ -480,28 +636,32 @@ async def remove_entries(db, flt: dict, reason: str) -> int:
         if not ids:
             return 0
         now = datetime.now(timezone.utc).isoformat()
+        door = await _door_reason(conn)
         fn = f"{docstore._ident(db._schema)}.{_REMOVE_FN}"
         done = 0
         for i in range(0, len(ids), _FN_BATCH):
             part = ids[i:i + _FN_BATCH]
             seals = {x["id"]: x for x in await db[SEALS].find({"id": {"$in": part}}).to_list(None)}
-            raws = [_resigned(seals[e], {"removed": {"at": now, "reason": reason[:200]}}) if e in seals else None for e in part]
+            raws = [_resigned(seals[e], {"removed": {"at": now, "reason": door}}) if e in seals else None for e in part]
             done += await conn.fetchval(f"SELECT {fn}($1::text[], $2::text[])", part, raws)
         return done
 
 
 async def rewrite_entry(db, entry_id: str, fields: dict, reason: str) -> None:
     """Change fields of one entry (redaction) inside an open maintenance() block, and bring its seal up to date.
-    Only the fields in REDACTABLE may change (tradeapp_audit_redact refuses anything else). The seal keeps the
-    original digest for the chain and records that the entry was rewritten."""
+    Only the fields in REDACTABLE may change (tradeapp_audit_redact refuses anything else), and only by removing
+    values or replacing them with a marker (_masked). The seal keeps the original digest for the chain and records
+    that the entry was rewritten, with this maintenance's reason. `reason` is kept for callers; the mark carries the
+    reason the maintenance was opened with, which the database checks."""
     conn = _maintenance_conn()
     entry = await db[docstore.AUDIT_COLLECTION].find_one({"id": entry_id})
     if entry is None:
         return
-    new = {**entry, **fields}
+    new = {**entry, **{k: (_masked(entry[k], v) if k in REDACTABLE and k != "sec03_scrubbed" else v)
+                       for k, v in fields.items() if k in entry or k not in REDACTABLE or k == "sec03_scrubbed"}}
     seal = await db[SEALS].find_one({"id": entry_id})
     seal_raw = None if seal is None else _resigned(seal, {
-        "digest": digest(new), "rewritten": {"at": datetime.now(timezone.utc).isoformat(), "reason": reason[:200]}})
+        "digest": digest(new), "rewritten": {"at": datetime.now(timezone.utc).isoformat(), "reason": await _door_reason(conn)}})
     await conn.fetchval(f"SELECT {docstore._ident(db._schema)}.{_REDACT_FN}($1, $2, $3)", entry_id,
                         docstore.values._dump(new), seal_raw)
 

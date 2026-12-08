@@ -721,10 +721,13 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                 await admin.execute(f'GRANT SELECT, INSERT ON {t} TO "{role}"')
             for sig in ("tradeapp_audit_remove(text[], text[])", "tradeapp_audit_redact(text, text, text)"):
                 await admin.execute(f'GRANT EXECUTE ON FUNCTION {schema}.{sig} TO "{role}"')
-        removed_seal = audit_integrity._resigned(seals[e2["id"]], {"removed": {"at": LATER.isoformat(), "reason": "retention: test"}})
+        door = "test of the functions"  # the maintenance reason the role sets; every mark must carry it
+        removed_seal = audit_integrity._resigned(seals[e2["id"]], {"removed": {"at": LATER.isoformat(), "reason": door}})
         redacted = {**e1, "summary": "[redacted]"}
-        good_seal = audit_integrity._resigned(seals[e1["id"]], {"digest": audit_integrity.digest(redacted),
-                                                                 "rewritten": {"at": LATER.isoformat(), "reason": "redaction: test"}})
+
+        def rewritten(entry, mark):
+            return audit_integrity._resigned(seals[e1["id"]], {"digest": audit_integrity.digest(entry), "rewritten": mark})
+        good_seal = rewritten(redacted, {"at": LATER.isoformat(), "reason": door})
         rechained = audit_integrity._resigned(seals[e1["id"]], {"chain": "0" * 64, "rewritten": {"at": "x", "reason": "x"}})
         import docstore
         raw = docstore.values._dump
@@ -733,7 +736,7 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
             try:
                 async with conn.transaction():
                     if door:
-                        await conn.execute("SELECT set_config('tradeapp.audit_maintenance', 'test of the functions', true)")
+                        await conn.execute("SELECT set_config('tradeapp.audit_maintenance', $1, true)", door)
                     await conn.fetchval(sql, *args)
                     return "done"
             except Exception as e:
@@ -751,6 +754,19 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                 out["remove outside maintenance"] = await attempt(conn, rm, [e2["id"]], [removed_seal], door=False)
                 out["redact who did it"] = await attempt(conn, rd, e1["id"], raw({**e1, "actor_id": "someone-else"}), good_seal)
                 out["re-chain a seal"] = await attempt(conn, rd, e1["id"], raw(redacted), rechained)
+                # #373 review: bypass attempts by a role that can set the door (the setting is not authorization)
+                out["a NUL in what it was about"] = await attempt(
+                    conn, rd, e1["id"], raw({**redacted, "collection": e1["collection"] + "\x00"}), good_seal)
+                out["write a new summary"] = await attempt(conn, rd, e1["id"], raw({**e1, "summary": "nothing happened"}), good_seal)
+                out["add details"] = await attempt(conn, rd, e1["id"], raw({**redacted, "details": {"note": "added"}}), good_seal)
+                out["mark scrubbed with text"] = await attempt(conn, rd, e1["id"], raw({**redacted, "sec03_scrubbed": "yes"}), good_seal)
+                out["seal marked with another reason"] = await attempt(
+                    conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": "another"}))
+                out["seal mark with more in it"] = await attempt(
+                    conn, rd, e1["id"], raw(redacted), rewritten(redacted, {"at": LATER.isoformat(), "reason": door, "by": "x"}))
+                out["seal marked a year ago"] = await attempt(
+                    conn, rd, e1["id"], raw(redacted),
+                    rewritten(redacted, {"at": (LATER - timedelta(days=365)).isoformat(), "reason": door}))
                 out["redact the summary"] = await attempt(conn, rd, e1["id"], raw(redacted), good_seal)
                 out["remove an entry"] = await attempt(conn, rm, [e2["id"]], [removed_seal])
                 await conn.execute("RESET ROLE")
@@ -770,7 +786,62 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
 
     out, left, seal2 = run(monkeypatch, scenario)
     assert out == {"plain delete": "refused", "remove outside maintenance": "refused", "redact who did it": "refused",
-                   "re-chain a seal": "refused", "redact the summary": "done", "remove an entry": "done",
-                   "remove maintenance record": "refused"}
-    assert list(left) == ["t1"] and left["t1"]["summary"] == "[redacted]"
-    assert seal2["removed"]["reason"] == "retention: test"
+                   "re-chain a seal": "refused", "a NUL in what it was about": "refused", "write a new summary": "refused",
+                   "add details": "refused", "mark scrubbed with text": "refused", "seal marked with another reason": "refused",
+                   "seal mark with more in it": "refused", "seal marked a year ago": "refused",
+                   "redact the summary": "done", "remove an entry": "done", "remove maintenance record": "refused"}
+    assert list(left) == ["t1"] and left["t1"]["summary"] == "[redacted]" and left["t1"]["collection"] == "things"
+    assert seal2["removed"]["reason"] == "test of the functions"
+
+
+def test_the_functions_identity_owner_settings_and_callers_are_checked_and_put_back(monkeypatch):
+    """#373 review: check_guard reads each function's exact arguments, owner, search_path, SECURITY DEFINER and who may
+    call it, so a tampered function is reported; install_guard puts it back (overload dropped, grants revoked)."""
+    import uuid as _uuid
+
+    async def scenario(db, governance):
+        from core import audit_integrity
+        await db.things.insert_one({"id": "t1"})
+        assert await audit_integrity.install_guard(db)
+        before = await audit_integrity.check_guard(db)
+        schema = f'"{db._schema}"'
+        sig = f"{schema}.tradeapp_audit_redact(text, text, text)"
+        role = f"tradeapp_rt_{_uuid.uuid4().hex[:8]}"
+        tampers = {
+            "search_path": f"ALTER FUNCTION {sig} SET search_path = public",
+            "PUBLIC": f"GRANT EXECUTE ON FUNCTION {sig} TO PUBLIC",
+            "not the expected one": f"ALTER FUNCTION {sig} SECURITY INVOKER",
+            "functions are named": f"CREATE FUNCTION {schema}.tradeapp_audit_redact(entry_id text) RETURNS boolean "
+                                   "LANGUAGE sql AS 'SELECT true'",
+            "may call": f'GRANT EXECUTE ON FUNCTION {sig} TO "{role}"',
+            "not by the audit table's owner": f'ALTER FUNCTION {sig} OWNER TO "{role}"',
+        }
+        seen = {}
+        pool = await db.client._pool.get()
+        async with pool.acquire() as admin:
+            await admin.execute(f'CREATE ROLE "{role}" NOLOGIN')
+        try:
+            for label, sql in tampers.items():
+                async with pool.acquire() as admin:
+                    await admin.execute(sql)
+                problems = await audit_integrity.check_guard(db)
+                await audit_integrity.install_guard(db)
+                seen[label] = (any(label in p for p in problems), await audit_integrity.check_guard(db))
+        finally:
+            async with pool.acquire() as admin:
+                await admin.execute(f'DROP OWNED BY "{role}"')
+                await admin.execute(f'DROP ROLE "{role}"')
+        return before, seen
+
+    before, seen = run(monkeypatch, scenario)
+    assert before == []
+    assert seen == {label: (True, []) for label in seen} and len(seen) == 6, seen
+
+
+def test_a_redaction_only_removes_or_marks_values_never_writes_new_ones():
+    from core.audit_integrity import _masked
+    old = {"OwnerID": "8001015009087", "name": "Jane", "nested": {"a": 1, "b": [1, 2, 3]}, "keep": "x"}
+    new = {"OwnerID": "[REDACTED]", "name": "J***", "nested": {"a": 1, "b": [1, 2], "c": "added"}, "keep": "x"}
+    assert _masked(old, new) == {"OwnerID": "[REDACTED]", "name": "[REDACTED]", "nested": {"a": 1, "b": [1, 2]}, "keep": "x"}
+    assert _masked("a long value", "a long… [12 characters]") == "[REDACTED]"   # cut short with a note: hidden whole
+    assert _masked(True, 1) == "[REDACTED]" and _masked("x", None) is None and _masked([1], [1, 2]) == "[REDACTED]"
