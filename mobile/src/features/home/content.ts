@@ -48,11 +48,11 @@ export const HERO_TILE_LIFESTYLE = require("@/assets/brands/hero_lifestyle.jpg")
 //   4. Get More Cover          (multi-dealer offers)
 //   5. Know the Vehicle        (VIN-linked reports)
 export const HERO_TRADE_PAGES: number[] = [
-  require("@/assets/brands/hero_tiles/hero_verified_dealer_network.png"),
-  require("@/assets/brands/hero_tiles/hero_trade_with_confidence.png"),
-  require("@/assets/brands/hero_tiles/hero_real_market_intelligence.png"),
-  require("@/assets/brands/hero_tiles/hero_get_more_cover.png"),
-  require("@/assets/brands/hero_tiles/hero_know_the_vehicle.png"),
+  require("@/assets/brands/hero_tiles/hero_verified_dealer_network.jpg"),
+  require("@/assets/brands/hero_tiles/hero_trade_with_confidence.jpg"),
+  require("@/assets/brands/hero_tiles/hero_real_market_intelligence.jpg"),
+  require("@/assets/brands/hero_tiles/hero_get_more_cover.jpg"),
+  require("@/assets/brands/hero_tiles/hero_know_the_vehicle.jpg"),
 ];
 
 // Note: the "Earn Rewards" flip banner was removed at the user's request

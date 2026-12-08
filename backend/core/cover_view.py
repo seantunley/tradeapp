@@ -239,9 +239,11 @@ _RANGE = _obj(low=_ZAR, high=_ZAR, typical=_ZAR)
 # vehicle-only-5 (#108 round 4): same prompt text; results carry the fingerprint of the submission they were
 # built from (saved and reused only while it matches), and each feature's required fields are enforced.
 # vehicle-only-6 (#108 round 5): the fingerprint includes the delivered and OEM reports the prompts read.
-AI_PROMPT_VERSION = "vehicle-only-6"
+# vehicle-only-7 (#537): the tyre estimate's and recall check's prompts read the car only through _prompt_inputs
+# (make, model, derivative, year, and tyre condition or mileage), and their results are fingerprinted on those fields.
+AI_PROMPT_VERSION = "vehicle-only-7"
 VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-3", "vehicle-only-4", "vehicle-only-5",
-                              AI_PROMPT_VERSION})
+                              "vehicle-only-6", AI_PROMPT_VERSION})
 # The code that builds those prompts, as checked for AI_PROMPT_VERSION (a hash of its source; tests_docstore/
 # test_tenancy.py recomputes it). Any change to it fails that test until the prompt is checked again, given a new
 # version (added to VERIFIED_PROMPTS) and this hash updated, so a stamp always names the prompt that produced it.
@@ -249,7 +251,8 @@ VERIFIED_PROMPTS = frozenset({"vehicle-only-1", "vehicle-only-2", "vehicle-only-
 # the same vehicle data, so vehicle-only-6 still describes it.
 # 7d91c5ec9ff7abfa: #379 rewords only the error messages inside these functions (no AI wording for dealers); the
 # prompts and the vehicle data they carry are unchanged, so vehicle-only-6 still describes them.
-AI_PROMPT_SOURCE = "7d91c5ec9ff7abfa"
+# 82b364f9c21e38ee: vehicle-only-7 (#537); the hash now also covers _prompt_inputs and the _PROMPT_INPUTS lists.
+AI_PROMPT_SOURCE = "82b364f9c21e38ee"
 # Imported write-ups lose their stamp (scripts/import_mongo_export.py): only this server's generation stamps them.
 
 
