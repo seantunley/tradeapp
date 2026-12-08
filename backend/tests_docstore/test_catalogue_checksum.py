@@ -1,5 +1,7 @@
 """Start-up checks the vehicle catalogue with a checksum computed inside Postgres: a normal start reads no catalogue
 rows (it used to download all ~40 MB at every start). The monthly upload records it too, and is never undone."""
+import asyncio
+
 import pytest
 
 import docstore
@@ -57,8 +59,9 @@ def test_content_diff_counts_added_removed_and_changed():
         new = [{"make": "VW", "model": "Polo", "kw": 71}, {"make": "VW", "model": "Golf"}, {"make": "VW", "model": "Up"}]
         await db.s.insert_many([{**r, "id": f"o{i}", "g": "old", "spec_source": "kredo"} for i, r in enumerate(old)]
                                + [{**r, "id": f"n{i}", "g": "new", "spec_source": "kredo"} for i, r in enumerate(new)])
-        diff = await db.s.content_diff({"spec_source": "kredo"}, "g", "new", ["make", "model"], ["id", "g", "_id"])
-        assert diff == {"added": 1, "removed": 1, "changed": 1}
+        diff = await db.s.content_diff({"spec_source": "kredo"}, "g", "new", ["make", "model"], ["id", "g", "_id"],
+                                         watch=["kw"])
+        assert diff == {"added": 1, "removed": 1, "changed": 1, "watch_changed": 1}
     run(t)
 
 
@@ -107,7 +110,7 @@ def test_monthly_reload_is_cheap_at_start_and_never_undone_by_the_older_bundled_
         await startup.verify_catalogue()  # adopted: equals the bundled file
         monthly = [{"make": "VW", "model": "Polo", "kw": 70}, {"make": "VW", "model": "Golf"}, {"make": "VW", "model": "Up"}]
         deleted, inserted, changes = await vehicles._replace_kredo_specs([dict(r) for r in monthly])
-        assert (deleted, inserted, changes) == (3, 3, {"added": 1, "removed": 1, "changed": 1})
+        assert (deleted, inserted, changes) == (3, 3, {"added": 1, "removed": 1, "changed": 1, "price_changed": 0})
 
         reads = catalogue_reads(monkeypatch)
         await startup.verify_catalogue()  # the redeploy: bundled file is still `older`
@@ -123,29 +126,246 @@ def test_monthly_reload_is_cheap_at_start_and_never_undone_by_the_older_bundled_
     run(t)
 
 
-def test_csv_upload_reports_changes_and_the_next_start_reads_no_rows(monkeypatch, tmp_path):
+async def outside_transaction(coro_fn):
+    """Run a write on its own connection and commit it now, even when called from inside a transaction."""
+    token = docstore._TX_CONN.set(None)
+    try:
+        return await coro_fn()
+    finally:
+        docstore._TX_CONN.reset(token)
+
+
+async def waiting_for_reload_lock(db) -> None:
+    """Return once a transaction is queued on the catalogue reload lock (seen in pg_locks), so a test can order
+    the verifier and a reload exactly."""
+    pool = await db.client._pool.get()
+    for _ in range(500):
+        async with pool.acquire() as c:
+            if await c.fetchval("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND "
+                                "((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint",
+                                "vehicle-specs-reload"):
+                return
+        await asyncio.sleep(0.01)
+    raise AssertionError("nothing queued on the reload lock")
+
+
+def test_row_changed_between_validation_and_checksum_is_not_blessed(monkeypatch, tmp_path):
+    """#543 review: the checksum recorded describes exactly the rows validated (one snapshot). A row changed while
+    the check runs is not folded into the trusted checksum: the next start sees it and flags it."""
+    async def t(db):
+        from routes.vehicles import catalogue_digest
+        startup, vehicles = use(monkeypatch, tmp_path, db, [{"make": "Other", "model": "File"}])
+        rows = [{"make": "VW", "model": "Polo", "id": "x1", "spec_source": "kredo"},
+                {"make": "VW", "model": "Golf", "id": "x2", "spec_source": "kredo"}]
+        await db.vehicle_specs.insert_many([dict(r) for r in rows])
+        await db.catalogue_versions.insert_one({"_id": "vehicle_specs", "rows": 2, "digest": catalogue_digest(rows),
+                                                "source": "reload", "verified": True})
+        real = vehicles.catalogue_checksum
+
+        async def mutate_first(digest):  # the rows were read and digested; now someone edits one, then the checksum
+            await outside_transaction(lambda: db.vehicle_specs.update_one({"model": "Golf"}, {"$set": {"kw": 1}}))
+            monkeypatch.setattr(vehicles, "catalogue_checksum", real)
+            return await real(digest)
+        monkeypatch.setattr(vehicles, "catalogue_checksum", mutate_first)
+        await startup.verify_catalogue()
+        assert (await startup.catalogue_status())["verified"] is True  # the rows it validated were the trusted ones
+        await startup.verify_catalogue()  # next start: the edited row is caught, not trusted
+        status = await startup.catalogue_status()
+        assert status["verified"] is False and "does not match" in status["reason"]
+    run(t)
+
+
+def test_reload_committing_during_the_check_is_never_undone(monkeypatch, tmp_path):
+    """#543 review: a reload holds the lock when the check starts. The check's snapshot is then older than the
+    reload; its repair must not overwrite the reload (its writes fail to serialize and it checks again)."""
+    async def t(db):
+        bundled = [{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}, {"make": "BMW", "model": "X5"}]
+        monthly = [{"make": "VW", "model": "Up"}, {"make": "VW", "model": "Golf", "kw": 81}]
+        startup, vehicles = use(monkeypatch, tmp_path, db, bundled)
+        await vehicles._replace_kredo_specs([dict(r) for r in bundled])
+        await db.vehicle_specs.delete_many({"model": "X5"})  # damaged: the check would repair from the bundled file
+        hold, entered, real_insert = asyncio.Event(), asyncio.Event(), docstore.Collection.insert_many
+
+        async def paused_insert(self, *a, **k):
+            if not entered.is_set():  # the reload's first insert: it holds the lock here
+                entered.set()
+                await hold.wait()
+            return await real_insert(self, *a, **k)
+        monkeypatch.setattr(docstore.Collection, "insert_many", paused_insert)
+        reload = asyncio.create_task(vehicles._replace_kredo_specs([dict(r) for r in monthly]))
+        await entered.wait()
+        check = asyncio.create_task(startup.verify_catalogue())
+        await waiting_for_reload_lock(db)  # the check has its snapshot and waits for the lock
+        hold.set()
+        await reload
+        await check
+        models = sorted(r["model"] for r in await db.vehicle_specs.find({"spec_source": "kredo"}).to_list(None))
+        assert models == ["Golf", "Up"] and (await startup.catalogue_status())["verified"] is True
+        reads = catalogue_reads(monkeypatch)
+        await startup.verify_catalogue()
+        assert reads == []  # the marker and checksum are the reload's
+    run(t)
+
+
+def test_reload_waits_for_a_check_in_progress(monkeypatch, tmp_path):
+    """#543 review, the other order: the check holds the lock and is repairing; a reload started meanwhile waits for
+    it and then wins."""
+    async def t(db):
+        bundled = [{"make": "VW", "model": "Polo"}, {"make": "VW", "model": "Golf"}, {"make": "BMW", "model": "X5"}]
+        monthly = [{"make": "VW", "model": "Up"}]
+        startup, vehicles = use(monkeypatch, tmp_path, db, bundled)
+        real_replace = vehicles._replace_kredo_specs
+        await real_replace([dict(r) for r in bundled])
+        await db.vehicle_specs.delete_many({"model": "X5"})
+        hold, entered = asyncio.Event(), asyncio.Event()
+
+        async def paused_repair(rows, **k):  # the check decided to repair, holding the lock
+            entered.set()
+            await hold.wait()
+            return await real_replace(rows, **k)
+        monkeypatch.setattr(vehicles, "_replace_kredo_specs", paused_repair)
+        check = asyncio.create_task(startup.verify_catalogue())
+        await entered.wait()
+        reload = asyncio.create_task(real_replace([dict(r) for r in monthly]))
+        await waiting_for_reload_lock(db)
+        hold.set()
+        await check
+        await reload
+        models = sorted(r["model"] for r in await db.vehicle_specs.find({"spec_source": "kredo"}).to_list(None))
+        assert models == ["Up"] and (await startup.catalogue_status())["verified"] is True
+        reads = catalogue_reads(monkeypatch)
+        await startup.verify_catalogue()
+        assert reads == []
+    run(t)
+
+
+URL_UPLOAD = "/api/admin/vehicle-specs/upload-flatfile"
+URL_CONFIRM = "/api/admin/vehicle-specs/upload-flatfile/confirm"
+
+
+def csv_file(**kw) -> dict:
+    return {"file": ("TU-FlatFile.csv", to_csv(**kw).encode("utf-8-sig"), "text/csv")}
+
+
+def uploads(monkeypatch, tmp_path):
     import core.startup as startup
     import routes.vehicles as vehicles
     monkeypatch.setattr(vehicles, "KREDO_SPECS_PATH", tmp_path / "specs.json.gz")
     monkeypatch.setattr(startup, "KREDO_SPECS_PATH", tmp_path / "specs.json.gz")
     monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+    return startup, vehicles
+
+
+def test_catalogue_upload_is_previewed_then_confirmed(monkeypatch, tmp_path):
+    """The owner, 8 Dec: an upload only previews; the catalogue changes only on a confirm with its token, by the
+    same admin within 30 minutes, after "I understand" when there are warnings. An older file warns."""
+    from datetime import datetime, timezone
+    from scripts.import_kredo_flatfile import convert_workbook_to_specs, workbook_from_csv
+    startup, vehicles = uploads(monkeypatch, tmp_path)
+    this_year = datetime.now(timezone.utc).year
+    file_rows, _ = convert_workbook_to_specs(workbook_from_csv(to_csv().encode()))  # 3 vehicles, newest 2024
 
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
-        url = "/api/admin/vehicle-specs/upload-flatfile"
-        csv = to_csv().encode("utf-8-sig")
-        first = await api.post(url, headers=admin, files={"file": ("TU-FlatFile.csv", csv, "text/csv")})
-        again = await api.post(url, headers=admin, files={"file": ("TU-FlatFile.csv", csv, "text/csv")})
-        no_kw = to_csv(header=[h for h in HEADER if h != "Kilowatts"],
-                       rows=[[v for h, v in zip(HEADER, r) if h != "Kilowatts"] for r in ROWS]).encode()
-        missing = await api.post(url, headers=admin, files={"file": ("TU-FlatFile.csv", no_kw, "text/csv")})
+        # Loaded: the file's 3 vehicles at other prices, plus one of this year that the file doesn't have.
+        loaded = [{**r, "new_list_price_zar": 1.0} for r in file_rows] + [
+            {"make": "Volkswagen", "model": "POLO", "derivative": "POLO NEW", "year_of_production": this_year}]
+        await vehicles._replace_kredo_specs([dict(r) for r in loaded])
+        before = await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+
+        async def catalogue():
+            return await db.vehicle_specs.count_documents({}), await db.catalogue_versions.find_one({"_id": "vehicle_specs"})
+
+        out = {}
+        p1 = await api.post(URL_UPLOAD, headers=admin, files=csv_file())
+        out["preview"], out["after_preview"] = p1.json(), await catalogue()
+        out["no_tick"] = await api.post(URL_CONFIRM, headers=admin, json={"token": p1.json()["token"]})
+        out["wrong_token"] = await api.post(URL_CONFIRM, headers=admin, json={"token": "nope", "acknowledged": True})
+        await db.catalogue_previews.update_many({}, {"$set": {"expires_at": "2000-01-01T00:00:00+00:00"}})
+        out["expired"] = await api.post(URL_CONFIRM, headers=admin, json={"token": p1.json()["token"], "acknowledged": True})
+        p2 = (await api.post(URL_UPLOAD, headers=admin, files=csv_file())).json()
+        await db.catalogue_previews.update_many({}, {"$set": {"admin_id": "another-admin"}})
+        out["wrong_user"] = await api.post(URL_CONFIRM, headers=admin, json={"token": p2["token"], "acknowledged": True})
+        out["after_refusals"] = await catalogue()
+        p3 = (await api.post(URL_UPLOAD, headers=admin, files=csv_file())).json()
+        out["confirm"] = await api.post(URL_CONFIRM, headers=admin, json={"token": p3["token"], "acknowledged": True})
+        out["again"] = await api.post(URL_CONFIRM, headers=admin, json={"token": p3["token"], "acknowledged": True})
+        out["after_confirm"] = await catalogue()
+        out["models"] = sorted(r["derivative"] for r in await db.vehicle_specs.find({}).to_list(None))
         reads = catalogue_reads(monkeypatch)
         await startup.verify_catalogue()
-        return first, again, missing, len(reads), (await startup.catalogue_status())["verified"]
+        out["start_reads"] = len(reads)
+        out["audit"] = sorted(e["event"] for e in await db.audit_events.find(
+            {"event": {"$in": ["vehicle_specs.upload_previewed", "vehicle_specs.upload_confirmed"]}}).to_list(None))
+        out["staged_left"] = await db.catalogue_previews.count_documents({})
+        return before, out
 
-    first, again, missing, reads, verified = run_api(monkeypatch, scenario)
-    assert first.status_code == 200 and first.json()["inserted"] == 3
-    assert first.json()["changes"] == {"added": 3, "removed": 0, "changed": 0}
-    assert again.json()["changes"] == {"added": 0, "removed": 0, "changed": 0}
+    before, out = run_api(monkeypatch, scenario)
+    preview = out["preview"]
+    assert preview["summary"] == "3 vehicles: 0 new, 1 removed, 3 updated"
+    assert preview["preview"]["changes"] == {"added": 0, "removed": 1, "changed": 3, "price_changed": 3}
+    assert (preview["preview"]["newest_year_file"], preview["preview"]["newest_year_catalogue"]) == (2024, this_year)
+    assert preview["warnings"] == [
+        f"The newest vehicles in this file are 2024 models; the current catalogue has 1 {this_year} vehicles. "
+        "It may be an old file.",
+        f"This file has no {this_year} or {this_year + 1} vehicles; the current catalogue has 1. It may be an old file.",
+        "1 of the current 4 vehicles (25%) would be removed.",
+        "3 of the current 4 vehicles (75%) would change price.",
+    ]
+    # A preview, and every refused confirm, changed nothing: same rows, same marker.
+    for state in (out["after_preview"], out["after_refusals"]):
+        assert state[0] == 4 and state[1]["digest"] == before["digest"]
+    assert out["no_tick"].status_code == 409 and "I understand" in out["no_tick"].json()["detail"]
+    assert out["wrong_token"].status_code == 410 and out["expired"].status_code == 410
+    assert out["wrong_user"].status_code == 410
+    # The confirm applies exactly the previewed rows, records db_checksum, and is used once.
+    assert out["confirm"].status_code == 200 and out["confirm"].json()["changes"] == preview["preview"]["changes"]
+    assert out["again"].status_code == 410
+    count, marker = out["after_confirm"]
+    assert count == 3 and marker["digest"] != before["digest"] and marker["db_checksum"]["digest"] == marker["digest"]
+    assert out["models"] == sorted(r["derivative"] for r in file_rows)
+    assert out["start_reads"] == 0 and out["staged_left"] == 1  # only p2, now "another admin's"
+    assert out["audit"] == ["vehicle_specs.upload_confirmed"] + ["vehicle_specs.upload_previewed"] * 3
+
+
+def test_each_catalogue_warning_fires_alone():
+    from routes.vehicles import catalogue_warnings
+    calm = dict(current_rows=1000, changes={"added": 10, "removed": 50, "changed": 300, "price_changed": 300},
+                newest_file=2026, newest_loaded=2026, loaded_newest_count=90, file_years={2025, 2026},
+                this_year=2026, loaded_current_count=90)
+    assert catalogue_warnings(**calm) == []  # 5% removed and 30% repriced are still fine
+    cases = {
+        "older": ({"newest_file": 2025, "file_years": {2024, 2025, 2027}},
+                  "The newest vehicles in this file are 2025 models; the current catalogue has 90 2026 vehicles."),
+        "no current year": ({"this_year": 2027}, "This file has no 2027 or 2028 vehicles; the current catalogue has 90."),
+        "removed": ({"changes": {**calm["changes"], "removed": 51}},
+                    "51 of the current 1,000 vehicles (5.1%) would be removed."),
+        "price": ({"changes": {**calm["changes"], "price_changed": 301}},
+                  "301 of the current 1,000 vehicles (30.1%) would change price."),
+    }
+    for name, (over, text) in cases.items():
+        got = catalogue_warnings(**{**calm, **over})
+        assert len(got) == 1 and got[0].startswith(text), (name, got)
+    # A first load (nothing loaded yet) can't remove or reprice anything.
+    assert catalogue_warnings(**{**calm, "current_rows": 0, "newest_loaded": None, "loaded_newest_count": 0}) == []
+
+
+def test_catalogue_upload_blocking_checks(monkeypatch, tmp_path):
+    """Refused outright (no preview, no token): no rows, a missing column, fewer than half the current vehicles."""
+    _, vehicles = uploads(monkeypatch, tmp_path)
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await vehicles._replace_kredo_specs([{"make": "VW", "model": "M", "derivative": f"D{i}",
+                                              "year_of_production": 2024} for i in range(7)])
+        trucks_only = csv_file(rows=[r for r in ROWS if r[16] == "H"])
+        no_kw = csv_file(header=[h for h in HEADER if h != "Kilowatts"],
+                         rows=[[v for h, v in zip(HEADER, r) if h != "Kilowatts"] for r in ROWS])
+        out = [await api.post(URL_UPLOAD, headers=admin, files=f) for f in (trucks_only, no_kw, csv_file())]
+        return out, await db.catalogue_previews.count_documents({}), await db.vehicle_specs.count_documents({})
+
+    (empty, missing, too_few), staged, rows = run_api(monkeypatch, scenario)
+    assert empty.status_code == 400 and "zero rows" in empty.json()["detail"]
     assert missing.status_code == 400 and "Kilowatts" in missing.json()["detail"]
-    assert reads == 0 and verified is True
+    assert too_few.status_code == 400 and "only 3 vehicles" in too_few.json()["detail"] and "7" in too_few.json()["detail"]
+    assert "token" not in too_few.json() and staged == 0 and rows == 7

@@ -220,14 +220,16 @@ async def lock(key: str) -> None:
 
 
 @contextlib.asynccontextmanager
-async def transaction(db: "Database"):
+async def transaction(db: "Database", isolation: Optional[str] = None):
     """Run several writes, across any collections, as one PostgreSQL transaction: all of them (and their audit
-    entries) commit together or none do. Nested use becomes a savepoint.
+    entries) commit together or none do. Nested use becomes a savepoint (and keeps its parent's isolation).
 
         async with docstore.transaction(db):
             await db.invoices.update_one(...)
             await db.payments.insert_one(...)
 
+    isolation="repeatable_read": every read sees one snapshot, and a write to a row another transaction changed
+    after it raises asyncpg's SerializationError (the caller retries). Default: READ COMMITTED.
     Don't start concurrent tasks inside the block: they would share its one connection."""
     outer = _TX_CONN.get()
     if outer is not None:
@@ -250,7 +252,7 @@ async def transaction(db: "Database"):
     await db._ensure_schema(pool)
     committed: list = []  # after_commit callbacks, run only once the transaction has committed
     async with _pooled(pool) as conn:
-        async with conn.transaction():
+        async with conn.transaction(isolation=isolation):
             token, hooks = _TX_CONN.set(conn), _AFTER_COMMIT.set(committed)
             try:
                 yield
@@ -629,28 +631,31 @@ class Collection:
             r = await c.fetchrow(sql, *w.args)
         return r["n"], r["checksum"]
 
-    async def content_diff(self, filter, side: str, new: str, key, drop=()) -> dict:
+    async def content_diff(self, filter, side: str, new: str, key, drop=(), watch=()) -> dict:
         """Among the documents matching `filter`, compare those whose top-level `side` field is the string `new`
-        against the rest, matched on the top-level `key` fields: {"added", "removed", "changed"} (content compared
-        with the `drop` fields left out; a key repeated on one side counts once). Computed inside Postgres, so only
-        three numbers leave the database. Same filter rule and `doc` caveat as content_checksum."""
+        against the rest, matched on the top-level `key` fields: {"added", "removed", "changed", "watch_changed"}
+        (content compared with the `drop` fields left out; watch_changed counts the matched pairs whose top-level
+        `watch` fields differ; a key repeated on one side counts once). Computed inside Postgres, so only four
+        numbers leave the database. Same filter rule and `doc` caveat as content_checksum."""
         w = _Where()
         where = w.filter(filter or {})
         if not w.exact or w.odd:
             raise _Unsupported(f"docstore: content_diff can't judge {filter!r} exactly in SQL")
-        s, n, k, d = w.arg(side), w.arg(new), w.arg(list(key)), w.arg(list(drop))
-        part = ("SELECT DISTINCT ON (k) k, h FROM s WHERE {} ORDER BY k, h")
-        sql = (f"WITH s AS (SELECT (doc ->> {s}::text) IS NOT DISTINCT FROM {n}::text AS is_new, "
-               f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
-               f"WHERE e.key = ANY({k}::text[])) AS k, md5((doc - {d}::text[])::text) AS h FROM {self._tbl}"
+        s, n, k, d, p = w.arg(side), w.arg(new), w.arg(list(key)), w.arg(list(drop)), w.arg(list(watch))
+        fields = lambda arg: (f"(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{{}}'::jsonb) FROM jsonb_each(doc) e "
+                              f"WHERE e.key = ANY({arg}::text[]))")
+        part = "SELECT DISTINCT ON (k) k, h, p FROM s WHERE {} ORDER BY k, h"
+        sql = (f"WITH s AS (SELECT (doc ->> {s}::text) IS NOT DISTINCT FROM {n}::text AS is_new, {fields(k)} AS k, "
+               f"md5((doc - {d}::text[])::text) AS h, {fields(p)} AS p FROM {self._tbl}"
                + (f" WHERE {where}" if where else "") + "), "
                f"o AS ({part.format('NOT is_new')}), n AS ({part.format('is_new')}) "
                "SELECT count(*) FILTER (WHERE o.k IS NULL) AS added, count(*) FILTER (WHERE n.k IS NULL) AS removed, "
-               "count(*) FILTER (WHERE o.h <> n.h) AS changed FROM o FULL JOIN n ON o.k = n.k")
+               "count(*) FILTER (WHERE o.h <> n.h) AS changed, count(*) FILTER (WHERE o.p <> n.p) AS watch_changed "
+               "FROM o FULL JOIN n ON o.k = n.k")
         pool = await self._conn_pool()
         async with _acquire(pool) as c:
             r = await c.fetchrow(sql, *w.args)
-        return {"added": r["added"], "removed": r["removed"], "changed": r["changed"]}
+        return {f: r[f] for f in ("added", "removed", "changed", "watch_changed")}
 
     async def estimated_document_count(self, **_ignored):
         pool = await self._conn_pool()

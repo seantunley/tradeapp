@@ -98,18 +98,41 @@ async def verify_catalogue() -> None:
       flagged unverified and reported as an error at every start until an admin reloads it.
     A normal start reads no rows: every trusted load also records db_checksum (count + checksum computed inside
     Postgres, tied to the digest), and while it still matches, the catalogue is the trusted one. Only when it doesn't
-    (first start after it was added, or a real change) are the rows read and digested as above."""
+    (first start after it was added, or a real change) are the rows read and digested as above.
+
+    One REPEATABLE READ transaction under the reload lock (#543 review): the marker, the rows, their digest and the
+    checksum recorded all come from one snapshot, so a recorded checksum describes exactly the rows validated, and a
+    row changed meanwhile is caught by the next start. A reload waits for the check; one that committed after the
+    snapshot makes this check's marker or row writes fail to serialize (compare-and-set), and the check runs again."""
+    import asyncpg
+    from pymongo.errors import DuplicateKeyError
+    for attempt in range(3):
+        try:
+            async with docstore.transaction(db, isolation="repeatable_read"):
+                await docstore.lock(CATALOGUE_LOCK)
+                return await _verify_catalogue_snapshot()
+        except (asyncpg.exceptions.SerializationError, asyncpg.exceptions.DeadlockDetectedError, DuplicateKeyError):
+            if attempt == 2:
+                raise
+            logger.info("Vehicle catalogue changed during its start-up check; checking again")
+
+
+CATALOGUE_LOCK = "vehicle-specs-reload"  # the lock every catalogue reload holds (routes.vehicles._replace_kredo_specs)
+
+
+async def _verify_catalogue_snapshot() -> None:
+    """verify_catalogue's decision and writes, inside its transaction."""
     from routes.vehicles import KREDO, _replace_kredo_specs, catalogue_checksum, catalogue_digest
     marker = await db.catalogue_versions.find_one(CATALOGUE_MARKER)
-    if marker and marker.get("digest") and marker.get("db_checksum") == await catalogue_checksum(marker["digest"]):
+    if (marker and marker.get("digest") and marker.get("db_checksum")
+            and marker["db_checksum"] == await catalogue_checksum(marker["digest"])):
         if marker.get("verified") is False:  # back to the trusted catalogue (e.g. repaired by hand)
             await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {"verified": True}, "$unset": OBSERVED})
         return
     loaded = await db.vehicle_specs.find(KREDO, {"_id": 0}).to_list(None)
     digest = catalogue_digest(loaded)
     if marker and marker.get("digest") == digest and marker.get("rows") == len(loaded):
-        # Verified the slow way: record db_checksum so the next start is cheap. A reload committing in between
-        # writes a new digest, which this checksum (tied to the old one) then never matches: the next start re-reads.
+        # Verified the slow way: record db_checksum (same snapshot as the rows) so the next start is cheap.
         await db.catalogue_versions.update_one(CATALOGUE_MARKER, {"$set": {
             "verified": True, "db_checksum": await catalogue_checksum(digest)}, "$unset": OBSERVED})
         return

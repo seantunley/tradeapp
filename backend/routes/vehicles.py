@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import docstore
+import governance
 
 import asyncio
+import base64
+import csv
+import gzip
+import hashlib
 import json
+import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
@@ -82,11 +88,26 @@ async def catalogue_checksum(digest: str) -> dict:
     return {"digest": digest, "rows": rows, "md5": md5}
 
 
-async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int, dict]:
+class _Preview(Exception):
+    """Rolls a preview's transaction back, carrying what it found."""
+
+
+class CatalogueChanged(Exception):
+    """The loaded catalogue is no longer the one a preview was compared with."""
+
+
+_ANY = object()
+
+
+async def _replace_kredo_specs(rows: list[dict], *, preview: bool = False,
+                               expect_digest=_ANY) -> tuple[int, int, dict]:
     """Swap the Kredo catalogue for `rows` (RPT-7). The new rows go in first and the old ones are removed
     after, so the picker is never empty or half-loaded mid-reload; a lock stops two reloads interleaving.
     Rows with a custom spec_source are kept. Returns (deleted, inserted, changes), where changes counts the vehicles
-    added, removed and changed against the previous Kredo catalogue, compared inside Postgres."""
+    added, removed, changed and with a changed price against the previous Kredo catalogue, compared inside Postgres.
+    preview=True only compares: the transaction is rolled back after the comparison, so nothing changes and no reader
+    ever sees the new rows (deleted is then 0). expect_digest: under the lock, the marker must still record that
+    digest (the catalogue a preview was compared with), else CatalogueChanged and nothing changes."""
     generation = str(uuid.uuid4())
     for r in rows:
         r["id"] = str(uuid.uuid4())
@@ -94,13 +115,28 @@ async def _replace_kredo_specs(rows: list[dict]) -> tuple[int, int, dict]:
         r["spec_generation"] = generation
     # One transaction: the picker keeps showing the old catalogue until the new one is complete, and a failure
     # part-way leaves the old one untouched (R32-11).
+    try:
+        return await _swap_kredo_specs(rows, generation, preview, expect_digest)
+    except _Preview as p:  # rolled back: nothing changed
+        return 0, len(rows), p.args[0]
+
+
+async def _swap_kredo_specs(rows: list[dict], generation: str, preview: bool, expect_digest) -> tuple[int, int, dict]:
+    """_replace_kredo_specs' transaction; a preview leaves it by raising _Preview, which rolls it back."""
     async with docstore.transaction(db):
         await docstore.lock("vehicle-specs-reload")
+        compared = ((await db.catalogue_versions.find_one({"_id": "vehicle_specs"}, {"digest": 1})) or {}).get("digest")
+        if expect_digest is not _ANY and compared != expect_digest:
+            raise CatalogueChanged()
         inserted = 0
         for i in range(0, len(rows), 2000):
             inserted += len((await db.vehicle_specs.insert_many(rows[i:i + 2000])).inserted_ids)
-        changes = await db.vehicle_specs.content_diff(KREDO, "spec_generation", generation, VEHICLE_KEY,
-                                                      CATALOGUE_SKIP)
+        diff = await db.vehicle_specs.content_diff(KREDO, "spec_generation", generation, VEHICLE_KEY,
+                                                   CATALOGUE_SKIP, watch=["new_list_price_zar"])
+        changes = {"added": diff["added"], "removed": diff["removed"], "changed": diff["changed"],
+                   "price_changed": diff["watch_changed"]}
+        if preview:  # with the digest of the catalogue it compared with, for the confirm's check
+            raise _Preview({**changes, "catalogue_digest": compared})
         deleted = (await db.vehicle_specs.delete_many(
             {"spec_source": {"$in": ["mock", "kredo", None]}, "spec_generation": {"$ne": generation}}
         )).deleted_count
@@ -377,17 +413,13 @@ async def admin_upload_flatfile(
     file: UploadFile = File(...),
     current: dict = Depends(require_admin),
 ):
-    """Accept a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin
-    cockpit, convert it in-process, persist the new
-    `vehicle_specs_kredo.json`, and reseed the `vehicle_specs`
-    collection so the app runs on the new dictionary immediately.
+    """Preview a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin cockpit: convert and check it,
+    without changing the catalogue, and return what replacing it would change, any warnings and a token for
+    /upload-flatfile/confirm.
 
-    Uses the same conversion logic that the local script uses so the
-    output is bit-for-bit identical — the endpoint just spares
-    operators a code deploy every month.
-
-    Preserves dealer-owned rows tagged with a non-mock / non-kredo
-    `spec_source` (custom overrides survive the reseed).
+    Uses the same conversion logic that the local script uses so the output is bit-for-bit identical. A file with
+    no rows, missing columns or fewer than half the current vehicles is refused. Warnings (an older file, many
+    vehicles removed or repriced, no current-year vehicles) must be acknowledged at confirm.
     """
     import openpyxl as _openpyxl
     from io import BytesIO as _BytesIO
@@ -422,6 +454,8 @@ async def admin_upload_flatfile(
         rows, stats = await asyncio.to_thread(convert_workbook_to_specs, wb)
     except ValueError as e:
         raise HTTPException(400, f"Flat-file is missing required columns: {e}")
+    except csv.Error as e:  # a malformed CSV row: refused before anything is staged or changed
+        raise HTTPException(400, f"Could not read the file as CSV: {e}")
     except Exception as e:
         logger.exception("Flat-file conversion failed")
         raise HTTPException(500, f"Conversion failed: {e}")
@@ -429,27 +463,119 @@ async def admin_upload_flatfile(
     if not rows:
         raise HTTPException(400, "The uploaded flat-file produced zero rows — refusing to wipe the DB.")
 
+    current_rows = await db.vehicle_specs.count_documents(KREDO)
+    if len(rows) < current_rows / 2:
+        raise HTTPException(400, f"This file has only {len(rows):,} vehicles; the current catalogue has "
+                                 f"{current_rows:,}. A file with fewer than half is refused. Check it is the full file.")
+
+    staged = gzip.compress(json.dumps(rows, ensure_ascii=False).encode())  # before the preview adds its fields
+    _, _, changes = await _replace_kredo_specs(rows, preview=True)
+    compared_digest = changes.pop("catalogue_digest")
+    newest = await db.vehicle_specs.find(KREDO, {"_id": 0, "year_of_production": 1}).sort(
+        "year_of_production", -1).limit(1).to_list(1)
+    newest_loaded = newest[0].get("year_of_production") if newest else None
+    newest_file = max(r["year_of_production"] for r in rows)
+    this_year = datetime.now(timezone.utc).year
+    years = {r["year_of_production"] for r in rows}
+    loaded_newest_count = (await db.vehicle_specs.count_documents({**KREDO, "year_of_production": newest_loaded})
+                           if newest_loaded else 0)
+    loaded_current_count = (0 if years & {this_year, this_year + 1} else await db.vehicle_specs.count_documents(
+        {**KREDO, "year_of_production": {"$in": [this_year, this_year + 1]}}))
+    warnings = catalogue_warnings(current_rows=current_rows, changes=changes, newest_file=newest_file,
+                                  newest_loaded=newest_loaded, loaded_newest_count=loaded_newest_count,
+                                  file_years=years, this_year=this_year, loaded_current_count=loaded_current_count)
+
+    token = secrets.token_urlsafe(32)
+    expires_at = (datetime.now(timezone.utc) + PREVIEW_TTL).isoformat()
+    await db.catalogue_previews.delete_many(  # one preview per admin; expired ones go too
+        {"$or": [{"admin_id": current.get("id")}, {"expires_at": {"$lt": now_utc()}}]})
+    await db.catalogue_previews.insert_one({
+        "_id": _preview_key(token), "admin_id": current.get("id"), "created_at": now_utc(), "expires_at": expires_at,
+        "filename": file.filename, "rows_gz": base64.b64encode(staged).decode(), "warnings": warnings,
+        "catalogue_digest": compared_digest})
+    preview = {"rows": len(rows), "current_rows": current_rows, "changes": changes, "newest_year_file": newest_file,
+               "newest_year_catalogue": newest_loaded}
+    # The audit trail keeps who and the counts only, never vehicle data.
+    await governance.record(
+        "vehicle_specs.upload_previewed", f"Previewed a vehicle catalogue file: {_summary_line(len(rows), changes)}",
+        entity_type="vehicle_specs", db=db,
+        details={**preview, "warnings": len(warnings), "admin_id": current.get("id"), "filename": file.filename})
+    logger.info("Admin flat-file preview by %s: file=%r size=%d KB rows=%d changes=%s warnings=%d",
+                current.get("id"), file.filename, len(payload) // 1024, len(rows), changes, len(warnings))
+    return {"filename": file.filename, "file_size_bytes": len(payload), "conversion_stats": stats,
+            "preview": preview, "summary": _summary_line(len(rows), changes), "warnings": warnings,
+            "token": token, "expires_at": expires_at}
+
+
+PREVIEW_TTL = timedelta(minutes=30)
+
+
+def _preview_key(token: str) -> str:
+    """Staged previews are stored under the token's hash: reading the database never yields a usable token."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _summary_line(rows: int, changes: dict) -> str:
+    return (f"{rows:,} vehicles: {changes['added']:,} new, {changes['removed']:,} removed, "
+            f"{changes['changed']:,} updated")
+
+
+def catalogue_warnings(*, current_rows: int, changes: dict, newest_file: int, newest_loaded: Optional[int],
+                       loaded_newest_count: int, file_years: set, this_year: int, loaded_current_count: int) -> list[str]:
+    """What an admin must acknowledge before a new catalogue file replaces the loaded one, in plain words."""
+    out = []
+    if newest_loaded and newest_file < newest_loaded:
+        out.append(f"The newest vehicles in this file are {newest_file} models; the current catalogue has "
+                   f"{loaded_newest_count:,} {newest_loaded} vehicles. It may be an old file.")
+    if not file_years & {this_year, this_year + 1}:
+        out.append(f"This file has no {this_year} or {this_year + 1} vehicles; the current catalogue has "
+                   f"{loaded_current_count:,}. It may be an old file.")
+    if current_rows:
+        pct = lambda n: f"{round(100 * n / current_rows, 1):g}"
+        if changes["removed"] > 0.05 * current_rows:
+            out.append(f"{changes['removed']:,} of the current {current_rows:,} vehicles ({pct(changes['removed'])}%) "
+                       "would be removed.")
+        if changes["price_changed"] > 0.30 * current_rows:
+            out.append(f"{changes['price_changed']:,} of the current {current_rows:,} vehicles "
+                       f"({pct(changes['price_changed'])}%) would change price.")
+    return out
+
+
+class FlatfileConfirm(BaseModel):
+    token: str
+    acknowledged: bool = False
+
+
+@router.post("/admin/vehicle-specs/upload-flatfile/confirm")
+async def admin_confirm_flatfile(body: FlatfileConfirm, current: dict = Depends(require_admin)):
+    """Replace the catalogue with exactly the rows of a preview (upload-flatfile), by the admin who made it, within
+    30 minutes. When the preview had warnings, `acknowledged` must be true. The preview is used once."""
+    key = _preview_key(body.token)
+    staged = await db.catalogue_previews.find_one({"_id": key})
+    if not staged or staged.get("admin_id") != current.get("id") or staged.get("expires_at", "") < now_utc():
+        raise HTTPException(410, "This preview has expired. Upload the file again.")
+    if staged.get("warnings") and not body.acknowledged:
+        raise HTTPException(409, "Tick “I understand” to replace the catalogue despite the warnings.")
+    if (await db.catalogue_previews.delete_one({"_id": key})).deleted_count != 1:  # one use, even if sent twice
+        raise HTTPException(410, "This preview has expired. Upload the file again.")
+    rows = json.loads(gzip.decompress(base64.b64decode(staged["rows_gz"])))
+    # Same as /admin/vehicle-specs/reseed: only rows tagged mock/kredo/null are replaced; a custom spec_source stays.
+    # Checked under the reload lock: the catalogue must still be the one the preview compared with.
+    try:
+        deleted, inserted, changes = await _replace_kredo_specs([dict(r) for r in rows],
+                                                                expect_digest=staged.get("catalogue_digest"))
+    except CatalogueChanged:
+        raise HTTPException(409, "The catalogue changed after this preview. Upload the file again.")
     _write_kredo_specs(rows)
-
-    # Reseed the runtime collection so the app picks up the new
-    # dictionary without a restart. Same behaviour as the existing
-    # /admin/vehicle-specs/reseed endpoint — we only replace rows
-    # tagged mock/kredo/null; anything with a custom spec_source is
-    # preserved.
-    deleted, inserted, changes = await _replace_kredo_specs(rows)
-
-    logger.info(
-        "Admin flat-file upload by %s: file=%r size=%d KB deleted=%d inserted=%d changes=%s",
-        current.get("id"), file.filename, len(payload) // 1024, deleted, inserted, changes,
-    )
-    return {
-        "filename": file.filename,
-        "file_size_bytes": len(payload),
-        "deleted": deleted,
-        "inserted": inserted,
-        "changes": changes,
-        "conversion_stats": stats,
-    }
+    await governance.record(
+        "vehicle_specs.upload_confirmed", f"Replaced the vehicle catalogue: {_summary_line(inserted, changes)}",
+        entity_type="vehicle_specs", db=db,
+        details={"admin_id": current.get("id"), "deleted": deleted, "inserted": inserted, "changes": changes,
+                 "filename": staged.get("filename"), "warnings_acknowledged": len(staged.get("warnings") or [])})
+    logger.info("Admin flat-file confirmed by %s: file=%r deleted=%d inserted=%d changes=%s",
+                current.get("id"), staged.get("filename"), deleted, inserted, changes)
+    return {"filename": staged.get("filename"), "deleted": deleted, "inserted": inserted, "changes": changes,
+            "summary": _summary_line(inserted, changes)}
 
 
 @router.get("/admin/vehicle-specs/status")

@@ -1,5 +1,6 @@
 """The monthly flat-file arrives as CSV: it converts to exactly the rows the equivalent workbook does.
 Synthetic rows only (the repo is public; never a vendor file)."""
+import csv
 from io import BytesIO
 
 import openpyxl
@@ -48,6 +49,22 @@ def test_csv_converts_like_the_workbook(encoding, delimiter, decimal):
     assert [r["make"] for r in rows] == ["Volkswagen", "Toyota", "Citroën"]  # truck, duplicate and 1999 skipped
     hilux = rows[1]
     assert hilux["doors"] is None and hilux["new_list_price_zar"] == 650000.5 and hilux["cc"] == 2755
+
+
+def test_csv_empty_or_malformed_is_refused():
+    for empty in (b"", b"\xef\xbb\xbf", b"\r\n\r\n"):
+        with pytest.raises(ValueError, match="empty"):
+            workbook_from_csv(empty)
+    broken = to_csv() + '7,"VOLKSWAGEN"X,POLO\r\n'  # text after a closing quote
+    with pytest.raises(csv.Error):
+        convert_workbook_to_specs(workbook_from_csv(broken.encode()))
+
+
+def test_csv_rows_are_read_as_the_converter_asks():
+    """Streamed, not materialised: the sheet hands out one row at a time."""
+    rows = workbook_from_csv(to_csv().encode())["Final"].iter_rows(values_only=True)
+    assert next(rows)[:3] == ["Id", "Make", "Model"] and next(rows)[1] == "VOLKSWAGEN"
+    assert not isinstance(rows, (list, tuple))
 
 
 def test_csv_missing_column_is_named():

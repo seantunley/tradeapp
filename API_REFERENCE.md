@@ -173,7 +173,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py`; regen
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/admin/vehicle-specs/reseed` | admin | Explicit, admin-only reseed of the `vehicle_specs` collection from the bundled Kredo flat-file. |
-| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Accept a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin cockpit, convert it in-process, persist the new `vehicle_specs_kredo.json`, and reseed  |
+| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Preview a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin cockpit: convert and check it, without changing the catalogue, and return what replaci |
+| POST | `/api/admin/vehicle-specs/upload-flatfile/confirm` | admin | Replace the catalogue with exactly the rows of a preview (upload-flatfile), by the admin who made it, within 30 minutes. When the preview had warnings, `acknowl |
 
 ## ads
 
