@@ -129,3 +129,47 @@ def test_a_new_car_and_a_new_disc_photo_go_to_the_store(monkeypatch):
     status, body, record, stored = run(monkeypatch, scenario)
     assert status == 200 and "license_disk_photo" not in body["submission"] and "license_disk_photo" not in record
     assert stored == {"license_disk_photo": DISC}
+
+
+# What the seed script stores (#145): a real small JPEG, and the older JPEG-shaped placeholder no decoder can read.
+SEEDED = _img("JPEG", "grey", (320, 200))
+PLACEHOLDER = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/" + "A" * 620 + "//Z"
+
+
+def test_old_and_new_servers_side_by_side_and_the_way_back(monkeypatch):
+    """#552 review: during a deploy's overlap or after a rollback an older server writes photos onto the record; this
+    build then reads the record's own value first (media, PDFs) and the next move takes it into the store. Moving and
+    restoring are exact (a valuation PDF's fingerprint is the same before, after and back), and seeded or
+    undecodable legacy photos move without loss or a crash."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from routes import submission_pdfs
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "photos": {"front": SEEDED, "rear": PLACEHOLDER, "left": ""}, "license_disk_photo": DISC, "thumbnail": FRONT}})
+        owner = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        fp = lambda: submission_pdfs._valuation("sub-b", owner)  # noqa: E731
+        before = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        fps = [(await fp())[1]]
+        await photo_store.move_existing()
+        fps.append((await fp())[1])
+        moved = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        # an older server attaches a new disc photo the old way, on the record
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_disk_photo": FRONT}})
+        overlap = ((await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"],
+                   await photo_store.with_originals(await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})))
+        await photo_store.move_existing()
+        stored_disc = (await photo_store.originals("sub-b"))["license_disk_photo"]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_disk_photo": DISC}})  # as it was
+        await photo_store.move_existing()
+        restored = [await photo_store.restore_inline(), await photo_store.restore_inline()]
+        back = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        fps.append((await fp())[1])
+        return before, moved, overlap, stored_disc, restored, back, fps
+
+    before, moved, overlap, stored_disc, restored, back, fps = run(monkeypatch, scenario)
+    assert "photos" not in moved and "license_disk_photo" not in moved
+    media, rebuilt = overlap
+    assert media["license_disk_photo"] == FRONT and rebuilt["license_disk_photo"] == FRONT  # the record's own value
+    assert rebuilt["photos"] == before["photos"] and stored_disc == FRONT  # and the next move stores it
+    assert restored == [1, 0] and back == before  # the way back: the record exactly as it was
+    assert fps[0] == fps[1] == fps[2]  # the valuation PDF is built from the same inputs throughout

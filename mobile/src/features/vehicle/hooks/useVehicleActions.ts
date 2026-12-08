@@ -9,6 +9,7 @@ import { apiFetch, grantedUrl, withSession } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { useAuth } from "@/src/context/AuthContext";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { takeScan } from "@/src/features/scan/discScan";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
@@ -18,6 +19,7 @@ import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData
 /** CarTrust viewer, admin declining, and the AI tools. A car is valued at its TransUnion trade value (#331). */
 export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData>) {
   const owner = useAuth().user?.id;
+  const acting = useActingDealership(); // part of the record's scope, as in useVehicleData
   const {
     id,
     attach,
@@ -32,7 +34,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     setDeclineNote,
     setDeclining,
     cartrust,
-    setExpired,
+    loadSub,
   } = prev;
   const openCartrust = async () => {
     if (!cartrust || !sub) return;
@@ -87,76 +89,82 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
   // back to this vehicle after an admin has posted a price offer). Without
   // this the screen would stay stuck on "AWAITING PRICE OFFER" until the
   // dealer manually pulls to refresh or fully closes and reopens the app.
+  // It reads the light record through useVehicleData's loadSub (#539): the open itself already loads it, so the first
+  // focus doesn't read again, and a refresh never downloads every photo (it used to fetch the full ~3-4 MB record on
+  // every open, 2.3 s on the owner's line). loadSub keeps the photos already shown, fetches them again from /media,
+  // aborts an older read, and shows "expired" on a 404, as the open does.
+  // With a disc to attach, nothing is read first: the refresh follows the PATCH, so a read started before it can never
+  // answer after it and put back the old VIN or disc photo (#540 review). A change of account or acting dealership (the
+  // record's scope in useVehicleData) is no later focus: the open's own read covers it, and clearing `attach` after the
+  // attach doesn't refresh a second time.
+  const lastFocus = useRef<{ id?: string; owner?: string; acting?: string | null; attach?: string } | null>(null);
   useFocusEffect(
     useCallback(() => {
+      const was = lastFocus.current;
+      const later = was?.id === id && was?.owner === owner && was?.acting === acting;
+      lastFocus.current = { id, owner, acting, attach };
+      if (attach !== "1") {
+        if (later && was?.attach !== "1") void loadSub();
+        return;
+      }
+      // Leaving the screen, another car, account or acting dealership cancels this run: from then on it does nothing
+      // at all (no record, toast, refresh or param change), whatever its scan or PATCH answers (#540 review).
       let cancelled = false;
       (async () => {
-        try {
-          const data = await apiFetch(`/api/submissions/${id}`);
-          if (!cancelled) setSub(data.submission);
-        } catch (e: any) {
-          // If the sub was purged while the user had this screen open
-          // (rare, but possible during a focus-refresh), surface the
-          // same "expired" branch as the initial load handler.
-          const msg: string = (e?.message || "").toLowerCase();
-          if (msg.includes("not found") || msg.includes("404")) {
-            if (!cancelled) {
-              setSub(null);
-              setExpired(true);
-            }
-          }
-          /* other errors are ignored — initial load already surfaced them */
-        }
-
         // "attach license disk" side-effect: the user just came back from
         // /scan?returnPath=attachDisk. Consume the stashed scan payload,
         // PATCH the sub non-billably, then refresh and show a toast.
-        if (attach === "1" && !cancelled) {
-          try {
-            // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
-            // (the route param can linger) and another account's scan is never attached.
-            const scan = await takeScan(owner, `attach:${id}`);
-            const raw = scan?.raw ?? "";
-            const photo = scan?.photo ?? "";
-            if (!raw || !raw.trim()) {
-              toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
-            } else {
-              try {
-                const patched = await apiFetch(
-                  `/api/submissions/${id}/license-disk`,
-                  {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      license_disk_data: raw,
-                      license_disk_photo: photo || undefined,
-                    }),
-                  },
-                );
-                if (!cancelled) {
-                  setSub(patched.submission);
-                  toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
-                }
-              } catch (patchErr: any) {
-                toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
-              }
+        let patchedOk = false;
+        try {
+          // Taken and removed in one step, for this user only (#240), so a re-focus can't re-trigger the PATCH
+          // (the route param can linger) and another account's scan is never attached.
+          const scan = await takeScan(owner, `attach:${id}`);
+          if (cancelled) return;
+          const raw = scan?.raw ?? "";
+          const photo = scan?.photo ?? "";
+          if (!raw || !raw.trim()) {
+            toast.warning("No scan detected", "The scanner didn't return any data. Please try scanning the licence disc again.");
+          } else {
+            try {
+              const patched = await apiFetch(
+                `/api/submissions/${id}/license-disk`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    license_disk_data: raw,
+                    license_disk_photo: photo || undefined,
+                  }),
+                },
+              );
+              if (cancelled) return;
+              setSub(patched.submission);
+              patchedOk = true;
+              toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
+            } catch (patchErr: any) {
+              if (cancelled) return;
+              toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
             }
-          } catch (e) {
-            console.log("attach license disk flow failed", e);
           }
-          // Clear the `attach` param from the URL so refreshes don't
-          // re-trigger the flow.
-          try {
-            router.setParams({ attach: undefined } as any);
-          } catch (_e) {
-            /* setParams is optional-safe */
-          }
+        } catch (e) {
+          if (cancelled) return;
+          console.log("attach license disk flow failed", e);
+        }
+        // The refresh, only now: it aborts every older light and media read and reads this car again under the current
+        // user and dealership. After a PATCH always; otherwise only on a later focus (the open already read it).
+        if (patchedOk || later) void loadSub();
+        // Clear the `attach` param from the URL so refreshes don't
+        // re-trigger the flow.
+        try {
+          router.setParams({ attach: undefined } as any);
+        } catch (_e) {
+          /* setParams is optional-safe */
         }
       })();
       return () => {
         cancelled = true;
       };
-    }, [id, attach, owner])
+    }, [id, attach, owner, acting, loadSub])
   );
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!sub) return [];
