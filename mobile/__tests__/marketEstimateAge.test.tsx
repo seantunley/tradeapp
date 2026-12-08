@@ -5,6 +5,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react-native";
 
 import { MarketAnalysisCard } from "@/src/components/vehicle/MarketAnalysisCard";
+import { SubmissionAiAnalysis } from "@/src/features/admin-dashboard/sections/SubmissionAiAnalysis";
 
 const estimate = {
   generated_at: "2026-11-01T10:00:00+00:00",
@@ -32,5 +33,32 @@ describe("Market estimate age", () => {
   it("a recent estimate has no note", async () => {
     await card(estimate);
     expect(screen.queryByTestId("market-analysis-aged")).toBeNull();
+  });
+});
+
+describe("Admin cockpit: market estimate age", () => {
+  // The server decides the age (mark_aged, with age_days): the cockpit never reads the clock while rendering, so every
+  // path agrees on an old, missing or unreadable date (#371 review: react-hooks/purity).
+  function cockpit(market_analysis: any) {
+    const vm = {
+      styles: {}, colors: { primary: "#000", accent: "#000", success: "#000" }, selected: { market_analysis },
+      analysing: false, handleAnalyse: jest.fn(), estimatingTyres: false, handleTyreEstimate: jest.fn(),
+    } as any;
+    return render(<SubmissionAiAnalysis screen={vm} />);
+  }
+
+  it("says how many days old the server found it", async () => {
+    await cockpit({ ...estimate, aged: true, age_days: 38 });
+    expect(screen.getByTestId("admin-analysis-aged").props.children).toMatch(/^Made 38 days ago\. Over 30 days/);
+  });
+
+  it("an unreadable date: aged by the server, without a day count", async () => {
+    await cockpit({ ...estimate, generated_at: "not a date", aged: true, age_days: null });
+    expect(screen.getByTestId("admin-analysis-aged").props.children).toMatch(/^Made over 30 days ago\./);
+  });
+
+  it("no server mark, no note, however old the date looks", async () => {
+    await cockpit({ ...estimate, generated_at: "2020-01-01T00:00:00+00:00" });
+    expect(screen.queryByTestId("admin-analysis-aged")).toBeNull();
   });
 });

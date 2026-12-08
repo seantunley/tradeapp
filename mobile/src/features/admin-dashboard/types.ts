@@ -93,8 +93,10 @@ export type SubmissionFull = Submission & {
     };
     /** Made by an older method (#122): no analysis is sent, only this. */
     outdated?: boolean;
-    /** Over 30 days old, marked by the server where it checks (SubmissionAiAnalysis works it out otherwise). */
+    /** Over 30 days old: marked by the server (routes/submission_ai.mark_aged), never worked out on screen. */
     aged?: boolean;
+    /** Whole days since it was made, with `aged`; null when its date can't be read. */
+    age_days?: number | null;
     generated_at?: string;
   } | null;
   tyre_estimate?: {

@@ -219,7 +219,8 @@ MARKET_ESTIMATE_MAX_AGE_DAYS = 30  # owner, 8 Dec 2026
 def mark_aged(view: dict, now: Optional[datetime] = None) -> dict:
     """A current market estimate made over MARKET_ESTIMATE_MAX_AGE_DAYS ago is still shown, marked `aged`: the adverts
     and values it rests on may have moved, so the app and the PDF say so and the dealer can tap Refresh. It is never
-    re-run on its own (a paid call). An unreadable date is treated as aged."""
+    re-run on its own (a paid call). An unreadable or missing date is treated as aged. `age_days` (whole days, None
+    for an unreadable date) goes with it, so no screen works the age out for itself: every path agrees."""
     ma = view.get("market_analysis")
     if not isinstance(ma, dict) or ma.get("outdated") or "analysis" not in ma:
         return view
@@ -229,7 +230,7 @@ def mark_aged(view: dict, now: Optional[datetime] = None) -> dict:
     except (TypeError, ValueError):
         age = None
     if age is None or age > MARKET_ESTIMATE_MAX_AGE_DAYS * 86400:
-        view["market_analysis"] = {**ma, "aged": True}
+        view["market_analysis"] = {**ma, "aged": True, "age_days": None if age is None else int(age // 86400)}
     return view
 
 

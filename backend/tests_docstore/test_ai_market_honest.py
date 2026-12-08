@@ -350,7 +350,10 @@ def test_an_estimate_over_30_days_old_is_shown_marked_aged():
     assert "aged" not in view(generated_at=(now - timedelta(days=30)).isoformat())  # exactly 30 days: not yet
     old = view(generated_at=(now - timedelta(days=31)).isoformat())
     assert old["aged"] is True and old["analysis"] == est["analysis"]  # still shown in full
-    assert view(generated_at="not a date")["aged"] is True  # an unreadable date can't be shown as recent
+    assert old["age_days"] == 31  # the screens show the server's count, never their own clock (#371 review)
+    for bad in ({"generated_at": "not a date"}, {"generated_at": None}, {}, {"generated_at": "2026-11-01T00:00:00"}):
+        got = view(**bad)  # unreadable, missing or without a time zone: can't be shown as recent
+        assert got["aged"] is True and got["age_days"] is None, bad
     assert mark_aged({"market_analysis": {"outdated": True}}, now)["market_analysis"] == {"outdated": True}
     assert mark_aged({}, now) == {}
 

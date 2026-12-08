@@ -140,6 +140,8 @@ export type MarketAnalysisPayload = {
   inputs_unverified?: boolean;
   /** Over 30 days old (the server marks it): still shown, with a note to tap Refresh (owner, 8 Dec 2026). */
   aged?: boolean;
+  /** Whole days since it was made, with `aged`; null when its date can't be read. */
+  age_days?: number | null;
   generated_at?: string;
   model?: string;
 };

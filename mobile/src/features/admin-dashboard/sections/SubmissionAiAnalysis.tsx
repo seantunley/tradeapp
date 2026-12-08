@@ -16,10 +16,10 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
     handleTyreEstimate,
   } = screen;
   if (!selected) return null; // rendered only once a submission is selected
-  // Over 30 days old: still shown, with a note to refresh (owner, 8 Dec 2026; never re-run on its own).
-  const madeAt = Date.parse(selected.market_analysis?.generated_at ?? "");
-  const ageDays = Number.isNaN(madeAt) ? null : Math.floor((Date.now() - madeAt) / 86_400_000);
-  const aged = !!selected.market_analysis?.analysis && (!!selected.market_analysis?.aged || (ageDays ?? 0) > 30);
+  // Over 30 days old: still shown, with a note to refresh (owner, 8 Dec 2026; never re-run on its own). The server
+  // decides (routes/submission_ai.mark_aged, with `age_days`), so the cockpit, the car page and the PDF agree.
+  const aged = !!selected.market_analysis?.analysis && !!selected.market_analysis?.aged;
+  const ageDays = selected.market_analysis?.age_days;
   return (
     <>
       {/* Market analysis */}
