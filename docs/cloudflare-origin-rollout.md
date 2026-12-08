@@ -1,5 +1,7 @@
 # Cloudflare origin gate: staged development rollout
 
+> **4 December 2026 status update:** The owner confirmed the development Worker route works, direct Railway app-config returns 403, authentication limiting returns the Worker 429 payload and scan filtering works. See the [dated 4 December architecture and evidence record](architecture/hosted-development-2026-12-04.md) (dashboard settings not re-read since; code-side claims re-checked against `main` on 8 December). This original rollout checklist remains applicable to production and unverified integrations; not all steps below have been independently exercised. DNS, managed WAF, advanced alerting and DR remain deferred.
+
 This rollout adds the backend gate and authenticated visitor-IP handling. It does not deploy a Worker, change DNS,
 change the frontend URL, or turn enforcement on. The Railway URL remains a public
 network endpoint; the gate rejects unauthorized requests at the application layer.
