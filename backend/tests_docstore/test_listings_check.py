@@ -1,8 +1,11 @@
-"""#663 review: the listings check never counts a search that didn't answer as zero adverts; over the search budget it
-stops and says where to resume; a car the app searched uses the app's own site names."""
+"""#663 reviews: the listings check never counts a search that didn't answer as zero adverts; the real search budget's
+refusal (search() reason "busy") stops the run with a resume point kept in the snapshot, past a car without a year;
+it searches the app's own current names (--names), never the names saved by an earlier search."""
 import argparse
 import importlib.util
+import json
 import pathlib
+from collections import OrderedDict
 
 from test_api_core import pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
@@ -16,35 +19,61 @@ def _script():
     return mod
 
 
-def test_unanswered_searches_are_never_zero_and_the_budget_stops_the_run(monkeypatch, capsys):
+def test_the_real_budget_stops_the_run_and_unanswered_searches_are_never_zero(monkeypatch, capsys, tmp_path):
     from services import live_listings as ll
+    from services import live_listings_net as net
     check = _script()
+    monkeypatch.setenv("LIVE_LISTINGS_ENABLED", "1")
+    for name, empty in (("_cache", OrderedDict()), ("_failed", {}), ("_inflight", {})):
+        monkeypatch.setattr(ll, name, empty)
+    monkeypatch.setattr(net, "_budgets", {})
+    monkeypatch.setattr(net, "USER_SEARCHES", (3, 600))  # the real budget, smaller: 3 fresh searches
     asked = []
 
-    async def search(source, make, model, c, derivative="", **k):
-        asked.append((k["submission_id"], source, make, model))
-        if k["submission_id"] == "car-1":
-            return {"status": "unavailable", "message": "Couldn't read AutoTrader's results right now."}
-        if source == "autotrader":
-            return {"status": "ok", "listings": [{"year": 2019, "match": "exact"}, {"year": 2019, "match": "wider"}]}
-        return {"status": "unavailable", "message": "Live listings are busy. Please try again shortly."}
-    monkeypatch.setattr(ll, "search", search)
+    async def fetch(source, make, model, c, submission_id=None):
+        asked.append((submission_id, source, make, model))
+        if submission_id == "car-1":
+            raise net.SiteUnavailable("AutoTrader answered 503")
+        ad = lambda variant, fuel, n: ll._listing(  # noqa: E731
+            year=2019, variant=variant, price=380000, mileage=60000, colour="Red", location="Pretoria", fuel=fuel,
+            transmission="Automatic", site=source, url=f"https://www.autotrader.co.za/car-for-sale/volkswagen/polo/{n}")
+        return {"listings": [ad("2.0 GTI", "Petrol", 1), ad("GTI", None, 2)], "total_on_site": 2, "read": 2,
+                "left_out": {}, "fetched_at": ""}
+    monkeypatch.setattr(ll, "_fetch", fetch)
+
+    names = tmp_path / "names.json"
+    names.write_text(json.dumps({"car-2": {s: {"make": "Volkswagen", "model": "Polo"} for s in ("autotrader", "webuycars")}}))
+    out, cars = tmp_path / "snap.json", tmp_path / "cars.json"
 
     async def scenario(api, tokens, db):
         car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "year": 2019, "make_name": "VOLKSWAGEN",
                "model_name": "POLO PLAYA / POLO", "derivative_name": "POLO 2.0 GTI DSG (147KW)", "fuel_type": "Petrol",
                "transmission": "Automatic"}
-        await db.submissions.insert_many([{**car, "id": "car-1", "reference": "TA-1"}, {**car, "id": "car-2", "reference": "TA-2"},
+        await db.submissions.insert_many([{**car, "id": "car-0", "reference": "TA-0", "year": None},
+                                          {**car, "id": "car-1", "reference": "TA-1"},
+                                          {**car, "id": "car-2", "reference": "TA-2"},
                                           {**car, "id": "car-3", "reference": "TA-3"}])
         await db.market_searches.insert_one({"id": "car-2:autotrader", "submission_id": "car-2", "source": "autotrader",
-                                             "make": "Volkswagen", "model": "Polo GTI"})
-        await check.main(argparse.Namespace(limit=10, after="", pause=0, out=""))
+                                             "make": "Volkswagen", "model": "Polo Playa"})  # an earlier search's names
+        base = dict(limit=10, after="", pause=0, out="", names="", export_cars="")
+        await check.main(argparse.Namespace(**{**base, "export_cars": str(cars)}))
+        await check.main(argparse.Namespace(**{**base, "out": str(out), "names": str(names)}))
 
     run(monkeypatch, scenario)
-    out = capsys.readouterr().out
-    assert "TA-1 | autotrader: unavailable | webuycars: unavailable" in out  # reported, not "0 adverts"
-    assert "STOPPED over the search budget; resume with --after car-1" in out  # car-2's WeBuyCars read was refused
-    assert ("car-2", "autotrader", "Volkswagen", "Polo GTI") in asked          # the app's own names for the car
-    assert ("car-1", "webuycars", "Volkswagen", "Polo") in asked                # else the model the derivative names
-    assert not any(a[0] == "car-3" for a in asked)                             # stopped before car-3
-    assert "autotrader unavailable" in out and "nothing" not in out
+    printed = capsys.readouterr().out
+    assert [c["id"] for c in json.loads(cars.read_text())] == ["car-0", "car-1", "car-2", "car-3"]
+    assert "TA-1 | autotrader: unavailable | webuycars: unavailable" in printed  # reported, never "0 adverts"
+    assert "You've run many live-listing searches" in printed                 # the real budget's refusal
+    assert "resume with --after car-1" in printed
+    assert ("car-1", "autotrader", "Volkswagen", "Polo") in asked              # no app names: approx
+    assert ("car-2", "autotrader", "Volkswagen", "Polo") in asked              # the app's current names, not "Polo Playa"
+    assert not any(a[3] == "Polo Playa" for a in asked)
+    assert not any(a[0] in ("car-2", "car-3") and a[1] == "webuycars" for a in asked) and not any(a[0] == "car-3" for a in asked)
+    snap = json.loads(out.read_text())
+    assert snap["stopped"] is True and snap["resume_after"] == "car-1" and snap["eligible"] == 4 and snap["scanned"] == 1
+    rows = {(r["car"], r["site"]): r for r in snap["rows"]}
+    assert rows[("car-1", "autotrader")]["how"] == "approx" and rows[("car-1", "autotrader")]["status"] == "unavailable"
+    two = rows[("car-2", "autotrader")]
+    assert two["how"] == "app" and (two["exact"], two["close"]) == (1, 1)
+    assert two["saved_historical"] == {"make": "Volkswagen", "model": "Polo Playa"}  # recorded beside, never searched
+    assert rows[("car-2", "webuycars")]["status"] == "busy"

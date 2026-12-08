@@ -699,8 +699,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                     _waiters.pop(key, None)
             _remember(key, fetched)
             _failed.pop(key, None)
-        except Busy as e:
-            return {**down, "message": str(e)}
+        except Busy as e:  # over a search budget or too many at once: said as such (reason), not a site's failure
+            return {**down, "message": str(e), "reason": "busy"}
         except asyncio.CancelledError:
             raise
         except Exception as e:  # a site's failure (refusal, timeout, odd page) must never become a 500
