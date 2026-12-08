@@ -1,21 +1,23 @@
 /**
  * Give cover, desktop (Car Feed #478, app.js giveDesk, desktop.css `.give-desk`): Waiting · Given · Declined tabs, All
  * cars / New since your last visit, search, the province, body type and mileage-for-its-age filters, saved searches,
- * and the cars as a trading table. A row opens beside the table, with the cover form; the page fills the window.
+ * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in). A row
+ * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
+ * Narrower tables (review #618) fold the province into the car's line and slim the figures, then drop the photo.
  */
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { km } from "../format";
+import { km, rand } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
-import { Columns, Main, Page, PageHead, Rail } from "../Page";
+import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
-import { C } from "../tokens";
+import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Callout, Chip, Chips, Empty, Field, Tag, TabsBar } from "../ui";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, bandOf, BODY_TYPES, fuelOf, timeLeft, transOf, type GiveCar } from "./filters";
+import { BAND_LABELS, BODY_TYPES, timeLeft, type GiveCar } from "./filters";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -25,14 +27,27 @@ import { rowTag } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
-export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail }: GiveScreenProps & {
-  selId: string | null; onSelect: (c: GiveCar) => void; rail: React.ReactNode;
+/**
+ * The columns for a table this wide (the page's 1600 column less its gutters). Wide: the prototype's seven. Under 1100:
+ * no Province column (the province joins the car's line) and slimmer figures. Under 940: no photo either, so the car
+ * keeps room for its name at 960 wide and at browser zoom.
+ */
+export function tableFit(window: number) {
+  const width = Math.min(window, 1600) - 2 * LAYOUT.gutterDesk;
+  const narrow = width < 1100;
+  return { photo: width >= 940, province: !narrow, km: narrow ? 90 : 110, money: narrow ? 96 : 110, covers: narrow ? 64 : 90, left: narrow ? 96 : 120 };
+}
+
+export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, renderOpen }: Omit<GiveScreenProps, "open"> & {
+  /** The car opened under its row; a click on its row shuts it. */
+  openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
+  const fit = tableFit(useWindowDimensions().width);
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
-  const columns: Col<GiveCar>[] = [
-    { key: "photo", label: "", width: 72, render: (c) => (
+  const columns: (Col<GiveCar> | false)[] = [
+    fit.photo && { key: "photo", label: "", width: 72, render: (c) => (
       <View style={s.thumb}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View>
     ) },
     { key: "car", label: "Car", flex: 2.2, render: (c) => {
@@ -40,20 +55,22 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail 
       return (
         <View style={{ minWidth: 0 }}>
           <Text style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{carTitle(c)}</Text>
-          <Text style={sand}>{[c.reference, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ")}</Text>
+          <Text style={sand}>{[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}</Text>
           {tag ? <Tag label={tag.label} tone={tag.tone} style={{ marginTop: 4 }} /> : null}
         </View>
       );
     } },
-    { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
-    { key: "km", label: "Mileage", width: 130, align: "right", render: (c) => (
+    fit.province && { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
+    { key: "km", label: "Mileage", width: fit.km, align: "right", render: (c) => km(c.mileage) },
+    { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_trade)}</Text> },
+    { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_retail)}</Text> },
+    { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
-        <Text style={[TYPE.textSm, { color: C.white }]}>{km(c.mileage)}</Text>
-        <Text style={sand}>{`${BAND_LABELS[bandOf(c)]} for its age`}</Text>
+        <Text style={fig}>{c.open_cover_count ?? "—"}</Text>
+        {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green }]}>incl. yours</Text> : null}
       </View>
     ) },
-    { key: "gear", label: "Gearbox · fuel", width: 150, align: "right", render: (c) => [transOf(c), fuelOf(c)].filter(Boolean).join(" · ") || "—" },
-    { key: "left", label: "Leaves feed in", width: 120, align: "right", render: (c) => {
+    { key: "left", label: "Leaves feed in", width: fit.left, align: "right", render: (c) => {
       const left = timeLeft(c, now).replace(/ left$/, "");
       const soon = /^\d+h$/.test(left);
       return <Text style={[TYPE.textSm, { color: !left ? C.sand : soon ? C.amber : C.white }]}>{left || "Out of the feed"}</Text>;
@@ -96,17 +113,13 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, selId, onSelect, rail 
         </Callout>
       ) : null}
       <ListStatus g={g} />
-      <Columns style={{ gap: 16 }}>
-        <Main>
-          <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
-            empty={empty} testID="give-table" />
-          {selId ? null : <Text style={sand}>{g.countLine}{g.res.length ? ". Open a car to give your cover: J and K move, Enter opens." : ""}</Text>}
-        </Main>
-        {rail ? <Rail width={440}>{rail}</Rail> : null}
-      </Columns>
+      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
+        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
     </Page>
   );
 }
+
+const fig = [heading(600), { fontSize: 18, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums" as const] }];
 
 const s = StyleSheet.create({
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
