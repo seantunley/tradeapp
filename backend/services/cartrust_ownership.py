@@ -57,7 +57,7 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
             for page in pages[:MAX_PAGES]:
                 try:
                     text = page.extract_text() or ""
-                except Exception:  # silent-ok: a page that can't be read is counted as unread below
+                except Exception:  # noqa: BLE001  silent-ok: an unreadable page is counted in `unread`, reported with the result
                     text = ""
                 if not text.strip() or len(text) > MAX_PAGE_CHARS:
                     unread += 1

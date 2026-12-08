@@ -28,6 +28,7 @@ from core import business_events
 from core import field_crypto
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, seal_pdf, trimmed_ack
 from core.auth import get_current_user, get_user_flexible
+from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
 from core.db import db
@@ -80,7 +81,12 @@ async def kredo_cartrust_order(
             403,
             "Admins cannot order reports on behalf of a dealer. The dealer must place the order themselves.",
         )
-    sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0})
+    # What the order sends and checks (#555), not the photos or the other reports. The disc photo is read only when the
+    # plate must be recovered from it (_disc_photo).
+    sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(
+        "vin", "reports.kredo_cartrust", "license_plate", "licence_no", "plate", "license_disk_data",
+        "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
+        "model_name", "derivative_name", "engine_number", "colour", "year"))
     if not sub:
         raise HTTPException(404, "Submission not found")
     # Access control — dealers only their own dealership.
@@ -132,6 +138,20 @@ async def kredo_cartrust_order(
         raise
 
 
+async def _disc_photo(sub_id: str) -> Optional[str]:
+    """The licence-disc photo as uploaded, read only when the plate must be recovered from it (#555): a second, narrow
+    read instead of carrying the photo on every order. A record not moved to the photo store yet has it inline, which
+    comes first; a moved one has its original in the store (core.photo_store, #552)."""
+    row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "license_disk_photo": 1}) or {}
+    if row.get("license_disk_photo"):
+        return row["license_disk_photo"]
+    try:
+        from core import photo_store
+    except ImportError:  # ponytail: before the photo store (#552) is in; drop this branch once it is
+        return None
+    return (await photo_store.originals(sub_id, ("license_disk_photo",))).get("license_disk_photo")
+
+
 async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> dict:
 
     dealer_info = current.get("dealer_info") or {}
@@ -147,11 +167,10 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
     # is stored with the submission and we can re-OCR it on-demand right here
     # to recover the registration. We then persist the recovered plate
     # on the submission so subsequent orders / retries are instant.
-    if not licence_no and sub.get("license_disk_photo"):
+    disc_photo = None if licence_no else await _disc_photo(sub["id"])
+    if disc_photo:
         try:
-            recovered = await _ocr_plate_from_disk_photo(
-                sub["license_disk_photo"]
-            )
+            recovered = await _ocr_plate_from_disk_photo(disc_photo)
         except Exception:
             logger.exception(
                 "cartrust_order: license-disk photo re-OCR threw for %s",
@@ -578,7 +597,7 @@ def _pdf_link_refusal(url: str) -> Optional[str]:
     """Why the report link may not be fetched, or None when it may."""
     try:
         u = _httpx.URL(url)
-    except Exception:  # silent-ok: a link that can't be parsed is refused with the reason returned
+    except Exception:  # silent-ok: the refusal is returned, and the caller records it with the report
         return "The report link isn't a valid address."
     if u.scheme != "https":
         return "The report link isn't https."

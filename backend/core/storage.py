@@ -86,3 +86,45 @@ def thumbnail(photos) -> Optional[str]:
         except (OSError, ValueError, Image.DecompressionBombError):
             continue  # not a decodable image: try the next slot
     return None
+
+
+class PostgresBlobs:
+    """Photo bytes by key (#546), today in the database: one `photo_blobs` row per blob, base64 in JSON.
+
+    The key is `<kind>/<content hash>` (kind: original, display), so the same bytes are stored once and a changed
+    photo always has a new key. Private R2 storage (#148) is a second class with these same calls (put/get/get_many/
+    delete/keys, and a `url_for` that signs an R2 link); core.photo_store is the only caller, so nothing else changes."""
+    COLL = "photo_blobs"
+
+    @property
+    def _c(self):
+        from core.db import db
+        return db[self.COLL]
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        """Store `data` under `key` (content-addressed: a key already stored holds the same bytes, so it is kept)."""
+        if not await self._c.find_one({"id": key}, {"_id": 0, "id": 1}):
+            await self._c.update_one({"id": key}, {"$set": {"type": content_type, "size": len(data),
+                                                            "data": base64.b64encode(data).decode("ascii")}},
+                                     upsert=True)
+
+    async def get_many(self, keys) -> dict:
+        """{key: (bytes, content type)} for the keys stored."""
+        keys = sorted(set(keys))
+        if not keys:
+            return {}
+        rows = await self._c.find({"id": {"$in": keys}}, {"_id": 0, "id": 1, "type": 1, "data": 1}).to_list(len(keys))
+        return {r["id"]: (base64.b64decode(r["data"]), r["type"]) for r in rows}
+
+    async def get(self, key: str):
+        return (await self.get_many([key])).get(key)
+
+    async def delete(self, keys) -> None:
+        if keys:
+            await self._c.delete_many({"id": {"$in": sorted(set(keys))}})
+
+    async def keys(self) -> set:
+        return {r["id"] for r in await self._c.find({}, {"_id": 0, "id": 1}).to_list(None)}
+
+
+BLOBS = PostgresBlobs()

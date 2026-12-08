@@ -388,7 +388,7 @@ async def migrate_step(db, max_records: int = STEP_RECORDS) -> dict:
             try:
                 await db.migrations.insert_one({"_id": MIGRATION_ID, "id": MIGRATION_ID, "done": False, "generation": 0,
                                                 "first_started_at": now.isoformat(), "pass": _fresh_pass(now)})
-            except Exception:  # silent-ok: another replica created the migration record first, the claim below decides
+            except Exception:  # noqa: BLE001  silent-ok: another replica created it first; the claim below decides
                 pass
         claimed = await db.migrations.update_one(
             {"id": MIGRATION_ID, "done": {"$ne": True},
@@ -462,7 +462,7 @@ async def migrate_step(db, max_records: int = STEP_RECORDS) -> dict:
             await db.migrations.update_one({"id": MIGRATION_ID, "lease_owner": me}, {"$set": {
                 "last_error": type(e).__name__, "last_error_at": datetime.now(timezone.utc).isoformat(),
                 "lease_until": None}})
-        except Exception:  # silent-ok: the step failure is already logged above, recording it is best effort
+        except Exception:  # noqa: BLE001  silent-ok: the step's failure is already logged above; the lease expires anyway
             pass
         return {}
 
