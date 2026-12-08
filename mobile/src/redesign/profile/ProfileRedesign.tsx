@@ -24,7 +24,7 @@ import { useDetails } from "./useDetails";
 /** The left list: a number jumps to that section; a path opens its page. */
 export const SECTIONS: [string, number | string][] = [
   ["Contact", 0], ["Company invoice details", 1], ["Banking", 3], ["Security", 4], ["Notifications", 5], ["Your referral code", 6],
-  ["VIN reports", "/vin-reports"], ["Rewards", "/rewards"], ["Support", "/support"], ["Privacy policy", "/privacy"],
+  ["Recon suppliers", "/suppliers"], ["VIN reports", "/vin-reports"], ["Rewards", "/rewards"], ["Support", "/support"], ["Privacy policy", "/privacy"],
 ];
 
 type V = ProfileVM & ReturnType<typeof useDetails>;
