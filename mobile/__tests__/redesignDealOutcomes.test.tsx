@@ -1,0 +1,128 @@
+/**
+ * Deal outcomes (#627) in the Car Feed look: the summary and figures, the `?bucket=` chip, a row opening the car, both
+ * layouts, and the route (dealers get the Car Feed screen; admins keep theirs).
+ */
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+
+const mockApi = jest.fn<(path: string) => Promise<any>>();
+const mockPush = jest.fn();
+let mockDesk = false;
+let mockRole = "dealer";
+let mockParams: Record<string, string> = {};
+jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockRole ? { id: "u1", role: mockRole } : null }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
+jest.mock("react-native-safe-area-context", () => {
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
+});
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual<typeof import("react")>("react");
+  return {
+    useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn() }),
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
+  };
+});
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
+
+const { outcomeFigure, outcomeSummary } = require("@/src/redesign/history/DealOutcomes");
+const Route = require("@/app/(app)/deal-outcomes").default;
+
+const car = (id: string, extra: object = {}) => ({ id, reference: `TA-${id}`, year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000, ...extra });
+const REPORT = {
+  period_days: 90,
+  counts: { pending: 1, deal_done: 2, no_deal: 1 },
+  percentages: { deal_done: 66.7, no_deal: 33.3 },
+  pending: [car("p1", { auto_expired: true })],
+  deal_done: [car("d1", { sold: true, profit_zar: 12000 }), car("d2", { profit_zar: -4000 })],
+  no_deal: [car("n1")],
+};
+
+beforeEach(() => {
+  mockApi.mockReset();
+  mockPush.mockClear();
+  mockApi.mockResolvedValue(REPORT);
+  mockDesk = false;
+  mockRole = "dealer";
+  mockParams = {};
+});
+
+async function open() {
+  await render(<Route />);
+  await act(async () => {});
+}
+
+describe("deal outcomes wording", () => {
+  it("counts the answered cars and splits them, pending left out", () => {
+    expect(outcomeSummary(REPORT)).toBe("3 answered · 66.7% deal done · 33.3% no deal");
+  });
+  it("shows the profit once the deal is done, the valuation otherwise", () => {
+    expect(outcomeFigure(REPORT.deal_done[0], "deal_done")).toBe("+R 12 000");
+    expect(outcomeFigure(REPORT.deal_done[1], "deal_done")).toBe("−R 4 000");
+    expect(outcomeFigure(REPORT.no_deal[0], "no_deal")).toBe("R 338 000");
+    expect(outcomeFigure({ id: "x" }, "pending")).toBe("—");
+    expect(outcomeFigure({ id: "y", price: 338000 }, "deal_done")).toBe("—"); // never a valuation under Profit
+  });
+});
+
+describe("Deal outcomes", () => {
+  it("phone: the summary, Pending first, the auto-expired note, and a row opens the car", async () => {
+    await open();
+    expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list");
+    expect(screen.getByText("Your dealership · last 90 days")).toBeTruthy();
+    expect(screen.getByTestId("outcomes-summary").props.children).toBe("3 answered · 66.7% deal done · 33.3% no deal");
+    expect(screen.getByTestId("bucket-pill-pending").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByText("Auto-expired")).toBeTruthy();
+    expect(screen.getByTestId("outcomes-expired-note")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("outcome-row-TA-p1"));
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/p1");
+  });
+
+  it("opens on the chip the link asks for", async () => {
+    mockParams = { bucket: "deal_done" };
+    await open();
+    expect(screen.getByTestId("bucket-pill-deal_done").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByText("Sold")).toBeTruthy();
+    expect(screen.getByText("+R 12 000")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("bucket-pill-no_deal"));
+    expect(screen.getByTestId("outcome-row-TA-n1")).toBeTruthy();
+  });
+
+  it("desktop: a table with Profit on Deal done", async () => {
+    mockDesk = true;
+    mockParams = { bucket: "deal_done" };
+    await open();
+    expect(screen.getByTestId("outcomes-table")).toBeTruthy();
+    expect(screen.getByText("Profit")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("outcomes-table-row-d2"));
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/d2");
+  });
+
+  it("a failed load offers Retry", async () => {
+    mockApi.mockRejectedValueOnce(new Error("offline"));
+    await open();
+    expect(screen.getByTestId("outcomes-error")).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByTestId("outcomes-retry")); });
+    expect(screen.getByTestId("outcomes-summary")).toBeTruthy();
+  });
+
+  it("an admin keeps the classic screen, for every dealership", async () => {
+    mockRole = "admin";
+    await open();
+    expect(screen.queryByTestId("outcomes-page")).toBeNull();
+    expect(screen.getByText("All dealerships · last 90 days")).toBeTruthy();
+  });
+
+  it("shows neither screen while the account is still loading after a reload", async () => {
+    mockRole = "";
+    await open();
+    expect(screen.queryByTestId("outcomes-page")).toBeNull();
+    expect(screen.queryByText("All dealerships · last 90 days")).toBeNull();
+    expect(mockApi).not.toHaveBeenCalled();
+  });
+});

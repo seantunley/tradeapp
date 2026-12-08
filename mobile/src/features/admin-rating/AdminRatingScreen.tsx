@@ -5,7 +5,7 @@
  */
 import React, { useCallback, useState } from "react";
 import { Text, View } from "react-native";
-import { Gauge } from "lucide-react-native";
+import Gauge from "lucide-react-native/icons/gauge";
 import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {

@@ -37,6 +37,7 @@ TRASH_RETENTION_DAYS = int(os.environ.get("TRASH_RETENTION_DAYS", "0"))
 
 
 _MEDIA_OF = {"submissions": "submission_media", "users": "user_media"}  # core.photo_store.MEDIA / USER_MEDIA
+_ROW_REFS = {"submission_drafts", "advertising_slots"}  # core.photo_store.ROW_REFS: rows naming photo bytes themselves
 
 
 async def _hold_photo_sweep() -> None:
@@ -45,6 +46,15 @@ async def _hold_photo_sweep() -> None:
     same lock) and never seen half done. Taken after the rows are locked, as every photo write takes it."""
     from core.photo_store import SWEEP_LOCK
     await docstore.lock(SWEEP_LOCK)
+
+
+def _holders() -> set:
+    """The collections whose records name photo store files, so moving one between live and the trash is a reference
+    transfer: a car (its manifest goes with it, and it names its CarTrust supplier PDFs, #588), a person, their photo
+    manifests, a draft or an ad slot (the row names its photos itself, #590, #592), and every record holding CarTrust
+    PDFs by key (services.cartrust_store.HOLDERS)."""
+    from services.cartrust_store import HOLDERS
+    return {*_MEDIA_OF, *_MEDIA_OF.values(), *_ROW_REFS, *HOLDERS}
 
 
 class RestoreConflict(Exception):
@@ -65,12 +75,13 @@ async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason
         media = _MEDIA_OF.get(collection)
         if media:
             related = [*(related or []), (media, {"id": {"$in": [d.get("id") for d in docs if d.get("id")]}})]
-            await _hold_photo_sweep()
         bundle = [{"collection": collection, "documents": docs}]
         for coll, flt in related or []:
             rel = await db[coll].find_locked(flt)
             if rel:
                 bundle.append({"collection": coll, "documents": rel})
+        if any(p["collection"] in _holders() for p in bundle):
+            await _hold_photo_sweep()  # after every row is locked, as every photo store write takes it
         actor = governance._actor()
         entry = {
             "id": str(uuid.uuid4()),
@@ -107,8 +118,8 @@ async def restore(db, trash_id: str) -> Optional[dict]:
         if not found:
             return None
         entry = found[0]
-        if any(p["collection"] in _MEDIA_OF.values() for p in entry["bundle"]):
-            await _hold_photo_sweep()  # a photo manifest moves from the trash to live: never mid-sweep
+        if any(p["collection"] in _holders() for p in entry["bundle"]):
+            await _hold_photo_sweep()  # a reference to photo store files moves from the trash to live: never mid-sweep
         for part in entry["bundle"]:
             ids = [d["_id"] for d in part["documents"]]
             if await db[part["collection"]].find_one({"_id": {"$in": ids}}, {"_id": 1}):

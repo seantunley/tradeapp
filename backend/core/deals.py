@@ -16,6 +16,8 @@ def _bad_date(sub: dict, value) -> None:
     from core.util import warn_once
     warn_once(logging.getLogger(__name__), f"deals.date:{sub.get('id')}",
               "Submission %s has a date that can't be read (%r); treated as priced, never archived", sub.get("id"), str(value)[:40])
+import docstore
+from docstore.query import derived_digest
 from core.db import db
 
 
@@ -77,40 +79,118 @@ def compute_bucket(sub: dict) -> str:
     if sub.get("retracted") is True:
         return "retracted"
     status = sub.get("status") or "pending"
-    # Anchor everything to created_at (raw submission date). Fall back
-    # to priced_at / declined_at only if the record is missing created_at
-    # (very old records from before the field existed).
-    anchor_raw = sub.get("created_at") or sub.get("submitted_at")
-    if status == "declined":
-        anchor_raw = anchor_raw or sub.get("declined_at")
-        if not anchor_raw:
-            return "priced"
-        try:
-            anchor = datetime.fromisoformat(anchor_raw)
-            if anchor.tzinfo is None:
-                anchor = anchor.replace(tzinfo=timezone.utc)
-        except Exception:  # silent-ok: said by _bad_date on the line below, once an hour per submission
-            _bad_date(sub, anchor_raw)
-            return "priced"
-        if datetime.now(timezone.utc) - anchor > timedelta(days=ARCHIVE_AFTER_DAYS):
-            return "archived"
-        return "priced"
-    if status != "priced":
+    if status not in ("priced", "declined"):
         return "incoming"
-    anchor_raw = anchor_raw or sub.get("priced_at")
+    until = archives_at(sub)
+    return "archived" if until is not None and datetime.now(timezone.utc) > until else "priced"
+
+
+def archives_at(sub: dict) -> Optional[datetime]:
+    """When a priced or declined car archives: ARCHIVE_AFTER_DAYS after it was loaded. None when it never does (any
+    other status, or no date that can be read). The one archive rule: compute_bucket and the stored list_until use it.
+
+    Anchor everything to created_at (raw submission date). Fall back to priced_at / declined_at only if the record is
+    missing created_at (very old records from before the field existed)."""
+    status = sub.get("status") or "pending"
+    if status not in ("priced", "declined"):
+        return None
+    anchor_raw = sub.get("created_at") or sub.get("submitted_at") or sub.get(
+        "declined_at" if status == "declined" else "priced_at")
     if not anchor_raw:
-        return "priced"
+        return None
     try:
+        if isinstance(anchor_raw, str) and "\x00" in anchor_raw:  # Python would read "…+00:00\x00" as the date
+            raise ValueError("a NUL in the date")
         anchor = datetime.fromisoformat(anchor_raw)
         if anchor.tzinfo is None:
             anchor = anchor.replace(tzinfo=timezone.utc)
     except Exception:  # silent-ok: said by _bad_date on the line below, once an hour per submission
         _bad_date(sub, anchor_raw)
-        return "priced"
-    age = datetime.now(timezone.utc) - anchor
-    if age > timedelta(days=ARCHIVE_AFTER_DAYS):
-        return "archived"
-    return "priced"
+        return None
+    try:
+        return anchor + timedelta(days=ARCHIVE_AFTER_DAYS)
+    except OverflowError:  # a date at the end of the calendar: never older than the window
+        return None
+
+
+
+# #556: when a car leaves its dealership's live lists (My submissions), stored on the car, so the list filters in
+# Postgres and archived cars aren't read at all. A time, not a yes/no, so it never goes stale as days pass: a car is
+# listed while its time is from now on. Worked out from the car alone by the same rule as compute_bucket.
+# It is only used while it is still right, checked by the read itself, row by row (docstore's `$derived`):
+# - every write through docstore works it out (docstore.derive, below);
+# - it ends in a digest of the fields it depends on (docstore.query.derived_digest), so a write by anything else (an
+#   older release during a deploy or after a rollback, plain SQL, a replica session) that changes them leaves a value
+#   that no longer matches: it counts as unknown;
+# - it starts with the rule (LIST_RULE, with ARCHIVE_AFTER_DAYS): a value from another rule or setting is unknown.
+# An unknown value means the car is judged by its dates, exactly as before #556, and the backfill works it out again.
+# Format: "<rule>|<UTC time with microseconds>#<digest>", so this rule's values compare in time order.
+LIST_UNTIL = "list_until"
+LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at")
+LIST_RULE = f"r1.{ARCHIVE_AFTER_DAYS}|"  # r1: archives_at as it is now; a change to the rule bumps it
+_RULE_END = LIST_RULE[:-1] + "}"  # the first text after every value of this rule ("}" follows "|")
+LIST_NEVER = "9999-12-31T23:59:59.999999+00:00"   # doesn't archive (incoming, or no readable date)
+LIST_GONE = "0000-01-01T00:00:00.000000+00:00"    # retracted (Edit & Re-submit): never listed
+
+
+def iso_us(at: datetime) -> str:
+    return at.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def list_until(sub: dict) -> str:
+    if sub.get("retracted") is True:
+        at = LIST_GONE
+    else:
+        until = archives_at(sub)
+        try:
+            at = LIST_NEVER if until is None else iso_us(until)
+        except OverflowError:
+            at = LIST_NEVER
+    return f"{LIST_RULE}{at}#{derived_digest(sub, LIST_DEPENDS)}"
+
+
+def _fresh(fresh: bool) -> dict:
+    return {"$derived": {"field": LIST_UNTIL, "depends": LIST_DEPENDS, "fresh": fresh}}
+
+
+def _unknown() -> list:
+    """The clauses for a value that can't be used: none, left behind by another writer, or from another rule."""
+    return [_fresh(False), {LIST_UNTIL: {"$lt": LIST_RULE}}, {LIST_UNTIL: {"$gte": _RULE_END}}]
+
+
+def listed_now() -> dict:
+    """The filter for cars that may be listed now: a value that is fresh, of this rule and from now on, or an unknown
+    one (judged by dates). Every clause narrows in SQL."""
+    return {"$or": [{**_fresh(True), LIST_UNTIL: {"$gte": LIST_RULE + iso_us(datetime.now(timezone.utc)),
+                                                  "$lt": _RULE_END}},
+                    *_unknown()]}
+
+
+def _derive_list_until(doc: dict) -> dict:
+    return {LIST_UNTIL: list_until(doc)}
+
+
+async def backfill_list_until(batch: int = 200) -> int:
+    """Work out list_until for the cars whose value can't be used (written before #556, left behind by another writer,
+    or from another rule or setting), `batch` at a time, each through docstore's locked update (which works it out
+    from the car as it is then), so no statement or lock runs long. Safe to re-run, to stop at any point and to run
+    beside writes and other instances: until a car's value can be used, My submissions judges it by its dates.
+    Returns the cars set."""
+    import docstore
+    if docstore.DERIVED.get("submissions") is not _derive_list_until:
+        raise RuntimeError("list_until isn't worked out on writes here: nothing backfilled")
+    unknown = {"$or": _unknown()}
+    done, seen = 0, set()
+    while True:
+        rows = await db.submissions.find(unknown, {"_id": 1}).limit(batch).to_list(batch)
+        fresh = [r["_id"] for r in rows if str(r["_id"]) not in seen]
+        if not fresh:  # none left, or only cars whose value can't be set (never loops)
+            return done
+        for key in fresh:
+            seen.add(str(key))
+            res = await db.submissions.update_one({"_id": key, **unknown},
+                                                  {"$set": {LIST_UNTIL: None}})  # the write works the value out
+            done += res.modified_count
 
 
 async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) -> int:
@@ -336,3 +416,7 @@ def _compute_deal_profit(deal: dict) -> dict:
         "profit_zar": profit,
         "margin_pct": margin_pct,
     }
+
+
+# Every write of a car through docstore works out its list_until (#556).
+docstore.derive("submissions", _derive_list_until)

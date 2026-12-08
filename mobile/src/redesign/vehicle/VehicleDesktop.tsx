@@ -7,6 +7,7 @@ import React from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { rand, signed } from "../format";
@@ -31,7 +32,8 @@ export const photoList = (sub: any) => PHOTO_ORDER.map((p) => resolvePhoto(sub?.
 
 export function TabBody({ x }: { x: VehicleScreen }) {
   if (x.tab === "market") return <MarketTab trade={x.tu.trade} retail={x.tu.retail} note={x.tu.note} previous={x.tu.previous} sites={x.market} onOpen={(m) => x.openListings(m.site)} />;
-  if (x.tab === "recon") return <ReconTab items={x.sub?.reconditioning_items || []} condition={x.condition} service={x.specs.find((sp) => sp.k === "Service history")?.v ?? null} />;
+  if (x.tab === "recon") return <ReconTab items={x.sub?.reconditioning_items || []} condition={x.condition} service={x.specs.find((sp) => sp.k === "Service history")?.v ?? null}
+    extras={extrasText(x.sub)} panels={panelsText(x.sub)} />;
   if (x.tab === "reports") return <ReportsTab rows={x.reportRows} />;
   if (x.tab === "history") return <HistoryTab history={x.sub?.price_history || []} />;
   return null;

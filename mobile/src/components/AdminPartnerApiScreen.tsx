@@ -31,7 +31,7 @@ import { apiFetch } from "@/src/api";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
 import { useCockpitColors } from "@/src/theme/cockpit";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
 
 // -----------------------------------------------------------------------------

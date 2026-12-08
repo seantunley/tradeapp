@@ -53,6 +53,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     reconItems,
     bodyType,
     overallCondition,
+    extrasFitted,
+    extrasOther,
+    markedPanels,
     factoryWarrantyStatus,
     maintenancePlanStatus,
     servicePlanStatus,
@@ -184,6 +187,10 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
           overall_condition: unseen ? null : overallCondition,
+          // Extras fitted and Body panels (#631); panels come from looking at the car, so none when it's unseen.
+          extras_fitted: extrasFitted,
+          extras_other: extrasOther.trim() || null,
+          marked_panels: unseen ? [] : markedPanels,
           // Live Submissions Ticker — persisted iff the dealer entered
           // via a "Get Cover" entry point (home hero / quick-action
           // tile). Reads /(app)/submit?intent=cover from the route.
