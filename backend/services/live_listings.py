@@ -478,6 +478,16 @@ def same_trim(advert_key: str, our_key: str) -> bool:
             and (bool(ad - _TECH) or ad == ours))
 
 
+def same_trim_unsized(advert_key: str, our_key: str) -> bool:
+    """An advert that states our trim but no engine size (#662: AutoTrader writes a 2019 Polo "2.0 GTI" as "GTI"):
+    every trim word it states is one of ours and at least one is a real trim word (as same_trim), it states no
+    engine size, and ours has one. Not exact (the engine isn't confirmed): a close match, labelled so."""
+    engine = lambda key: [w for w in key.split() if _ENGINE.fullmatch(w)]  # noqa: E731
+    words = lambda key: {w for w in key.split() if not _ENGINE.fullmatch(w)}  # noqa: E731
+    ad, ours = words(advert_key), words(our_key)
+    return (not engine(advert_key) and bool(engine(our_key)) and bool(ad) and ad <= ours and bool(ad - _TECH))
+
+
 def matches_derivative(variant: str, derivative: str, make: str = "", model: str = "") -> bool:
     """The advert names our derivative's trim (same_trim). The same advertised trim only: an exact match also needs
     the fuel and gearbox confirmed and nothing stated that differs (with_trim)."""
@@ -689,8 +699,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
                     _waiters.pop(key, None)
             _remember(key, fetched)
             _failed.pop(key, None)
-        except Busy as e:
-            return {**down, "message": str(e)}
+        except Busy as e:  # over a search budget or too many at once: said as such (reason), not a site's failure
+            return {**down, "message": str(e), "reason": "busy"}
         except asyncio.CancelledError:
             raise
         except Exception as e:  # a site's failure (refusal, timeout, odd page) must never become a 500
@@ -741,18 +751,25 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
       generation, drive or body that the advert or our car doesn't state doesn't stop the match (owner, 7 December
       2026, #518: sites rarely state a generation, so the stricter rule left almost every car with nothing); it is
       named in `unconfirmed` so the app can say so.
-    - "wider": the same advertised trim, but its fuel or gearbox isn't stated: never part of the default figures,
-      only of a view the dealer widens to, labelled as such.
+    - "wider": the same advertised trim, but its fuel or gearbox isn't stated, or (#662) it states our trim words but
+      no engine size (same_trim_unsized; `unconfirmed` then names "engine"): a close match, never part of the default
+      figures, only counted and shown as close, labelled as such.
     `exact` (match == "exact") is kept for older app builds."""
     label, key = trim(x.get("variant") or "", make, model)
     got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
     match, unconfirmed = None, []
-    if same_trim(key, car["trim_key"]) and not any(car[a] and got[a] and car[a] != got[a] for a in got):
+    unsized = not same_trim(key, car["trim_key"]) and same_trim_unsized(key, car["trim_key"])
+    # A fuel or gearbox the advert states and that differs from ours is another car, never "not stated" (#663 review).
+    fuel, box = normalise_fuel(x.get("fuel")), normalise_transmission(x.get("transmission"))
+    contradicts = bool((c.fuel and fuel and fuel != c.fuel) or (c.transmission and box and box != c.transmission))
+    if ((same_trim(key, car["trim_key"]) or unsized) and not contradicts
+            and not any(car[a] and got[a] and car[a] != got[a] for a in got)):
         unconfirmed = [name for name, ok in (
+            ("engine", not unsized),
             ("fuel", c.fuel and normalise_fuel(x.get("fuel")) == c.fuel),
             ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
-        match = "wider" if {"fuel", "gearbox"} & set(unconfirmed) else "exact"
+        match = "wider" if {"engine", "fuel", "gearbox"} & set(unconfirmed) else "exact"
     return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
             "exact": match == "exact"}
 
