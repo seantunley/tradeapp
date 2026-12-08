@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
-import { activity, coverRange, inFilter, left, month, sinceList, todo } from "@/src/redesign/home/model";
+import { activity, coverRange, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -47,12 +47,25 @@ describe("Home model", () => {
     const back = { id: "back", my_cover: { status: "declined", price_zar: 280000 }, open_until: iso(NOW + 8 * 24 * H) };
     const queue = [back, { id: "q1", created_at: iso(NOW), open_until: iso(NOW + 20 * H) }, { id: "q2", open_until: iso(NOW + 9 * 24 * H) }, back];
     const items = todo(mine, queue, { a: [cover("c1", 300000, 1)] }, NOW - 5 * H);
-    expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a"]); // declined first, then soonest first
-    expect(todo([car("nv", 1, { status: "declined" })], [], {}, null)).toEqual([]); // no valuation: not ready to sell
+    // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
+    expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
+    expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Waiting for covers");
+    const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
+    expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
+    expect(mineLabel(nv[0].s)).toBe("No valuation");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
     expect(items.filter((t) => inFilter("call", t, NOW)).map((t) => t.id)).toEqual(["b", "a"]);
+    expect(items.filter((t) => inFilter("give", t, NOW)).map((t) => t.id)).toEqual(["back", "q1", "q2"]);
+  });
+
+  it("leaving the feed: your cars and cars you can cover that leave within 24 hours, never ones already out", () => {
+    const mine = [car("soon", 13.5, { open_cover_count: 0 }), car("ready", 13.8), car("out", 20, { open_cover_count: 0 })];
+    const items = todo(mine, [{ id: "q", open_until: iso(NOW + 5 * H) }], {}, null);
+    expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id).sort()).toEqual(["q", "ready", "soon"]);
+    expect(items.find((t) => t.id === "out")).toMatchObject({ k: "mine" }); // still open, listed under All
   });
 
   it("shows the spread of open covers, never a declined one", () => {

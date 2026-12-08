@@ -17,7 +17,7 @@ import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
-import { activity, coverRange, inFilter, left, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
+import { activity, coverRange, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
@@ -90,7 +90,7 @@ function ToDo({ h }: { h: Home }) {
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const shown = h.items.filter((t) => inFilter(f, t, h.now));
   const hot = (t: Todo) => t.at != null && t.at - h.now < DAY;
-  const open = (t: Todo) => router.push((t.k === "call" ? `/vehicle/${t.id}` : `/cover/${t.id}`) as never);
+  const open = (t: Todo) => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never);
   const cols: Col<Todo>[] = [
     ...(width >= 1100 ? [{ key: "photo", label: "", width: 72, render: (t: Todo) => <Thumb uri={photo(t.s)} w={72} h={48} r={8} /> }] : []),
     { key: "car", label: "Car", flex: 1.6, render: (t) => (
@@ -98,6 +98,7 @@ function ToDo({ h }: { h: Home }) {
         <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{titleOf(t.s)}</Text>
         <Text style={sand}>{[t.s.reference, t.k === "give" ? t.s.dealership_province : null].filter(Boolean).join(" · ")}</Text>
         {t.k === "call" && t.isNew ? <Tag label="New covers" style={{ marginTop: 4 }} /> : null}
+        {t.k === "mine" ? <Tag label={mineLabel(t.s)} style={{ marginTop: 4 }} /> : null}
         {t.k === "give" && t.declined != null ? <Tag label={`Declined ${rand(t.declined)} · give another price`} style={{ marginTop: 4 }} /> : null}
       </View>
     ) },
@@ -107,6 +108,11 @@ function ToDo({ h }: { h: Home }) {
           <>
             <Text style={sand}>{`${t.s.open_cover_count ?? t.s.cover_count} cover${(t.s.open_cover_count ?? t.s.cover_count) === 1 ? "" : "s"}`}</Text>
             <Text style={[fig, { textAlign: "right" }]}>{coverRange(t.s, h.data?.covers[t.id])}</Text>
+          </>
+        ) : t.k === "mine" ? (
+          <>
+            <Text style={sand}>Covers</Text>
+            <Text style={[body(600), { fontSize: 16, lineHeight: 27, color: C.white }]}>None yet</Text>
           </>
         ) : (
           <>
@@ -133,13 +139,15 @@ function ToDo({ h }: { h: Home }) {
     ) },
     { key: "act", label: "", width: 150, align: "right", render: (t) => t.k === "call"
       ? <Btn small label="Choose a cover" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
+      : t.k === "mine"
+      ? <Btn small kind="ghost" label="Open" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Open ${titleOf(t.s)}`} testID={`home-open-${t.id}`} />
       : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
   ];
   const empty = h.items.length
     ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => setF("all")} /></Empty>
-    : <Empty text={h.data ? "Nothing to do right now. New cars and covers show here." : h.error ? "Couldn't load your to-do list." : "Checking…"} />;
+    : <Empty text={h.data ? "No open cars right now. New cars and covers show here." : h.error ? "Couldn't load your cars." : "Checking…"} />;
   return (
-    <Panel title="To do, soonest first" style={{ flex: 1, minHeight: 0, paddingBottom: 8 }} testID="home-todo" right={
+    <Panel title="Cars, soonest first" style={{ flex: 1, minHeight: 0, paddingBottom: 8 }} testID="home-todo" right={
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions" as never)} />
         {h.agent ? <Text style={sand}>{" · "}</Text> : null}
@@ -243,6 +251,7 @@ function Phone({ h }: { h: Home }) {
   const router = useRouter();
   const calls = h.items.filter((t): t is Extract<Todo, { k: "call" }> => t.k === "call");
   const waiting = h.items.filter((t) => t.k === "give");
+  const others = h.items.filter((t) => t.k === "mine"); // your open cars without covers to choose from (owner, 8 Dec)
   return (
     <Page testID="home-page">
       <View>
@@ -300,6 +309,23 @@ function Phone({ h }: { h: Home }) {
           </Panel>
         )}
       </View>
+      {others.length ? (
+        <View>
+          <Sec title="Your other open cars" style={{ marginTop: 14 }} />
+          <Rows>
+            {others.map((t) => (
+              <Pressable key={t.id} onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityRole="link" testID={`home-mine-${t.id}`} style={s.act}>
+                <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={[TYPE.textMd, { color: C.white }]} numberOfLines={1}>{titleOf(t.s)}</Text>
+                  <Text style={sand}>{[t.s.reference, mineLabel(t.s)].filter(Boolean).join(" · ")}</Text>
+                </View>
+                <Text style={sand}>{t.at != null && t.at > h.now ? `${left(t.at, h.now)} left` : "Out of the feed"}</Text>
+              </Pressable>
+            ))}
+          </Rows>
+        </View>
+      ) : null}
     </Page>
   );
 }
