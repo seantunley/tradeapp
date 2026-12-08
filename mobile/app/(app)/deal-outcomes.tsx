@@ -88,7 +88,8 @@ type Bucket = "pending" | "deal_done" | "no_deal";
 /** Dealers get the Car Feed screen (#627); admins keep theirs. */
 export default function DealOutcomesEntry() {
   const { user } = useAuth();
-  return user?.role === "dealer" ? <DealOutcomesRedesign /> : <DealOutcomesScreen />;
+  if (!user) return null; // still loading after a reload: neither screen until the account is known
+  return user.role === "dealer" ? <DealOutcomesRedesign /> : <DealOutcomesScreen />;
 }
 
 function DealOutcomesScreen() {

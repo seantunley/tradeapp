@@ -136,4 +136,11 @@ describe("Recon suppliers", () => {
     expect(screen.getByText("redirect /")).toBeTruthy();
     expect(mockApi).not.toHaveBeenCalled();
   });
+
+  it("waits while the account is still loading after a reload: no redirect, no load", async () => {
+    mockUser = null as any;
+    await open();
+    expect(screen.queryByText("redirect /")).toBeNull();
+    expect(mockApi).not.toHaveBeenCalled();
+  });
 });

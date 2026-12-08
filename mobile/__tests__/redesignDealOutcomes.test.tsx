@@ -12,7 +12,7 @@ let mockDesk = false;
 let mockRole = "dealer";
 let mockParams: Record<string, string> = {};
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: mockRole } }) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockRole ? { id: "u1", role: mockRole } : null }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
@@ -66,6 +66,7 @@ describe("deal outcomes wording", () => {
     expect(outcomeFigure(REPORT.deal_done[1], "deal_done")).toBe("−R 4 000");
     expect(outcomeFigure(REPORT.no_deal[0], "no_deal")).toBe("R 338 000");
     expect(outcomeFigure({ id: "x" }, "pending")).toBe("—");
+    expect(outcomeFigure({ id: "y", price: 338000 }, "deal_done")).toBe("—"); // never a valuation under Profit
   });
 });
 
@@ -115,5 +116,13 @@ describe("Deal outcomes", () => {
     await open();
     expect(screen.queryByTestId("outcomes-page")).toBeNull();
     expect(screen.getByText("All dealerships · last 90 days")).toBeTruthy();
+  });
+
+  it("shows neither screen while the account is still loading after a reload", async () => {
+    mockRole = "";
+    await open();
+    expect(screen.queryByTestId("outcomes-page")).toBeNull();
+    expect(screen.queryByText("All dealerships · last 90 days")).toBeNull();
+    expect(mockApi).not.toHaveBeenCalled();
   });
 });

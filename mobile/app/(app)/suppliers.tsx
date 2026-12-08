@@ -10,5 +10,6 @@ import { SuppliersRedesign } from "@/src/redesign/profile/Suppliers";
 
 export default function Suppliers() {
   const { user } = useAuth();
-  return user?.role === "dealer" ? <SuppliersRedesign /> : <Redirect href="/" />;
+  if (!user) return null; // still loading after a reload: decide once the account is known
+  return user.role === "dealer" ? <SuppliersRedesign /> : <Redirect href="/" />;
 }

@@ -43,9 +43,9 @@ export function outcomeSummary(r: Pick<Report, "counts" | "percentages">): strin
   return `${answered} answered · ${r.percentages.deal_done}% deal done · ${r.percentages.no_deal}% no deal`;
 }
 
-/** The figure a row shows: the profit once the deal is done, the valuation otherwise. */
+/** The figure a row shows: the profit once the deal is done ("—" until the buy-in and sale give one), the valuation otherwise. */
 export const outcomeFigure = (row: OutcomeRow, bucket: Bucket) =>
-  bucket === "deal_done" && row.profit_zar != null ? signed(row.profit_zar) : row.price != null ? rand(row.price) : "—";
+  bucket === "deal_done" ? (row.profit_zar != null ? signed(row.profit_zar) : "—") : row.price != null ? rand(row.price) : "—";
 
 const EXPIRED_NOTE = "Auto-expired: closed with no outcome recorded. Open the car to record what happened.";
 
