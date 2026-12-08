@@ -142,7 +142,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
   const trade = x.tu.trade, retail = x.tu.retail;  // never an older price as current (#571)
   const amounts = x.covers.map((c) => c.price_zar);
   const g = x.covers.length ? gaugeFigures(trade, retail, amounts) : null;
-  if (!g) return <Text style={sand}>Covers show here against the trade value as they land.</Text>;
+  if (!g || trade == null) return <Text style={sand}>Covers show here against the trade value as they land.</Text>;
   return (
     <View style={compact ? s.gaugeRow : { gap: 8 }}>
       <View style={compact ? { width: 180 } : { alignItems: "center" }}>
