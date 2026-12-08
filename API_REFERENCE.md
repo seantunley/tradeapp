@@ -390,6 +390,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/partner-api/docs.pdf` | no session | Public — anyone with the URL can download the integration guide. |
 
+## photo-uploads
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/photo-uploads` | signed in | One vehicle photo, uploaded as soon as the dealer takes or picks it (#565): the image bytes as the request body (not base64 in JSON). Processed once, off the ev |
+
 ## public
 
 | Method | Path | Access | Summary |

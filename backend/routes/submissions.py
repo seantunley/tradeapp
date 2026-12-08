@@ -80,7 +80,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     doc.update(await _valued(doc, payload.tu_quote_id, current))
-    media = await _prepared_media(doc)  # the photos live beside the record, not in it (#546, #591)
+    media = await _prepared_media(doc, current)  # the photos live beside the record, not in it (#546, #591)
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -98,27 +98,72 @@ async def create_submission(
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
+    except photo_store.UploadRefused as e:  # an upload used or expired since it was checked: nothing was saved
+        raise HTTPException(400, str(e)) from None
     doc.pop("_id", None)
     notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
-def _pop_media(doc: dict) -> dict:
-    """The photo fields for core.photo_store: taken off the new record, or, in the compatible phase of the cutover
-    (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read them."""
-    return {f: doc.pop(f) if photo_store.off_record() else doc[f] for f in photo_store.FIELDS if f in doc}
+async def _media(doc: dict, current: dict) -> dict:
+    """The photo fields prepared for core.photo_store (#546): taken off the new record, or, in the compatible phase
+    of the cutover (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read
+    them. A photo sent as an `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be
+    this user's, for this dealership, and not used yet; the list thumbnail is the one made on its upload, and in the
+    compatible phase the record holds the uploaded photo itself, never the reference."""
+    off = photo_store.off_record()
+    media = {f: doc.pop(f) if off else doc[f] for f in photo_store.FIELDS if f in doc}
+    try:
+        uploads = await photo_store.uploaded(media, current["id"], doc.get("dealership_id"))
+    except photo_store.UploadRefused as e:
+        raise HTTPException(400, str(e)) from None
+    if uploads and not doc.get("thumbnail"):
+        doc["thumbnail"] = await photo_store.upload_thumbnail(media.get("photos"), uploads)
+    if uploads and not off:
+        doc["photos"] = await photo_store.upload_originals(media["photos"], uploads)
+    return await photo_store.prepare(media, uploads)
 
 
-async def _prepared_media(doc: dict) -> dict:
-    """The new record's photos and its recon lines' photos (#591), prepared for core.photo_store before the write's
+@router.post("/photo-uploads")
+async def upload_photo(request: Request, current: dict = Depends(get_current_user)):
+    """One vehicle photo, uploaded as soon as the dealer takes or picks it (#565): the image bytes as the request
+    body (not base64 in JSON). Processed once, off the event loop (core/photo_store.accept_upload); the answer's
+    `ref` is what the submission names the photo by. Kept UPLOAD_HOURS for this dealer and dealership only."""
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Only dealers can add vehicle photos")
+    if current.get("active") is False:
+        raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
+    return await photo_store.accept_upload(await _body_within(request, photo_store.UPLOAD_MAX_BYTES), current["id"],
+                                           await _get_user_dealership_id(current))
+
+
+async def _body_within(request: Request, limit: int) -> bytes:
+    """The request body, refused (413) as soon as it passes `limit` bytes: a declared length over it is refused before
+    anything is read, and a body without one is read in chunks and dropped the moment it is too long (#570 review)."""
+    too_large = HTTPException(413, "That photo is too large. Please use a smaller one.")
+    try:
+        if int(request.headers.get("content-length") or 0) > limit:
+            raise too_large
+    except ValueError:
+        raise HTTPException(400, "Invalid Content-Length") from None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise too_large
+    return bytes(body)
+
+
+async def _prepared_media(doc: dict, current: dict) -> dict:
+    """_media, and the new record's recon lines' photos (#591), prepared for core.photo_store before the write's
     transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
-    knows them); the lines keep them too in the compatible phase, as _pop_media's fields do."""
-    media = await photo_store.prepare(_pop_media(doc))
+    knows them); the lines keep them too in the compatible phase, as _media's fields do."""
+    media = await _media(doc, current)
     if photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON))):
         recon = await photo_store.prepare_recon(doc[photo_store.RECON])
         if photo_store.off_record():
             doc[photo_store.RECON] = photo_store.recon_without_photos(doc[photo_store.RECON])
-        media = {"set": {**media["set"], **recon["set"]}, "blobs": {**media["blobs"], **recon["blobs"]}}
+        media = {**media, "set": {**media["set"], **recon["set"]}, "blobs": {**media["blobs"], **recon["blobs"]}}
     return media
 
 
@@ -250,13 +295,16 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    media = await _prepared_media(doc)
-    async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
-        await db.submissions.insert_one(doc)
-        await photo_store.put(new_id, media)
-        await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
-                                   "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
-                                   version=doc.get("version"))
+    media = await _prepared_media(doc, current)
+    try:
+        async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
+            await db.submissions.insert_one(doc)
+            await photo_store.put(new_id, media)
+            await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
+                                       "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
+                                       version=doc.get("version"))
+    except photo_store.UploadRefused as e:  # used or expired since it was checked: nothing saved; the claim is released
+        raise HTTPException(400, str(e)) from None
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole

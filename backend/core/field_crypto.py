@@ -63,6 +63,26 @@ def reveal(sealed: Optional[str], field: str) -> Optional[str]:
         return None
 
 
+def seal_bytes(data: bytes, field: str) -> bytes:
+    """`seal` for a file (#148: every file in R2): b"fe1:<key id>:" + nonce + ciphertext, no base64. `field` names the
+    object, so a sealed file moved to another name won't open there."""
+    nonce = os.urandom(12)
+    return f"{PREFIX}:{_kid(KEYS[0])}:".encode() + nonce + AESGCM(KEYS[0]).encrypt(nonce, data, field.encode())
+
+
+def open_bytes(sealed: bytes, field: str) -> bytes:
+    """The file sealed by seal_bytes. Raises ValueError when it can't be opened (another name, a changed byte, an
+    unknown key): a file is never half-trusted."""
+    try:
+        prefix, kid, body = sealed.split(b":", 2)
+        key = next(k for k in KEYS if _kid(k) == kid.decode())
+        if prefix != PREFIX.encode():
+            raise ValueError("not sealed")
+        return AESGCM(key).decrypt(body[:12], body[12:], field.encode())
+    except (StopIteration, ValueError, UnicodeDecodeError, InvalidTag):
+        raise ValueError(f"a sealed {field.split('/', 1)[0]} file can't be opened") from None
+
+
 # Supplier documents sealed in place (#466, services/cartrust_store): the field keeps its name and holds "fe1:…".
 CARTRUST_PDF = "cartrust.pdf_b64"          # the supplier's own report PDF, base64
 CARTRUST_CERT = "cartrust.certificate_b64"  # the supplier's certificate PDF, base64 (#471)
