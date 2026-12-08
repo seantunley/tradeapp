@@ -28,6 +28,7 @@ import time
 from collections import Counter, OrderedDict
 from urllib.parse import quote, urlencode, urlsplit
 
+from core.car_name import model_label
 from services import live_listings_net as net
 from services.live_listings_net import Busy, SiteUnavailable
 
@@ -538,7 +539,8 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
     """The site's own make and model for the car. The app resolves them from its site catalogues, so a search it
     made recently (cached: same criteria, the same make, every word of its model in our model or derivative, the
     most specific first) names them. Otherwise our own names, title-cased without their bracketed codes, as the
-    app falls back to ("COROLLA (E210)" -> "Corolla")."""
+    app falls back to ("COROLLA (E210)" -> "Corolla"), and without the catalogue's production years ("RANGER 2007 -
+    2022" -> "Ranger": the development check of #371 found WeBuyCars had nothing for "Ranger 2007 - 2022")."""
     make = _alnum(sub.get("make_name") or "")
     ours = _words(f"{_UNBRACKETED.sub(' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
     now, best = time.monotonic(), None
@@ -549,7 +551,7 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
             best = (site_make, site_model)
     if best:
         return best
-    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", sub.get(k) or "").split()).title()
+    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", model_label(sub.get(k))).split()).title()
                              for k in ("make_name", "model_name"))
     return make_name, model_name
 

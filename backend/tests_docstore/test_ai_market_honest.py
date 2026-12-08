@@ -118,6 +118,9 @@ def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
                                                                   "total_on_site": 7})
     assert ll.site_names(SUB, "autotrader", CRITERIA) == ("volkswagen", "polo")
     assert ll.site_names(SUB, "webuycars", CRITERIA) == ("Volkswagen", "Polo")  # none cached: our own names
+    # ... without the catalogue's production years (the #371 development check: "Ranger 2007 - 2022" found nothing).
+    ranger = {**SUB, "make_name": "FORD", "model_name": "RANGER 2007 - 2022"}
+    assert ll.site_names(ranger, "webuycars", CRITERIA) == ("Ford", "Ranger")
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
     assert reads["autotrader"] == 0 and live[0]["fetched_at"] == READ_AT
     assert "Live listings read from AutoTrader at 2025-12-05 12:00 UTC" in _context(live)
