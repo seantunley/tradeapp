@@ -340,6 +340,14 @@ _RAW_ONLY = _raw_only_sql("raw")
 # database's schema (tests, the importer) never takes it from another table; a new rule gets a new name, never a
 # replace under running triggers.
 _RAW_ONLY_FN = "docstore_internal.raw_only_v1"
+# #596: the flags count only while that trigger has set every one of them; a write made while it was disabled (or
+# replaced) can leave a stale one. The trigger counts when it is there, enabled ('O' or 'A': 'R' fires only for
+# replication sessions, 'D' never) and calls _RAW_ONLY_FN. Disabling, re-enabling or replacing it writes a new version
+# of its pg_trigger row, with a new xmin, so backfill_raw_only() marks the column with the xmin it recomputed the flags
+# under ('backfilled <xmin>'), and reads trust raw_only only while the trigger counts and the mark still matches.
+# Otherwise they work the check out from `raw`, and the next backfill recomputes every flag and marks the table again.
+_TRIGGER_OK = ("t.tgname = 'docstore_raw_only' AND t.tgenabled IN ('O', 'A') "
+               f"AND t.tgfoid = to_regprocedure('{_RAW_ONLY_FN}()')::oid")
 
 
 async def _add_raw_only(conn, tbl: str) -> None:
@@ -360,10 +368,23 @@ async def _add_raw_only(conn, tbl: str) -> None:
                            f"FOR EACH ROW EXECUTE FUNCTION {_RAW_ONLY_FN}()")
 
 
+async def _raw_only_mark(conn, tbl: str) -> tuple[Optional[str], bool]:
+    """One catalogue lookup (#596): the mark a backfill under `tbl`'s trigger as it is now would give the column (None
+    when the column is missing or the trigger doesn't count, _TRIGGER_OK), and whether the column has it already, so
+    reads may trust raw_only."""
+    row = await conn.fetchrow(
+        "SELECT t.xmin::text AS xmin, col_description(a.attrelid, a.attnum) AS note FROM pg_attribute a "
+        f"LEFT JOIN pg_trigger t ON t.tgrelid = a.attrelid AND {_TRIGGER_OK} "
+        "WHERE a.attrelid = $1::text::regclass AND a.attname = 'raw_only' AND NOT a.attisdropped", tbl)
+    mark = f"backfilled {int(row['xmin'])}" if row is not None and row["xmin"] is not None else None
+    return mark, mark is not None and row["note"] == mark
+
+
 async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
-    """Set `raw_only` on the rows written before the trigger existed (#549), `batch` rows per statement so no lock or
-    statement runs long; returns the rows set. Each table is marked done (a comment on the column) so later start-ups
-    skip it. Speed only: until a row is set, reads work it out from `raw` as before."""
+    """Recompute `raw_only` on every table not marked as backfilled under its trigger as it is now (#549, #596): rows
+    from before the trigger existed, or written while it was disabled. `batch` rows per statement so no lock or
+    statement runs long; returns the rows changed. The mark lets later start-ups skip the table, and this process's
+    reads trust the flags from then on. Speed only: until then reads work the check out from `raw`."""
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
     done = 0
@@ -372,24 +393,39 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'raw' AND NOT a.attisdropped "
             "LEFT JOIN pg_attribute f ON f.attrelid = c.oid AND f.attname = 'raw_only' AND NOT f.attisdropped "
-            "WHERE n.nspname = $1 AND c.relkind = 'r' "
-            "AND (f.attnum IS NULL OR col_description(c.oid, f.attnum) IS DISTINCT FROM 'backfilled') ORDER BY 1",
+            f"LEFT JOIN pg_trigger t ON t.tgrelid = c.oid AND {_TRIGGER_OK} "
+            "WHERE n.nspname = $1 AND c.relkind = 'r' AND (f.attnum IS NULL OR t.oid IS NULL "
+            "OR col_description(c.oid, f.attnum) IS DISTINCT FROM 'backfilled ' || t.xmin::text) ORDER BY 1",
             db._schema)]
         for name in tables:
             tbl = f"{_ident(db._schema)}.{_ident(name)}"
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", tbl)  # as _conn_pool
                 await _add_raw_only(conn, tbl)
+                # Taken before the pass: if the trigger is disabled or replaced during it, the mark no longer matches.
+                mark, _ = await _raw_only_mark(conn, tbl)
+            if mark is None:
+                logging.getLogger(__name__).warning(
+                    "docstore: the raw_only trigger on %s is disabled or not docstore's; reads work the check out from "
+                    "each row's text until it is enabled again", tbl)
+                continue
             last = 0
-            while True:
-                seqs = [r["seq"] for r in await conn.fetch(
-                    f"UPDATE {tbl} SET raw_only = NULL WHERE seq IN (SELECT seq FROM {tbl} "  # the trigger sets it
-                    f"WHERE seq > $1 AND raw_only IS NULL ORDER BY seq LIMIT $2) RETURNING seq", last, batch)]
-                done += len(seqs)
-                if len(seqs) < batch:
+            while True:  # every row is checked, a window of `batch` at a time; only stale flags are written
+                row = await conn.fetchrow(
+                    f"WITH w AS (SELECT seq FROM {tbl} WHERE seq > $1 ORDER BY seq LIMIT $2), "
+                    f"u AS (UPDATE {tbl} SET raw_only = NULL WHERE seq IN (SELECT seq FROM w) "  # the trigger sets it
+                    f"AND raw_only IS DISTINCT FROM ({_RAW_ONLY}) RETURNING 1) "
+                    "SELECT (SELECT count(*) FROM w) AS n, (SELECT max(seq) FROM w) AS last, (SELECT count(*) FROM u) AS set",
+                    last, batch)
+                done += row["set"]
+                if row["n"] < batch:
                     break
-                last = max(seqs)
-            await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS 'backfilled'")
+                last = row["last"]
+            await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS '{mark}'")
+            _, trusted = await _raw_only_mark(conn, tbl)
+            for coll in list(db._collections.values()):
+                if coll._tbl == tbl:
+                    coll._has_raw_only = trusted
     return done
 
 
@@ -429,9 +465,9 @@ def _read_col(proj, flt, sort, args: list, has_raw_only: bool = True) -> str:
     so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
     the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
     read are always kept, and _project still runs on the result, so callers get the same values (key order follows
-    jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole; on a table whose
-    raw_only column and trigger couldn't be added yet (`has_raw_only` False, #594) the check is worked out from `raw`
-    alone, as before #549."""
+    jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole; on a table whose flags
+    can't be trusted (`has_raw_only` False: the column or trigger couldn't be added yet, #594, or the trigger is off or
+    changed since the last backfill, #596) the check is worked out from `raw` alone, as before #549."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
@@ -578,7 +614,7 @@ class Collection:
         self._pool = database.client._pool
         self._tbl = f"{_ident(database._schema)}.{_ident(_table_name(name))}"
         self._ready = False
-        self._has_raw_only = False  # until first use finds raw_only's column and trigger (#594)
+        self._has_raw_only = False  # until first use finds raw_only's flags can be trusted (#594, #596)
         self._ttl: list[tuple[str, int]] = database._ttl.setdefault(name, [])
         self._last_purge = float("-inf")  # monotonic() counts from boot: 0 would skip purges on a fresh machine
 
@@ -613,7 +649,12 @@ class Collection:
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
                         "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
                     )
-                    self._has_raw_only = await self._add_raw_only_bounded(conn)
+                    await self._add_raw_only_bounded(conn)
+                    mark, trusted = await _raw_only_mark(conn, self._tbl)
+                    if mark is not None and not existed:  # a new, empty table: every flag will come from its trigger
+                        await conn.execute(f"COMMENT ON COLUMN {self._tbl}.raw_only IS '{mark}'")
+                        trusted = True
+                    self._has_raw_only = trusted
                     base = _table_name(self.name)[:40]
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__doc')} ON {self._tbl} USING gin (doc jsonb_path_ops)")
                     await conn.execute(f"CREATE INDEX IF NOT EXISTS {_ident(base + '__seq')} ON {self._tbl} (seq)")
@@ -755,28 +796,22 @@ class Collection:
     def find(self, filter=None, projection=None, *, sort=None, skip=0, limit=0, **_ignored):
         return Cursor(self, filter, projection, sort=sort, skip=skip, limit=limit)
 
-    async def _add_raw_only_bounded(self, conn) -> bool:
+    async def _add_raw_only_bounded(self, conn) -> None:
         """The raw_only column and trigger (#549) added at first use, as _add_commit_order adds txid (#594): in a
         savepoint, under COMMIT_ORDER_LOCK_TIMEOUT_MS, so a long transaction on an existing table never holds first
         use (and every query queued behind the ALTER TABLE) up. If it can't, the failure is logged, the table is used
         without them and reads work the check out from `raw` (_read_col); the next start, or backfill_raw_only, adds
-        them. Returns whether the table has both now."""
+        them. Whether reads may use the flags is _raw_only_mark's to say (#596)."""
         try:
             async with conn.transaction():  # a savepoint
                 await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
                 await _add_raw_only(conn, self._tbl)
             await conn.execute(UNBOUNDED)  # the rest of first use as before
-            return True
         except Exception:
             logging.getLogger(__name__).exception(
                 "docstore: could not add the raw_only column to %s (it needs a moment with no long transaction on the "
                 "table). Reads work it out from each row's text until it is added; the next start tries again.",
                 self.name)
-        # Used only with its trigger: a column without it could hold a stale flag for a row changed since.
-        return bool(await conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
-            "AND NOT attisdropped) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = $1::text::regclass "
-            "AND tgname = 'docstore_raw_only' AND tgenabled IN ('O', 'A'))", self._tbl))
 
     async def _add_commit_order(self, conn, base: str) -> None:
         """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
