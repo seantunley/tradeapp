@@ -151,5 +151,58 @@ def test_old_and_new_servers_side_by_side_and_the_way_back(monkeypatch):
     media, rebuilt = overlap
     assert media["license_disk_photo"] == FRONT and rebuilt["license_disk_photo"] == FRONT  # the record's own value
     assert rebuilt["photos"] == before["photos"] and stored_disc == FRONT  # and the next move stores it
-    assert restored == [1, 0] and back == before  # the way back: the record exactly as it was
+    assert [r["restored"] for r in restored] == [1, 0] and back == before  # the way back: the record exactly
+    assert restored[0]["failed"] == restored[0]["uncovered"] == []  # verified: safe to deploy an older build
     assert fps[0] == fps[1] == fps[2]  # the valuation PDF is built from the same inputs throughout
+
+
+def test_the_compatible_phase_keeps_every_photo_where_older_servers_read_it(monkeypatch):
+    """#552 review, staged cutover: until PHOTOS_OFF_RECORD is set, a new car and a new disc photo are kept on the record
+    (as servers from before #546 read them) and in the store, so an older server in the overlap or after a rollback
+    sees every photo, and nothing needs restoring."""
+    monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from routes import licence_disc
+        from test_lifecycle import CAR
+        monkeypatch.setattr(licence_disc, "_parse_license_disk_string", lambda raw: {"vin": "WVWZZZ1KZAW000009"})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        new = await api.post("/api/submissions", headers=auth(tokens["a"]), json={**CAR, "photos": {"front": FRONT}})
+        car = await db.submissions.find_one({"id": new.json()["id"]}, {"_id": 0})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"vin": "TBC"}})
+        await api.patch("/api/submissions/sub-b/license-disk", headers=auth(tokens["b"]),
+                        json={"license_disk_data": "%MVL1CC%", "license_disk_photo": DISC})
+        disc = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "license_disk_photo": 1})
+        stored = [await photo_store.originals(new.json()["id"]), await photo_store.originals("sub-b")]
+        return car, disc, stored, await photo_store.uncovered()
+
+    car, disc, stored, uncovered = run(monkeypatch, scenario)
+    assert car["photos"] == {"front": FRONT} and stored[0]["photos"] == {"front": FRONT}  # on the record and stored
+    assert disc == {"license_disk_photo": DISC} and stored[1] == {"license_disk_photo": DISC}
+    assert uncovered == []  # an older server sees every photo: nothing to restore
+
+
+def test_the_way_back_fails_closed(monkeypatch):
+    """#552 review: a photo whose bytes are missing is never half put back; the car is reported and the rollback says
+    it is not safe. A car in the trash gets its photos back in the trash entry, so an older server restores it whole."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": FRONT}, "license_disk_photo": DISC}})
+        await db.submissions.insert_one({"id": "sub-t", "dealership_id": "DB", "dealer_id": "ub", "reference": "TA-T",
+                                         "photos": {"front": SEEDED}})
+        await photo_store.move_existing()
+        await api.delete("/api/admin/submissions/sub-t", headers=auth(tokens["admin"]))  # to the trash, manifest too
+        doc = await db.submission_media.find_one({"id": "sub-b"}, {"_id": 0})
+        await db.photo_blobs.delete_many({"id": doc["license_disk_photo"]["original"]["key"]})  # lost bytes
+        broken = await photo_store.restore_inline()
+        record = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        entry = await db.trash.find_one({"collection": "submissions"}, {"_id": 0, "bundle": 1})
+        return broken, record, entry
+
+    broken, record, entry = run(monkeypatch, scenario)
+    assert broken["failed"] == ["sub-b"] and broken["uncovered"] == ["sub-b"]  # not safe: the script exits 1
+    assert "photos" not in record and "license_disk_photo" not in record  # nothing half put back
+    trashed = next(p for p in entry["bundle"] if p["collection"] == "submissions")["documents"][0]
+    assert broken["trash"] == 1 and trashed["photos"] == {"front": SEEDED}  # the trashed car has its photos again
