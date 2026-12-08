@@ -1,6 +1,7 @@
 """Helpers shared by the Kredo endpoints: vendor error mapping, condition labels and reading the number plate from a licence disc."""
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from fastapi import HTTPException
@@ -49,36 +50,54 @@ def _condition_label_from_score(score: Optional[int]) -> str:
     return "Poor"
 
 
-def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
-    """Best-effort extract of the SA number plate from a submission.
+# The eNaTIS vehicle register number ("Veh. register no.", e.g. HNL275K), printed on the disc beside the plate but never
+# the plate itself (#656). A plate read from a disc is never sent when it has this shape or equals the register number.
+_REGISTER_SHAPE = re.compile(r"^[A-Z]{3}[0-9]{3}[A-Z]$")
+# A plate: letters and digits, a dash allowed (CA 123-456), at most 10 without spaces (a personalised plate's 7 and
+# its province); a personalised plate may have no digits (DWAGAGP). A misread word ("REGISTRATION") is too long.
+_PLATE_SHAPE = re.compile(r"^[A-Z0-9][A-Z0-9-]{1,9}$")
 
-    Submissions store the raw license-disc scan string in `license_disk_data`
-    as `%`-separated tokens; we look for the first token that matches a
-    generic SA plate pattern (letters+digits+optional letters, 5-10 chars).
-    Falls back to `sub.license_plate` / `sub.plate` if those top-level
-    fields ever get set explicitly.
-    """
-    import re as _re
-    top = (
-        sub.get("license_plate")
-        or sub.get("licence_no")
-        or sub.get("plate")
-    )
-    if top:
-        return str(top).strip().upper().replace(" ", "")
-    raw = sub.get("license_disk_data")
-    if not isinstance(raw, str):
+
+def _norm(v) -> Optional[str]:
+    return v.strip().upper().replace(" ", "") if isinstance(v, str) and v.strip() else None
+
+
+def _read_plate(plate, register=None) -> Optional[str]:
+    """A plate read off a disc (barcode or photo): kept only when it is plate-shaped and not the register number."""
+    p, r = _norm(plate), _norm(register)
+    if not p or not _PLATE_SHAPE.match(p) or p == r or _REGISTER_SHAPE.match(p):
         return None
-    # Plate pattern: 2-3 letters, 1-6 digits, 0-4 letters. Rejects pure-
-    # numeric tokens and the 12-char alnum disc number.
-    pat = _re.compile(r"^[A-Z]{2,3}[0-9]{2,6}[A-Z]{0,4}$")
-    tokens = [t.strip().upper() for t in raw.split("%") if t.strip()]
-    for tok in tokens:
-        # Skip the disc-number token (typically 12 alnum chars, all-caps).
-        if len(tok) == 12 and tok.isalnum():
-            continue
-        if pat.match(tok):
-            return tok
+    return p
+
+
+def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
+    """The car's SA number plate, for the paid ownership order (#656), or None (the caller then reads the disc photo
+    or asks for a re-scan: no supplier call without a plate).
+
+    The disc's barcode is read first for evidence: its plate (`licenseNumber`, "Licence no.") and its vehicle register
+    number (`registerNumber`, printed beside it, never the plate). Then, in order of trust:
+    1. Registration as the dealer kept it on Submit (`license_number`): plate-shaped and not the disc's register
+       number. A register-like shape alone doesn't reject it: the dealer confirmed it.
+    2. The barcode's plate: read by position, plate-shaped, not the register number.
+    3. A plate saved on the record before (`license_plate` / `licence_no` / `plate`, the last of which an older
+       server's photo re-read may have filled with the register number): only plate-shaped, not the register number
+       and not shaped like one.
+    Each candidate is normalised on its own, so a blank field never hides the next."""
+    raw = sub.get("license_disk_data")
+    parsed: dict = {}
+    if isinstance(raw, str) and raw.strip():
+        from core.licence_disc_parser import _parse_license_disk_string
+        parsed = _parse_license_disk_string(raw) or {}
+    register = _norm(parsed.get("registerNumber"))
+    canonical = _norm(sub.get("license_number"))
+    if canonical and _PLATE_SHAPE.match(canonical) and canonical != register:
+        return canonical
+    from_disc = _norm(parsed.get("licenseNumber"))
+    if from_disc and _PLATE_SHAPE.match(from_disc) and from_disc != register:
+        return from_disc
+    for field in ("license_plate", "licence_no", "plate"):
+        if plate := _read_plate(sub.get(field), register):
+            return plate
     return None
 
 
@@ -99,7 +118,6 @@ async def _ocr_plate_from_disk_photo(photo_url: str) -> Optional[str]:
     couldn't recover anything. Never raises — the caller decides what to
     do on failure.
     """
-    import re as _re
     if not photo_url or not isinstance(photo_url, str):
         return None
     try:
@@ -136,22 +154,14 @@ async def _ocr_plate_from_disk_photo(photo_url: str) -> Optional[str]:
         logger.exception("ocr_plate_from_photo: decode_license_disk raised")
         return None
 
-    # Two possible shapes: barcode path (has `raw` + `parsed` dict from
-    # `_parse_license_disk_string`), or OCR path (has `parsed.registration`).
+    # The plate only (#656): `licenseNumber` ("Licence no.") on both the barcode and the photo path. Never
+    # `registration` / `registerNumber`: that is the vehicle register number, printed on the disc beside the plate.
     parsed = (result or {}).get("parsed") or {}
-    plate = (
-        parsed.get("registration")
-        or parsed.get("licenceNo")
-        or parsed.get("license_no")
-        or parsed.get("plate")
+    plate = _read_plate(
+        parsed.get("licenseNumber") or parsed.get("licenceNo") or parsed.get("license_no") or parsed.get("plate"),
+        parsed.get("registerNumber") or parsed.get("registration"),
     )
-    if not plate or not isinstance(plate, str):
-        return None
-    plate = plate.strip().upper().replace(" ", "")
-    # Sanity-check against the same pattern the barcode extractor uses so
-    # a hallucinated OCR value like "REGISTRATION" or a random word never
-    # gets forwarded to Kredo.
-    if not _re.match(r"^[A-Z]{1,3}[0-9]{1,6}[A-Z]{0,4}$", plate):
-        logger.info("ocr_plate_from_photo: dropped implausible plate %r", plate)
+    if not plate:
+        logger.info("ocr_plate_from_photo: no plate read from the photo (the register number is never used)")
         return None
     return plate
