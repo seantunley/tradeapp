@@ -230,10 +230,11 @@ class _Where:
     with exactly Mongo's meaning, so the SQL alone can be trusted (used for count(*)). `odd` lists conditions
     for the rare rows where a string range can't be judged in SQL: exactness then holds for every other row."""
 
-    def __init__(self):
+    def __init__(self, lossy: str | None = None):
         self.args: list[Any] = []
         self.exact = True
         self.odd: list[str] = []
+        self.lossy = lossy  # SQL true for rows whose `doc` may differ from `raw` (NUL, exponent numbers); see derived()
 
     def arg(self, v: Any) -> str:
         self.args.append(v)
@@ -325,17 +326,25 @@ class _Where:
 
     def derived(self, spec: dict) -> str:
         """`$derived` (#556): the field's value is fresh (it ends in the digest of its fields as stored now,
-        derived_digest), or not. Checked per row by the reading statement itself. Python can find a value fresh where
-        SQL doesn't (an unusual number's text), never the reverse, so a fresh row here is fresh there."""
-        texts = []
+        derived_digest), or not. Checked per row by the reading statement itself, on `doc`. `doc` is lossy where
+        `raw` holds a NUL (jsonb drops it) or a number in exponent form (jsonb rewrites it), and its text of anything but
+        a string, number, boolean or null isn't what Python digests. On such a row SQL can't tell, so the row is a
+        candidate either way (fresh or not) and Python, reading `raw`, decides: SQL's candidates are always a superset of
+        Python's matches (review of #574)."""
+        texts, plain = [], []
         for f in spec["depends"]:
             p = f"{self.arg([f])}::text[]"
             texts.append(f"coalesce(jsonb_typeof(doc #> {p}), 'missing') || ':' || coalesce(doc #>> {p}, '')")
+            plain.append(f"coalesce(jsonb_typeof(doc #> {p}), 'null') IN ('string', 'number', 'boolean', 'null')")
         v = f"{self.arg([spec['field']])}::text[]"
         fresh = (f"coalesce(jsonb_typeof(doc #> {v}) = 'string' AND right(doc #>> {v}, 33) = "
                  f"'#' || md5(concat_ws(chr(31), {', '.join(texts)})), false)")
+        if self.lossy is None:
+            from . import _RAW_ONLY  # the read-whole check on `raw` itself (a builder not given its table's flag)
+            self.lossy = f"({_RAW_ONLY})"
+        unsure = f"({self.lossy} OR NOT ({' AND '.join(plain)}))"
         self.exact = False
-        return f"({fresh})" if spec["fresh"] else f"(NOT {fresh})"
+        return f"({unsure} OR {fresh})" if spec["fresh"] else f"({unsure} OR NOT {fresh})"
 
     def filter(self, flt: dict | None) -> str | None:
         if not flt:

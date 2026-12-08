@@ -612,6 +612,11 @@ class Collection:
         # implement must fail loudly, not turn into a collection called "users.bulk_write".
         raise _Unsupported(f"docstore: Collection.{item} is not supported")
 
+    def _where(self) -> _Where:
+        """A filter builder that knows which rows' `doc` may differ from `raw` here (the read-whole check, as _read_col
+        uses it), for `$derived` (#556)."""
+        return _Where(f"coalesce(raw_only, {_RAW_ONLY})" if self._has_raw_only else f"({_RAW_ONLY})")
+
     async def _conn_pool(self):
         pool = await self._pool.get()
         if not self._ready:
@@ -671,7 +676,7 @@ class Collection:
         return pool
 
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
-        w = _Where()
+        w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, sort, w.args, self._has_raw_only)
         sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
@@ -692,7 +697,7 @@ class Collection:
 
     async def _first_matches(self, flt, need: int, proj=None) -> list[dict]:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
-        w = _Where()
+        w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, None, w.args, self._has_raw_only)
         n = len(w.args)
@@ -721,7 +726,7 @@ class Collection:
         that jsonb drops), returns None and the caller sorts in Python."""
         if any(p.isdigit() or p.startswith("$") for path, _ in spec for p in path.split(".")):
             return None
-        w = _Where()
+        w = self._where()
         where = w.filter(flt)
         base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
@@ -892,7 +897,7 @@ class Collection:
                                    "order; see the ERROR logged when the table was prepared. Nothing is passed over: "
                                    "rows written meanwhile are read once it is back.")
             seq_high = int(await c.fetchval(f"SELECT coalesce(max(seq), 0) FROM {self._tbl}"))
-            w = _Where()
+            w = self._where()
             where = w.filter(flt or {})
             low = seq_high if unstamped_after is None else int(unstamped_after)
             conds = [f"({where})" if where else "true",
@@ -917,7 +922,7 @@ class Collection:
         return docs[0] if docs else None
 
     async def count_documents(self, filter=None, *, skip=0, limit=0, **_ignored):
-        w = _Where()
+        w = self._where()
         where = w.filter(filter or {})
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()

@@ -258,6 +258,90 @@ def test_other_writers_reopening_a_car_never_hide_it(monkeypatch):
     assert r["listed"] == {"gone", "old", "sql", "replica", "untriggered"}  # "kept" is still archived, and still known
 
 
+def test_an_old_writer_putting_a_nul_into_a_field_never_hides_the_car(monkeypatch):
+    """Review of #574: jsonb drops a NUL, so `doc` (what SQL digests) still looks like the archived car the value was
+    worked out for, while `raw` (what Python reads) has a status or date compute_bucket can't read: such a car is
+    never archived. The row is read whole (raw_only), so SQL keeps it as a candidate and Python lists it."""
+    async def scenario(api, tokens, db):
+        base = {"dealership_id": "DA", "dealer_id": "ua", "make_name": "VW", "model_name": "Polo", "status": "priced"}
+        old = _ago(90)
+        await db.submissions.insert_many([{**base, "id": "nul-status", "created_at": old},
+                                          {**base, "id": "nul-date", "created_at": old},
+                                          {**base, "id": "archived", "created_at": old}])
+        a = auth(tokens["a"])
+        before = {s["id"] for s in (await api.get("/api/submissions/my", headers=a)).json()["submissions"]}
+        restore = _old_writer(monkeypatch)
+        await db.submissions.update_one({"id": "nul-status"}, {"$set": {"status": "pri\x00ced"}})
+        await db.submissions.update_one({"id": "nul-date"}, {"$set": {"created_at": old + "\x00"}})
+        restore()
+        after = {s["id"] for s in (await api.get("/api/submissions/my", headers=a)).json()["submissions"]}
+        return before, after
+
+    before, after = run(monkeypatch, scenario)
+    assert before == set()
+    assert after == {"nul-status", "nul-date"}  # the plain archived car stays out, read by its stored value
+
+
+def test_sql_candidates_are_a_superset_of_what_compute_bucket_lists(monkeypatch):
+    """A property check over rows written by plain SQL in every awkward form: NULs, numbers in exponent form, objects,
+    booleans, numbers and strings in the fields list_until depends on, and values worked out from the row as it is or
+    from another version of it. Every car compute_bucket lists is found, and fresh archived cars with plain fields are
+    still left out (the filter still does its job)."""
+    import json
+    import random
+
+    import docstore
+    from docstore.values import _jsonb_text, _load
+
+    rng = random.Random(556)
+    statuses = ['"priced"', '"declined"', '"pending"', '"pri\\u0000ced"', '1e0', '{"a": 1}', 'null', 'true', '7']
+    old_nul = f'"{_ago(90)}\\u0000"'
+    created = [f'"{_ago(90)}"', f'"{_ago(2)}"', old_nul, '"2025-01-bad"', '1.7e9', '1700000000',
+               '{"$date": "2024-01-01T00:00:00Z"}', '""', None]
+    retracted = [None, "true", "false", "1", '"true"', "1e0"]
+    LOSSY = {'"pri\\u0000ced"', '1e0', '{"a": 1}', old_nul, '1.7e9', '{"$date": "2024-01-01T00:00:00Z"}',
+             '"mileage": 1e5'}
+
+    def raw(i, s, c, r, until=None, extra=""):
+        parts = [f'"_id": "p{i}"', f'"id": "p{i}"', '"dealership_id": "DA"', '"dealer_id": "ua"', f'"status": {s}']
+        parts += [f'"created_at": {c}'] if c is not None else []
+        parts += [f'"retracted": {r}'] if r is not None else []
+        parts += [extra] if extra else []
+        parts += [f'"list_until": {until}'] if until is not None else []
+        return "{" + ", ".join(parts) + "}"
+
+    async def scenario(api, tokens, db):
+        from core import deals
+        from core.deals import compute_bucket
+        await db.submissions.count_documents({})  # the table, with its raw_only trigger
+        rows, plain_fresh_archived = [], set()
+        for i in range(300):
+            s, c, r = rng.choice(statuses), rng.choice(created), rng.choice(retracted)
+            same = rng.random() < 0.5
+            bs, bc, br = (s, c, r) if same else (rng.choice(statuses), rng.choice(created), rng.choice(retracted))
+            until = json.dumps(deals.list_until(_load(raw(i, bs, bc, br))))
+            extra = '"mileage": 1e5' if rng.random() < 0.2 else ""
+            text = raw(i, s, c, r, until, extra)
+            doc = _load(text)
+            rows.append((i, text, compute_bucket(doc) not in ("archived", "retracted")))
+            plain = not ({s, c, r, extra or None} & LOSSY)  # no NUL, exponent or object anywhere in the row
+            if same and plain and compute_bucket(doc) == "archived":
+                plain_fresh_archived.add(f"p{i}")
+        pool = await db.client._pool.get()
+        async with pool.acquire() as conn:
+            for i, text, _ in rows:
+                await conn.execute(f"INSERT INTO {db.submissions._tbl} (_id, raw, doc) VALUES ($1, $2, $3::jsonb)",
+                                   docstore.values._key(f"p{i}"), text, _jsonb_text(text))
+        found = {d["id"] for d in await db.submissions.find(
+            {"$and": [{"dealership_id": "DA"}, deals.listed_now()]}, {"_id": 0, "id": 1}).to_list(None)}
+        return rows, found, plain_fresh_archived
+
+    rows, found, plain_fresh_archived = run(monkeypatch, scenario)
+    listed = {f"p{i}" for i, _, visible in rows if visible}
+    assert listed and listed <= found, sorted(listed - found)
+    assert plain_fresh_archived and not plain_fresh_archived & found  # these are still left out by SQL
+
+
 def test_a_rule_or_setting_change_makes_stored_values_unknown(monkeypatch):
     """Values are stamped with the rule and ARCHIVE_AFTER_DAYS. After a change (30 to 45 days here), a car loaded 40
     days ago, stored as archived under 30 days, is judged by its dates and shows; the backfill works every value out
