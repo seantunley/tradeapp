@@ -2,6 +2,10 @@
 precondition is stated and the build runs with PHOTOS_OFF_RECORD=1; records the confirmation, then runs the move and
 the sweep. Until it is confirmed, no server moves or sweeps anything. The rollback script withdraws it. See PR #552.
 
+Stage 2 (drafts, ads and recon line photos, #590-#592): the confirmation records this build's sweep version, and those
+writers name the store only once it is recorded by a build whose sweep knows them. After deploying such a build over
+a cutover #552's build recorded, run this again (old servers drained), then restart the service.
+
 The supplier's ownership PDFs (#588) are recorded with it, for the record types this build's sweep knows: after
 deploying a build that adds one over an older confirmation, run this again (old servers drained), then restart.
 
