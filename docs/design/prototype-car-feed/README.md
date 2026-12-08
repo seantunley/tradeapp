@@ -73,7 +73,7 @@ python tools/review_check.py                                         # every rou
 python tools/day_mode_check.py                                       # Night / Day switch is kept; every route's text readable in Day (AA)
 ```
 
-Each prints "No problems." and exits 0 when it passes. On any failure it lists the problems and exits 1, so automation can't mistake a failure for a pass. Results on 7 December 2026: all seven pass. The Impeccable design detector (`impeccable detect`) finds nothing on all 18 routes at 1440×900 and 390×844.
+Each prints "No problems." and exits 0 when it passes. On any failure it lists the problems and exits 1, so automation can't mistake a failure for a pass. Results on 8 December 2026: all eight pass. The Impeccable design detector (`impeccable detect`) finds nothing on all 18 routes at 1440×900 and 390×844, in Night and in Day (`?demo&theme=light`).
 
 ## Files
 
