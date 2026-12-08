@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { useScopedLoad } from "../useScopedLoad";
-import { browse, countLine, filtersOn, makeCounts, NO_FILTERS, type Filters, type GiveCar } from "./filters";
+import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
 
 export type Tab = "waiting" | "given" | "declined";
@@ -30,17 +30,17 @@ export function useGiveCover() {
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");
-  const [sort, setSort] = useState<"new" | "km">("new");
+  const [sort, setSort] = useState<GiveSort>(FIRST_SORT); // the desktop table's column sort; the phone's feed keeps the list order
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [sideShut, setSideShut] = useState(false);
 
   const cars = useMemo(() => lists?.[tab] ?? [], [lists, tab]);
-  const view = useMemo(() => browse(cars, f, sort, lastVisit), [cars, f, sort, lastVisit]);
+  const view = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
   const [flashText, setFlashText] = useState<string | null>(null);
   return {
-    loading, error, hasData: !!lists, tab, setTab, sort, setSort, f, lastVisit, sideShut, setSideShut, saved,
+    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved,
     cut: data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),
     setAll: (x: Filters) => setF(x),

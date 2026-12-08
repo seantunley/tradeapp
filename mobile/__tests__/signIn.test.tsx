@@ -1,5 +1,5 @@
 /**
- * Sign-in: the passkey button shows on web (when the browser supports passkeys) and not on native, and an admin's
+ * Sign-in (the route, the Car Feed screen for dealers and admins alike since #622): the passkey button shows on web (when the browser supports passkeys) and not on native, and an admin's
  * or manager's code step and forced authenticator set-up finish the sign-in (recovery codes shown before entering).
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
