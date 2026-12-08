@@ -38,6 +38,7 @@ function seed() {
       { id: "TA-24817", p: "hilux", year: 2019, make: "Toyota", model: "Hilux", deriv: "2.8 GD-6 Raider", body: "Bakkie",
         plate: "CA 482-913", vin: "AHTKB3CD702614573", engine: "2GD-C512837", colour: "White", fuel: "Diesel", gearbox: "Manual",
         km: 84200, province: "Western Cape", cond: "Very good", service: "Full, with agents", submitted: ago(8 * D), status: "call",
+        extras: "Canopy, Tow bar, Nudge bar", panels: "Bonnet (scratches), Left front door (180 microns)",
         tu: { list: 656000, trade: 312000, retail: 359000 }, range: [300000, 330000], recon: [["Bodywork", "Rear bumper scuff", 3800], ["Tyres", "Front pair", 3000]],
         covers: [
           { who: "Sipho Ndlovu", dealer: "McCarthy Toyota Centurion", region: "Gauteng", amt: 338000, at: ago(2 * H), exp: ago(2 * H) + 14 * D, phone: "082 555 0142" },
@@ -83,7 +84,8 @@ function seed() {
     queue: [
       { id: "TA-24860", p: "ranger", year: 2021, name: "2021 Ford Ranger 2.2 XLT", plate: "CA 901-334", body: "Bakkie", km: 61500, town: "Stellenbosch", province: "Western Cape",
         cond: "Very good", service: "Full, with agents", trade: 371000, retail: 425000, covers: 2, closes: ahead(28 * H), my: null, saved: false, declined: false,
-        recon: [["Tyres", "Rear pair", 3600]], vin: "6FPPXXMJ2PMC11873", colour: "Blue", gearbox: "Manual", fuel: "Diesel" },
+        recon: [["Tyres", "Rear pair", 3600]], vin: "6FPPXXMJ2PMC11873", colour: "Blue", gearbox: "Manual", fuel: "Diesel",
+        extras: "Canopy, Tow bar, Roll bar", panels: "Rear bumper (dents), Boot or tailgate (resprayed)" },
       { id: "TA-24861", p: "merc", year: 2018, name: "2018 Mercedes-Benz C180", plate: "NU 44 KP GP", body: "Sedan", km: 98000, town: "Sandton", province: "Gauteng",
         cond: "Good", service: "Partial", trade: 268000, retail: 312000, covers: 0, closes: ahead(18 * H), my: null, saved: false, declined: false,
         recon: [["Bodywork", "Rear bumper", 3200]], vin: "WDD2050402F601118", colour: "Black", gearbox: "Automatic", fuel: "Petrol" },

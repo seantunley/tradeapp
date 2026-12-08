@@ -5,6 +5,56 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+# Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
+# order). Covering dealers see them (core/cover_view.py).
+EXTRAS = ("Canopy", "Tonneau cover", "Tow bar", "Nudge bar", "Roll bar", "Aftermarket wheels", "Lift kit",
+          "Aftermarket sound", "Non-factory leather", "Sunroof")
+EXTRAS_OTHER_MAX = 60
+PANELS = ("front_bumper", "bonnet", "windscreen", "roof", "rear_window", "boot", "rear_bumper",
+          "left_front_fender", "left_front_door", "left_rear_door", "left_rear_quarter",
+          "right_front_fender", "right_front_door", "right_rear_door", "right_rear_quarter")
+PANEL_STATES = ("Scratches", "Dents", "Resprayed", "Needs replacing")  # "No damage" is a panel left unmarked
+MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
+
+
+def clean_extras(value) -> list[str]:
+    """The extras fitted: names from EXTRAS only (an unknown one is refused), each once, in EXTRAS's order."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(x not in EXTRAS for x in value):
+        raise ValueError(f"extras_fitted: each must be one of {', '.join(EXTRAS)}")
+    return [x for x in EXTRAS if x in value]
+
+
+def clean_extras_other(value) -> Optional[str]:
+    """Other extras, typed: one short line, never markup (#162); blank is none."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > EXTRAS_OTHER_MAX or "\n" in value:
+        raise ValueError(f"extras_other must be one line of at most {EXTRAS_OTHER_MAX} characters")
+    return value.strip().replace("<", "‹").replace(">", "›") or None
+
+
+def clean_panels(value) -> list[dict]:
+    """The marked body panels: [{panel, state, microns}], each panel from PANELS once, with a state from PANEL_STATES
+    and/or a whole-number paint-meter reading. A panel with neither isn't marked and is left out. In PANELS's order."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > len(PANELS):
+        raise ValueError("marked_panels must be a list of panels")
+    seen: dict[str, dict] = {}
+    for i, p in enumerate(value):
+        if not isinstance(p, dict) or p.get("panel") not in PANELS or p["panel"] in seen:
+            raise ValueError(f"marked panel {i + 1}: panel must be one of {', '.join(PANELS)}, each once")
+        state, microns = p.get("state"), p.get("microns")
+        if state is not None and state not in PANEL_STATES:
+            raise ValueError(f"marked panel {i + 1}: state must be one of {', '.join(PANEL_STATES)}")
+        if microns is not None and (isinstance(microns, bool) or not isinstance(microns, int) or not 1 <= microns <= MICRONS_MAX):
+            raise ValueError(f"marked panel {i + 1}: microns must be a whole number from 1 to {MICRONS_MAX}")
+        if state or microns:
+            seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
+    return [seen[k] for k in PANELS if k in seen]
+
 
 class VehicleSubmission(BaseModel):
     # Progressive-filter picks (all now driven by /api/vehicles/options)
@@ -97,6 +147,25 @@ class VehicleSubmission(BaseModel):
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
     overall_condition: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
+    # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
+    extras_fitted: list[str] = []
+    extras_other: Optional[str] = None
+    marked_panels: list[dict] = []
+
+    @field_validator("extras_fitted", mode="before")
+    @classmethod
+    def _extras(cls, value):
+        return clean_extras(value)
+
+    @field_validator("extras_other", mode="before")
+    @classmethod
+    def _extras_other(cls, value):
+        return clean_extras_other(value)
+
+    @field_validator("marked_panels", mode="before")
+    @classmethod
+    def _panels(cls, value):
+        return clean_panels(value)
 
     @field_validator("make", "model", "derivative", "colour", "vin", "engine_number", "fuel_type", "transmission", mode="before")
     @classmethod
