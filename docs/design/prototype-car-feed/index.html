@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0A0A0A">
+<script>/* Day or Night before the first paint: ?theme=light|dark for the checks, else the Profile choice */try{const t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("tradeapp-theme");if(t==="light"){document.documentElement.dataset.theme="light";document.querySelector("meta[name=theme-color]").content="#F4F1EB"}}catch(e){}</script>
 <title>TradeAPP (prototype)</title>
 <link rel="icon" type="image/png" sizes="32x32" href="assets/brand/favicon-32.png">
 <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
@@ -49,7 +50,7 @@
 </svg>
 
 <header class="topbar">
-  <a class="logo" href="#home" aria-label="TradeApp home"><img src="assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></a>
+  <a class="logo" href="#home" aria-label="TradeApp home"><img data-logo src="assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></a>
   <nav aria-label="Main">
     <a href="#home" data-nav="home"><svg class="i"><use href="#i-home"/></svg>Home</a>
     <a href="#scan" data-nav="scan"><svg class="i"><use href="#i-scan"/></svg>Get cover</a>

@@ -4,11 +4,33 @@
 @font-face{font-family:"Schibsted Grotesk";font-style:normal;font-weight:400 900;font-display:swap;src:url(assets/fonts/schibsted-grotesk-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 
 :root{
+  --display:Antonio,"Arial Narrow",sans-serif;--body:"Schibsted Grotesk",system-ui,sans-serif;
+  --ease:cubic-bezier(.16,1,.3,1);--tab:72px;--bar:64px;color-scheme:dark;
+}
+/* Night (default). Car photos keep this palette in Day mode too: white type on a dark scrim. */
+:root,[data-theme=light] :is(.si-photo,.hero,.card,.fhead,.dots,.cam,.story section,.landed,.gc-stage,.shot.on,.mc-thumb,.exg-c,.exg .round){
   --void:#0A0A0A;--ink:#121316;--slate:#1E2026;--mist:#2A2F39;--fog:#5A6472;--dusk:#8B857E;--sand:#C7B9A6;--white:#FFFFFF;
   --paper:#E9E4DC;--amber:#FFB86B;--red:#FF6B6B;--green:#7FD8A4;
-  --display:Antonio,"Arial Narrow",sans-serif;--body:"Schibsted Grotesk",system-ui,sans-serif;
-  --ease:cubic-bezier(.16,1,.3,1);--tab:72px;--bar:64px;
+  --head:#0F1013;--deep:#16181D;--wash:rgba(255,255,255,.08);--tint-amber:rgba(255,184,107,.12);--tint-green:rgba(127,216,164,.12);
+  color:var(--white);
 }
+/* Day (Profile → Appearance). Same roles: void is the ground, white is the ink that controls are drawn in. */
+[data-theme=light]{
+  --void:#F4F1EB;--ink:#FFFFFF;--slate:#E8E3DA;--mist:#D8D1C5;--fog:#A0978A;--dusk:#6E665C;--sand:#675A4A;--white:#101214;
+  --paper:#2A2621;--amber:#9A5000;--red:#B8322A;--green:#17723F;
+  --head:#F7F4EF;--deep:#FAF8F4;--wash:rgba(16,18,20,.06);--tint-amber:rgba(154,80,0,.10);--tint-green:rgba(23,114,63,.10);
+  color-scheme:light;
+}
+/* the phone's photo tiles; on desktop a tile is a row on the page */
+@media (max-width:959px){[data-theme=light] .tile{
+  --void:#0A0A0A;--ink:#121316;--slate:#1E2026;--mist:#2A2F39;--fog:#5A6472;--dusk:#8B857E;--sand:#C7B9A6;--white:#FFFFFF;
+  --paper:#E9E4DC;--amber:#FFB86B;--red:#FF6B6B;--green:#7FD8A4;color:var(--white);
+}}
+[data-theme=light] .glist-on .fhead{
+  --void:#F4F1EB;--ink:#FFFFFF;--slate:#E8E3DA;--mist:#D8D1C5;--sand:#675A4A;--white:#101214;color:var(--white);
+}
+[data-theme=light] .glist-on .fhead .chip:not([aria-pressed=true]){background:none}
+[data-theme=light] .input select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23675A4A' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{min-height:100%}
 body{background:var(--void);color:var(--white);font:400 16px/1.5 var(--body);-webkit-font-smoothing:antialiased;caret-color:var(--white)}
@@ -45,7 +67,7 @@ svg.i.s{width:16px;height:16px}
 .btn:active{transform:scale(.98)}
 .btn.primary{background:var(--white);color:var(--void)}
 .btn.primary:hover{background:var(--sand);border-color:var(--sand)}
-.btn.ghost:hover{background:rgba(255,255,255,.08)}
+.btn.ghost:hover{background:var(--wash)}
 .btn.danger{border-color:var(--red);color:var(--red)}
 .btn.sm{min-height:40px;padding:0 16px;font-size:14px}
 .btn.block{width:100%}
@@ -227,9 +249,9 @@ body.public #view,body.full #view{padding-bottom:0}
 .hero h1{font-family:var(--display);font-weight:700;font-size:40px;line-height:.98;text-transform:uppercase}
 .hero .bk{position:absolute;top:14px;left:14px;z-index:3;background:rgba(10,10,10,.6)}
 .hero .cnt{position:absolute;top:22px;right:18px;z-index:3;font-size:12px;font-weight:600;background:rgba(10,10,10,.55);padding:4px 10px;border-radius:999px}
-.callout{padding:14px 16px;border-radius:14px;background:rgba(255,184,107,.12)}
+.callout{padding:14px 16px;border-radius:14px;background:var(--tint-amber)}
 .callout b{color:var(--amber)}
-.callout.ok{background:rgba(127,216,164,.12)}
+.callout.ok{background:var(--tint-green)}
 .callout.ok b{color:var(--green)}
 .callout.dim{background:var(--ink)}
 .callout.dim b{color:var(--white)}
@@ -408,3 +430,5 @@ ul.phone-only{display:block}
 .gback{align-self:flex-start;width:fit-content}
 .rows>li>b{white-space:nowrap;flex:none}
 .rows>li>div,.rows>li>span{min-width:0}
+/* Profile → Appearance: Night | Day side by side */
+#p-look .chips{flex-wrap:nowrap}

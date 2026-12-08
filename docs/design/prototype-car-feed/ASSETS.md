@@ -38,7 +38,7 @@ All photos are from Unsplash under the [Unsplash License](https://unsplash.com/l
 
 ## TradeAPP brand (`brand/`)
 
-The Option 1 logo, icon, favicon and touch icon are TradeAPP's own, taken from the owner's brand kit.
+The Option 1 logo, icon, favicon and touch icon are TradeAPP's own, taken from the owner's brand kit. `TradeApp-Primary-Charcoal.svg` is the same logo in charcoal for Day mode, following the kit's rule for light backgrounds (charcoal on white, never white-and-lime on white).
 
 ## Listing-site logos (`brands/`)
 

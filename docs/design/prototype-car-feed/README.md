@@ -21,6 +21,7 @@ Then open http://127.0.0.1:8765/?demo#home. Any static server works; this one tu
 
 - `?demo` opens any screen signed in. The sign-in form accepts anything; it holds sample values only, sends nothing, and opts out of password-manager autofill and saving. Sample addresses use `example.com`.
 - **Reset:** the prototype keeps its state in the browser's localStorage under one key, `tradeapp-carfeed-v3`. Remove just that key (DevTools → Application → Local Storage, or `localStorage.removeItem("tradeapp-carfeed-v3")` in the console), then reload.
+- **Day mode (#521):** Profile → Appearance switches between Night (the default) and Day. The choice is kept under its own key, `tradeapp-theme`, so a reset keeps it. Add `&theme=light` to the address (for example `?demo&theme=light#home`) to open Day mode for that visit only. Car photos and the camera stay dark in Day mode (DESIGN.md, Day mode).
 - **Demo clock:** "now" is fixed at 6 December 2026, 21:00 (`TODAY` in `data.js`), so every "2h ago" and "left in the feed" is reproducible.
 
 Routes: `home`, `since`, `scan`, `submit/<step>` (once a submission is started from Get cover), `submitted`, `give`, `cover/<id>`, `submissions`, `car/<id>`, `history`, `history/given`, `vin`, `profile`, `support`, `more`, `signin`, `request`, `forgot`, `why`, `privacy`.
@@ -48,6 +49,7 @@ Sample cars: TA-24817 (ready to sell, 3 covers), TA-24830 (4 covers), TA-24788 (
 ## Acceptance checklist for each screen PR (#476–#485)
 
 - [ ] Prototype and app screenshotted side by side at 1440×900, 1280×720 and 390×844. Every difference is listed and fixed.
+- [ ] Both themes: the side-by-side screenshots are taken in Night and in Day.
 - [ ] Desktop: no page scroll; lists scroll inside their own bordered block; nothing clips from 1000px wide up.
 - [ ] Phone: nothing is hidden behind the tab bar or the sticky bars.
 - [ ] Keyboard: everything is reachable with Tab; a visible focus ring; the Skip to content link works; dialogs trap focus and close with Esc. Home and Give cover tables also move with J/K and open with Enter.
@@ -68,6 +70,7 @@ python tools/closed_deal_check.py <screenshot-dir>                   # sold car:
 python tools/vin_search_check.py <screenshot-dir>                    # VIN reports search
 python tools/buyin_check.py                                          # an empty buy-in on a sold car can be added once
 python tools/review_check.py                                         # every route loads, off-feed car read-only, contact buttons inert
+python tools/day_mode_check.py                                       # Night / Day switch is kept; every route's text readable in Day (AA)
 ```
 
 Each prints "No problems." and exits 0 when it passes. On any failure it lists the problems and exits 1, so automation can't mistake a failure for a pass. Results on 7 December 2026: all seven pass. The Impeccable design detector (`impeccable detect`) finds nothing on all 18 routes at 1440×900 and 390×844.

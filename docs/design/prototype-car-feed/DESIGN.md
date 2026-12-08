@@ -244,6 +244,29 @@ A near-black, slightly cool ladder of grounds, a warm sand for secondary text, w
 
 **The Tint, Not the Box Rule.** A status message is a block tinted at 12% (amber, green or ink) with a coloured bold lead line. It has no icon, no side bar and no border.
 
+### Day mode (#521)
+Night is the default. Day is the dealer's choice under Profile → Appearance (Night / Day), as in the app's own Appearance setting, and it is kept on the device. Day mode gives each token a second value and keeps its role, so no screen changes. In Day mode "white" means the ink that controls are drawn in.
+
+| Token | Night | Day | Day contrast |
+|---|---|---|---|
+| void (ground) | #0A0A0A | #F4F1EB | |
+| ink (fields, blocks, sheet) | #121316 | #FFFFFF | |
+| slate (selected, hover, photo placeholder) | #1E2026 | #E8E3DA | |
+| mist (hairlines, resting strokes) | #2A2F39 | #D8D1C5 | |
+| fog (link underline, dashed slots) | #5A6472 | #A0978A | |
+| dusk (inactive nav, placeholders) | #8B857E | #6E665C | 5.0:1 on void |
+| sand (secondary text) | #C7B9A6 | #675A4A | 5.9:1 on void |
+| paper (reading text) | #E9E4DC | #2A2621 | 13.3:1 on void |
+| white (controls, primary text) | #FFFFFF | #101214 | 16.7:1 on void |
+| amber / green / red (status) | #FFB86B / #7FD8A4 / #FF6B6B | #9A5000 / #17723F / #B8322A | 5.3:1 on void, each |
+| head (desktop table heads) | #0F1013 | #F7F4EF | |
+| deep (open table row, gauge face) | #16181D | #FAF8F4 | |
+| amber and green tints | 12% of the Night hue | 10% of the Day hue | |
+
+**The Photos Stay Night Rule.** Anything set on a car photo or on the camera keeps the Night palette in Day mode, with white type on a dark scrim. That covers the phone feed card and its header, the car hero, the phone's photo tiles on Home, the sign-in photo, the Why TradeAPP story, the camera and its desktop stage, and the labels on photo thumbnails. The rest of the screen goes light around them. In Day mode the Give cover list tabs (Given, Declined) have no photo behind them, so they take the Day palette.
+
+**The Charcoal Logo Rule.** On a Day ground the logo is all charcoal (#101214), with APP knocked out in white (`assets/brand/TradeApp-Primary-Charcoal.svg`). The brand kit says never to put white-and-lime on white. On a photo the logo stays white and lime.
+
 ## Typography
 
 **Display Font:** Antonio (fallback Arial Narrow), self-hosted variable woff2, weights 100 to 700

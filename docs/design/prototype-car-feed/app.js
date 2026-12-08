@@ -43,13 +43,22 @@ const gtabOf = () => GTABS.find(t => t[0] === (ui.gtab || "waiting"));
 const backTag = c => c.my?.off ? `<span class="tag gback">Declined ${rand(c.my.amt)} · give another price</span>` : "";
 const calls = () => S.mine.filter(c => c.status === "call").sort((a, b) => feedEnd(a) - feedEnd(b));
 const balance = () => S.points.activity.reduce((s, a) => s + a.pts, 0) - S.points.redemptions.filter(r => r.status !== "Refunded").reduce((s, r) => s + r.pts, 0);
-const head = () => `<div class="mhead"><a class="logo" href="#home" aria-label="TradeApp home"><img src="assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></a><div class="end"><a class="pill" href="#support">${icon("help")}Help</a><a class="round" href="#profile" aria-label="Profile">${esc(S.me.first[0] + S.me.last[0])}</a></div></div>`;
+const head = () => `<div class="mhead"><a class="logo" href="#home" aria-label="TradeApp home"><img src="${LOGO()}" data-logo alt="TradeApp" width="139" height="24"></a><div class="end"><a class="pill" href="#support">${icon("help")}Help</a><a class="round" href="#profile" aria-label="Profile">${esc(S.me.first[0] + S.me.last[0])}</a></div></div>`;
 const backTo = (href, label) => `<a class="back" href="${href}">${icon("back", "s")}${label}</a>`;
 const field = (label, id, value = "", attrs = "", pre = "") => `<div class="field"><label for="${id}">${label}</label><div class="input">${pre}<input id="${id}" value="${esc(value)}" ${attrs}></div></div>`;
 const select = (label, id, opts, value = "", attrs = "") => `<div class="field"><label for="${id}">${label}</label><div class="input"><select id="${id}" ${attrs}>${opts.map(o => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div></div>`;
 const chips = (name, opts, value, attrs = "") => opts.map(o => `<button type="button" class="chip" aria-pressed="${o === value}" data-act="pick" data-k="${name}" data-v="${esc(o)}" ${attrs}>${esc(o)}</button>`).join("");
 function setPath(obj, path, v) { const k = path.split("."); let o = obj; k.slice(0, -1).forEach(x => o = o[x]); o[k.at(-1)] = v; }
 function getPath(obj, path) { return path.split(".").reduce((o, x) => o?.[x], obj); }
+
+/* ---------- Day / Night (Profile → Appearance; the app keeps the same choice on the device, Night by default) ---------- */
+const isDay = () => document.documentElement.dataset.theme === "light";
+const LOGO = () => `assets/brand/TradeApp-Primary-${isDay() ? "Charcoal" : "Transparent"}.svg`;
+function setTheme(t) {
+  if (t === "light") document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem("tradeapp-theme", t); } catch (e) {}
+  $("meta[name=theme-color]").content = isDay() ? "#F4F1EB" : "#0A0A0A"; $$("img[data-logo]").forEach(i => i.src = LOGO());
+}
 
 /* ---------- toast, sheet ---------- */
 let tt;
@@ -83,7 +92,7 @@ function vSignin() {
       <p class="proto">Prototype · sample data · stock photos</p>
     </form></section>`;
 }
-function pubbar(right) { return `<header class="pubbar"><a class="logo" href="#${S.session ? "home" : "signin"}" aria-label="TradeApp"><img src="assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeApp" width="139" height="24"></a><div style="display:flex;gap:10px">${right || ""}</div></header>`; }
+function pubbar(right) { return `<header class="pubbar"><a class="logo" href="#${S.session ? "home" : "signin"}" aria-label="TradeApp"><img src="${LOGO()}" data-logo alt="TradeApp" width="139" height="24"></a><div style="display:flex;gap:10px">${right || ""}</div></header>`; }
 function vRequest() {
   if (ui.requested) return `${pubbar()}<section class="wrap page" style="max-width:640px;padding-top:56px">
     <h1 class="h1">Request received</h1><p class="sub">Thanks, ${esc(ui.requested)}. We'll verify your dealership and email you within one working day.</p>
@@ -868,13 +877,14 @@ function vProfile() {
       <div style="display:flex;gap:10px"><button class="btn primary sm" type="submit">Save</button><button class="btn ghost sm" type="button" data-act="edit" data-v="">Cancel</button></div></form>`
     : `<dl class="kv">${fs.map(([f, l]) => `<div><dt>${l}</dt><dd class="${m[f] ? "" : "sand"}">${esc(m[f] || "Not set")}</dd></div>`).join("")}${k === "contact" ? `<div><dt>Role</dt><dd>${esc(m.role)}</dd></div>` : ""}</dl>`}</section>`;
   return `${head()}<div class="wrap page prof"><nav class="prof-nav" aria-label="Profile sections"><div style="display:flex;gap:12px;align-items:center;margin-bottom:14px"><span class="round" style="width:56px;height:56px;font-size:18px">${esc(m.first[0] + m.last[0])}</span><div><b>${esc(m.first)} ${esc(m.last)}</b><div class="sand small">${esc(m.dealership)}</div></div></div>
-      ${[["p-contact", "Contact"], ["p-company", "Company invoice details"], ["p-banking", "Banking"], ["p-security", "Security"], ["p-notify", "Notifications"], ["p-ref", "Your referral code"]].map(([a, l]) => `<a href="#profile" data-act="jump" data-v="${a}">${l}</a>`).join("")}
+      ${[["p-contact", "Contact"], ["p-company", "Company invoice details"], ["p-banking", "Banking"], ["p-security", "Security"], ["p-notify", "Notifications"], ["p-look", "Appearance"], ["p-ref", "Your referral code"]].map(([a, l]) => `<a href="#profile" data-act="jump" data-v="${a}">${l}</a>`).join("")}
       <a href="#vin">VIN reports</a>${FEATURES.rewards ? `<a href="#rewards">Rewards</a>` : ""}<a href="#support">Support</a><a href="#privacy">Privacy policy</a><button class="btn ghost" style="margin-top:12px" data-act="signout">Sign out</button></nav>
     <div><h1 class="h1" style="margin-bottom:18px">${esc(m.first)} ${esc(m.last)}</h1><div class="prof-grid stack">${PSECS.map(sec).join("")}
       <section class="panel" id="p-security"><h2>Sign-in security</h2><ul class="rows"><li><span>Password</span><button class="btn ghost sm" data-act="pwsheet">Change</button></li>
         <li><div>Passkeys<div class="sand small">${S.passkeys.length ? S.passkeys.map(p => esc(p)).join(", ") : "No passkeys yet"}</div></div>${S.passkeys.length ? `<button class="btn ghost sm" data-act="passkeydel">Remove</button>` : `<button class="btn ghost sm" data-act="passkeyadd">Add passkey</button>`}</li>
         <li><div>Authenticator app<div class="sand small">${S.mfa ? "On · 6-digit code at sign-in" : "6-digit code at sign-in"}</div></div>${S.mfa ? `<button class="btn ghost sm" data-act="mfaoff">Turn off</button>` : `<button class="btn ghost sm" data-act="mfasheet">Set up</button>`}</li></ul></section>
       <section class="panel" id="p-notify"><h2>Notifications</h2><ul class="rows">${[["newCover", "New cover on my vehicles"], ["waiting", "Vehicles waiting for my cover"], ["closing", "My vehicle is about to leave the live feed"], ["weekly", "Weekly trading summary"]].map(([k, l]) => `<li><span id="nt-${k}">${l}</span><button class="toggle" role="switch" aria-checked="${S.notify[k]}" aria-labelledby="nt-${k}" data-act="notify" data-v="${k}"></button></li>`).join("")}</ul></section>
+      <section class="panel" id="p-look"><h2>Appearance</h2><ul class="rows"><li><div><span id="th-l">Theme</span><div class="sand small">${isDay() ? "Day: light backgrounds, dark text." : "Night: dark backgrounds, light text."}</div></div><div class="chips" role="group" aria-labelledby="th-l">${[["dark", "Night"], ["light", "Day"]].map(([v, l]) => `<button type="button" class="chip" aria-pressed="${isDay() === (v === "light")}" data-act="theme" data-v="${v}">${l}</button>`).join("")}</div></li></ul></section>
       <section class="panel" id="p-ref"><header><div><h2>Your referral code</h2><p class="sand small">Share <b class="num" style="color:var(--white)">${esc(S.referral)}</b> with dealers you know.</p></div><button class="btn ghost sm" data-act="share">Share TradeApp</button></header></section>
       <section class="panel danger wide"><h2>Danger zone</h2><p class="sand">Deleting your account is permanent. You'll be asked for your password and a reason.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn danger sm" data-act="delete">Delete my account</button><button class="btn ghost sm" data-act="reset">Prototype: reset sample data</button></div></section>
       <button class="btn ghost block mob-only" data-act="signout">Sign out</button></div></div></div>`;
@@ -1022,6 +1032,7 @@ const ACT = {
   voucher: el => { if (el.getAttribute("aria-disabled") === "true") { toast("Not enough points for that voucher yet"); return; } ui.voucher = el.dataset.v; render(true); },
   share: async () => { const text = `Join me on TradeAPP. Use my referral code ${S.referral} when you request access.`; try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast("Referral message copied"); } } catch (e) { toast("Referral code: " + S.referral); } },
   edit: el => { ui.edit = el.dataset.v || null; render(true); },
+  theme: el => { setTheme(el.dataset.v); render(true); },
   notify: el => { const k = el.dataset.v; S.notify[k] = !S.notify[k]; save(); el.setAttribute("aria-checked", S.notify[k]); },
   pwsheet: () => sheet(`<h2 id="sheet-title">Change password</h2><form data-form="pw" novalidate>${field("Current password", "pw-c", "", 'type="password" autocomplete="off" data-1p-ignore data-lpignore="true"')}${field("New password", "pw-n", "", 'type="password" autocomplete="off" data-1p-ignore data-lpignore="true"')}${field("Confirm new password", "pw-2", "", 'type="password" autocomplete="off" data-1p-ignore data-lpignore="true"')}
     <p class="hint">At least 8 characters, with a number.</p><p class="hint err" role="alert" data-err hidden></p><button class="btn primary block" type="submit">Change password</button><button class="btn ghost block" type="button" data-act="close">Cancel</button></form>`),
@@ -1119,4 +1130,5 @@ document.addEventListener("change", e => {
 });
 $("[data-veil]").addEventListener("click", closeSheet);
 addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+$$("img[data-logo]").forEach(i => i.src = LOGO());
 render();
