@@ -21,13 +21,14 @@ async def main(argv: list) -> int:
     if missing:
         print("Not confirmed. Each precondition must be stated: " + " ".join(missing))
         return 1
-    if not photo_store.off_record():
+    if not photo_store.flag_set():
         print("PHOTOS_OFF_RECORD is not set to 1 for this build: set it (only after the old servers are drained) first")
         return 1
     await photo_store.confirm_cutover(getpass.getuser(),  # who ran it, for the record (not a setting)
                                       {s.strip("-"): True for s in STEPS})
     moved = await photo_store.move_existing()
-    print(f"cutover confirmed; photos moved off {moved} records")
+    print(f"cutover confirmed; photos moved off {moved} records. Restart the service: a server reads the confirmation"
+          " at start-up, so until then it keeps writing photos on records (the safe direction)")
     return 0
 
 

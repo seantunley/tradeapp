@@ -180,7 +180,7 @@ def _start_photo_move() -> None:
     from core import photo_store
     if APP_ENV == "test":  # tests run photo_store.move_existing themselves
         return
-    if not photo_store.off_record():  # the compatible phase of the cutover (#552 review): photos stay on records
+    if not photo_store.flag_set():  # the compatible phase of the cutover (#552 review): photos stay on records
         logger.info("Photo move paused: PHOTOS_OFF_RECORD is not set (compatible phase, #546)")
         return
 
@@ -242,6 +242,8 @@ async def _seed_and_migrate():
     _start_report_seal()  # #466: ownership reports stored before sealing: sealed, links removed, in the background
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
+    from core import photo_store
+    await photo_store.load_cutover()  # #552: writes go off-record only once the cutover is recorded
     _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
