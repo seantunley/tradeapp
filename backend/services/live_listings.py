@@ -479,7 +479,8 @@ def catalogue_drive(code: Optional[str]) -> Optional[str]:
 
 def summarise(listings: list[dict]) -> dict:
     """Figures with their denominators: `count` listings, of which `priced` have a price (the price figures) and
-    `with_mileage` a mileage (the mileage figures), and `verified` state our fuel and gearbox."""
+    `with_mileage` a mileage (the mileage figures), `verified` state our fuel and gearbox, and `unconfirmed` leave
+    something unstated (a generation, drive or body: labelled, #519 review), so a figure never reads as all confirmed."""
     prices = sorted(x["price"] for x in listings if x["price"])
     kms = [x["mileage_km"] for x in listings if x["mileage_km"] is not None]
     priced = [x for x in listings if x["price"]]
@@ -487,6 +488,7 @@ def summarise(listings: list[dict]) -> dict:
     return {
         "count": len(listings), "priced": len(priced), "with_mileage": len(with_km),
         "verified": sum(1 for x in listings if x.get("verified")),
+        "unconfirmed": sum(1 for x in listings if x.get("unconfirmed")),
         "price": {"min": prices[0], "max": prices[-1], "avg": round(statistics.mean(prices)),
                   "median": round(statistics.median(prices))} if prices else None,
         "mileage_km": {"min": min(kms), "max": max(kms), "avg": round(statistics.mean(kms))} if kms else None,
@@ -618,11 +620,13 @@ def describe(derivative: str, make: str = "", model: str = "", car_model: str = 
              drive_code: Optional[str] = None) -> dict:
     """Our car's trim (label and key), generation, drive, body type, load and doors, read as an advert's are, from its
     derivative and its model names (the car's own `car_model` as recorded, e.g. "Golf VII", and the site's).
-    `drive_code`: the catalogue's drive for the derivative ("F", "R", "FR", or "4x2"/"4x4"); when known it is the
-    car's drive, whatever the words say, so a 4x4 and a 4x2 are never one car. Unknown: the words', as before."""
+    `drive_code`: the catalogue's drive for the derivative ("F", "R", "FR", or "4x2"/"4x4"); when known and the words
+    don't say, it is the car's drive, so a 4x4 and a 4x2 are never one car. Words that state the other drive win
+    over nothing: the drive is then unknown (#519 review). Unknown catalogue drive: the words', as before."""
     label, key = trim(derivative, make, model)
     got = attributes(derivative, car_model, model)
-    return {"trim": label, "trim_key": key, **got, "drive": catalogue_drive(drive_code) or got["drive"]}
+    known, said = catalogue_drive(drive_code), got["drive"]
+    return {"trim": label, "trim_key": key, **got, "drive": said if not known else (known if said in (None, known) else None)}
 
 
 def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:

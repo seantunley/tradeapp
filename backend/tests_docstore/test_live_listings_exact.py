@@ -184,6 +184,10 @@ def test_the_catalogue_drive_keeps_4x4_and_4x2_apart(monkeypatch):
     match = {x["price"]: x["match"] for x in known["listings"]}
     assert match == {500000: "exact", 400000: None, 450000: "exact"}
     assert "drive" in next(x for x in known["listings"] if x["price"] == 450000)["unconfirmed"]
+    exact = [x for x in known["listings"] if x["match"] == "exact"]
+    # The figure says how many of its adverts leave something unstated (#519 review): here both (a generation, and
+    # one the drive too).
+    assert ll.summarise(exact)["unconfirmed"] == sum(1 for x in exact if x["unconfirmed"]) == 2
     unknown = asyncio.run(ll.search(*args))                                            # no catalogue drive
     assert unknown["car"]["drive"] is None
     assert {x["match"] for x in unknown["listings"]} == {"exact"}
@@ -200,18 +204,39 @@ def test_the_route_reads_the_drive_from_the_catalogue(monkeypatch):
         async def to_list(self, n):
             return self.rows
 
+    seen = []
+
     class Specs:
         def find(self, query, projection):
+            seen.append(query)
+            if "mm_code" in query:
+                return Rows({"M4X4": [{"drive": "FR"}], "MNONE": [{"drive": "FR"}, {}]}.get(query["mm_code"], []))
+            if query["make"]["$regex"] != "^Toyota$":
+                return Rows([{"drive": "R"}])                       # another make's car of the same names
             return Rows({("HILUX 2016 ON", "HILUX 2.4 GD-6 RAIDER P/U D/C"): [{"drive": "FR"}, {"drive": "F/R"}],
-                         ("HILUX 2016 ON", "HILUX 2.4 GD-6 SR P/U D/C"): [{"drive": "FR"}, {"drive": "R"}]}
+                         ("HILUX 2016 ON", "HILUX 2.4 GD-6 SR P/U D/C"): [{"drive": "FR"}, {"drive": "R"}],
+                         ("HILUX 2016 ON", "MANY ROWS"): [{"drive": "FR"}] * 150 + [{"drive": "R"}]}
                         .get((query["model"], query["derivative"]), []))
 
     monkeypatch.setattr(route, "db", type("Db", (), {"vehicle_specs": Specs()})())
-    drive = lambda m, d: asyncio.run(route._catalogue_drive(m, d))  # noqa: E731
-    assert drive("HILUX 2016 ON", "HILUX 2.4 GD-6 RAIDER P/U D/C") == "4x4"
-    assert drive("HILUX 2016 ON", "HILUX 2.4 GD-6 SR P/U D/C") is None                # its rows disagree
-    assert drive("HILUX 2016 ON", "NOT IN THE CATALOGUE") is None
-    assert drive("", "HILUX 2.4 GD-6 RAIDER P/U D/C") is None
+    car = lambda d, **k: {"make_name": "Toyota", "model_name": "HILUX 2016 ON", "derivative_name": d, **k}  # noqa: E731
+    drive = lambda sub: asyncio.run(route._catalogue_drive(sub))  # noqa: E731
+    assert drive(car("HILUX 2.4 GD-6 RAIDER P/U D/C")) == "4x4"
+    assert seen[-1]["make"] == {"$regex": "^Toyota$", "$options": "i"}       # the submission's make, too (#519 review)
+    assert drive(car("HILUX 2.4 GD-6 SR P/U D/C")) is None                   # its rows disagree
+    assert drive(car("MANY ROWS")) is None                                   # a disagreeing row past 100 is still read
+    assert drive(car("NOT IN THE CATALOGUE")) is None
+    assert drive(car("")) is None and drive(None) is None                    # no identity, or no submission
+    assert drive(car("ANYTHING", mm_code="M4X4")) == "4x4"                   # the mm_code is the identity when held
+    assert drive(car("ANYTHING", mm_code="MNONE")) is None                   # a row without a drive: unknown
+
+
+def test_a_drive_the_derivative_states_is_never_overridden_by_the_catalogue():
+    """#519 review: the catalogue fills an unstated drive; words that state the other drive make it unknown."""
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER P/U D/C", "Toyota", "Hilux", drive_code="FR")["drive"] == "4x4"
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER 4X4 P/U D/C", "Toyota", "Hilux", drive_code="FR")["drive"] == "4x4"
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER 4X2 P/U D/C", "Toyota", "Hilux", drive_code="FR")["drive"] is None
+    assert ll.describe("HILUX 2.4 GD-6 RAIDER 4X2 P/U D/C", "Toyota", "Hilux")["drive"] == "4x2"
 
 
 def test_exact_needs_the_trim_fuel_and_gearbox_and_nothing_stated_that_differs(monkeypatch):
