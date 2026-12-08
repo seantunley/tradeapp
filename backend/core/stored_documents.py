@@ -306,16 +306,19 @@ async def prune(sub_id: str) -> None:
 
 async def sweep_r2() -> int:
     """Delete stored PDFs in R2 that no row names: not a live car's, not one in the trash (it may be restored), and
-    not an inline row's copied there (scripts/r2_copy.py). Under TOTAL_LOCK, which every store takes before it uploads,
-    so a copy being stored is never seen unnamed. Returns how many. ponytail: reads every row's hash once per start;
+    not an inline row's copied there (scripts/r2_copy.py). Under the photo sweep's lock, which every trash move and
+    restore of a car takes after its rows (trash.py), then TOTAL_LOCK, which every store takes before it uploads and
+    every restore of stored PDFs takes, in that order: so a copy being stored, or a row moving between live and the
+    trash, is never seen unnamed (#593 review). Returns how many. ponytail: reads every row's hash once per start;
     a reference count when there are hundreds of thousands."""
-    from core import r2, storage
+    from core import photo_store, r2, storage
     import governance
     docs = storage.documents()
     if docs is None:
         return 0
     await docstore.prepare(db, ["stored_documents", governance.TRASH_COLLECTION])
     async with docstore.transaction(db):
+        await docstore.lock(photo_store.SWEEP_LOCK)
         await docstore.lock(TOTAL_LOCK)
         wanted = {r2.pdf_key(r["sha256"]) for r in await db.stored_documents.find({}, {"_id": 0, "sha256": 1}).to_list(None)}
         for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},

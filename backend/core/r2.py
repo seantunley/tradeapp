@@ -1,22 +1,26 @@
 """Private file storage on Cloudflare R2 (#148), over its S3 API. botocore signs every call (SigV4); nothing here does
 its own crypto beyond core.field_crypto.
 
-- **The bucket is private**: no r2.dev link, no custom domain. Files reach people only through TradeAPP's own
-  permission-checked routes, which read them here and send them on (owner, 8 December 2026: photos are revalidated on
-  every view, ETag/304). `url_for` can sign a short-lived link, but no route hands one out.
+- **The bucket is private**: no r2.dev link, no custom domain, and no signed links. Files reach people only through
+  TradeAPP's own permission-checked routes, which read them here and send them on (owner, 8 December 2026: photos are
+  revalidated on every view, ETag/304).
 - **The key** is an Object Read & Write token for this one bucket (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY). Never
   logged: botocore's own logger is held at WARNING, which never prints a request.
+- **The endpoint** is Cloudflare R2's own https address, checked by parsing it (`endpoint_problem`); plain http only to
+  this machine, and only in tests (the fake server).
 - **Object names** carry no personal data: "<namespace>/<kind>/<content hash>", e.g. "photos/display/3fa9…",
   "documents/pdf/91c2…". A namespace is one file type; a later file type is a new namespace, not new plumbing.
-- **Sealed files**: a sealed namespace (stored PDFs, which hold owners' names) and, in the photo namespace, each
-  licence disc photo (originals and display copies; owner, 8 December 2026) are encrypted before upload with the
-  field encryption key (core/field_crypto, AES-256-GCM bound to the object's name) and opened after download, so the
-  bucket key alone never reads them. Car photos rely on R2's own encryption at rest, which every file also has.
-- **Bounded**: 5 s to connect, 30 s to read, 3 attempts in all (botocore's standard retry mode), at most CONCURRENCY
-  calls at once per store.
+- **Every file is sealed** before upload with the field encryption key (core/field_crypto, AES-256-GCM bound to the
+  object's name) and opened after download, so the bucket key alone never reads one, and a file that isn't sealed
+  is refused. The owner asked for licence disc photos and stored PDFs to be encrypted (8 December 2026); photos are
+  stored by content hash, so a disc photo and a car photo with the same bytes are one object, and sealing every
+  photo is what keeps the disc sealed whichever is uploaded last (#593 review). Cost: CPU only, about 1 ms per MB.
+- **Bounded**: 5 s to connect, 30 s to read, 3 attempts in all (botocore's standard retry mode), and at most
+  CONCURRENCY calls running at once per store, counted on their threads (see `_run`).
 
-The one-time copy from Postgres (`copy_all`) and the later removal of the Postgres copies (`drop_postgres_copies`) are
-here too, run by scripts/r2_copy.py and scripts/r2_drop_postgres_copies.py.
+The one-time copy from Postgres (`copy_all`), the removal of the Postgres copies (`drop_postgres_copies`) and the way
+back (`back_to_postgres`) are here too, run by scripts/r2_copy.py, scripts/r2_drop_postgres_copies.py and
+scripts/r2_back_to_postgres.py.
 """
 from __future__ import annotations
 
@@ -26,7 +30,10 @@ import functools
 import hashlib
 import logging
 import os
+import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
+from urllib.parse import urlsplit
 
 from core import field_crypto
 
@@ -35,8 +42,9 @@ logging.getLogger("botocore").setLevel(logging.WARNING)  # its DEBUG output prin
 
 VARS = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_BUCKET")
 CONCURRENCY = 8
-LINK_SECONDS = 300
-SEALED = field_crypto.PREFIX.encode() + b":"  # how a sealed file starts; a JPEG, PNG or WebP never does
+# R2's S3 address: https://<account id>.r2.cloudflarestorage.com, or in a jurisdiction (.eu., .fedramp.).
+R2_HOST = re.compile(r"[0-9a-f]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com")
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
 
 def missing() -> list:
@@ -45,12 +53,26 @@ def missing() -> list:
 
 
 def endpoint_problem() -> Optional[str]:
-    """Why R2_ENDPOINT can't be used, or None. Files only ever travel over https (plain http only to this machine,
-    for the tests' fake server)."""
-    url = (os.environ.get("R2_ENDPOINT") or "").strip()
-    if url.startswith("https://") or url.startswith(("http://127.0.0.1", "http://localhost")):
+    """Why R2_ENDPOINT can't be used, or None. Parsed, never matched as text: exactly Cloudflare R2's https host (no
+    user, port, path or query), or, in tests only, plain http to this machine for the fake server."""
+    from core.config import APP_ENV
+    try:
+        url = urlsplit((os.environ.get("R2_ENDPOINT") or "").strip())
+        host, port = url.hostname or "", url.port
+    except ValueError:
+        return "R2_ENDPOINT is not a valid address"
+    if url.username is not None or url.password is not None or url.path not in ("", "/") or url.query or url.fragment:
+        return "R2_ENDPOINT must be the bucket's S3 address alone: no user, path or query"
+    if url.scheme == "https" and port in (None, 443) and R2_HOST.fullmatch(host):
         return None
-    return "R2_ENDPOINT must be an https:// address"
+    if APP_ENV == "test" and url.scheme == "http" and host in LOOPBACK:
+        return None  # the tests' fake server on this machine
+    return "R2_ENDPOINT must be https://<account id>.r2.cloudflarestorage.com (or .eu. for the EU jurisdiction)"
+
+
+def destination() -> str:
+    """Where files go: the endpoint and bucket. A verified copy counts only for the destination it was made to."""
+    return f"{os.environ['R2_ENDPOINT'].strip().rstrip('/')}/{os.environ['R2_BUCKET'].strip()}"
 
 
 @functools.lru_cache(maxsize=1)
@@ -68,13 +90,30 @@ def _client(endpoint: str, key_id: str, secret: str):
                       request_checksum_calculation="when_required", response_checksum_validation="when_required"))
 
 
-class R2Blobs:
-    """Files in one namespace of the bucket, with the calls of core.storage.PostgresBlobs: put, get, get_many,
-    delete, keys, plus exists and url_for."""
+def _missing(e) -> bool:
+    return e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404", "NotFound")
 
-    def __init__(self, namespace: str, sealed: bool = False):
-        self.namespace, self.sealed = namespace, sealed
-        self._sem: Optional[asyncio.Semaphore] = None
+
+async def all_of(coros) -> list:
+    """Run `coros` at once and return their results, in order, once every one has ended. Unlike asyncio.gather, a
+    cancellation or an error never leaves the rest running behind the caller's back: they are cancelled and waited
+    for (a TaskGroup), each waiting for its own R2 call (`_run`). The first error is raised as itself."""
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(c) for c in coros]
+    except ExceptionGroup as e:
+        raise e.exceptions[0] from None
+    return [t.result() for t in tasks]
+
+
+class R2Blobs:
+    """Files in one namespace of the bucket, all sealed, with the calls of core.storage.PostgresBlobs: put, get,
+    get_many, delete, keys, plus exists, and `read` (bytes, type and ETag) for the copy's checks."""
+
+    def __init__(self, namespace: str):
+        self.namespace = namespace
+        # CONCURRENCY threads: at most that many calls running at once, however many callers gave up waiting.
+        self._pool = ThreadPoolExecutor(max_workers=CONCURRENCY, thread_name_prefix=f"r2-{namespace}")
 
     def _c(self):
         return _client(os.environ["R2_ENDPOINT"].strip(), os.environ["R2_ACCESS_KEY_ID"].strip(),
@@ -88,41 +127,55 @@ class R2Blobs:
         return f"{self.namespace}/{key}"
 
     async def _run(self, fn, *args):
-        """`fn` on a worker thread (botocore is synchronous; its client is thread-safe), CONCURRENCY at a time."""
-        if self._sem is None:
-            self._sem = asyncio.Semaphore(CONCURRENCY)
-        async with self._sem:
-            return await asyncio.to_thread(fn, *args)
+        """`fn` on one of this store's threads (botocore is synchronous; its client is thread-safe). A caller cancelled
+        while its call runs waits for the call to end (botocore's timeouts bound that) before the cancellation goes
+        on, so nothing it holds (a lock, a transaction) is let go while the call can still change the bucket. A call
+        not started yet is dropped."""
+        job = self._pool.submit(fn, *args)
+        done = asyncio.wrap_future(job)
+        try:
+            return await asyncio.shield(done)
+        except asyncio.CancelledError:
+            job.cancel()  # not started: never runs
+            while not done.done():
+                try:
+                    await asyncio.wait({done})
+                except asyncio.CancelledError:
+                    continue  # cancelled again: the call still has to end first
+            if not done.cancelled() and done.exception() is not None:
+                logger.warning("R2: a cancelled call to %s also failed (%s)", self.namespace,
+                               type(done.exception()).__name__)
+            raise
 
     # ------------------------------------------------------------------ synchronous calls, run on a worker thread
 
-    def _put(self, key: str, data: bytes, content_type: str, sealed: bool) -> None:
-        body = field_crypto.seal_bytes(data, self.name(key)) if self.sealed or sealed else data
-        self._c().put_object(Bucket=self.bucket, Key=self.name(key), Body=body, ContentType=content_type,
-                             ContentMD5=base64.b64encode(hashlib.md5(body).digest()).decode())  # noqa: S324 (R2's check)
+    def _put(self, key: str, data: bytes, content_type: str) -> Optional[str]:
+        body = field_crypto.seal_bytes(data, self.name(key))
+        r = self._c().put_object(Bucket=self.bucket, Key=self.name(key), Body=body, ContentType=content_type,
+                                 ContentMD5=base64.b64encode(hashlib.md5(body).digest()).decode())  # noqa: S324 (R2's check)
+        return r.get("ETag")
 
-    def _get(self, key: str):
+    def _read(self, key: str):
         from botocore.exceptions import ClientError
         try:
             r = self._c().get_object(Bucket=self.bucket, Key=self.name(key))
         except ClientError as e:
-            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            if _missing(e):
                 return None
             raise
         with r["Body"] as body:
             data = body.read()
-        if self.sealed or data.startswith(SEALED):  # a sealed namespace, or one sealed file (a disc photo)
-            data = field_crypto.open_bytes(data, self.name(key))
-        return data, r.get("ContentType") or "application/octet-stream"
+        # Opened under its own name with the field key: a file not sealed, sealed for another name, or changed raises.
+        return field_crypto.open_bytes(data, self.name(key)), r.get("ContentType") or "application/octet-stream", \
+            r.get("ETag")
 
-    def _exists(self, key: str) -> bool:
+    def _etag(self, key: str) -> Optional[str]:
         from botocore.exceptions import ClientError
         try:
-            self._c().head_object(Bucket=self.bucket, Key=self.name(key))
-            return True
+            return self._c().head_object(Bucket=self.bucket, Key=self.name(key)).get("ETag")
         except ClientError as e:
-            if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404", "NotFound"):
-                return False
+            if _missing(e):
+                return None
             raise
 
     def _delete(self, key: str) -> None:
@@ -136,43 +189,41 @@ class R2Blobs:
 
     # ------------------------------------------------------------------ the store's calls
 
-    async def put(self, key: str, data: bytes, content_type: str, sealed: bool = False) -> None:
-        """Store `data` under `key`. Always uploaded (an upload of the same name replaces it), never skipped on a
-        guess that it is there: a put that returns has stored these bytes. `sealed`: this one file is sealed (in a
-        sealed namespace every file is)."""
-        await self._run(self._put, key, data, content_type, sealed)
+    async def put(self, key: str, data: bytes, content_type: str) -> Optional[str]:
+        """Store `data` under `key`, sealed. Always uploaded (an upload of the same name replaces it), never skipped
+        on a guess that it is there: a put that returns has stored these bytes. Returns the object's ETag."""
+        return await self._run(self._put, key, data, content_type)
+
+    async def read(self, key: str):
+        """(bytes, content type, ETag), or None when there is no such file. A file that won't open raises."""
+        return await self._run(self._read, key)
 
     async def get(self, key: str):
-        """(bytes, content type), or None when there is no such file. A sealed file that won't open raises."""
-        return await self._run(self._get, key)
+        """(bytes, content type), or None when there is no such file. A file that won't open raises."""
+        got = await self.read(key)
+        return got and got[:2]
 
     async def get_many(self, keys) -> dict:
         keys = sorted(set(keys))
-        got = await asyncio.gather(*(self.get(k) for k in keys))
+        got = await all_of((self.get(k) for k in keys))
         return {k: g for k, g in zip(keys, got) if g is not None}
 
+    async def etag(self, key: str) -> Optional[str]:
+        return await self._run(self._etag, key)
+
     async def exists(self, key: str) -> bool:
-        return await self._run(self._exists, key)
+        return await self.etag(key) is not None
 
     async def delete(self, keys) -> None:
-        await asyncio.gather(*(self._run(self._delete, k) for k in sorted(set(keys or ()))))
+        await all_of((self._run(self._delete, k) for k in sorted(set(keys or ()))))
 
     async def keys(self) -> set:
         return await self._run(self._keys)
 
-    def url_for(self, key: str, seconds: int = LINK_SECONDS) -> str:
-        """A link to one file that works for `seconds` (signed with the key; the bucket stays private). Not for a
-        sealed namespace, whose files only TradeAPP can open (nor for a single sealed file, a disc photo: its link would
-        give the sealed bytes). Unused (owner, 8 December 2026): every file is streamed through the app (see above)."""
-        if self.sealed:
-            raise ValueError("a sealed file has no direct link")
-        return self._c().generate_presigned_url("get_object", Params={"Bucket": self.bucket, "Key": self.name(key)},
-                                                ExpiresIn=seconds)
-
 
 # ----------------------------------------------------------------------------- the one-time copy, and the clean-up
 
-PROGRESS = "r2_copies"  # one row per file copied and verified: {"id": object name, "sha256", "size", "verified_at"}
+PROGRESS = "r2_copies"  # one row per file copied and verified: {"id": object name, "dest", "sha256", "etag", ...}
 BATCH = 50
 
 
@@ -180,24 +231,30 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-async def _verified(names) -> dict:
+async def _marks(names) -> dict:
+    """{object name: its record} for the files verified at this destination, sealed."""
     from core.db import db
     names = list(names)
-    rows = await db[PROGRESS].find({"id": {"$in": names}}, {"_id": 0, "id": 1, "sha256": 1}).to_list(None) if names else []
-    return {r["id"]: r["sha256"] for r in rows}
+    if not names:
+        return {}
+    rows = await db[PROGRESS].find({"id": {"$in": names}, "dest": destination(), "sealed": True},
+                                   {"_id": 0}).to_list(None)
+    return {r["id"]: r for r in rows}
 
 
-async def _copy_one(store: R2Blobs, key: str, data: bytes, typ: str, sealed: bool = False) -> int:
-    """Upload one file, read it back and compare its hash, then record it as verified. Returns its size. Raises when
-    the copy doesn't match (nothing recorded, so the next run copies it again)."""
+async def _copy_one(store: R2Blobs, key: str, data: bytes, typ: str) -> int:
+    """Upload one file, read it back (it opens: sealed) and compare its hash, type and ETag, then record it as verified
+    for this destination and that very object (its ETag). Returns its size. Raises when the copy doesn't match
+    (nothing recorded, so the next run copies it again)."""
     from core.db import db
     from core.util import now_utc
-    await store.put(key, data, typ, sealed=sealed)
-    back = await store.get(key)
-    if back is None or _sha(back[0]) != _sha(data) or back[1] != typ:
+    etag = await store.put(key, data, typ)
+    back = await store.read(key)
+    if back is None or _sha(back[0]) != _sha(data) or back[1] != typ or back[2] != etag:
         raise RuntimeError(f"R2 copy of {store.name(key)} did not verify")
     await db[PROGRESS].update_one({"id": store.name(key)}, {"$set": {
-        "sha256": _sha(data), "size": len(data), "verified_at": now_utc()}}, upsert=True)
+        "dest": destination(), "sealed": True, "etag": etag, "sha256": _sha(data), "size": len(data),
+        "verified_at": now_utc()}}, upsert=True)
     return len(data)
 
 
@@ -207,50 +264,40 @@ async def _ids(coll: str, last: str, flt: dict) -> list:
             .sort("id", 1).limit(BATCH).to_list(BATCH)]
 
 
-async def _disc_keys() -> set:
-    """The blobs of every licence disc photo a manifest names, a live car's or a trashed one's: sealed in R2."""
-    import governance
-    from core import photo_store
-    from core.db import db
-    out = set()
-    for doc in await db[photo_store.MEDIA].find({}, {"_id": 0, "license_disk_photo": 1}).to_list(None):
-        out |= photo_store._keys({"license_disk_photo": doc.get("license_disk_photo")})
-    for entry in await db[governance.TRASH_COLLECTION].find({"collection": "submissions"},
-                                                            {"_id": 0, "bundle": 1}).to_list(None):
-        for part in entry.get("bundle") or []:
-            if part.get("collection") == photo_store.MEDIA:
-                for doc in part.get("documents") or []:
-                    out |= photo_store._keys({"license_disk_photo": doc.get("license_disk_photo")})
-    return out
+def _hash_of(key: str) -> str:
+    return key.rsplit("/", 1)[-1]
+
+
+async def _already(store: R2Blobs, key: str) -> bool:
+    """Recorded as verified here, and the object is still that one (same ETag). One HEAD."""
+    mark = (await _marks([store.name(key)])).get(store.name(key))
+    return bool(mark) and await store.etag(key) == mark.get("etag")
 
 
 async def copy_photos(store: R2Blobs) -> dict:
-    """Every photo blob in Postgres (photo_blobs) copied to `store` and verified, one at a time; a licence disc photo's
-    blobs sealed. A blob whose bytes don't match its own content hash is reported, never copied (nor ever removed from
-    Postgres)."""
+    """Every photo blob in Postgres (photo_blobs) copied to `store` and verified, one at a time. A blob whose bytes
+    don't match its own content hash is reported, never copied (nor ever removed from Postgres)."""
     from core.db import db
     from core.storage import PostgresBlobs
     pg, out, last = PostgresBlobs(), {"copied": 0, "already": 0, "bytes": 0, "failed": 0}, ""
-    discs = await _disc_keys()
     while ids := await _ids(PostgresBlobs.COLL, last, {}):
-        done = await _verified(store.name(k) for k in ids)
         for key in ids:
-            if store.name(key) in done and await store.exists(key):  # recorded, and still there
-                out["already"] += 1
-                continue
             try:
+                if await _already(store, key):
+                    out["already"] += 1
+                    continue
                 got = await pg.get(key)
                 if got is None:
                     continue  # swept meanwhile
-                if _sha(got[0])[:len(key.split("/")[-1])] != key.split("/")[-1]:
+                if not _sha(got[0]).startswith(_hash_of(key)):
                     raise RuntimeError(f"photo blob {key} doesn't match its own hash in Postgres; left as it is")
-                out["bytes"] += await _copy_one(store, key, *got, sealed=key in discs)
+                out["bytes"] += await _copy_one(store, key, *got)
                 out["copied"] += 1
             except Exception:
                 out["failed"] += 1
                 logger.exception("R2 copy: photo %s not copied; run the copy again", key)
         last = ids[-1]
-    out["in_postgres"] = len(await db[PostgresBlobs.COLL].find({}, {"_id": 0, "id": 1}).to_list(None))
+    out["in_postgres"] = await db[PostgresBlobs.COLL].count_documents({})
     return out
 
 
@@ -259,8 +306,8 @@ def pdf_key(sha256: str) -> str:
 
 
 async def copy_documents(store: R2Blobs) -> dict:
-    """Every stored PDF still held inline (stored_documents.stored.pdf_b64) copied to `store` (sealed) and verified,
-    one row at a time. A row whose bytes don't match its own sha256 is reported, never copied."""
+    """Every stored PDF still held inline (stored_documents.stored.pdf_b64) copied to `store` and verified, one row at
+    a time. A row whose bytes don't match its own sha256 is reported, never copied."""
     from core.db import db
     out, last = {"copied": 0, "already": 0, "bytes": 0, "failed": 0, "inline": 0}, ""
     while ids := await _ids("stored_documents", last, {"stored.pdf_b64": {"$exists": True}}):
@@ -271,7 +318,7 @@ async def copy_documents(store: R2Blobs) -> dict:
                 if not row or "pdf_b64" not in (row.get("stored") or {}):
                     continue
                 key = pdf_key(row["sha256"])
-                if store.name(key) in await _verified([store.name(key)]) and await store.exists(key):
+                if await _already(store, key):
                     out["already"] += 1
                     continue
                 pdf = base64.b64decode(row["stored"]["pdf_b64"])
@@ -288,7 +335,8 @@ async def copy_documents(store: R2Blobs) -> dict:
 
 async def copy_all() -> dict:
     """The one-time copy (scripts/r2_copy.py): photos and stored PDFs. Resumable and idempotent: a file recorded as
-    verified is skipped, anything else is copied (again). Never changes or deletes anything in Postgres."""
+    verified here, whose object is unchanged since, is skipped; anything else is copied (again). Never changes or
+    deletes anything in Postgres."""
     from core import storage
     if why := storage.r2_problem():
         raise RuntimeError(f"R2 can't be used: {why}")
@@ -296,34 +344,145 @@ async def copy_all() -> dict:
             "documents": await copy_documents(storage.documents())}
 
 
+async def _current(store: R2Blobs, key: str, typ: str, mark: Optional[dict], sha: str) -> bool:
+    """Whether R2 holds, now, the very file the copy verified: recorded for this destination, the same object since
+    (ETag), it opens under its own name with the field key (sealed), and its bytes hash to the SHA-256 recorded,
+    which starts with `sha` (the content hash in its key, or a stored PDF row's whole sha256). One GET."""
+    if not mark or not str(mark.get("sha256") or "").startswith(sha):
+        return False
+    try:
+        got = await store.read(key)
+    except Exception as e:  # noqa: BLE001 (left in Postgres, said here; the next run tries it again)
+        logger.warning("R2: %s couldn't be read back (%s); its Postgres copy is kept", store.name(key),
+                       type(e).__name__)
+        return False
+    return got is not None and got[2] == mark.get("etag") and _sha(got[0]) == mark["sha256"] and got[1] == typ
+
+
 async def drop_postgres_copies() -> dict:
     """The clean-up after the copy (scripts/r2_drop_postgres_copies.py): Postgres's copies of photos and stored PDFs
-    removed, so Neon keeps only records. Refuses, changing nothing, unless MEDIA_STORE=r2 (no new file lands in
-    Postgres meanwhile) and every file is recorded as verified AND is in R2 now. Then photo_blobs rows are deleted
-    and each stored PDF row points at its R2 copy. Stored PDFs in the trash stay inline until purged."""
-    from core import storage
+    removed, so Neon keeps only records. Refuses unless MEDIA_STORE=r2 (no new file lands in Postgres meanwhile).
+
+    In batches of BATCH, each one transaction, so a run stopped anywhere loses nothing and the next run carries on.
+    Each batch holds the lock of the sweep that deletes those files (photo_store.SWEEP_LOCK for photos, the stored
+    PDFs' TOTAL_LOCK for PDFs), which every write of those files takes too, and checks each file's bytes in R2 right
+    then (`_current`: one GET each). Only a file that passes loses its Postgres copy: a photo_blobs row is deleted, a
+    stored PDF row (still the same row: id, sha256, still inline) points at its R2 copy. Anything else is kept and
+    counted in `left`. Stored PDFs in the trash stay inline until purged. scripts/r2_back_to_postgres.py undoes it."""
+    import docstore
+    from core import photo_store, storage, stored_documents
     from core.db import db
     if storage.MEDIA_STORE != "r2" or storage.r2_problem():
         raise RuntimeError("refused: set MEDIA_STORE=r2 (with the R2 settings) and restart first, so no new file "
                            "lands in Postgres")
-    photos, docs = storage.r2_store("photos"), storage.documents()
-    blob_rows = await db[storage.PostgresBlobs.COLL].find({}, {"_id": 0, "id": 1, "size": 1}).to_list(None)
-    doc_rows = await db.stored_documents.find({"stored.pdf_b64": {"$exists": True}},
-                                              {"_id": 0, "id": 1, "sha256": 1, "size_bytes": 1}).to_list(None)
-    want = {photos.name(r["id"]): (photos, r["id"]) for r in blob_rows}
-    want |= {docs.name(pdf_key(r["sha256"])): (docs, pdf_key(r["sha256"])) for r in doc_rows}
-    verified, names = {}, list(want)
-    for i in range(0, len(names), 500):
-        verified |= await _verified(names[i:i + 500])
-    unverified = [n for n in want if n not in verified]
-    present = await asyncio.gather(*(s.exists(k) for n, (s, k) in want.items() if n in verified))
-    if unverified or not all(present):
-        raise RuntimeError(f"refused: {len(unverified)} files not verified, {present.count(False)} missing from R2; "
-                           "run scripts/r2_copy.py again")
-    for i in range(0, len(blob_rows), 200):
-        await db[storage.PostgresBlobs.COLL].delete_many({"id": {"$in": [r["id"] for r in blob_rows[i:i + 200]]}})
-    for r in doc_rows:
-        await db.stored_documents.update_one({"id": r["id"], "stored.pdf_b64": {"$exists": True}},
-                                             {"$set": {"stored": {"r2": pdf_key(r["sha256"])}}})
-    return {"photo_blobs_deleted": len(blob_rows), "photo_bytes_freed": sum(int(r.get("size") or 0) for r in blob_rows),
-            "pdfs_moved": len(doc_rows), "pdf_bytes_freed": sum(int(r.get("size_bytes") or 0) for r in doc_rows)}
+    photos, docs, coll = storage.r2_store("photos"), storage.documents(), storage.PostgresBlobs.COLL
+    await docstore.prepare(db, [coll, PROGRESS, "stored_documents"])
+    out = {"photo_blobs_deleted": 0, "photo_bytes_freed": 0, "pdfs_moved": 0, "pdf_bytes_freed": 0, "left": 0}
+    last = ""
+    while ids := await _ids(coll, last, {}):
+        last = ids[-1]
+        async with docstore.transaction(db):
+            await docstore.lock(photo_store.SWEEP_LOCK)  # no sweep deletes from R2, nor any write lands, meanwhile
+            rows = await db[coll].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "type": 1, "size": 1}).to_list(None)
+            marks = await _marks(photos.name(r["id"]) for r in rows)
+            ok = await all_of((_current(photos, r["id"], r.get("type"), marks.get(photos.name(r["id"])),
+                                                 _hash_of(r["id"])) for r in rows))
+            gone = [r for r, good in zip(rows, ok) if good]
+            if gone:
+                await db[coll].delete_many({"id": {"$in": [r["id"] for r in gone]}})
+        out["photo_blobs_deleted"] += len(gone)
+        out["photo_bytes_freed"] += sum(int(r.get("size") or 0) for r in gone)
+        out["left"] += len(rows) - len(gone)
+    last = ""
+    while ids := await _ids("stored_documents", last, {"stored.pdf_b64": {"$exists": True}}):
+        last = ids[-1]
+        moved = []
+        async with docstore.transaction(db):
+            await docstore.lock(stored_documents.TOTAL_LOCK)  # no PDF sweep nor store meanwhile
+            rows = await db.stored_documents.find({"id": {"$in": ids}, "stored.pdf_b64": {"$exists": True}},
+                                                  {"_id": 0, "id": 1, "sha256": 1, "size_bytes": 1}).to_list(None)
+            marks = await _marks(docs.name(pdf_key(r["sha256"])) for r in rows)
+            ok = await all_of((_current(docs, pdf_key(r["sha256"]), "application/pdf",
+                                                 marks.get(docs.name(pdf_key(r["sha256"]))), r["sha256"])
+                                        for r in rows))
+            for r, good in zip(rows, ok):
+                if good and (await db.stored_documents.update_one(
+                        {"id": r["id"], "sha256": r["sha256"], "stored.pdf_b64": {"$exists": True}},
+                        {"$set": {"stored": {"r2": pdf_key(r["sha256"])}}})).modified_count:
+                    moved.append(r)
+        out["pdfs_moved"] += len(moved)
+        out["pdf_bytes_freed"] += sum(int(r.get("size_bytes") or 0) for r in moved)
+        out["left"] += len(rows) - len(moved)
+    if out["left"]:
+        logger.warning("R2 drop: %d files kept in Postgres (not verified in R2 now); run scripts/r2_copy.py, then "
+                       "this again", out["left"])
+    return out
+
+
+async def back_to_postgres() -> dict:
+    """The way back (scripts/r2_back_to_postgres.py): every photo and stored PDF that is only in R2 copied into
+    Postgres again and verified there. Refuses unless MEDIA_STORE=postgres (new files land in Postgres). In batches:
+    each file is read from R2 (it opens: sealed) and its hash checked first, then written under the same lock its
+    writes take (photo_store.SWEEP_LOCK; TOTAL_LOCK for a stored PDF, whose row must still point at that copy) and
+    read back from Postgres. A file that doesn't verify is left in R2 and counted in `failed`. The R2 copies stay
+    (MEDIA_STORE=postgres still reads them); the sweep deletes them once nothing names them."""
+    import docstore
+    from core import photo_store, storage, stored_documents
+    from core.db import db
+    if storage.MEDIA_STORE != "postgres" or storage.r2_problem():
+        raise RuntimeError("refused: set MEDIA_STORE=postgres (with the R2 settings still set) and restart first, so "
+                           "new files land in Postgres")
+    photos, docs, pg = storage.r2_store("photos"), storage.documents(), storage.PostgresBlobs()
+    await docstore.prepare(db, [pg.COLL, "stored_documents"])
+    out = {"photos": 0, "pdfs": 0, "bytes": 0, "failed": 0}
+
+    async def fetch(store, key, sha):
+        try:
+            got = await store.get(key)
+        except Exception as e:  # noqa: BLE001 (counted as failed and said here; the next run tries it again)
+            logger.warning("R2 back: %s couldn't be read (%s)", store.name(key), type(e).__name__)
+            return None
+        return got if got and _sha(got[0]).startswith(sha) else None
+
+    in_r2 = sorted(await photos.keys() - await pg.keys())
+    for i in range(0, len(in_r2), BATCH):
+        batch = in_r2[i:i + BATCH]
+        got = await all_of((fetch(photos, k, _hash_of(k)) for k in batch))
+        async with docstore.transaction(db):
+            await docstore.lock(photo_store.SWEEP_LOCK)
+            for key, g in zip(batch, got):
+                if g is not None:
+                    await pg.put(key, *g)
+        back = await pg.get_many(batch)
+        for key, g in zip(batch, got):
+            if g is not None and key in back and _sha(back[key][0]) == _sha(g[0]):
+                out["photos"] += 1
+                out["bytes"] += len(g[0])
+            else:
+                out["failed"] += 1
+    last = ""
+    while ids := await _ids("stored_documents", last, {"stored.r2": {"$exists": True}}):
+        last = ids[-1]
+        rows = await db.stored_documents.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "sha256": 1, "stored": 1}
+                                              ).to_list(None)
+        got = await all_of((fetch(docs, r["stored"]["r2"], r["sha256"]) for r in rows))
+        async with docstore.transaction(db):
+            await docstore.lock(stored_documents.TOTAL_LOCK)
+            for r, g in zip(rows, got):
+                if g is not None and _sha(g[0]) == r["sha256"]:
+                    await db.stored_documents.update_one(
+                        {"id": r["id"], "sha256": r["sha256"], "stored.r2": r["stored"]["r2"]},
+                        {"$set": {"stored": {"pdf_b64": base64.b64encode(g[0]).decode("ascii")}}})
+        for r in rows:  # read back from Postgres
+            row = await db.stored_documents.find_one({"id": r["id"]}, {"_id": 0, "stored": 1})
+            if not row:
+                continue  # gone meanwhile (pruned, trashed): nothing to bring back
+            pdf = base64.b64decode(row["stored"].get("pdf_b64") or "")
+            if _sha(pdf) == r["sha256"]:
+                out["pdfs"] += 1
+                out["bytes"] += len(pdf)
+            else:
+                out["failed"] += 1
+    if out["failed"]:
+        logger.warning("R2 back: %d files not brought back to Postgres; run this again", out["failed"])
+    return out

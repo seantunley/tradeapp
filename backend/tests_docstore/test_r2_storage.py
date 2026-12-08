@@ -1,9 +1,12 @@
 """#148: car photos and stored PDFs in a private Cloudflare R2 bucket, against a fake S3 server on this machine (no
 real R2 call). Every call is signed (SigV4) with the bucket key, and the key never reaches a log; object names carry
-only a namespace, a kind and a content hash; stored PDFs are sealed before upload and open only under their own name;
-retries are bounded; MEDIA_STORE=r2 without the settings stays on Postgres and says why; a PDF's own seal survives the
-round trip. With a database (CI): the one-time copy verifies, resumes and is idempotent, the removal of the Postgres
-copies refuses until everything is verified and in R2, and a dealer still can't fetch another dealer's files."""
+only a namespace, a kind and a content hash; every file is sealed before upload, opens only under its own name, and a
+file not sealed is refused; the endpoint is parsed (R2's own https host; loopback only in tests); a cancelled caller
+waits for its calls and no more than CONCURRENCY run; retries are bounded; MEDIA_STORE=r2 without the settings stays
+on Postgres and says why; a PDF's own seal survives the round trip. With a database (CI): the one-time copy verifies,
+resumes and is idempotent; the drop checks each file in R2 right before its Postgres copy goes, under the sweep's
+lock, in resumable batches; the way back verifies; the PDF sweep is ordered with trash moves and restores; and a
+dealer still can't fetch another dealer's files."""
 import asyncio
 import base64
 import hashlib
@@ -11,7 +14,6 @@ import io
 import logging
 import os
 import threading
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -27,11 +29,16 @@ needs_db = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `np
 
 class FakeS3(BaseHTTPRequestHandler):
     """Just enough of S3 (path-style): PUT, GET, HEAD, DELETE of an object, and ListObjectsV2. Refuses an unsigned
-    request or one signed with another key, checks Content-MD5, and fails on demand (`fail`: name part -> times)."""
+    request or one signed with another key, checks Content-MD5, fails on demand (`fail`: name part -> times), holds a
+    call until released (`hold`: name part -> threading.Event) and counts the calls running at once (`inflight`,
+    `peak`). An object's ETag is the MD5 of its bytes, as R2's is for a single-part upload."""
     protocol_version = "HTTP/1.1"
     objects: dict = {}
     requests: list = []
     fail: dict = {}
+    hold: dict = {}
+    inflight = peak = 0
+    lock = threading.Lock()
 
     def log_message(self, *args):
         pass
@@ -64,6 +71,14 @@ class FakeS3(BaseHTTPRequestHandler):
             if part in name and times:
                 self.fail[part] = times - 1
                 return self._error(500, "InternalError")
+        for part, gate in list(self.hold.items()):
+            if part in name:
+                with FakeS3.lock:
+                    FakeS3.inflight += 1
+                    FakeS3.peak = max(FakeS3.peak, FakeS3.inflight)
+                gate.wait(10)
+                with FakeS3.lock:
+                    FakeS3.inflight -= 1
         if not name and self.command == "GET":  # ListObjectsV2
             prefix = parse_qs(url.query).get("prefix", [""])[0]
             keys = sorted(k for k in self.objects if k.startswith(prefix))
@@ -77,16 +92,20 @@ class FakeS3(BaseHTTPRequestHandler):
             if self.headers.get("Content-MD5") != md5:
                 return self._error(400, "BadDigest")
             self.objects[name] = (body, self.headers.get("Content-Type"))
-            return self._send(200, headers={"ETag": f'"{md5}"'})
+            return self._send(200, headers={"ETag": _etag(body)})
         if self.command == "DELETE":
             self.objects.pop(name, None)
             return self._send(204)
         if name not in self.objects:
             return self._error(404, "NoSuchKey")
         data, typ = self.objects[name]
-        return self._send(200, data, {"Content-Type": typ, "ETag": '"x"'})
+        return self._send(200, data, {"Content-Type": typ, "ETag": _etag(data)})
 
     do_GET = do_PUT = do_HEAD = do_DELETE = _handle
+
+
+def _etag(body: bytes) -> str:
+    return '"' + hashlib.md5(body).hexdigest() + '"'  # noqa: S324 (S3's ETag)
 
 
 @pytest.fixture
@@ -96,7 +115,7 @@ def fake(monkeypatch):
     if not URL:
         monkeypatch.setenv("DATABASE_URL", "postgresql://unused")  # core.config needs one; nothing here connects
     from core import storage
-    FakeS3.objects, FakeS3.requests, FakeS3.fail = {}, [], {}
+    FakeS3.objects, FakeS3.requests, FakeS3.fail, FakeS3.hold, FakeS3.inflight, FakeS3.peak = {}, [], {}, {}, 0, 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     for k, v in (("R2_ACCESS_KEY_ID", KEY_ID), ("R2_SECRET_ACCESS_KEY", SECRET), ("R2_BUCKET", BUCKET),
@@ -106,6 +125,8 @@ def fake(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(storage, "_R2", {})
     yield FakeS3
+    for gate in FakeS3.hold.values():
+        gate.set()
     server.shutdown()
     server.server_close()
 
@@ -146,9 +167,9 @@ def test_put_get_exists_keys_delete_signed_and_named_by_hash(fake, caplog):
     assert SECRET not in caplog.text and "Authorization" not in caplog.text
 
 
-def test_a_sealed_namespace_is_encrypted_before_upload_and_bound_to_its_name(fake):
+def test_every_file_is_encrypted_before_upload_and_bound_to_its_name(fake):
     from core.r2 import R2Blobs
-    store, pdf = R2Blobs("documents", sealed=True), _pdf("Owner: Jane Example")
+    store, pdf = R2Blobs("documents"), _pdf("Owner: Jane Example")
     key = "pdf/" + hashlib.sha256(pdf).hexdigest()
 
     async def go():
@@ -159,34 +180,39 @@ def test_a_sealed_namespace_is_encrypted_before_upload_and_bound_to_its_name(fak
     stored = fake.objects[f"documents/{key}"][0]
     assert stored.startswith(b"fe1:") and b"Jane Example" not in stored and b"%PDF" not in stored
     fake.objects["documents/pdf/other"] = fake.objects[f"documents/{key}"]  # moved to another name: won't open
+    fake.objects["documents/pdf/plain"] = (pdf, "application/pdf")  # not sealed (put there with the bucket key alone)
     flipped = bytearray(stored)
     flipped[-1] ^= 1
     fake.objects[f"documents/{key}"] = (bytes(flipped), "application/pdf")  # one bit changed: won't open
-    for name in ("pdf/other", key):
+    for name in ("pdf/other", "pdf/plain", key):
         with pytest.raises(ValueError):
             asyncio.run(store.get(name))
-    with pytest.raises(ValueError):
-        store.url_for(key)  # a sealed file has no direct link
 
 
-def test_a_disc_photo_is_sealed_among_plain_car_photos_and_needs_the_key(fake, monkeypatch):
+def test_a_disc_and_a_car_photo_with_the_same_bytes_stay_sealed_whichever_is_uploaded_last(fake, monkeypatch):
+    """#593 review: photos are stored by content hash, so a licence disc photo and an ordinary car or profile photo
+    with the same bytes are one object. Every photo is sealed, so no later upload of the same bytes can replace the
+    sealed disc with plain bytes: at rest it is ciphertext, and it opens only with the field encryption key."""
     from core import field_crypto
     from core.r2 import R2Blobs
-    store = R2Blobs("photos")  # not a sealed namespace: only the disc photo is sealed (owner, 8 December 2026)
-    disc, car = b"\xff\xd8\xff\xe0disc" + os.urandom(2000), b"\xff\xd8\xff\xe0car" + os.urandom(2000)
+    store = R2Blobs("photos")
+    same = b"\xff\xd8\xff\xe0" + os.urandom(3000)
+    key = "original/" + hashlib.sha256(same).hexdigest()[:40]
 
     async def go():
-        await store.put("original/disc", disc, "image/jpeg", sealed=True)
-        await store.put("original/car", car, "image/jpeg")
-        return await store.get_many(["original/disc", "original/car"])
+        await store.put(key, same, "image/jpeg")  # the disc photo
+        first = fake.objects["photos/" + key][0]
+        await store.put(key, same, "image/jpeg")  # later: a car photo with the very same bytes
+        return first, await store.get(key)
 
-    assert asyncio.run(go()) == {"original/disc": (disc, "image/jpeg"), "original/car": (car, "image/jpeg")}
-    assert fake.objects["photos/original/disc"][0].startswith(b"fe1:") and disc not in fake.objects["photos/original/disc"][0]
-    assert fake.objects["photos/original/car"][0] == car  # car photos: R2's own encryption only
+    first, got = asyncio.run(go())
+    last = fake.objects["photos/" + key][0]
+    assert got == (same, "image/jpeg")
+    for at_rest in (first, last):
+        assert at_rest.startswith(b"fe1:") and same not in at_rest and same[4:200] not in at_rest
     monkeypatch.setattr(field_crypto, "KEYS", [os.urandom(32)])  # without the field encryption key
     with pytest.raises(ValueError):
-        asyncio.run(store.get("original/disc"))
-    assert asyncio.run(store.get("original/car")) == (car, "image/jpeg")
+        asyncio.run(store.get(key))
 
 
 def test_failures_are_retried_a_bounded_number_of_times(fake):
@@ -203,14 +229,63 @@ def test_failures_are_retried_a_bounded_number_of_times(fake):
     assert (config.connect_timeout, config.read_timeout) == (5, 30)
 
 
-def test_url_for_is_a_short_lived_signed_link(fake):
-    from core.r2 import R2Blobs
-    store = R2Blobs("photos")
-    asyncio.run(store.put("display/abc", b"webp", "image/webp"))
-    link = store.url_for("display/abc")
-    assert "X-Amz-Expires=300" in link and "X-Amz-Signature=" in link and SECRET not in link
-    with urllib.request.urlopen(link) as r:  # noqa: S310 (the fake server)
-        assert r.read() == b"webp"
+def test_the_endpoint_is_parsed_and_only_r2_itself_is_accepted(fake, monkeypatch):
+    """#593 review: R2_ENDPOINT is parsed, never matched as text. Deployed: exactly R2's https host. Plain http to this
+    machine only in tests (the fake server), and never to a name that merely starts like it."""
+    from core import config, r2
+    good = "https://0123456789abcdef0123456789abcdef.eu.r2.cloudflarestorage.com"
+    host = good[len("https://"):]
+    bad = ["http://localhost.evil.example", "http://localhost@evil.example", "http://127.0.0.1@evil.example",
+           "http://127.0.0.1.evil.example:9000", "https://localhost@" + host, "https://evil.example",
+           "https://r2.cloudflarestorage.com", good + ".evil.example", good + "@evil.example", good + ":8443",
+           good + "/another-bucket", good + "?x=1", good + "#x", "https://user:pw@" + host, "http://" + host,
+           "ftp://" + host, "https://[::1", "https://abc.r2.cloudflarestorage.com", ""]
+    for url in bad:
+        monkeypatch.setenv("R2_ENDPOINT", url)
+        assert r2.endpoint_problem(), url
+    loopback = ["http://127.0.0.1:9000", "http://localhost:9000", "http://[::1]:9000"]
+    for url in [good, good + "/", good.replace(".eu", ""), *loopback]:
+        monkeypatch.setenv("R2_ENDPOINT", url)
+        assert r2.endpoint_problem() is None, url
+    monkeypatch.setattr(config, "APP_ENV", "development")  # deployed or local: loopback refused, R2 itself accepted
+    for url in loopback:
+        monkeypatch.setenv("R2_ENDPOINT", url)
+        assert r2.endpoint_problem(), url
+    monkeypatch.setenv("R2_ENDPOINT", good)
+    assert r2.endpoint_problem() is None
+
+
+def test_a_cancelled_caller_waits_for_its_calls_and_no_more_than_concurrency_run(fake):
+    """#593 review: a caller cancelled while its R2 calls run (a sweep holding a lock in a transaction, say) waits for
+    them to end before the cancellation goes on, so what it holds is never let go while a call can still change the
+    bucket; calls not started never run; and no more than CONCURRENCY run at once, cancelled or not."""
+    from core import r2
+    store = r2.R2Blobs("photos")
+    gate = threading.Event()
+    fake.hold["slow"] = gate
+
+    async def go():
+        task = asyncio.ensure_future(store.delete([f"original/slow{i}" for i in range(20)]))
+        for _ in range(200):
+            if fake.inflight >= r2.CONCURRENCY:
+                break
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.2)
+        running = fake.inflight
+        task.cancel()
+        await asyncio.sleep(0.5)
+        waited = not task.done()  # cancelled, and still waiting for the calls on their threads
+        gate.set()
+        try:
+            await task
+        except asyncio.CancelledError:
+            return running, waited, True
+        return running, waited, False
+
+    running, waited, cancelled = asyncio.run(go())
+    assert running == r2.CONCURRENCY and fake.peak == r2.CONCURRENCY
+    assert waited and cancelled and fake.inflight == 0
+    assert len([r for r in fake.requests if r["method"] == "DELETE"]) == r2.CONCURRENCY  # the 12 queued never ran
 
 
 def test_the_switch_falls_back_to_postgres_and_says_why(fake, monkeypatch):
@@ -289,59 +364,210 @@ def _blob(n: int):
 
 
 @needs_db
-def test_the_copy_verifies_resumes_and_the_drop_refuses_until_everything_is_in_r2(fake, monkeypatch):
+def test_the_drop_checks_each_file_in_r2_right_then_and_keeps_anything_else(fake, monkeypatch):
+    """#593 review: the copy is resumable and idempotent; the drop refuses until MEDIA_STORE=r2, then reads each file
+    from R2 right before its Postgres copy goes (one GET each) and drops it only when it is the very object the copy
+    verified, at this destination, sealed, with the same SHA-256. A file not copied, replaced since, swapped for its
+    plain bytes, verified for another bucket, or gone from R2 keeps its Postgres copy; once copied again, it goes too."""
     from test_api_core import run
     from core import r2, storage
+    monkeypatch.setattr(r2, "BATCH", 2)  # several batches, each its own transaction
     pdf = _pdf("stored")
     sha = hashlib.sha256(pdf).hexdigest()
 
     async def scenario(api, tokens, db):
-        pg = storage.PostgresBlobs()
-        blobs = [_blob(n) for n in range(3)]
+        pg, store = storage.PostgresBlobs(), storage.r2_store("photos")
+        blobs = [_blob(n) for n in range(6)]
         for key, data in blobs:
             await pg.put(key, data, "image/jpeg")
-        await db.submission_media.insert_one({"id": "sub-b", "license_disk_photo": {  # blob 2 is a disc photo
-            "original": {"key": blobs[2][0], "prefix": "data:image/jpeg;base64,"}}})
         await db.stored_documents.insert_one({"id": "sd-1", "submission_id": "sub-b", "kind": "valuation",
                                               "audience": "owner", "version": 1, "sha256": sha, "size_bytes": len(pdf),
                                               "stored": {"pdf_b64": base64.b64encode(pdf).decode()}})
         monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
-        refused_before_switch = await _refused(r2.drop_postgres_copies())
+        refused = await _refused(r2.drop_postgres_copies())
         fake.fail[blobs[1][0].split("/")[1]] = 1000  # R2 refuses one photo
         first = await r2.copy_all()
-        monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
-        refused_unverified = await _refused(r2.drop_postgres_copies())
         fake.fail.clear()
-        puts = len([r for r in fake.requests if r["method"] == "PUT"])
-        second = await r2.copy_all()  # resumes: only the one that failed is uploaded
-        puts_second = len([r for r in fake.requests if r["method"] == "PUT"]) - puts
-        third = await r2.copy_all()  # idempotent: nothing to do
-        lost = fake.objects.pop("photos/" + blobs[0][0])  # gone from R2 since it was verified: refused, then recopied
-        refused_missing = await _refused(r2.drop_postgres_copies())
-        fourth = await r2.copy_all()
-        assert fake.objects["photos/" + blobs[0][0]] == lost
+        name = lambda i: "photos/" + blobs[i][0]  # noqa: E731
+        await store.put(blobs[2][0], b"other bytes", "image/jpeg")  # replaced since it was verified
+        fake.objects[name(3)] = (blobs[3][1], "image/jpeg")  # swapped for its own bytes, not sealed
+        await db[r2.PROGRESS].update_one({"id": name(4)}, {"$set": {"dest": "https://elsewhere.example/other"}})
+        fake.objects.pop(name(5))  # gone from R2 since it was verified
+        monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+        gets = len([r for r in fake.requests if r["method"] == "GET"])
         dropped = await r2.drop_postgres_copies()
+        gets = len([r for r in fake.requests if r["method"] == "GET"]) - gets
+        kept = await pg.keys()
+        puts = len([r for r in fake.requests if r["method"] == "PUT"])
+        second = await r2.copy_all()  # resumes: the five still in Postgres copied again
+        puts = len([r for r in fake.requests if r["method"] == "PUT"]) - puts
+        third = await r2.copy_all()  # idempotent: nothing to do
+        again = await r2.drop_postgres_copies()
         row = await db.stored_documents.find_one({"id": "sd-1"}, {"_id": 0})
-        left = await db[storage.PostgresBlobs.COLL].find({}, {"_id": 0}).to_list(None)
         served = await storage._photo_store().get_many(k for k, _ in blobs)
-        return (refused_before_switch, first, refused_unverified, second, puts_second, third, refused_missing, fourth,
-                dropped, row, left, served, blobs, await storage.load_pdf(row["stored"]))
+        return (refused, first, dropped, gets, kept, second, puts, third, again, row, await pg.keys(), served, blobs,
+                await storage.load_pdf(row["stored"]))
 
-    (before_switch, first, unverified, second, puts_second, third, missing, fourth, dropped, row, left, served, blobs,
+    (refused, first, dropped, gets, kept, second, puts, third, again, row, left, served, blobs,
      pdf_back) = run(monkeypatch, scenario)
-    assert "MEDIA_STORE=r2" in before_switch
-    assert first["photos"]["copied"] == 2 and first["photos"]["failed"] == 1 and first["documents"]["copied"] == 1
-    assert "1 files not verified" in unverified
-    assert second["photos"] == {"copied": 1, "already": 2, "bytes": 2000, "failed": 0, "in_postgres": 3}
-    assert second["documents"]["already"] == 1 and puts_second == 1
-    assert third["photos"]["copied"] == 0 and third["photos"]["already"] == 3 and third["documents"]["copied"] == 0
-    assert "1 missing from R2" in missing and fourth["photos"]["copied"] == 1
-    assert dropped == {"photo_blobs_deleted": 3, "photo_bytes_freed": 6000, "pdfs_moved": 1,
-                       "pdf_bytes_freed": len(pdf)}
-    assert left == [] and row["stored"] == {"r2": f"pdf/{sha}"} and pdf_back == pdf
-    assert served == {k: (d, "image/jpeg") for k, d in blobs}  # every photo still readable, now from R2
-    assert [fake.objects["photos/" + k][0].startswith(b"fe1:") for k, _ in blobs] == [False, False, True]  # the disc
+    assert "MEDIA_STORE=r2" in refused
+    assert first["photos"]["copied"] == 5 and first["photos"]["failed"] == 1 and first["documents"]["copied"] == 1
+    assert dropped == {"photo_blobs_deleted": 1, "photo_bytes_freed": 2000, "pdfs_moved": 1,
+                       "pdf_bytes_freed": len(pdf), "left": 5}
+    assert gets == 5  # one GET per file with a record here: blobs 0, 2, 3, 5 and the PDF (1 unrecorded, 4 elsewhere)
+    assert kept == {k for k, _ in blobs[1:]}  # every file that didn't pass keeps its Postgres copy
+    assert second["photos"] == {"copied": 5, "already": 0, "bytes": 10000, "failed": 0, "in_postgres": 5}
+    assert puts == 5 and third["photos"]["copied"] == 0 and third["photos"]["already"] == 5
+    assert again == {"photo_blobs_deleted": 5, "photo_bytes_freed": 10000, "pdfs_moved": 0, "pdf_bytes_freed": 0,
+                     "left": 0}
+    assert left == set() and row["stored"] == {"r2": f"pdf/{sha}"} and pdf_back == pdf
+    assert served == {k: (d, "image/jpeg") for k, d in blobs}  # every photo readable, the original bytes, from R2
+    assert all(body.startswith(b"fe1:") for body, _ in fake.objects.values())  # every file sealed at rest
     assert all(n.split("/")[0] in ("photos", "documents") and len(n.split("/")[-1]) >= 40 for n in fake.objects)
+
+
+@needs_db
+def test_the_drop_waits_for_the_sweep_lock_and_resumes_after_a_stop(fake, monkeypatch):
+    """#593 review: each batch of the drop holds the photo sweep's lock (which the sweep and every photo write take),
+    so it waits while another holder has it, and no sweep or write runs while it checks and deletes. A run stopped
+    mid-way keeps what its finished batches dropped, rolls back the batch it was in, and the next run carries on."""
+    import docstore
+    from test_api_core import run
+    from core import photo_store, r2, storage
+    monkeypatch.setattr(r2, "BATCH", 2)
+
+    async def scenario(api, tokens, db):
+        pg = storage.PostgresBlobs()
+        blobs = [_blob(n) for n in range(20, 25)]
+        for key, data in blobs:
+            await pg.put(key, data, "image/jpeg")
+        monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+        await r2.copy_all()
+        held, release = asyncio.Event(), asyncio.Event()
+
+        async def holder():  # as a sweep or a photo write would
+            async with docstore.transaction(db):
+                await docstore.lock(photo_store.SWEEP_LOCK)
+                held.set()
+                await release.wait()
+
+        holding = asyncio.ensure_future(holder())
+        await held.wait()
+        real, calls = r2._current, []
+
+        async def stops(*a):
+            calls.append(1)
+            if len(calls) == 3:
+                raise RuntimeError("stopped")  # the run dies in its second batch
+            return await real(*a)
+
+        monkeypatch.setattr(r2, "_current", stops)
+        dropping = asyncio.ensure_future(r2.drop_postgres_copies())
+        await asyncio.sleep(0.5)
+        waited = not dropping.done() and not calls
+        release.set()
+        await holding
+        stopped = await _refused(dropping)
+        after_stop = await pg.keys()
+        monkeypatch.setattr(r2, "_current", real)
+        resumed = await r2.drop_postgres_copies()
+        return waited, stopped, after_stop, resumed, await pg.keys(), blobs
+
+    waited, stopped, after_stop, resumed, final, blobs = run(monkeypatch, scenario)
+    assert waited and stopped == "stopped"
+    assert after_stop == {k for k, _ in sorted(blobs)[2:]}  # the first batch dropped; the stopped one rolled back
+    assert resumed["photo_blobs_deleted"] == 3 and resumed["left"] == 0 and final == set()
+
+
+@needs_db
+def test_the_way_back_copies_every_file_into_postgres_and_checks_it(fake, monkeypatch):
+    """#593 review: the reverse of the drop (scripts/r2_back_to_postgres.py) refuses until MEDIA_STORE=postgres, then
+    brings every photo and stored PDF that is only in R2 back into Postgres, each checked against its hash before it is
+    written and read back after; a file that doesn't match is never written."""
+    from test_api_core import run
+    from core import r2, storage
+    pdf = _pdf("back")
+    sha = hashlib.sha256(pdf).hexdigest()
+
+    async def scenario(api, tokens, db):
+        pg, store = storage.PostgresBlobs(), storage.r2_store("photos")
+        blobs = [_blob(n) for n in range(30, 33)]
+        for key, data in blobs:
+            await pg.put(key, data, "image/jpeg")
+        await db.stored_documents.insert_one({"id": "sd-2", "submission_id": "sub-b", "kind": "valuation",
+                                              "audience": "owner", "version": 1, "sha256": sha, "size_bytes": len(pdf),
+                                              "stored": {"pdf_b64": base64.b64encode(pdf).decode()}})
+        monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+        await r2.copy_all()
+        dropped = await r2.drop_postgres_copies()
+        refused = await _refused(r2.back_to_postgres())
+        monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
+        await store.put(blobs[2][0], b"tampered", "image/jpeg")  # doesn't match its content hash any more
+        back = await r2.back_to_postgres()
+        again = await r2.back_to_postgres()
+        row = await db.stored_documents.find_one({"id": "sd-2"}, {"_id": 0})
+        return dropped, refused, back, again, await pg.get_many(k for k, _ in blobs), row, blobs
+
+    dropped, refused, back, again, in_pg, row, blobs = run(monkeypatch, scenario)
+    assert dropped["photo_blobs_deleted"] == 3 and dropped["pdfs_moved"] == 1
+    assert "MEDIA_STORE=postgres" in refused
+    assert back == {"photos": 2, "pdfs": 1, "bytes": 4000 + len(pdf), "failed": 1}
+    assert again == {"photos": 0, "pdfs": 0, "bytes": 0, "failed": 1}  # only the tampered one is left to do
+    assert in_pg == {k: (d, "image/jpeg") for k, d in blobs[:2]}
+    assert row["stored"] == {"pdf_b64": base64.b64encode(pdf).decode()}
+
+
+@needs_db
+def test_the_pdf_sweep_is_ordered_with_trash_moves_and_restores(fake, monkeypatch):
+    """#593 review (and #552's): a car's stored PDFs moving between live and the trash are a reference transfer. The
+    move and the restore hold the photo sweep's lock (trash.py), and the PDF sweep takes it before TOTAL_LOCK, so a
+    sweep started mid-transfer waits for it, and deletes nothing still named."""
+    import docstore
+    import trash
+    from test_api_core import run
+    from core import storage, stored_documents
+    monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+    pdf = _pdf("in the trash")
+    sha = hashlib.sha256(pdf).hexdigest()
+
+    async def scenario(api, tokens, db):
+        stored = await storage.store_pdf(pdf)
+        await db.stored_documents.insert_one({"id": "sd-3", "submission_id": "sub-b", "kind": "valuation",
+                                              "audience": "owner", "version": 1, "sha256": sha, "size_bytes": len(pdf),
+                                              "stored": stored})
+        await db.submission_media.update_one({"id": "sub-b"}, {"$set": {"updated_at": "now"}},
+                                             upsert=True)  # the car's photo manifest goes with it
+        reached, release = asyncio.Event(), asyncio.Event()
+        real_insert, real_delete = docstore.Collection.insert_many, docstore.Collection.delete_many
+
+        async def paused(real, self, *a, **kw):
+            if self.name == "stored_documents":  # mid-transfer: the rows written or removed, not committed
+                reached.set()
+                await release.wait()
+            return await real(self, *a, **kw)
+        monkeypatch.setattr(docstore.Collection, "insert_many", lambda self, *a, **kw: paused(real_insert, self, *a, **kw))
+        monkeypatch.setattr(docstore.Collection, "delete_many", lambda self, *a, **kw: paused(real_delete, self, *a, **kw))
+
+        async def during(transfer):
+            reached.clear()
+            release.clear()
+            moving = asyncio.ensure_future(transfer)
+            await reached.wait()
+            sweeping = asyncio.ensure_future(stored_documents.sweep_r2())
+            await asyncio.sleep(0.5)
+            waited = not sweeping.done()
+            release.set()
+            result, swept = await moving, await sweeping
+            return waited, swept, "documents/" + stored["r2"] in fake.objects, result
+
+        deleted = await during(trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="sub-b", reason="test",
+                                                   related=[("stored_documents", {"submission_id": "sub-b"})]))
+        restored = await during(trash.restore(db, deleted[3]["id"]))
+        return deleted, restored, await db.stored_documents.count_documents({"id": "sd-3"})
+
+    deleted, restored, live = run(monkeypatch, scenario)
+    assert deleted[:3] == (True, 0, True) and restored[:3] == (True, 0, True)  # waited, deleted nothing, still there
+    assert live == 1
 
 
 async def _refused(coro) -> str:
@@ -387,14 +613,26 @@ def test_a_dealer_cannot_fetch_another_dealers_photos_or_pdfs_from_r2(fake, monk
         other_pdf = (await api.get("/api/submissions/sub-b/valuation.pdf", headers=a)).status_code
         rows = await db.stored_documents.find({"submission_id": "sub-b"}, {"_id": 0}).to_list(None)
         swept = await stored_documents.sweep_r2()  # every R2 copy is named by a row: none deleted
-        return other, own, pdfs, other_pdf, rows, swept, keys, disc_keys
+        disc_at_rest = {k: fake.objects["photos/" + k][0] for k in disc_keys}
+        # #593 review: another car's ordinary photo with the very bytes of this disc photo, uploaded later, is the
+        # same object; it stays ciphertext at rest, and the disc still opens.
+        await photo_store.save("sub-z", photos={"front": disc})
+        shared = disc_keys & photo_store._keys(await db.submission_media.find_one({"id": "sub-z"}, {"_id": 0}))
+        disc_again = (await api.get(media_paths[1], headers=b)).json()["media"]["license_disk_photo"]
+        return other, own, pdfs, other_pdf, rows, swept, keys, disc_keys, disc_at_rest, shared, disc_again
 
-    other, own, pdfs, other_pdf, rows, swept, keys, disc_keys = run(monkeypatch, scenario)
+    (other, own, pdfs, other_pdf, rows, swept, keys, disc_keys, disc_at_rest, shared,
+     disc_again) = run(monkeypatch, scenario)
     assert other == [403, 403] and other_pdf == 403
     assert own["photos"]["front"] == photo  # the original, read back from R2
     assert own["license_disk_photo"] == disc  # the disc, sealed in R2, back byte for byte through the route
     assert len(disc_keys) == 2 and len(keys) == 4  # the disc's original and display copy; the car photo's two
-    assert all(fake.objects["photos/" + k][0].startswith(b"fe1:") == (k in disc_keys) for k in keys)
+    assert all(fake.objects["photos/" + k][0].startswith(b"fe1:") for k in keys)  # every photo sealed at rest
+    raw_disc = base64.b64decode(disc.split(",", 1)[1])
+    assert shared and all(fake.objects["photos/" + k][0] != disc_at_rest[k] for k in shared)  # uploaded again...
+    assert all(fake.objects["photos/" + k][0].startswith(b"fe1:") and raw_disc not in fake.objects["photos/" + k][0]
+               for k in shared)  # ...and still ciphertext
+    assert disc_again == disc
     assert [p.status_code for p in pdfs] == [200, 200] and pdfs[0].content == pdfs[1].content and len(built) == 1
     assert len(rows) == 1 and set(rows[0]["stored"]) == {"r2"} and swept == 0
     names = set(fake.objects)
@@ -415,6 +653,7 @@ def test_the_one_sweep_and_the_cutover_work_through_both_stores(fake, monkeypatc
     import photos_cutover
     jpeg = lambda c: _jpeg_data_url(c)  # noqa: E731
     photos, disc = {"front": jpeg("red")}, jpeg("blue")
+    monkeypatch.setattr(photo_store, "_CONFIRMED", [None])  # the rollback script withdraws the cutover in-process
 
     async def scenario(api, tokens, db):
         monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
@@ -446,8 +685,8 @@ def test_the_one_sweep_and_the_cutover_work_through_both_stores(fake, monkeypatc
     assert cut == 0 and moved == {}  # the cutover moved them off the record...
     front = manifest["photos"]["slots"]["front"]["original"]["key"]
     disc_key = manifest["license_disk_photo"]["original"]["key"]
-    assert not fake.objects["photos/" + front][0].startswith(b"fe1:")  # ...into R2: a car photo plain,
-    assert fake.objects["photos/" + disc_key][0].startswith(b"fe1:")  # the disc photo sealed
+    assert fake.objects["photos/" + front][0].startswith(b"fe1:")  # ...into R2, every photo sealed:
+    assert fake.objects["photos/" + disc_key][0].startswith(b"fe1:")  # the car photo and the disc photo
     assert back_code == 0 and back == {"photos": photos, "license_disk_photo": disc}  # and back, exactly, from R2
 
 

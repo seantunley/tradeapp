@@ -64,7 +64,7 @@ def reveal(sealed: Optional[str], field: str) -> Optional[str]:
 
 
 def seal_bytes(data: bytes, field: str) -> bytes:
-    """`seal` for a file (#148: stored PDFs in R2): b"fe1:<key id>:" + nonce + ciphertext, no base64. `field` names the
+    """`seal` for a file (#148: every file in R2): b"fe1:<key id>:" + nonce + ciphertext, no base64. `field` names the
     object, so a sealed file moved to another name won't open there."""
     nonce = os.urandom(12)
     return f"{PREFIX}:{_kid(KEYS[0])}:".encode() + nonce + AESGCM(KEYS[0]).encrypt(nonce, data, field.encode())

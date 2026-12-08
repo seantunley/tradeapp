@@ -116,9 +116,8 @@ class PostgresBlobs:
         from core.db import db
         return db[self.COLL]
 
-    async def put(self, key: str, data: bytes, content_type: str, sealed: bool = False) -> None:
-        """Store `data` under `key` (content-addressed: a key already stored holds the same bytes, so it is kept).
-        `sealed` matters only in R2 (the database is not a file host)."""
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        """Store `data` under `key` (content-addressed: a key already stored holds the same bytes, so it is kept)."""
         if not await self._c.find_one({"id": key}, {"_id": 0, "id": 1}):
             await self._c.update_one({"id": key}, {"$set": {"type": content_type, "size": len(data),
                                                             "data": base64.b64encode(data).decode("ascii")}},
@@ -155,8 +154,8 @@ class Tiered:
     def __init__(self, first, then):
         self.first, self.then = first, then
 
-    async def put(self, key: str, data: bytes, content_type: str, sealed: bool = False) -> None:
-        await self.first.put(key, data, content_type, sealed=sealed)
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        await self.first.put(key, data, content_type)
 
     async def get_many(self, keys) -> dict:
         keys = set(keys)
@@ -194,20 +193,20 @@ def r2_problem() -> Optional[str]:
     return r2.endpoint_problem()
 
 
-def r2_store(namespace: str, sealed: bool = False):
+def r2_store(namespace: str):
     """The R2 store for one file type (one per namespace and process, so its connections are reused), or None when
-    R2 isn't configured. A later file type is one more namespace here (#148, stage 2)."""
+    R2 isn't configured. A later file type is one more namespace here (#148, stage 2). Every file in R2 is sealed."""
     if r2_problem():
         return None
     if namespace not in _R2:
         from core.r2 import R2Blobs
-        _R2[namespace] = R2Blobs(namespace, sealed=sealed)
+        _R2[namespace] = R2Blobs(namespace)
     return _R2[namespace]
 
 
 def documents():
-    """Stored PDFs in R2 (sealed: they hold owners' names), or None without R2."""
-    return r2_store("documents", sealed=True)
+    """Stored PDFs in R2, or None without R2."""
+    return r2_store("documents")
 
 
 def pdfs_in_r2() -> bool:
