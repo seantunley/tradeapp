@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 import asyncpg
 import docstore
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
@@ -319,6 +320,16 @@ app.add_middleware(
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
 )
+# Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
+# - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
+# - inside the @app.middleware layers below (no-store and security headers, admission, metrics): they re-send every
+#   body as a stream, which would skip GZip's minimum size and drop Content-Length; their headers are kept as set;
+# - inside the origin gate, so a refused request costs no compression.
+# Level 5 keeps the single worker's CPU low; bodies of 128 KiB and over are compressed off the event loop. Starlette
+# already skips images, zips, gzip, audio, video, event streams and anything carrying a Content-Encoding; PDFs
+# (mostly compressed streams already) are skipped too.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5,
+                   exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + ("application/pdf",))
 
 
 # No cache may keep an API response: every `/api/*` response is stamped `private, no-store, max-age=0`, whoever
@@ -489,6 +500,16 @@ async def seed_data():
         except Exception:
             logger.exception("Query indexes not built this start-up (results unchanged, only slower); retried next start")
     _BACKGROUND_TASKS.add(asyncio.create_task(_query_indexes(), name="query-indexes"))
+
+    async def _raw_only_backfill():  # #549: once per table, rows written before raw_only existed; speed only
+        try:
+            from docstore import backfill_raw_only
+            n = await backfill_raw_only(db)
+            if n:
+                logger.info("raw_only set on %d existing rows", n)
+        except Exception:
+            logger.exception("raw_only backfill stopped (reads unchanged, only slower); resumed next start")
+    _BACKGROUND_TASKS.add(asyncio.create_task(_raw_only_backfill(), name="raw-only-backfill"))
     # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
     from core import notify_outbox
     outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")

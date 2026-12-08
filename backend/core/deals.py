@@ -16,8 +16,6 @@ def _bad_date(sub: dict, value) -> None:
     from core.util import warn_once
     warn_once(logging.getLogger(__name__), f"deals.date:{sub.get('id')}",
               "Submission %s has a date that can't be read (%r); treated as priced, never archived", sub.get("id"), str(value)[:40])
-
-
 from core.db import db
 
 

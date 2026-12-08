@@ -100,20 +100,20 @@ class _RefusingTrail:
 
 
 def test_a_refused_rewrite_never_stops_start_up(caplog, monkeypatch):
+    """The rewrite goes through audit maintenance (#303). Where that is refused (a role that may not run it, #325),
+    start-up goes on: one warning, nothing rewritten, and the entries stay for a later start."""
     import contextlib
-
     import governance
     from core import audit_integrity
 
     @contextlib.asynccontextmanager
-    async def refused(_db, _reason):  # the one door into the append-only trail (#284) won't open
-        raise asyncpg.exceptions.InsufficientPrivilegeError("maintenance refused")
-        yield
-
+    async def refused(_db, _reason):
+        raise asyncpg.exceptions.InsufficientPrivilegeError("permission denied for table audit_events")
+        yield  # pragma: no cover
     monkeypatch.setattr(audit_integrity, "maintenance", refused)
     trail = _RefusingTrail([{"id": f"e{i}", "changes": {"OwnerID": [None, CANARY]}} for i in range(3)])
     with caplog.at_level(logging.WARNING, logger="governance"):
         done = asyncio.run(governance.scrub_history({governance.AUDIT_COLLECTION: trail}))
-    assert done == 0 and trail.updates == 0                      # never a plain UPDATE: maintenance is the only door
-    assert "InsufficientPrivilegeError" in caplog.text and "3 left" in caplog.text and "maintenance" in caplog.text
+    assert done == 0 and trail.updates == 0                      # never went round maintenance
+    assert "InsufficientPrivilegeError" in caplog.text and "3 older entries" in caplog.text and "maintenance" in caplog.text
     assert CANARY not in caplog.text

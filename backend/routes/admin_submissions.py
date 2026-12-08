@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from core import business_events
 from core.auth import require_admin
+from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
@@ -113,7 +114,7 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
         is_bimmer_supported_make,
     )
 
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "make_name", "make", "bimmer_spec"))  # #555
     if not sub:
         raise HTTPException(404, "Submission not found")
 
@@ -288,7 +289,11 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
         raise HTTPException(404, "Submission not found")
     # The submission and everything that belongs to it move to the trash together, so a restore brings
     # back its report orders, cover offers, stock record, reward points and stored PDFs (#383) as they were. A point already
-    # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230).
+    # spent on a voucher can't be taken back, so that submission stays (owner's decision, #230). Its photo manifest goes
+    # with it (core/photo_store); the photo bytes are deleted by the start-up sweep once no manifest, live or trashed,
+    # names them.
+    from core import photo_store
+    await photo_store.tables()
     async with docstore.transaction(db):
         if await points_already_spent(sub_id):
             raise HTTPException(409, "A reward point from this submission has already been spent on a voucher, "
@@ -327,7 +332,7 @@ async def admin_submission_vin_history(
       • Excludes the caller's own submission (the one we're comparing
         FROM).
     """
-    current_sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    current_sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin"))  # #555
     if not current_sub:
         raise HTTPException(404, "Submission not found")
     vin = clean_vin(current_sub.get("vin"))
@@ -378,7 +383,10 @@ async def admin_submission_vin_history(
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
     # card can render "Dealer Offer" without walking the deal object,
     # matching the enrichment other list endpoints do.
+    from core import photo_store
     for m in matches:
+        if "photos" not in m:  # the display copies (core/photo_store); a record not moved yet has its own
+            m["photos"] = (await photo_store.display(m["id"], ("photos",)) or {}).get("photos")
         deal = (m.get("deal") or {}) if isinstance(m.get("deal"), dict) else {}
         if m.get("dealer_offer_zar") is None and deal.get("dealer_offer_zar") is not None:
             m["dealer_offer_zar"] = deal.get("dealer_offer_zar")

@@ -310,8 +310,9 @@ async def scrub_history(db) -> int:
     """SEC-03: users and dealerships entries written before ID and bank numbers were redacted can hold them.
     Re-sanitizes them in place, once each (marked). Returns how many it rewrote.
 
-    Never stops start-up: where the trail refuses the rewrite (a maintenance run that can't start, a role without
-    the rights), it warns and leaves them unmarked for the next start or a maintenance run (#303)."""
+    The trail is append-only, so this goes through maintenance, the one door (#284). It never stops start-up: where
+    the trail refuses the rewrite (a role that may not run maintenance, #325), it warns and leaves the entries as
+    they are, unmarked, for the next start."""
     from core import audit_integrity
     done = 0
     query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
@@ -320,16 +321,16 @@ async def scrub_history(db) -> int:
         return 0
     reason = "SEC-03: ID and bank numbers redacted in older entries"
     try:
-        async with audit_integrity.maintenance(db, reason):  # the trail is append-only: this is the one door (#284)
+        async with audit_integrity.maintenance(db, reason):
             for e in entries:
                 fixed = {k: sanitize(e[k]) for k in ("changes", "document") if e.get(k) is not None}
                 await audit_integrity.rewrite_entry(db, e["id"], {**fixed, SCRUBBED: True}, reason)
                 done += any(fixed[k] != e[k] for k in fixed)
     except Exception as exc:  # the warning below says so; start-up goes on
         logging.getLogger("governance").warning(
-            "Audit trail: the trail refused the SEC-03 re-redaction of older entries (%s); %d left as they are "
-            "until the next start or a maintenance run (core.audit_integrity.maintenance, #303).",
-            type(exc).__name__, len(entries))
+            "Audit trail: the trail refused the SEC-03 re-redaction of %d older entries (%s); they stay as they are "
+            "until a start that can run audit maintenance (core.audit_integrity.maintenance).",
+            len(entries), type(exc).__name__)
         return 0
     if done:
         logging.getLogger("governance").info("Audit trail: redacted ID/bank values in %d older entries (SEC-03)", done)
@@ -338,15 +339,6 @@ async def scrub_history(db) -> int:
 
 def change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     """docstore.AUDIT_HOOK: the audit entries for one write (pairs of (before, after) documents)."""
-    if op != "drop" and pairs:
-        if collection in live_changes.WATCHED:  # the lists' "anything new?" (#332), once committed
-            scopes = set().union(*(live_changes.scopes_of_write(collection, b, a) for b, a in pairs))
-            docstore.after_commit(lambda: live_changes.bump(scopes))
-        elif collection == "users":  # a suspension, sign-out everywhere or password change: no more signal
-            ids = [str((a or b or {}).get("id") or "") for b, a in pairs]
-            docstore.after_commit(lambda: live_changes.forget(ids))
-        elif collection in ("dealerships", "dealer_groups"):  # suspended dealership, group membership change
-            docstore.after_commit(live_changes.forget_all)
     entries = _change_entries(collection, op, pairs)
     if entries:
         _note_activity()
@@ -361,6 +353,14 @@ def _note_activity() -> None:
 
 
 def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
+    if collection in live_changes.WATCHED and pairs:  # the lists' "anything new?" (#332), once committed
+        scopes = set().union(*(live_changes.scopes_of_write(collection, b, a) for b, a in pairs))
+        docstore.after_commit(lambda: live_changes.bump(scopes))
+    elif collection == "users" and pairs:  # a suspension, sign-out everywhere or password change: no more signal
+        ids = [str((a or b or {}).get("id") or "") for b, a in pairs]
+        docstore.after_commit(lambda: live_changes.forget(ids))
+    elif collection in ("dealerships", "dealer_groups") and pairs:  # suspended dealership, group membership change
+        docstore.after_commit(live_changes.forget_all)
     if op == "drop":  # a whole collection removed (#296): always recorded, whatever the collection
         count = (pairs[0][0] or {}).get("count") if pairs else None
         return [_entry(collection, "drop", entity_id=None, count=count,

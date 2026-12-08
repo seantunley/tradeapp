@@ -88,7 +88,7 @@ def _disc_numbers(doc: dict) -> set[str]:
         return out
     try:
         parsed = _parse_license_disk_string(raw) or {}
-    except Exception:  # silent-ok: a disc that won't parse adds no plates, the stored number still counts
+    except Exception:  # silent-ok: a disc string that can't be read adds no plates; the scan itself reports unreadable discs
         return out
     return out | {_plate(parsed.get(k)) for k in ("licenseNumber", "registerNumber", "registration") if parsed.get(k)}
 

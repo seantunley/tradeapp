@@ -116,7 +116,7 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
         return latest, None
     try:
         pdf = load_pdf(latest["stored"])
-    except Exception:  # silent-ok: a stored copy that can't be opened is rebuilt by the caller
+    except Exception:  # silent-ok: an unreadable copy fails the integrity check, logged as an ERROR just below
         pdf = None
     if pdf is not None and hashlib.sha256(pdf).hexdigest() == latest.get("sha256"):
         return latest, pdf

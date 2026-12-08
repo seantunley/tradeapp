@@ -166,7 +166,7 @@ async def render(ctx: PdfContext) -> bytes:
                     tgt_h = 8.5 * mm
                     self.drawImage(img, left, band_bot + (band_h - tgt_h) / 2, width=(iw / ih) * tgt_h,
                                    height=tgt_h, preserveAspectRatio=True, mask="auto")
-                except Exception:  # silent-ok: display fallback, the wordmark instead of the logo
+                except Exception:  # silent-ok: a logo that can't be drawn: the wordmark is drawn instead
                     self._wordmark(band_bot + band_h / 2 - 4)
             else:
                 self._wordmark(band_bot + band_h / 2 - 4)

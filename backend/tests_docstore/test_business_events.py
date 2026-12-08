@@ -60,9 +60,8 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
         return codes, named, listed
 
     codes, named, listed = run(monkeypatch, _with_trail(scenario))
-    assert codes == [200] * 7, codes
+    assert codes == [200] * 7, codes  # no TradeAPP pricing any more (#331): a car is valued when submitted
     by = {e["event"]: e for e in named}
-    # TradeAPP no longer prices cars (#331): no submission.priced or repriced.
     assert [e["event"] for e in named] == ["cover.placed", "cover.raised", "cover.reduced", "cover.renewed",
                                           "user.deactivated", "auth.logout"]
     placed, reduced = by["cover.placed"], by["cover.reduced"]
@@ -213,8 +212,7 @@ def test_after_commit_runs_once_after_the_outermost_commit_and_never_after_a_rol
 
 
 def test_partner_keys_rewards_and_stock_are_named_once_and_roll_back_with_their_event(monkeypatch):
-    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module is off unless switched on (#440): on, to check its events
-
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # rewards are a module switched on later (#440); these grant points
     async def scenario(api, tokens, db):
         from core import business_events
         admin, b = auth(tokens["admin"]), auth(tokens["b"])
@@ -373,8 +371,7 @@ def test_a_guaranteed_event_is_refused_at_run_time_wherever_it_could_not_commit_
 def test_when_the_audit_table_refuses_the_event_the_change_is_not_made(monkeypatch):
     """An actual failed insert into the audit table, not a patched emit: the key is not replaced, the user is not
     deactivated, the points are not granted."""
-    monkeypatch.setenv("REWARDS_ENABLED", "1")  # the rewards module is off unless switched on (#440): on, so the grant runs
-
+    monkeypatch.setenv("REWARDS_ENABLED", "1")  # rewards are a module switched on later (#440); these grant points
     async def scenario(api, tokens, db):
         admin = auth(tokens["admin"])
         made = await api.post("/api/admin/partner-clients", headers=admin, json={"name": "Valuer Co", "rate_limit_per_min": 30})
