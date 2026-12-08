@@ -12,6 +12,7 @@ import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { body } from "./fonts";
+import { NavIcon } from "./NavIcon";
 import { C, radius } from "./tokens";
 
 export type Col<T> = {
@@ -38,6 +39,10 @@ type Props<T> = {
   expand?: (row: T) => React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
   flat?: boolean;
+  /** Sortable heads (prototype `.give-desk th button`): every labelled column's head is a button; the sorted one says
+   * its order (aria-sort) and shows an arrow, in white (desktop.css). `dir` 1 is ascending. */
+  sort?: { key: string; dir: 1 | -1 };
+  onSort?: (key: string) => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -59,7 +64,7 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -96,11 +101,26 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
     <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
       <View role="rowgroup">
         <View style={[s.head, !flat && { backgroundColor: C.head }]} role="row">
-          {columns.map((c, i) => (
-            <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
-              <Text style={[body(500), s.thText]}>{c.label}</Text>
-            </View>
-          ))}
+          {columns.map((c, i) => {
+            const on = sort?.key === c.key;
+            if (!onSort || !c.label) {
+              return (
+                <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
+                  <Text style={[body(500), s.thText]}>{c.label}</Text>
+                </View>
+              );
+            }
+            return (
+              <View key={c.key} style={[cell(c, i), s.th]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
+                testID={testID ? `${testID}-head-${c.key}` : undefined}>
+                <Pressable role="button" onPress={() => onSort(c.key)} testID={testID ? `${testID}-sort-${c.key}` : undefined}
+                  style={[s.sortBtn, c.align === "right" && { justifyContent: "flex-end" }]}>
+                  <Text style={[body(500), s.thText, on && { color: C.white }]}>{c.label}</Text>
+                  {on ? <NavIcon name={sort!.dir === 1 ? "chevUp" : "down"} size={16} color={C.white} /> : null}
+                </Pressable>
+              </View>
+            );
+          })}
         </View>
       </View>
       <ScrollView style={s.body} role="rowgroup">
@@ -142,6 +162,7 @@ const s = StyleSheet.create({
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
   thText: { fontSize: 14, lineHeight: 21, color: C.sand },
+  sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   body: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },
   xrow: { flexDirection: "row", paddingTop: 18, paddingBottom: 22, backgroundColor: "#16181D" }, // desktop.css `.give-desk .xrow td`
