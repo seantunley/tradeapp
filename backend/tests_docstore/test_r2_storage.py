@@ -220,7 +220,7 @@ def test_failures_are_retried_a_bounded_number_of_times(fake):
     store = R2Blobs("photos")
     fake.fail["flaky"] = 2
     asyncio.run(store.put("original/flaky", b"x", "image/jpeg"))  # two 500s, then stored
-    assert fake.objects["photos/original/flaky"][0] == b"x"
+    assert asyncio.run(store.get("original/flaky")) == (b"x", "image/jpeg")  # stored (sealed) after the retries
     fake.fail["down"] = 1000
     with pytest.raises(Exception):
         asyncio.run(store.put("original/down", b"x", "image/jpeg"))
