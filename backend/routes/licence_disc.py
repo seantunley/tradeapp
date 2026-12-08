@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import functools
+import itertools
 import os
 import re
 import time
@@ -176,11 +177,15 @@ def _found_names(region: int) -> tuple:
 
 # The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
 # Only the densest area's found views come before the older rescues (middle … tilted): the others come after, so a
-# wrong guess (a busy dashboard, a blank patch) never uses up the time those rescues need.
-PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + tuple(
+# wrong guess (a busy dashboard, a blank patch) never uses up the time those rescues need. Then every view again,
+# darkened (#610).
+_SWEEP = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + tuple(
     f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + _found_names(1) + (
     "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5") + tuple(
     f"tilted-{a}" for a in TILTS) + tuple(n for r in range(2, FOUND_REGIONS + 1) for n in _found_names(r))
+PASSES = _SWEEP + tuple(f"{n}-darkened" for n in _SWEEP)
+# Grey levels cubed (#610): the bright end, where a washed-out disc's faint bars are, is spread over most of the range.
+DARKEN = [round(255 * (v / 255) ** 3) for v in range(256)]
 
 
 def _bar_angles(img, n: int = BAR_ANGLES) -> list[int]:
@@ -244,9 +249,11 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
     rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
     sharpened copies (glare, dull light, slight blur), a half-size copy (noise), the middle turned ±5° and the whole
     photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525); last, the
-    next densest areas, found as the first. Each view
-    is made only once the one before has been read, and none is started after `budget_s`. `info` gets the name of
-    the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
+    next densest areas, found as the first. A phone-size photo (≤ 1600 px) is through all of these in about half the
+    budget, so the rest goes on all of them again, darkened (DARKEN, #610): on a disc washed out by bright light a
+    thin bar's grey sits above the local average zxing cuts at, and reads only once the bright end is spread out.
+    Each view is made only once the one before has been read, and none is started after `budget_s`. `info` gets the
+    name of the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
     import time
     from PIL import Image as PILImage, ImageFilter, ImageOps
     img = _load_photo(img_bytes, info=info)
@@ -319,10 +326,16 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
                 yield f"found-{region}-{size}-{2 * k + 2}", grey.filter(
                     ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
 
+    def _darkened():
+        # ponytail: a whole second sweep; a large photo (2400 px) rarely reaches it within the budget. Darken its
+        # levelled views early if over-exposed large photos turn up unread.
+        for name, view in _views():
+            yield f"{name}-darkened", view.convert("L").point(DARKEN)
+
     nothing = PILImage.new("L", (1, 1), 255)
 
     try:
-        views = _views()
+        views = itertools.chain(_views(), _darkened())
         while time.monotonic() < deadline:  # checked before each view is made
             name, view = next(views, (None, None))
             if view is None:
