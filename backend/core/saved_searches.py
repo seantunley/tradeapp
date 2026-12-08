@@ -8,6 +8,7 @@ filters.ts): make, body type, gearbox, fuel, condition, mileage for its age, pro
 """
 from __future__ import annotations
 
+from core.car_name import car_name
 import logging
 import os
 import re
@@ -120,7 +121,7 @@ def channels_of(search: dict) -> list:
 
 
 def _car_title(sub: dict) -> str:
-    return " ".join(str(sub[k]) for k in ("year_registered", "make_name", "model_name", "derivative_name") if sub.get(k)) \
+    return car_name(sub.get("year_registered"), sub.get("make_name"), sub.get("model_name"), sub.get("derivative_name")) \
         or sub.get("reference") or "A vehicle"
 
 

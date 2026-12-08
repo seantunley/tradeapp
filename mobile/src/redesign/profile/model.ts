@@ -25,6 +25,8 @@ export function cards(u: User, d: D) {
   const company = d?.name || u.dealership?.name || u.company_info?.company_name;
   return {
     contact: [
+      { k: "First name", v: val(u.dealer_info?.first_name) },
+      { k: "Surname", v: val(u.dealer_info?.last_name) },
       { k: "Email", v: u.email },
       { k: "Phone", v: val(u.dealer_info?.phone) },
       { k: "Job title", v: val(u.dealer_info?.job_title) },

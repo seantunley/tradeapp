@@ -21,6 +21,16 @@ export type NavItem = { key: AdminDestination; label: string; icon: LucideIcon; 
 
 export type NavGroup = { label: string; items: NavItem[] };
 
+/** The sidebar as the server's switched-on modules allow (src/utils/features): without Rewards while it is off
+ *  (#440), its group then named for what is left. */
+export function navGroupsWith(features: { rewards: boolean }): NavGroup[] {
+  if (features.rewards) return NAV_GROUPS;
+  return NAV_GROUPS.map((g) => ({
+    label: g.label === "Rewards and ads" ? "Advertising" : g.label,
+    items: g.items.filter((i) => i.key !== "rewards"),
+  })).filter((g) => g.items.length > 0);
+}
+
 /** Grouped by the job: the daily trade desk first, money next, set-up last. */
 export const NAV_GROUPS: NavGroup[] = [
   {

@@ -157,16 +157,45 @@ def _read_disc(img) -> Optional[str]:
     return None
 
 
+TILTS = tuple(s * d for d in range(8, 45, 4) for s in (1, -1))  # 8, -8, 12, -12 … 44, -44 (see _decode_barcode)
+BAR_ANGLES = 4  # the photo's strongest edge directions tried, each as measured and ±2° (#535)
+_FINE = ((1, 0), (2, 2), (3, -2))
 # The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
-PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + (
-    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5")
+PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + tuple(
+    f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + (
+    "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5") + tuple(
+    f"tilted-{a}" for a in TILTS)
+
+
+def _bar_angles(img, n: int = BAR_ANGLES) -> list[int]:
+    """The photo's `n` strongest straight-edge directions, folded to -44..45° (#535). A PDF-417's bars and rows are the
+    strongest straight edges in a disc photo, so turning the photo by minus one of these levels the barcode, whatever
+    angle it was taken at or printed at. Measured on a copy at most 480 px (well under 0.1 s); always `n` angles."""
+    import math
+    from PIL import ImageFilter
+    small = img.convert("L")
+    small.thumbnail((480, 480))
+    kx = ImageFilter.Kernel((3, 3), (-1, 0, 1, -2, 0, 2, -1, 0, 1), scale=16, offset=128)
+    ky = ImageFilter.Kernel((3, 3), (-1, -2, -1, 0, 0, 0, 1, 2, 1), scale=16, offset=128)
+    hist = [0.0] * 90
+    for x, y in zip(small.filter(kx).tobytes(), small.filter(ky).tobytes()):
+        dx, dy = x - 128, y - 128
+        if dx * dx + dy * dy > 16 and 0 < x < 255 and 0 < y < 255:  # a clear edge, not clipped (that reads as 45°)
+            hist[int(math.degrees(math.atan2(dy, dx))) % 90] += dx * dx + dy * dy
+    smooth = [hist[i - 1] + 2 * hist[i] + hist[(i + 1) % 90] for i in range(90)]
+    by_strength = sorted(range(90), key=lambda i: -smooth[i])
+    peaks = [i for i in by_strength if smooth[i] >= smooth[i - 1] and smooth[i] >= smooth[(i + 1) % 90]][:n]
+    peaks += [i for i in by_strength if i not in peaks][:n - len(peaks)]
+    return [p if p <= 45 else p - 90 for p in peaks]
 
 
 def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
     """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
-    Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; then those that
+    Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; levelled by its
+    strongest edge directions (_bar_angles, #535); then those that
     rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
-    sharpened copies (glare, dull light, slight blur), a half-size copy (noise) and the middle turned ±5°. Each view
+    sharpened copies (glare, dull light, slight blur), a half-size copy (noise), the middle turned ±5° and the whole
+    photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525). Each view
     is made only once the one before has been read, and none is started after `budget_s`. `info` gets the name of
     the view that read it ("pass", #261: passes that never read a disc can go) and the photo's megapixels."""
     import time
@@ -183,6 +212,11 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
             yield f"turned-{angle}", turned
             if max(turned.size) < 1600:
                 yield f"turned-{angle}-enlarged", _enlarged(turned)
+        # The barcode levelled: the photo turned by minus each of its strongest edge directions (#535), so a photo
+        # taken at any angle, or a barcode printed askew, reads without trying every angle.
+        for rank, angle in enumerate(_bar_angles(img), start=1):
+            for k, fine in _FINE:
+                yield f"aligned-{rank}-{k}", img.rotate(-angle + fine, expand=True, fillcolor=(255, 255, 255))
         w, h = img.size
         middle = _enlarged(img.crop((w // 5, h // 5, w - w // 5, h - h // 5)))
         yield "middle", middle
@@ -192,6 +226,12 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
         yield "half-size", img.resize((w // 2, h // 2), PILImage.BOX)  # averages out sensor noise
         for angle in (5, -5):  # a disc photographed a little crooked
             yield f"middle-turned-{angle}", middle.rotate(angle, expand=True, fillcolor=(128, 128, 128))
+        # A photo taken at any angle, or a barcode printed askew on the disc (one real disc has it 10° off its text,
+        # #525): zxing reads PDF-417 only within about 4° of level, and itself tries quarter turns. So the photo is
+        # turned every 4° out to 44° either way, nearest first (about 0.13 s a view at full size), and every angle
+        # of the circle is covered while the budget lasts.
+        for angle in TILTS:
+            yield f"tilted-{angle}", img.rotate(angle, expand=True, fillcolor=(255, 255, 255))
 
     try:
         views = _views()
@@ -404,8 +444,8 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
                 raise
             except TextReaderUnavailable:
                 raise HTTPException(422, TEXT_READER_OFF)
-            except Exception:
-                logger.exception("LLM OCR fallback failed")
+            except Exception as e:  # the type only: a provider's error text can echo the disc it was sent
+                logger.warning("LLM OCR fallback failed: %s", type(e).__name__)
                 raise HTTPException(422, TEXT_READER_FAILED)
 
     parsed = _parse_license_disk_string(raw or "")
@@ -427,8 +467,8 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
                 parsed.setdefault("registration", rn)
         except asyncio.TimeoutError:
             logger.warning("register-number top-up took over %ss; returned the barcode read without it", TOPUP_TIMEOUT_S)
-        except Exception:
-            logger.exception("register-number LLM top-up failed; continuing")
+        except Exception as e:  # the type only, as above
+            logger.warning("register-number LLM top-up failed (%s); continuing", type(e).__name__)
 
     return {"raw": raw, "parsed": parsed, "source": "ocr" if ocr_used else "barcode"}
 

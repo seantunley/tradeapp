@@ -292,9 +292,10 @@ async def admin_trash_entry(trash_id: str, current: dict = Depends(require_admin
     entry = await db[trash.TRASH].find_one({"id": trash_id}, {"_id": 0})
     if not entry:
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")
-    preview = [{"collection": p["collection"], "documents": governance.sanitize([{k: v for k, v in d.items() if k != "_id"}
-                                                                                for d in p["documents"][:20]])}
-               for p in entry.pop("bundle")]
+    # Never the fields the audit trail omits (a stored PDF's bytes, governance.AUDIT_OMIT_FIELDS): metadata only.
+    preview = [{"collection": p["collection"], "documents": governance.sanitize([
+        {k: v for k, v in d.items() if k != "_id" and k not in governance.AUDIT_OMIT_FIELDS.get(p["collection"], ())}
+        for d in p["documents"][:20]])} for p in entry.pop("bundle")]
     return {**entry, "preview": preview}
 
 

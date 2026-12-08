@@ -86,10 +86,25 @@ class PoolTimeout(Exception):
     """No database connection came free within ACQUIRE_TIMEOUT: the API answers 503, never hangs (#105)."""
 
 
+_ALL_POOLS: "weakref.WeakSet[_Pool]" = weakref.WeakSet()
+
+
+async def close_loop_pools() -> None:
+    """Close every client's pool for the running loop. A server has one loop for its life; tests and scripts that run
+    several loops call this before each loop ends, or the pools the app's shared clients opened in it keep their
+    connections until the database refuses new ones ("too many clients")."""
+    loop = asyncio.get_running_loop()
+    for owner in list(_ALL_POOLS):
+        pool = owner._pools.pop(loop, None)
+        if pool is not None and not pool.is_closing():
+            await pool.close()
+
+
 class _Pool:
     """One asyncpg pool per event loop (tests and scripts each run their own loop)."""
 
     def __init__(self, url: str):
+        _ALL_POOLS.add(self)
         self.url = url
         # Keyed by the loop object itself (weakly): id(loop) can be reused by a later loop after the
         # first is garbage-collected, which would hand out a pool bound to a dead loop.
