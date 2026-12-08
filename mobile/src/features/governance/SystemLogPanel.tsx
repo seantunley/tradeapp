@@ -2,7 +2,12 @@
  * period and request, with a link back to what that request changed. */
 import React, { useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { Download, Link2, ListFilter, RefreshCw, TerminalSquare, X } from "lucide-react-native";
+import Download from "lucide-react-native/icons/download";
+import Link2 from "lucide-react-native/icons/link-2";
+import ListFilter from "lucide-react-native/icons/list-filter";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import TerminalSquare from "lucide-react-native/icons/terminal-square";
+import X from "lucide-react-native/icons/x";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
 import { downloadCsv, rangeBounds, usePaged, when, type Range } from "./data";

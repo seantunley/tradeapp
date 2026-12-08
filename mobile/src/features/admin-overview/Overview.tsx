@@ -1,7 +1,12 @@
 import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { Car, CircleCheck, Download, Gift, Inbox, RefreshCw } from "lucide-react-native";
+import Car from "lucide-react-native/icons/car";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import Download from "lucide-react-native/icons/download";
+import Gift from "lucide-react-native/icons/gift";
+import Inbox from "lucide-react-native/icons/inbox";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { apiFetch } from "@/src/api";
 import { useFeatures } from "@/src/utils/features";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";

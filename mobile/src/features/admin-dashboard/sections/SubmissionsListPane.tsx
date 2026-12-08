@@ -1,6 +1,8 @@
 import { carName } from "@/src/utils/carName";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { Car, EyeOff, Search } from "lucide-react-native";
+import Car from "lucide-react-native/icons/car";
+import EyeOff from "lucide-react-native/icons/eye-off";
+import Search from "lucide-react-native/icons/search";
 import { type Bucket } from "@/src/features/admin-dashboard/types";
 import { _resolveSubMmCode } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
