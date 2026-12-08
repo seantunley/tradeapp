@@ -137,6 +137,39 @@ def test_a_tilted_barcode_is_levelled_by_its_own_angle():
     assert len(_bar_angles(Image.new("RGB", (400, 300), (200, 200, 200)))) == BAR_ANGLES
 
 
+def test_a_small_off_centre_barcode_is_found_then_read():
+    """#541: a disc small and off-centre in a busy, slightly soft 4000x3000 photo. Read whole (at most 2400 px) its
+    bars are too thin, and it is outside the middle, so every view before #541 misses it. Found as the photo's
+    busiest patch of fine edges, cropped and enlarged, it reads; and there are always FOUND_REGIONS places."""
+    import random
+
+    import zxingcpp
+    from PIL import Image, ImageDraw, ImageFilter
+
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import FOUND_REGIONS, _barcode_regions, _decode_barcode, _load_photo
+
+    rng = random.Random(4)
+    photo = Image.new("RGB", (4000, 3000), (60, 64, 70))
+    draw = ImageDraw.Draw(photo)
+    for _ in range(40):  # a dashboard
+        x, y = rng.randrange(4000), rng.randrange(3000)
+        draw.rounded_rectangle((x, y, x + rng.randrange(150, 700), y + rng.randrange(100, 500)), radius=30,
+                               fill=tuple(rng.randrange(40, 200) for _ in range(3)))
+    code = Image.fromarray(zxingcpp.create_barcode(DISC, zxingcpp.BarcodeFormat.PDF417).to_image(scale=1)).convert("RGB")
+    code = code.resize((340, code.height * 340 // code.width), Image.BILINEAR)
+    disc = Image.new("RGB", (code.width + 60, code.height + 60), (235, 235, 225))
+    disc.paste(code, (30, 30))
+    photo.paste(disc, (3200 - disc.width, 2600 - disc.height))
+    shot = jpeg(photo.filter(ImageFilter.GaussianBlur(1)))
+
+    assert zxingcpp.read_barcodes(_load_photo(shot)) == []  # the photo as the reader works on it
+    info = {}
+    assert _decode_barcode(shot, 60, info) == DISC
+    assert info["pass"].startswith("found-"), info["pass"]
+    assert len(_barcode_regions(Image.new("RGB", (400, 300), (200, 200, 200)))) == FOUND_REGIONS
+
+
 def png_header(w, h):
     """Only a PNG's header and an empty image-data chunk: enough to know its size, nothing to decode."""
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)

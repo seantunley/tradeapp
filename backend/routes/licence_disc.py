@@ -160,9 +160,17 @@ def _read_disc(img) -> Optional[str]:
 TILTS = tuple(s * d for d in range(8, 45, 4) for s in (1, -1))  # 8, -8, 12, -12 … 44, -44 (see _decode_barcode)
 BAR_ANGLES = 4  # the photo's strongest edge directions tried, each as measured and ±2° (#535)
 _FINE = ((1, 0), (2, 2), (3, -2))
+FOUND_REGIONS = 3  # the photo's densest fine-edge areas, where the barcode most likely is (#541)
+FOUND_SIZES = (0.15, 0.3)  # each area cropped this high, as a share of the photo's short side, and twice as wide
+FOUND_ANGLES = 2  # a crop's strongest edge directions tried, each ±2°, after the crop as it is
+# One crop's views: as cropped, then levelled by each of its FOUND_ANGLES (as measured, +2°, -2°); each plain, then
+# contrast-stretched and sharpened.
+FOUND_EACH = (1 + FOUND_ANGLES * len(_FINE)) * 2
 # The names of _decode_barcode's views, in the order tried: what a decode records as the pass that read it (#261).
 PASSES = tuple(n for a in (0, 90, 180, 270) for n in (f"turned-{a}", f"turned-{a}-enlarged")) + tuple(
-    f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + (
+    f"aligned-{r}-{k}" for r in range(1, BAR_ANGLES + 1) for k, _ in _FINE) + tuple(
+    f"found-{r}-{s}-{k}" for r in range(1, FOUND_REGIONS + 1) for s in range(1, len(FOUND_SIZES) + 1)
+    for k in range(1, FOUND_EACH + 1)) + (
     "middle", "sharpened", "middle-sharpened", "half-size", "middle-turned-5", "middle-turned--5") + tuple(
     f"tilted-{a}" for a in TILTS)
 
@@ -189,10 +197,31 @@ def _bar_angles(img, n: int = BAR_ANGLES) -> list[int]:
     return [p if p <= 45 else p - 90 for p in peaks]
 
 
+def _barcode_regions(img, n: int = FOUND_REGIONS) -> list[tuple[int, int]]:
+    """The centres of the photo's `n` densest areas of fine edges, densest first, in its own coordinates (#541). A
+    PDF-417 is the busiest patch of a disc photo, so this finds it when the disc is small or off-centre in the shot.
+    Measured on a grey copy at most 1000 px: its edges (the frame's own border ignored), averaged over a box about a
+    40th of the copy, the peak taken on a 3 px grid; each next area is away from the ones before. Always `n` points."""
+    from PIL import ImageFilter, ImageOps
+    small = img.convert("L")
+    small.thumbnail((1000, 1000))
+    scale = img.width / small.width
+    edges = ImageOps.expand(ImageOps.crop(small.filter(ImageFilter.FIND_EDGES), 3), 3, fill=0)
+    r = max(4, min(small.size) // 40)
+    dense = edges.point(lambda v: 255 if v > 40 else 0).filter(ImageFilter.BoxBlur(r))
+    px, found = dense.load(), []
+    for _ in range(n):
+        at = max(((x, y) for y in range(0, dense.height, 3) for x in range(0, dense.width, 3)), key=lambda p: px[p])
+        found.append((int(at[0] * scale), int(at[1] * scale)))
+        dense.paste(0, (max(0, at[0] - 3 * r), max(0, at[1] - 3 * r), at[0] + 3 * r, at[1] + 3 * r))
+    return found
+
+
 def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: Optional[dict] = None) -> Optional[str]:
     """The disc's PDF-417 text from a photo, or None. Raises 413/422 for a photo too large or not an image.
     Views of the photo (at most WORK_EDGE): as sent, enlarged when small, turned 90°/180°/270°; levelled by its
-    strongest edge directions (_bar_angles, #535); then those that
+    strongest edge directions (_bar_angles, #535); the barcode found (_barcode_regions, #541), cropped, enlarged and
+    levelled by its own angle; then those that
     rescue real phone photos: the middle of the frame enlarged (a disc small in the shot), grey, contrast-stretched,
     sharpened copies (glare, dull light, slight blur), a half-size copy (noise), the middle turned ±5° and the whole
     photo turned every 4° from ±8° to ±44° (a photo taken at any angle, or a barcode printed askew, #525). Each view
@@ -217,7 +246,21 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
         for rank, angle in enumerate(_bar_angles(img), start=1):
             for k, fine in _FINE:
                 yield f"aligned-{rank}-{k}", img.rotate(-angle + fine, expand=True, fillcolor=(255, 255, 255))
+        # The barcode found (#541): a disc small or off-centre in the shot, or blurred and grainy, reads once its
+        # barcode is cropped out, enlarged and levelled by its own angle.
         w, h = img.size
+        for region, (cx, cy) in enumerate(_barcode_regions(img), start=1):
+            for size, frac in enumerate(FOUND_SIZES, start=1):
+                half = max(1, int(min(w, h) * frac / 2))
+                crop = _enlarged(img.crop((max(0, cx - 2 * half), max(0, cy - half),
+                                           min(w, cx + 2 * half), min(h, cy + half))))
+                turns = [0] + [-a + fine for a in _bar_angles(crop, FOUND_ANGLES) for _, fine in _FINE]
+                for k, turn in enumerate(turns):
+                    view = crop.rotate(turn, expand=True, fillcolor=(255, 255, 255)) if turn else crop
+                    yield f"found-{region}-{size}-{2 * k + 1}", view
+                    grey = ImageOps.autocontrast(view.convert("L"), cutoff=1)
+                    yield f"found-{region}-{size}-{2 * k + 2}", grey.filter(
+                        ImageFilter.UnsharpMask(radius=2, percent=160, threshold=2))
         middle = _enlarged(img.crop((w // 5, h // 5, w - w // 5, h - h // 5)))
         yield "middle", middle
         for name, i in (("sharpened", img), ("middle-sharpened", middle)):
