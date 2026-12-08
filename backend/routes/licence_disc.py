@@ -233,13 +233,20 @@ def _decode_barcode(img_bytes: bytes, budget_s: float = DECODE_BUDGET_S, info: O
         for angle in TILTS:
             yield f"tilted-{angle}", img.rotate(angle, expand=True, fillcolor=(255, 255, 255))
 
+    threw = False
     try:
         views = _views()
         while time.monotonic() < deadline:  # checked before each view is made
             name, view = next(views, (None, None))
             if view is None:
                 break
-            text = _read_disc(view)
+            try:
+                text = _read_disc(view)
+            except Exception:  # zxing-cpp 3.2 raises on some damaged candidates: one view it can't read ends nothing
+                if not threw:
+                    logger.exception("zxing barcode decode threw on view %s; trying the rest", name)
+                threw = True
+                continue
             if text:
                 if info is not None:
                     info["pass"] = name

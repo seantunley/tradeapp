@@ -177,6 +177,25 @@ def test_no_view_is_started_after_the_budget(monkeypatch):
     assert 1 <= len(reads) <= 4  # of the 14 views a photo this size has
 
 
+def test_a_view_zxing_throws_on_does_not_end_the_search(monkeypatch):
+    """zxing-cpp 3.2 raises on some damaged candidates ("Invalid number of error correction symbols"): the next
+    views are still tried, rather than the photo going to OCR."""
+    from PIL import Image
+    ld = decoder()
+    reads = []
+
+    def read(img):
+        reads.append(1)
+        if len(reads) < 3:
+            raise ValueError("Invalid number of error correction symbols")
+        return DISC
+
+    monkeypatch.setattr(ld, "_read_disc", read)
+    info = {}
+    assert ld._decode_barcode(jpeg(Image.new("RGB", (1000, 800), (200, 200, 200))), info=info) == DISC
+    assert len(reads) == 3 and info["pass"] == ld.PASSES[2]
+
+
 def test_a_bounded_number_of_photos_decode_at_once(monkeypatch):
     ld = decoder()
     monkeypatch.setattr(ld, "_slots", asyncio.Semaphore(1))
