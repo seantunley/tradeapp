@@ -9,6 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from core.auth import get_current_user
+from core.car_fields import DEAL, car_fields
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.deals import deal_open
@@ -49,7 +50,9 @@ async def get_live_listings(
                                live_listings.normalise_transmission(transmission))
     sub = None
     if submission_id:
-        sub = await db.submissions.find_one({"id": submission_id}, {"_id": 0})
+        # Only what the checks below and _catalogue_drive read, never the whole car (#555: 3 reads per Market tab).
+        sub = await db.submissions.find_one({"id": submission_id},
+                                            car_fields(*DEAL, "mm_code", "make_name", "model_name", "derivative_name"))
         if not sub:
             raise HTTPException(404, "Submission not found")
         if not await _can_access_submission(sub, current):
