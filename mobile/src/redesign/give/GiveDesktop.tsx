@@ -3,16 +3,17 @@
  * cars / New since your last visit, search, the province, body type and mileage-for-its-age filters, saved searches,
  * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in). A row
  * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
+ * Narrower tables (review #618) fold the province into the car's line and slim the figures, then drop the photo.
  */
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { km, rand } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
-import { C } from "../tokens";
+import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Callout, Chip, Chips, Empty, Field, Tag, TabsBar } from "../ui";
 import { conditionLabel } from "../vehicle/model";
@@ -26,15 +27,27 @@ import { rowTag } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
+/**
+ * The columns for a table this wide (the page's 1600 column less its gutters). Wide: the prototype's seven. Under 1100:
+ * no Province column (the province joins the car's line) and slimmer figures. Under 940: no photo either, so the car
+ * keeps room for its name at 960 wide and at browser zoom.
+ */
+export function tableFit(window: number) {
+  const width = Math.min(window, 1600) - 2 * LAYOUT.gutterDesk;
+  const narrow = width < 1100;
+  return { photo: width >= 940, province: !narrow, km: narrow ? 90 : 110, money: narrow ? 96 : 110, covers: narrow ? 64 : 90, left: narrow ? 96 : 120 };
+}
+
 export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, renderOpen }: Omit<GiveScreenProps, "open"> & {
   /** The car opened under its row; a click on its row shuts it. */
   openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
+  const fit = tableFit(useWindowDimensions().width);
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
-  const columns: Col<GiveCar>[] = [
-    { key: "photo", label: "", width: 72, render: (c) => (
+  const columns: (Col<GiveCar> | false)[] = [
+    fit.photo && { key: "photo", label: "", width: 72, render: (c) => (
       <View style={s.thumb}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View>
     ) },
     { key: "car", label: "Car", flex: 2.2, render: (c) => {
@@ -42,22 +55,22 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       return (
         <View style={{ minWidth: 0 }}>
           <Text style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{carTitle(c)}</Text>
-          <Text style={sand}>{[c.reference, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ")}</Text>
+          <Text style={sand}>{[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}</Text>
           {tag ? <Tag label={tag.label} tone={tag.tone} style={{ marginTop: 4 }} /> : null}
         </View>
       );
     } },
-    { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
-    { key: "km", label: "Mileage", width: 110, align: "right", render: (c) => km(c.mileage) },
-    { key: "trade", label: "Trade value", width: 110, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_trade)}</Text> },
-    { key: "retail", label: "Retail value", width: 110, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_retail)}</Text> },
-    { key: "covers", label: "Covers", width: 90, align: "right", render: (c) => (
+    fit.province && { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
+    { key: "km", label: "Mileage", width: fit.km, align: "right", render: (c) => km(c.mileage) },
+    { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_trade)}</Text> },
+    { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_retail)}</Text> },
+    { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
         <Text style={fig}>{c.open_cover_count ?? "—"}</Text>
         {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green }]}>incl. yours</Text> : null}
       </View>
     ) },
-    { key: "left", label: "Leaves feed in", width: 120, align: "right", render: (c) => {
+    { key: "left", label: "Leaves feed in", width: fit.left, align: "right", render: (c) => {
       const left = timeLeft(c, now).replace(/ left$/, "");
       const soon = /^\d+h$/.test(left);
       return <Text style={[TYPE.textSm, { color: !left ? C.sand : soon ? C.amber : C.white }]}>{left || "Out of the feed"}</Text>;
@@ -100,7 +113,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         </Callout>
       ) : null}
       <ListStatus g={g} />
-      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
+      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)} rows={g.res} rowKey={(c) => c.id} onOpen={onSelect}
         expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
     </Page>
   );

@@ -55,6 +55,9 @@ export function GiveRedesign() {
   const car = openCar ? queue.find((c) => c.id === openCar.id) ?? openCar : null;
   const selCar = sel ? queue.find((c) => c.id === sel.id) ?? sel : null;
   const session = `${scope}#${opened}`;
+  // The opening shown under its row now: this session and the car, while its row is listed.
+  const shownRow = useRef("");
+  useEffect(() => { shownRow.current = selCar && queue.some((c) => c.id === selCar.id) ? `${session}:${selCar.id}` : ""; });
 
   const open = (c: GiveCar) => { setDone([]); setOpenCar(c); setOpened((n) => n + 1); };
   const close = () => { setOpenCar(null); setDone([]); setOpened((n) => n + 1); g.reload(); };
@@ -74,8 +77,13 @@ export function GiveRedesign() {
       g.reload();
     } else close();
   };
-  /** The same in the desktop table: the next car opens under its row. */
-  const processedRow = (id: string, message: string) => {
+  /**
+   * The same in the desktop table: the next car opens under its row. Only for the opening still shown (review #618):
+   * a write that answers after its row was shut, switched (A → B → A too), filtered out, or the list or dealership
+   * changed moves nothing on. The list catches up with that car on its next refresh.
+   */
+  const processedRow = (id: string, message: string, from: string) => {
+    if (`${from}:${id}` !== shownRow.current) return;
     g.flash(message);
     const next = after(id);
     setDone((d) => [...d, id]);
