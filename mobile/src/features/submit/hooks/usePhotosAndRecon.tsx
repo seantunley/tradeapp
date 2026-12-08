@@ -4,12 +4,36 @@ import { vinProblem, vinUnknown } from "@/src/utils/vin";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
+import { dialog } from "@/src/components/feedback/dialog";
 import * as ImagePicker from "expo-image-picker";
 import { type PhotoKey, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 
 /** Photos, reconditioning items and form validation. */
+/** Web: on a touch screen, TradeAPP's own "Take photo" / "Choose from gallery" choice, then the camera or the gallery;
+ * on a computer, the file picker directly (#616). Returns a data URL, or null when cancelled. */
+export async function pickPhotoOnWeb(): Promise<string | null> {
+  const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+  let camera = false;
+  if (touch) {
+    const i = await dialog.choose("Add photo", undefined, [
+      { label: "Take photo" }, { label: "Choose from gallery" }, { label: "Cancel", style: "cancel" },
+    ]);
+    if (i !== 0 && i !== 1) return null;
+    camera = i === 0;
+  }
+  const open = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+  const res = await open({
+    base64: true,
+    quality: 0.5,
+    allowsEditing: false, // web crop UI is jank; skip it
+    mediaTypes: ImagePicker.MediaTypeOptions.Images,
+  });
+  if (res.canceled || !res.assets?.[0]) return null;
+  return toUploadDataUrl(res.assets[0]);
+}
+
 export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker>) {
   const {
     make,
@@ -89,28 +113,13 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
    *   • Native (iOS/Android): shows an action sheet with "Take Photo" /
    *     "Choose from Library" / "Cancel". Requests the appropriate
    *     permission before launching each source.
-   *   • Web: skips the action sheet entirely (Alert.alert can only show
-   *     an OK button in the browser) and opens the OS file picker
-   *     directly via `launchImageLibraryAsync`. On mobile browsers this
-   *     picker also offers "Take Photo" via the underlying <input
-   *     type=file capture=environment> element, so no functionality is
-   *     lost.
+   *   • Web on a phone or tablet (touch screen): TradeAPP's own choice, "Take photo" or "Choose from gallery" (#616).
+   *     Android 13+ shows its system Photo Picker for a plain file input, which offers only Photos and Collections,
+   *     never the camera; "Take photo" asks for the camera itself (capture=environment), on Android and iPhone alike.
+   *   • Web on a computer: the file picker directly, as before.
    */
   const promptPickImage = (): Promise<string | null> => {
-    if (Platform.OS === "web") {
-      // Direct-to-library on web — no permission gate needed, the
-      // browser handles it.
-      return (async () => {
-        const res = await ImagePicker.launchImageLibraryAsync({
-          base64: true,
-          quality: 0.5,
-          allowsEditing: false, // web crop UI is jank; skip it
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        });
-        if (res.canceled || !res.assets?.[0]) return null;
-        return toUploadDataUrl(res.assets[0]);
-      })();
-    }
+    if (Platform.OS === "web") return pickPhotoOnWeb();
     return new Promise((resolve) => {
       const done = (uri: string | null) => resolve(uri);
       // iOS presents nothing (no permission prompt, no camera) while the alert is still closing: the picker never
