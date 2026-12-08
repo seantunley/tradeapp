@@ -139,10 +139,12 @@ def test_lookup_reads_carry_the_stored_answer_claim_and_failures(monkeypatch):
             **TU_GUARD, "photos": {"front": "A" * 5000},
             "market_values": {"status": "error", "failures": 2, "fetched_at": "2026-12-08T10:00:00+00:00"}}})
         tu = await db.submissions.find_one({"id": "sub-b"}, market_values._TU_FIELDS)
+        state = await db.submissions.find_one({"id": "sub-b"}, market_values._TU_STATE)  # the guard's own re-read
         mv = await db.submissions.find_one({"id": "sub-b"}, kredo._MV_FETCH_FIELDS)
-        return tu, mv
+        return tu, mv, state
 
-    tu, mv = run(monkeypatch, scenario)
+    tu, mv, state = run(monkeypatch, scenario)
+    assert state == {"id": "sub-b", **TU_GUARD}  # one set for the guard and the lookup read (#571)
     assert {k: tu.get(k) for k in TU_GUARD} == TU_GUARD and "photos" not in tu
     assert mv["market_values"] == {"failures": 2} and "photos" not in mv
 
