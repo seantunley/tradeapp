@@ -5,6 +5,7 @@ import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
 import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
 import { endScanSession } from "@/src/features/scan/discScan";
+import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { getPasskey } from "@/src/utils/webauthn";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
@@ -201,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (Platform.OS === "web") await unsubscribeWebPush();
     await endSession();
     await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
+    await clearPendingPush(); // nor a kept notification tap: signing out on purpose drops it
     setUser(null);
   }, []);
 

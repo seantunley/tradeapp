@@ -18,6 +18,7 @@ import { titleOf } from "../vehicle/model";
 import { CoversGivenPages, givenOutcome, type GivenPages } from "./CoversGiven";
 import { CHIPS, plural, TIMEFRAMES, TONE } from "./model";
 import { useHistory, type History } from "./useHistory";
+import { DealOutcomesLink } from "./DealOutcomes";
 
 type Mine = History["shown"][number];
 type Given = Record<string, any>; // a car from /api/cover/mine with this dealer's `my_cover`
@@ -133,7 +134,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   ];
   return (
     <Page fit testID="history-page">
-      <PageHead title="History" right={
+      <PageHead title="History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } />
       <Top h={h} g={g} />
@@ -225,7 +226,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
     <Page testID="history-page">
-      <PageHead title="History" right={
+      <PageHead title="History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} g={g} />

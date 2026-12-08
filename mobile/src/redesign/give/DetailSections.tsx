@@ -6,6 +6,7 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
+import { extrasText, panelsText } from "@/src/features/submit/options";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono } from "../fonts";
 import { TransUnionLogo } from "../TransUnionLogo";
@@ -110,10 +111,11 @@ export function ConditionService({ sub }: { sub: any }) {
       </View>
       <View style={{ marginTop: 10 }}>
         {[["Service history", serviceLabel(sub) ?? "—"], ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
-          ["Warranty · plans", plans.join(" · ")]].map(([k, v]) => (
+          ["Warranty · plans", plans.join(" · ")],
+          ["Extras fitted", extrasText(sub) || "—"], ["Body panels", panelsText(sub) || "—"]].map(([k, v]) => ( // #631
           <View key={k} style={[s.kv, { borderBottomColor: t.divider }]}>
             <Text style={[body(400), s.l13, { color: t.muted }]}>{k}</Text>
-            <Text style={[body(500), s.l13, { color: t.text, textAlign: "right" }]}>{v}</Text>
+            <Text style={[body(500), s.l13, { color: t.text, textAlign: "right", flexShrink: 1 }]}>{v}</Text>
           </View>
         ))}
       </View>

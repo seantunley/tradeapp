@@ -18,6 +18,7 @@ describe("redesign navigation", () => {
     expect(activeKey("/support")).toBe("");
     expect(activeKey("/coverage")).toBe("");
     expect(activeKey("/covers/abc")).toBe("getCover");
+    expect(activeKey("/deal-outcomes")).toBe("history"); // opened from History (#627)
   });
 
   it("shows Rewards only while the rewards module is on (#440)", () => {
@@ -31,5 +32,6 @@ describe("redesign navigation", () => {
     expect(activeTab("/profile")).toBe("more");
     expect(activeTab("/submit")).toBe("more");
     expect(activeTab("/history")).toBe("history");
+    expect(activeTab("/suppliers")).toBe("more"); // opened from More and Profile (#627)
   });
 });

@@ -24,6 +24,7 @@ export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "VIN reports", to: "/vin-reports", icon: "info" },
   { label: "Rewards", to: "/rewards", icon: "rewards" },
   { label: "Profile", to: "/profile", icon: "user" },
+  { label: "Recon suppliers", to: "/suppliers", icon: "phone" },
   { label: "Support & FAQs", to: "/support", icon: "help" },
   { label: "Privacy policy", to: "/privacy", icon: "submissions" },
   { label: "Why TradeAPP", to: "/why", icon: "check" },
@@ -41,13 +42,14 @@ const SECTIONS: [string, NavKey][] = [
   ["/covers", "getCover"],
   ["/cover", "giveCover"],
   ["/submissions", "submissions"],
-  ["/deal-outcomes", "submissions"],
+  ["/deal-outcomes", "history"],
   ["/vehicle", "submissions"],
   ["/history", "history"],
   ["/vin-reports", "vinReports"],
   ["/rewards", "rewards"],
   ["/more", "more"],
   ["/profile", "more"],
+  ["/suppliers", "more"],
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(base + "/");

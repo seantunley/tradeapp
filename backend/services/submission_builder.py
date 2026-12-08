@@ -285,6 +285,10 @@ async def _build_submission_doc(
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211
         "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
+        # #631: extras are known without seeing the car; marked panels come from an inspection, so not when unseen
+        "extras_fitted": payload.extras_fitted,
+        "extras_other": payload.extras_other,
+        "marked_panels": [] if payload.unseen else payload.marked_panels,
         "photos": photos_uploaded,
         "thumbnail": list_thumbnail,
         "status": "pending",
