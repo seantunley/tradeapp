@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 import asyncpg
 import docstore
 from docstore import AsyncIOMotorClient  # PostgreSQL behind the Motor API (was MongoDB)
@@ -317,6 +318,16 @@ app.add_middleware(
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
 )
+# Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
+# - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
+# - inside the @app.middleware layers below (no-store and security headers, admission, metrics): they re-send every
+#   body as a stream, which would skip GZip's minimum size and drop Content-Length; their headers are kept as set;
+# - inside the origin gate, so a refused request costs no compression.
+# Level 5 keeps the single worker's CPU low; bodies of 128 KiB and over are compressed off the event loop. Starlette
+# already skips images, zips, gzip, audio, video, event streams and anything carrying a Content-Encoding; PDFs
+# (mostly compressed streams already) are skipped too.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5,
+                   exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + ("application/pdf",))
 
 
 # No cache may keep an API response: every `/api/*` response is stamped `private, no-store, max-age=0`, whoever
