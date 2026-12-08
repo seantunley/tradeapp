@@ -85,7 +85,7 @@ async def kredo_cartrust_order(
     # What the order sends and checks (#555), not the photos or the other reports. The disc photo is read only when the
     # plate must be recovered from it (_disc_photo).
     sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(
-        "vin", "reports.kredo_cartrust", "license_plate", "licence_no", "plate", "license_disk_data",
+        "vin", "reports.kredo_cartrust", "license_number", "license_plate", "licence_no", "plate", "license_disk_data",
         "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
         "model_name", "derivative_name", "engine_number", "colour", "year"))
     if not sub:
