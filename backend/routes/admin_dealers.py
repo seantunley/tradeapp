@@ -482,9 +482,12 @@ async def admin_upload_dealer_photos(
     # the record losing any copy it still held.
     from core import user_photos
     await docstore.prepare(db, ["users", user_photos.COLL, "photo_blobs"])
+    from core import photo_store
     async with docstore.transaction(db):
         await user_photos.save(dealer_id, **updates)
-        await db.users.update_one({"id": dealer_id}, {"$unset": {f: "" for f in updates}})
+        # On the record too in the compatible phase of the cutover (photo_store.off_record unset, #552 review).
+        await db.users.update_one({"id": dealer_id}, {"$unset": {f: "" for f in updates}} if photo_store.off_record()
+                                  else {"$set": updates})
     fresh = await user_photos.with_originals(await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0}))
     return {"dealer": fresh}
 

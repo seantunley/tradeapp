@@ -46,9 +46,16 @@ async def save(user_id: str, **media) -> None:
 
 async def originals(user_id: str, fields=FIELDS) -> dict:
     """The pictures as uploaded ({"profile_pic": data URL, ...}, only those set)."""
-    doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
-    blobs = await ps.BLOBS.get_many(doc[f]["original"]["key"] for f in fields
-                                    if isinstance(doc.get(f), dict) and "original" in doc[f])
+    return await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}), fields)
+
+
+async def _rebuild(doc: Optional[dict], fields=FIELDS, strict: bool = False) -> dict:
+    """The pictures a manifest names, as uploaded. `strict`: raise photo_store.Incomplete if any bytes are missing."""
+    doc = doc or {}
+    keys = {doc[f]["original"]["key"] for f in fields if isinstance(doc.get(f), dict) and "original" in doc[f]}
+    blobs = await ps.BLOBS.get_many(keys)
+    if strict and keys - set(blobs):
+        raise ps.Incomplete(f"{len(keys - set(blobs))} picture(s) missing from the store")
     return {f: v for f in fields if (v := ps._rebuilt(doc.get(f), blobs))}
 
 
@@ -135,15 +142,18 @@ async def move_existing(batch: int = 50) -> int:
     return moved
 
 
-async def restore_inline(batch: int = 50) -> int:
-    """Rollback: every person's pictures back on their record, exactly (verified per person; the store keeps its copy)."""
+async def restore_inline(batch: int = 50) -> dict:
+    """Rollback, fail closed like photo_store.restore_inline: every person's pictures back on their record, live and
+    in the trash, all of them or none (missing bytes: failed), each verified; then `uncovered` lists anyone whose
+    stored picture isn't on their record. {"restored", "trash", "failed", "uncovered"}."""
     import docstore
-    restored, last = 0, ""
+    import governance
+    restored, failed, last = 0, [], ""
     while ids := [r["id"] for r in await db[COLL].find({"id": {"$gt": last}}, {"_id": 0, "id": 1})
                   .sort("id", 1).limit(batch).to_list(batch)]:
         for user_id in ids:
             try:
-                stored = await originals(user_id)
+                stored = await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0}), strict=True)
                 await docstore.prepare(db, ["users"])
                 async with docstore.transaction(db):
                     rec = (await db.users.find_locked({"id": user_id}) or [None])[0]
@@ -155,6 +165,44 @@ async def restore_inline(batch: int = 50) -> int:
                             raise RuntimeError(f"picture restore: {user_id} did not verify")
                         restored += 1
             except Exception:
-                logger.exception("picture restore: %s not restored; run it again", user_id)
+                logger.exception("picture restore: %s not restored", user_id)
+                failed.append(f"user:{user_id}")
         last = ids[-1]
-    return restored
+    trash, trash_name = 0, governance.TRASH_COLLECTION
+    for entry in await db[trash_name].find({"collection": "users"}, {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
+        manifests = {d.get("id"): d for p in entry.get("bundle") or [] if p.get("collection") == COLL
+                     for d in p.get("documents") or []}
+        if not manifests:
+            continue
+        try:
+            changed = False
+            for part in entry["bundle"]:
+                for doc in part.get("documents") or [] if part.get("collection") == "users" else []:
+                    back = {f: v for f, v in (await _rebuild(manifests.get(doc.get("id")), strict=True)).items()
+                            if f not in doc}
+                    doc.update(back)
+                    changed |= bool(back)
+            if changed:
+                await db[trash_name].update_one({"id": entry["id"]}, {"$set": {"bundle": entry["bundle"]}})
+                trash += 1
+        except Exception:
+            logger.exception("picture restore: trash entry %s not restored", entry.get("id"))
+            failed.append(f"trash:{entry.get('id')}")
+    return {"restored": restored, "trash": trash, "failed": failed, "uncovered": await uncovered()}
+
+
+async def uncovered() -> list:
+    """Anyone, live or in the trash, with a stored picture their record doesn't hold (an older server wouldn't show it)."""
+    import governance
+    out = []
+    for m in await db[COLL].find({}, {"_id": 0}).to_list(None):
+        rec = await db.users.find_one({"id": m["id"]}, {"_id": 0, "id": 1, **{f: 1 for f in FIELDS}})
+        if rec is not None and any(m.get(f) and f not in rec for f in FIELDS):
+            out.append(f"user:{m['id']}")
+    for entry in await db[governance.TRASH_COLLECTION].find({"collection": "users"},
+                                                            {"_id": 0, "id": 1, "bundle": 1}).to_list(None):
+        parts = {p.get("collection"): p.get("documents") or [] for p in entry.get("bundle") or []}
+        recs = {d.get("id"): d for d in parts.get("users", [])}
+        if any(m.get(f) and f not in (recs.get(m.get("id")) or {}) for m in parts.get(COLL, []) for f in FIELDS):
+            out.append(f"trash:{entry['id']}")
+    return out

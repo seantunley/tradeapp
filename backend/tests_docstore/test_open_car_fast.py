@@ -242,7 +242,8 @@ def test_people_pictures_live_in_the_photo_store_and_show_as_links(monkeypatch):
     assert saved == 200 and editor["profile_pic"] == new_pic and editor["cover_photo"] == COVER
     assert listed["has_photos"] is True and "profile_pic" not in listed and "cover_photo" not in listed
     pics = ("profile_pic", "cover_photo")
-    assert restored == 2 and {k: back[k] for k in pics} == {k: before[k] for k in pics}  # the way back: exactly
+    assert restored["restored"] == 2 and restored["failed"] == restored["uncovered"] == []
+    assert {k: back[k] for k in pics} == {k: before[k] for k in pics}  # the way back: exactly
 
 
 def test_the_compatible_phase_keeps_every_photo_where_older_servers_read_it(monkeypatch):
