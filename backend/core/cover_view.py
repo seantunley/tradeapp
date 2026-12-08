@@ -361,7 +361,7 @@ def _owner_name(v: Any) -> Optional[str]:
 _OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_iso=_date)
 _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
                          last_callback_at=_date, error=_failed,
-                         ownership_status=_enum("populated", "no_record", "pending", "unknown"),
+                         ownership_status=_enum("populated", "no_record", "not_included", "pending", "unknown"),
                          # complete False: the source was read in part, so the count is "at least" (#473 re-review)
                          ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50),
                                                 complete=_bool))
