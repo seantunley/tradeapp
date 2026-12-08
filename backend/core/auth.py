@@ -125,7 +125,7 @@ def recent_strong_auth(token: str) -> bool:
     password fallback."""
     try:
         claims = jwt_keys.decode(token)
-    except Exception:
+    except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
         return False
     fresh = datetime.now(timezone.utc).timestamp() - float(claims.get("auth_time") or 0) <= STRONG_AUTH_SECONDS
     return fresh and (test_session_ok(claims) or bool(SECOND_FACTORS & set(claims.get("amr") or [])))

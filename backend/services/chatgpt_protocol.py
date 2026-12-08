@@ -61,7 +61,7 @@ def jwt_claims(token: Optional[str]) -> dict:
     try:
         part = (token or "").split(".")[1]
         return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-    except Exception:
+    except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
         return {}
 
 
