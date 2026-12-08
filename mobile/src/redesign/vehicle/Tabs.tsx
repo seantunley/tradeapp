@@ -42,6 +42,9 @@ export function SiteButtons({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (
             <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
             <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? `${x.count} exact match${x.count === 1 ? "" : "es"}` : "Open the search"}</Text>
             {x.price != null ? <Text style={sand}>{`Median ${rand(x.price)}`}</Text> : null}
+            {x.unstated ? (
+              <Text style={sand} testID={`market-${x.site}-unstated`}>{`${x.unstated} of ${x.count} without every detail stated`}</Text>
+            ) : null}
           </View>
           <NavIcon name="chevron" size={16} color={C.sand} />
         </Pressable>
