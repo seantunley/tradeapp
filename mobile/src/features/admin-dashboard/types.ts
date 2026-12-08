@@ -82,7 +82,7 @@ export type SubmissionFull = Submission & {
   engine_number?: string;
   rim_size?: number | null;
   market_analysis?: {
-    analysis: {
+    analysis?: {
       estimated_market_range_zar?: { low: number; high: number; typical: number };
       trade_price_estimate_zar?: number;
       retail_price_estimate_zar?: number;
@@ -91,7 +91,13 @@ export type SubmissionFull = Submission & {
       confidence?: string;
       disclaimer?: string;
     };
-    generated_at: string;
+    /** Made by an older method (#122): no analysis is sent, only this. */
+    outdated?: boolean;
+    /** Over 30 days old: marked by the server (routes/submission_ai.mark_aged), never worked out on screen. */
+    aged?: boolean;
+    /** Whole days since it was made, with `aged`; null when its date can't be read. */
+    age_days?: number | null;
+    generated_at?: string;
   } | null;
   tyre_estimate?: {
     estimate: {
@@ -193,4 +199,4 @@ export type SubmissionFull = Submission & {
 
 export type Bucket = "incoming" | "priced" | "archived";
 
-export type CockpitView = "home" | "submissions" | "dealers" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "users";
+export type CockpitView = "home" | "submissions" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "users";
