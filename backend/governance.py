@@ -380,10 +380,16 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
             # A bulk update or delete destroys the old values, so each record's entry is kept too (#285), tied to
             # the summary by `bulk_id`. A bulk insert destroys nothing (the documents are in the table), and
             # reference data replaced wholesale (BULK_VALUES_EXEMPT) would bury the trail: summary only.
+            # One dealership's records only: the summary is that dealership's, so reports can attribute it.
+            dealerships = {(b or a or {}).get("dealership_id") for b, a in pairs}
+            if len(dealerships) == 1 and next(iter(dealerships)):
+                summary["dealership_id"] = next(iter(dealerships))
             if op == "insert" or collection in BULK_VALUES_EXEMPT or len(pairs) > BULK_VALUES_MAX:
                 if op != "insert" and collection not in BULK_VALUES_EXEMPT:
                     summary["values_not_kept"] = f"more than {BULK_VALUES_MAX} records"
+                summary["per_record"] = False  # this entry is the only record of these changes
                 return [summary]
+            summary["per_record"] = True  # each record also has its own entry, carrying this one's id as bulk_id
             out.append(summary)
             bulk = {"bulk_id": summary["id"]}
         else:
