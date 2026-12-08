@@ -1,7 +1,8 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { vinProblem, vinUnknown } from "@/src/utils/vin";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { authGeneration } from "@/src/context/authGeneration";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { dialog } from "@/src/components/feedback/dialog";
@@ -100,9 +101,26 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     manualEntry,
     setManualEntry,
     bumpForm,
+    formEpoch,
   } = prev;
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  /** A photo counts only for the session, form and screen that asked for it: one coming back from the camera or the
+   * gallery after a sign-out, a dealership switch, a form reset or leaving the screen is dropped, never kept or
+   * uploaded under the new one (#617 review). */
+  const pickForThisForm = async (): Promise<string | null> => {
+    const session = authGeneration(), form = formEpoch.current;
+    let b64: string | null;
+    try {
+      b64 = await promptPickImage();
+    } catch {
+      toast.warning("Photo not added", "The camera or gallery couldn't be opened. Please try again.");
+      return null;
+    }
+    return b64 && alive.current && session === authGeneration() && form === formEpoch.current ? b64 : null;
+  };
   const pickPhoto = async (key: PhotoKey) => {
-    const b64 = await promptPickImage();
+    const b64 = await pickForThisForm();
     if (!b64) return;
     setPhotos((p) => ({ ...p, [key]: b64 }));
     uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
@@ -180,7 +198,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   ) => setReconItems((r) => r.map((x, ix) => (ix === i ? { ...x, ...patch } : x)));
   const removeReconItem = (i: number) => setReconItems((r) => r.filter((_, ix) => ix !== i));
   const addReconPhoto = async (i: number) => {
-    const b64 = await promptPickImage();
+    const b64 = await pickForThisForm();
     if (!b64) return;
     setReconItems((r) =>
       r.map((x, ix) =>
