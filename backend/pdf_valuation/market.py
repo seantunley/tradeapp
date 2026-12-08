@@ -8,7 +8,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, Spacer
 
 from core.pdf_support import _fmt_zar
-from .theme import MUTED, body, bullet, esc, fmt_datetime, kv_table, section, small, subhead, val_style
+from .theme import MUTED, body, bullet, esc, fmt_date, fmt_datetime, kv_table, section, small, subhead, val_style
 from .context import PdfContext
 
 
@@ -33,6 +33,12 @@ def add_market_values(ctx: PdfContext) -> None:
         # The source of VIN-linked data stays off the PDF (client, Feb 2027).
         story.append(Spacer(1, 3))
         story.append(Paragraph(f"Captured {fmt_datetime(mv.get('fetched_at')) or '—'} · locked at valuation", small))
+
+
+def _made(wrap, verb: str) -> str:
+    """'Estimated 6 Dec 2026' from a stored result's generated_at, for the section heading's note; '' without one."""
+    when = fmt_date(wrap.get("generated_at")) if isinstance(wrap, dict) and wrap.get("generated_at") else ""
+    return f"{verb} {when}" if when else ""
 
 
 def add_insights(ctx: PdfContext) -> None:
@@ -128,16 +134,33 @@ def add_insights(ctx: PdfContext) -> None:
     # ============ TYRE ESTIMATE ============
     tyre_wrap = sub.get("tyre_estimate") or {}
     tyre = tyre_wrap.get("estimate") if isinstance(tyre_wrap, dict) else None
-    if tyre:
-        story.append(section("TYRE REPLACEMENT ESTIMATE"))
-        tyre_rows = [
-            ["Tyre spec", tyre.get("tyre_spec") or "—"],
-            ["Set of 4 replacement", _fmt_zar(tyre.get("total_replacement_estimate_zar"))],
-            ["Fitment and balance", _fmt_zar(tyre.get("fitment_and_balance_zar"))],
-            ["Confidence", str(tyre.get("confidence") or "—").upper()],
+    if isinstance(tyre, dict) and tyre:
+        # The same rows as the ownership report's (pdf_documents/cartrust.py, #537); a row with no figure is left out.
+        def _range(r):
+            if not isinstance(r, dict):
+                return None
+            if r.get("low") is not None and r.get("high") is not None:
+                return f"{_fmt_zar(r['low'])} to {_fmt_zar(r['high'])}"
+            return _fmt_zar(r["typical"]) if r.get("typical") is not None else None
+
+        def _zar(v):
+            return _fmt_zar(v) if v is not None else None
+
+        brands = tyre.get("recommended_brands")
+        rows = [
+            ["Tyre size", tyre.get("tyre_spec")],
+            ["Price per tyre", _range(tyre.get("per_tyre_range_zar"))],
+            ["Set of four", _range(tyre.get("set_of_four_zar"))],
+            ["Fitment and balancing", _zar(tyre.get("fitment_and_balance_zar"))],
+            ["Total replacement", _zar(tyre.get("total_replacement_estimate_zar"))],
+            ["Suggested brands", ", ".join(str(b) for b in brands) if isinstance(brands, list) else brands],
+            ["Notes", tyre.get("notes")],
+            ["Confidence", str(tyre.get("confidence") or "").capitalize()],
         ]
-        t_t = kv_table(tyre_rows)
-        story.append(t_t)
+        story.append(section("TYRE REPLACEMENT ESTIMATE", note=_made(tyre_wrap, "Estimated")))
+        story.append(kv_table([r for r in rows if r[1]]))
+        story.append(Spacer(1, 3))
+        story.append(Paragraph("An estimate of South African retail prices: confirm at a fitment centre.", small))
 
     # ============ AI VEHICLE INSIGHTS (recalls / known issues) ============
     # Feb 2027 — if the dealer generated GPT-5.2 vehicle insights on
@@ -152,7 +175,12 @@ def add_insights(ctx: PdfContext) -> None:
         recomm = insights.get("buying_checklist") or insights.get("recommendations") or []
         summary_txt = (insights.get("summary") or "").strip()
         if recalls or known or recomm or summary_txt:
-            story.append(section("RECALLS AND KNOWN ISSUES"))
+            story.append(section("RECALLS AND KNOWN ISSUES", note=_made(insights_wrap, "Compiled")))
+            # Always printed: general guidance, never an official recall check (insights["verified"] is False; #537,
+            # the ownership report's wording).
+            story.append(Paragraph("General guidance, not an official recall check: confirm recall status with the "
+                                   "manufacturer by VIN.", small))
+            story.append(Spacer(1, 4))
 
             def _esc(v: str) -> str:
                 s = str(v)
@@ -193,6 +221,8 @@ def add_insights(ctx: PdfContext) -> None:
                         txt = item.get("title") or note
                         if item.get("typical_cost_zar"):
                             note = f"{note} (typical cost: {item['typical_cost_zar']})".strip()
+                        if item.get("year_range"):
+                            note = f"{note} (affects {item['year_range']})".strip()
                         if note and note != txt:
                             txt = f"<b>{_esc(str(txt))}</b> — {_esc(str(note))}"
                         else:
