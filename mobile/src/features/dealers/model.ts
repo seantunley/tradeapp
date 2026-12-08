@@ -15,6 +15,8 @@ export type Dealer = {
   reward_lifetime_earned?: number;
   profile_pic?: string | null;
   cover_photo?: string | null;
+  /** The list has the pictures' presence only (#585: they are in the photo store). */
+  has_photos?: boolean;
   created_at: string;
   dealership_id?: string | null;
   dealership?: {

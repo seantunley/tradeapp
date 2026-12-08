@@ -183,6 +183,69 @@ def test_old_and_new_servers_side_by_side_and_the_way_back(monkeypatch):
     assert fps[0] == fps[1] == fps[2]  # the valuation PDF is built from the same inputs throughout
 
 
+def test_people_pictures_live_in_the_photo_store_and_show_as_links(monkeypatch):
+    """#585: a dealer's profile picture and cover photo move off their user record into the photo store. A car page and
+    the covers list show them as photo links in the car's context (revalidated on every view); a cover agent gets the
+    submitter's real images, as the record's allowlist gives them; the Profile screen, the admin's editor and the
+    valuation PDF get them as uploaded; the way back restores the record exactly."""
+    PROFILE, COVER = _img("JPEG", "green", (1206, 1206)), _img("JPEG", "navy", (1205, 678))
+
+    async def scenario(api, tokens, db):
+        from core import user_photos
+        from routes import submission_pdfs
+        b, a, adm = auth(tokens["b"]), auth(tokens["a"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PROFILE}})
+        await db.cover_offers.insert_one({"id": "cov-1", "submission_id": "sub-b", "agent_user_id": "ua", "status": "active",
+                                          "price_zar": 100000, "dealership_id": "DA"})
+        owner = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        before = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        fps = [(await submission_pdfs._valuation("sub-b", owner))[1]]
+        moved = await user_photos.move_existing()
+        record = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        fps.append((await submission_pdfs._valuation("sub-b", owner))[1])
+        media = (await api.get("/api/submissions/sub-b/media", headers=b)).json()["media"]
+        pic = await api.get(media["submitter_profile_pic"])
+        again = await api.get(media["submitter_profile_pic"], headers={"If-None-Match": pic.headers["etag"]})
+        bare = media["submitter_profile_pic"].split("?")[0]
+        refused = {"other dealer": (await api.get(bare, headers=a)).status_code,
+                   "someone else": (await api.get(bare.replace("/people/ub/", "/people/adm/"), headers=b)).status_code}
+        covers = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["covers"]
+        agent_pic = await api.get(covers[0]["agent_profile_pic"])
+        me = (await api.get("/api/auth/me", headers=b)).json()["user"]
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        as_agent = (await api.get("/api/submissions/sub-b/media", headers=a)).json()["media"]
+        agent_view = await api.get(as_agent["submitter_cover_photo"])
+        new_pic = _img("JPEG", "maroon", (800, 800))
+        saved = await api.post("/api/admin/dealers/ub/photos", headers=adm, json={"profile_pic": new_pic})
+        editor = (await api.get("/api/admin/dealers/ub", headers=adm)).json()["dealer"]
+        listed = next(d for d in (await api.get("/api/admin/dealers", headers=adm)).json()["dealers"] if d["id"] == "ub")
+        await user_photos.save("ub", profile_pic=PROFILE)  # as it was, for the round trip
+        restored = await user_photos.restore_inline()
+        back = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        return (moved, record, fps, media, pic, again, refused, agent_pic, me, as_agent, agent_view, saved.status_code,
+                editor, listed, new_pic, restored, before, back)
+
+    (moved, record, fps, media, pic, again, refused, agent_pic, me, as_agent, agent_view, saved, editor, listed,
+     new_pic, restored, before, back) = run(monkeypatch, scenario)
+    assert moved == 2 and not {"profile_pic", "cover_photo"} & set(record)  # the user record stays small
+    assert fps[0] == fps[1]  # the valuation PDF is built from the same picture
+    assert media["submitter_profile_pic"].startswith("/api/submissions/sub-b/people/ub/photos/")
+    assert pic.status_code == 200 and pic.headers["content-type"] == "image/webp"
+    assert pic.headers["cache-control"] == "private, no-cache" and Image.open(io.BytesIO(pic.content)).size == (1000, 1000)
+    assert again.status_code == 304 and again.content == b""  # a reopen: no picture bytes
+    assert refused == {"other dealer": 403, "someone else": 404}
+    assert agent_pic.status_code == 200  # the covering dealer's picture, for the car's owner
+    assert me["profile_pic"] == PROFILE and me["cover_photo"] == COVER  # the Profile screen: as uploaded
+    assert set(as_agent) == {"submitter_profile_pic", "submitter_cover_photo"}  # real images: both, as today
+    assert agent_view.status_code == 200 and agent_view.headers["content-type"] == "image/webp"
+    assert saved == 200 and editor["profile_pic"] == new_pic and editor["cover_photo"] == COVER
+    assert listed["has_photos"] is True and "profile_pic" not in listed and "cover_photo" not in listed
+    pics = ("profile_pic", "cover_photo")
+    assert restored["restored"] == 2 and restored["failed"] == restored["uncovered"] == []
+    assert {k: back[k] for k in pics} == {k: before[k] for k in pics}  # the way back: exactly
+
+
 def test_the_compatible_phase_keeps_every_photo_where_older_servers_read_it(monkeypatch):
     """#552 review, staged cutover: until PHOTOS_OFF_RECORD is set, a new car and a new disc photo are kept on the record
     (as servers from before #546 read them) and in the store, so an older server in the overlap or after a rollback
@@ -322,6 +385,39 @@ def test_the_destructive_move_needs_the_recorded_cutover(monkeypatch):
     assert not still and not flag_alone  # the rollback withdrew the confirmation, and writes follow it
 
 
+def test_people_pictures_follow_the_person_and_the_relationship(monkeypatch):
+    """#587 review: a covering dealer's picture is shown with a car only while their cover is on it; a person moved to
+    the trash takes their pictures with them (whoever deletes them), keeps the bytes while they can be restored, and
+    loses them when purged; an admin can't give pictures to a deleted dealer (no manifest without its person)."""
+    async def scenario(api, tokens, db):
+        import trash
+        from core import photo_store, user_photos
+        from core.storage import BLOBS
+        b, adm = auth(tokens["b"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": _img("JPEG", "olive", (600, 600))}})
+        await db.cover_offers.insert_one({"id": "cov-1", "submission_id": "sub-b", "agent_user_id": "ua", "status": "active",
+                                          "price_zar": 100000, "dealership_id": "DA"})
+        await user_photos.move_existing()
+        link = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["covers"][0]["agent_profile_pic"]
+        codes = [(await api.get(link)).status_code]
+        await db.cover_offers.delete_one({"id": "cov-1"})  # the cover is gone: so is the reason to show the picture
+        codes.append((await api.get(link)).status_code)
+        keys = photo_store._keys(await db.user_media.find_one({"id": "ua"}, {"_id": 0}))
+        entry = await trash.move_to_trash(db, "users", {"id": "ua"}, label="ua", reason="test")
+        in_trash = [await db.user_media.count_documents({"id": "ua"}), await photo_store.sweep(), keys <= await BLOBS.keys()]
+        refused = (await api.post("/api/admin/dealers/ua/photos", headers=adm, json={"profile_pic": FRONT})).status_code
+        orphan = await db.user_media.count_documents({"id": "ua"})
+        await trash.purge(db, entry["id"], "test")
+        await photo_store.sweep()
+        purged = keys & await BLOBS.keys()
+        return codes, in_trash, refused, orphan, purged
+
+    codes, in_trash, refused, orphan, purged = run(monkeypatch, scenario)
+    assert codes == [200, 404]  # shown with the car only while the cover is on it
+    assert in_trash == [0, 0, True]  # manifest to the trash with the person; its bytes kept while restorable
+    assert refused == 404 and orphan == 0 and purged == set()  # no manifest for a deleted dealer; purged: bytes gone
+
+
 def test_the_sweep_is_ordered_with_every_reference_transfer(monkeypatch):
     """#552 review: a photo manifest moving between live and the trash (a delete, a restore) holds the sweep's lock, as
     a photo write does, so the sweep, which reads live and trash under that lock, never sees a transfer half done (live
@@ -368,3 +464,114 @@ def test_the_sweep_is_ordered_with_every_reference_transfer(monkeypatch):
     deleted, restored, live = run(monkeypatch, scenario)
     assert deleted[:3] == (True, 0, True) and restored[:3] == (True, 0, True)  # waited, deleted nothing, bytes all there
     assert live == 1  # the manifest is live again, with every byte it names
+
+
+def test_the_way_back_certifies_picture_bytes_not_presence(monkeypatch):
+    """#587 review: a user record holding an empty or damaged picture (live or in the trash) gets the stored original
+    back, verified; a usable value on the record is kept (it may be newer); a picture cleared in the store stays
+    cleared; `uncovered` reports a damaged one until then; and the Profile never shows a damaged value over the stored
+    original."""
+    PROFILE, COVER, NEWER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200)), _img("PNG", "gold", (8, 8))
+    DAMAGED = "data:image/jpeg;base64,!!not base64!!"
+    NOT_IMAGE = "data:image/jpeg;base64,YWJj"  # valid base64 of b"abc": not a picture
+    head, data = COVER.split(",", 1)
+    TRUNCATED = f"{head},{base64.b64encode(base64.b64decode(data)[: len(base64.b64decode(data)) // 2]).decode()}"
+
+    async def scenario(api, tokens, db):
+        import trash
+        from core import user_photos
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await user_photos.move_existing()
+        await user_photos.save("ua", cover_photo=None)  # cleared in the store: nothing to bring back
+        # Older servers wrote these meanwhile (or the values were damaged): ub empty and damaged, ua a newer good one.
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": NOT_IMAGE, "cover_photo": DAMAGED}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": NEWER}})
+        shown = await user_photos.with_originals({"id": "ub", "profile_pic": "", "cover_photo": TRUNCATED})
+        gaps = await user_photos.uncovered()
+        live = await user_photos.restore_inline()
+        ub = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        ua = await db.users.find_one({"id": "ua"}, {"_id": 0})
+        # The trash: a damaged picture on a trashed record comes back the same way, and is read back.
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": TRUNCATED}})
+        entry = await trash.move_to_trash(db, "users", {"id": "ub"}, label="ub", reason="test")
+        trash_gaps = await user_photos.uncovered()
+        in_trash = await user_photos.restore_inline()
+        held = await db[__import__("governance").TRASH_COLLECTION].find_one({"id": entry["id"]}, {"_id": 0, "bundle": 1})
+        doc = next(d for p in held["bundle"] if p["collection"] == "users" for d in p["documents"])
+        return shown, gaps, live, ub, ua, entry["id"], trash_gaps, in_trash, doc
+
+    shown, gaps, live, ub, ua, entry_id, trash_gaps, in_trash, doc = run(monkeypatch, scenario)
+    assert (shown["profile_pic"], shown["cover_photo"]) == (PROFILE, COVER)  # empty or cut short: the original shows
+    assert gaps == ["user:ub"]  # damaged or empty: not safe yet; ua (newer good value, cleared cover) is
+    assert live["restored"] == 1 and live["failed"] == live["uncovered"] == []
+    assert (ub["profile_pic"], ub["cover_photo"]) == (PROFILE, COVER)  # the originals, verified
+    assert ua["profile_pic"] == NEWER and not ua.get("cover_photo")  # kept; the cleared one stays cleared
+    assert trash_gaps == [f"trash:{entry_id}"]
+    assert in_trash["trash"] == 1 and in_trash["failed"] == in_trash["uncovered"] == []
+    assert (doc["profile_pic"], doc["cover_photo"]) == (PROFILE, COVER)
+
+
+def test_a_picture_the_way_back_cant_check_fails_it_closed_and_the_move_keeps_good_originals(monkeypatch):
+    """#587 re-review: a web link on the record that isn't the stored picture can't be checked, so the way back fails
+    closed for that person (nothing written, not certified); and moving pictures off records again (a restart, or a
+    second cutover after a rollback) never overwrites a good stored original with an empty or damaged record value,
+    while a whole newer picture on the record is stored."""
+    PROFILE, COVER, NEWER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200)), _img("PNG", "gold", (8, 8))
+    LINK = "https://images.example.com/someone-else.jpg"
+
+    async def scenario(api, tokens, db):
+        from core import user_photos
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await user_photos.move_existing()
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": LINK}})
+        closed = await user_photos.restore_inline()
+        ub = await db.users.find_one({"id": "ub"}, {"_id": 0})
+        # The move again: ua's record now holds an empty profile picture and a damaged cover; ub a newer whole one.
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": None, "cover_photo": "data:image/jpeg;base64,YWJj"}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": NEWER}, "$unset": {"cover_photo": ""}})
+        await user_photos.move_existing()
+        return (closed, ub, await user_photos.originals("ua"), await user_photos.originals("ub"),
+                await db.users.find_one({"id": "ua"}, {"_id": 0}), await db.users.find_one({"id": "ub"}, {"_id": 0}))
+
+    closed, ub, ua_store, ub_store, ua_rec, ub_rec = run(monkeypatch, scenario)
+    assert "user:ub" in closed["failed"] and "user:ub" in closed["uncovered"]  # not safe: the script exits 1
+    assert ub["profile_pic"] == LINK and "cover_photo" not in ub  # fail closed: nothing written for ub
+    assert ua_store == {"profile_pic": PROFILE, "cover_photo": COVER}  # never overwritten by empty or damaged
+    assert ub_store == {"profile_pic": NEWER, "cover_photo": COVER}  # a whole newer picture is stored
+    assert not {"profile_pic", "cover_photo"} & (set(ua_rec) | set(ub_rec))  # the records hold no pictures again
+
+
+def test_only_whole_pictures_become_stored_originals_and_a_damaged_one_certifies_nothing(monkeypatch):
+    """#587 re-review: a malformed admin upload is refused before anything changes, so a good stored original stays;
+    a damaged stored original (written before this check) can't be restored or certified, so the way back fails closed;
+    and a different web link on a record never replaces a stored original on a move (it stays, for reconciling)."""
+    PROFILE, COVER = _img("JPEG", "teal", (300, 300)), _img("JPEG", "plum", (400, 200))
+    NOT_IMAGE, LINK = "data:image/jpeg;base64,YWJj", "https://images.example.com/legacy.jpg"
+
+    async def scenario(api, tokens, db):
+        from core import user_photos
+        adm = auth(tokens["admin"])
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": PROFILE, "cover_photo": COVER}})
+        await user_photos.move_existing()
+        refused = await api.post("/api/admin/dealers/ub/photos", headers=adm, json={"profile_pic": NOT_IMAGE})
+        kept = await user_photos.originals("ub")
+        # A damaged original from before this check: stored as text, and the record holds the very same value.
+        await db.user_media.update_one({"id": "ub"}, {"$set": {"cover_photo": {"text": NOT_IMAGE}}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"cover_photo": NOT_IMAGE}})
+        gaps = await user_photos.uncovered()
+        back = await user_photos.restore_inline()
+        # A different web link on the record over a stored original: the move keeps both as they are.
+        await db.users.update_one({"id": "ub"}, {"$set": {"profile_pic": LINK}, "$unset": {"cover_photo": ""}})
+        await db.user_media.update_one({"id": "ub"}, {"$unset": {"cover_photo": ""}})
+        await user_photos.move_existing()
+        return (refused.status_code, kept, gaps, back, await user_photos.originals("ub"),
+                await db.users.find_one({"id": "ub"}, {"_id": 0, "profile_pic": 1}))
+
+    refused, kept, gaps, back, after, record = run(monkeypatch, scenario)
+    assert refused == 422 and kept == {"profile_pic": PROFILE, "cover_photo": COVER}  # nothing changed
+    assert "user:ub" in gaps  # a damaged original certifies nothing
+    assert "user:ub" in back["failed"] and "user:ub" in back["uncovered"]  # fail closed: the script exits 1
+    assert after == {"profile_pic": PROFILE}  # the stored original stays
+    assert record == {"profile_pic": LINK}  # the link stays on the record, flagged for reconciling
