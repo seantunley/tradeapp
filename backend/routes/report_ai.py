@@ -5,10 +5,13 @@
 - **One at a time:** a tracked worker (core/job_loop) claims a due row with a lease (compare-and-set on its token, as
   core/notify_outbox does) and makes the two results one after the other. Each paid call also holds the car's
   per-result claim (submission_ai._one_at_a_time), so the dealer's own button and this job never pay twice at once.
-- **Checked before every paid call:** the order is still the car's current, completed one; the result isn't already
-  current (the same inputs and prompt version); and the user who ordered the report may act now, through the checks a
-  request makes (the account, its home dealership, a group's reach for the car's dealership: _actor). The save
-  checks the account again (submission_ai._store).
+- **Checked inside the claim, just before every paid call** (on the handler's own read of the car: _make's guard): the
+  order is still the car's current, completed one; the result isn't already current (the same inputs and prompt
+  version); and the user who ordered the report may act now, through the checks a request makes (the account, its
+  home dealership, a group's reach for the car's dealership: _actor). The save checks the account again and is fenced
+  to the order (submission_ai._store).
+- **Bounded:** each call is stopped at submission_ai.CALL_DEADLINE_S, before its claim can run out; a job's lease
+  outlasts both calls; every claim of a job counts as an attempt, so workers lost mid-job can't retry it forever.
 - **Retries:** a failure that may pass (the AI tool failing or busy, the car being made by someone else, a security
   hold) backs off from a minute, doubling, for at most MAX_ATTEMPTS. A refusal (the user may not act, the order was
   replaced) ends the job at once. Either end is kept on the row as "failed" and logged as an error (the System Log);
@@ -32,8 +35,7 @@ from core.db import db
 
 JOB = "report_ai_jobs"
 KEYS = ("tyre_estimate", "vehicle_insights")
-CALL_TIMEOUT_S = 150      # one paid call, its save included
-LEASE_S = 2 * CALL_TIMEOUT_S + 60
+LEASE_S = 600             # past both calls' deadlines (2 x submission_ai.CALL_DEADLINE_S) and the reads around them
 MAX_ATTEMPTS = 4
 EVERY_S = 60
 BATCH = 10
@@ -75,32 +77,53 @@ async def _actor(user_id: Optional[str], sub: dict) -> dict:
     return me
 
 
+def _order(row: dict, sub: Optional[dict]) -> dict:
+    """The car's ownership report, if it is still this job's order and completed; else refused (404)."""
+    report = ((sub or {}).get("reports") or {}).get("kredo_cartrust") or {}
+    if report.get("status") != "completed" or (report.get("ack") or {}).get("client_guid") != row["client_guid"]:
+        raise HTTPException(404, "the ownership report was re-ordered or removed")
+    return report
+
+
 async def _make(row: dict) -> None:
-    """Both results for the job's order, each skipped when already current. Raises on any failure."""
+    """Both results for the job's order. Raises on any failure.
+
+    Each goes through the same claim as the dealer's buttons (submission_ai._one_at_a_time), as the orderer read now
+    (who must be allowed the car before the claim is taken). Inside the claim, on the handler's own read of the car just
+    before the call (`guard`): still this order, the result not already current (the same inputs and prompt version:
+    then nothing is paid, even if an admin made it a moment ago), and the orderer still allowed. The save is fenced to
+    this order, so a re-order during the call keeps the result out (submission_ai._store)."""
     from routes import submission_ai as ai
+    sid = row["submission_id"]
+    fence = {"reports.kredo_cartrust.status": "completed",
+             "reports.kredo_cartrust.ack.client_guid": row["client_guid"]}
     for key in KEYS:
-        sub = await db.submissions.find_one({"id": row["submission_id"]}, {"_id": 0, "photos": 0})
-        report = ((sub or {}).get("reports") or {}).get("kredo_cartrust") or {}
-        if (not sub or report.get("status") != "completed"
-                or (report.get("ack") or {}).get("client_guid") != row["client_guid"]):
-            raise HTTPException(404, "the ownership report was re-ordered or removed")
-        done = sub.get(key)
-        if (isinstance(done, dict) and done.get("input_fp") == ai._result_fp(key, sub)
-                and done.get("prompt_version") == ai.AI_PROMPT_VERSION):
-            continue
-        me = await _actor(report.get("ordered_by_id"), sub)
-        await asyncio.wait_for(getattr(ai, key)(row["submission_id"], current=me), CALL_TIMEOUT_S)
+        sub = await db.submissions.find_one({"id": sid}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1,
+                                                          "reports.kredo_cartrust": 1})
+        me = await _actor(_order(row, sub).get("ordered_by_id"), sub)
+
+        async def guard(fresh: dict, key: str = key) -> Optional[dict]:
+            report = _order(row, fresh)
+            done = fresh.get(key)
+            if (isinstance(done, dict) and done.get("input_fp") == ai._result_fp(key, fresh)
+                    and done.get("prompt_version") == ai.AI_PROMPT_VERSION):
+                return None
+            return await _actor(report.get("ordered_by_id"), fresh)
+        handler = getattr(ai, f"_{key}")
+        await ai._one_at_a_time(sid, key, me, lambda: handler(sid, me, guard=guard, fence=fence))
 
 
 async def _run(row: dict, token: str) -> bool:
     """One claimed job, its outcome recorded under its lease token. True when both results are there."""
-    attempts = int(row.get("attempts") or 0) + 1
+    attempts = int(row.get("attempts") or 0) + 1  # every claim counts, so a worker lost mid-job counts too
     try:
+        if attempts > MAX_ATTEMPTS:  # claimed this often already, by workers that never recorded an outcome
+            raise RuntimeError(f"stopped after {attempts - 1} attempts without an outcome")
         await _make(row)
         update = {"status": "done", "done_at": _now().isoformat(), "lease_until": None}
     except Exception as e:  # noqa: BLE001  # silent-ok: kept on the row and logged below
         status = getattr(e, "status_code", None)
-        why = f"{status}: {getattr(e, 'detail', '')}" if status else type(e).__name__
+        why = f"{status}: {getattr(e, 'detail', '')}" if status else f"{type(e).__name__}: {e}"[:300]
         if status in FINAL or attempts >= MAX_ATTEMPTS:
             update = {"status": "failed", "failed_at": _now().isoformat(), "lease_until": None, "last_error": why}
             logger.error("ownership report on car %s: its tyre estimate and recall check were not made (%s); the "
@@ -123,9 +146,10 @@ async def drain(limit: int = BATCH) -> int:
         {"_id": 0}).sort("next_at", 1).to_list(limit)
     finished = 0
     for row in due:
-        token = uuid.uuid4().hex
-        claim = await db.report_ai_jobs.update_one(  # the lease runs from this claim
-            {"id": row["id"], "status": "pending", "lease_token": row.get("lease_token")},
+        token, at = uuid.uuid4().hex, _now().isoformat()
+        claim = await db.report_ai_jobs.update_one(  # the lease runs from this claim; still due and unleased now
+            {"id": row["id"], "status": "pending", "lease_token": row.get("lease_token"), "next_at": {"$lte": at},
+             "$or": [{"lease_until": None}, {"lease_until": {"$lt": at}}]},
             {"$set": {"lease_token": token, "lease_until": (_now() + timedelta(seconds=LEASE_S)).isoformat()},
              "$inc": {"attempts": 1}})
         if claim.modified_count:

@@ -1,7 +1,8 @@
 """#633, review of #634: a car's ownership report has its tyre estimate and recall check made by a durable job
 (routes/report_ai): once, as the user who ordered the report, only while that user may act on the car, never paid for
 twice when the dealer's button and the job overlap, and retried with a back-off before it is marked failed."""
-from datetime import datetime, timezone
+import asyncio
+from datetime import datetime, timedelta, timezone
 
 import docstore
 import pytest
@@ -106,6 +107,8 @@ def test_the_button_and_the_job_at_once_pay_once(monkeypatch, fake):
                 during.append("in the call")
                 tap = await api.post("/api/submissions/sub-p/tyre-estimate", headers=auth(tokens["a"]))
                 during.append(tap.status_code)
+                other = await api.post("/api/submissions/sub-p/tyre-estimate", headers=auth(tokens["b"]))
+                during.append(other.status_code)  # another dealership: refused, never told the car is busy
                 during.append(await report_ai.drain())
         fake_api(monkeypatch, used, meanwhile)
         await report_ai.drain()
@@ -113,10 +116,123 @@ def test_the_button_and_the_job_at_once_pay_once(monkeypatch, fake):
         return used, during, after, await db.ai_result_claims.count_documents({})
 
     used, during, after, claims = run(monkeypatch, scenario)
-    assert during == ["in the call", 409, 0]
+    assert during == ["in the call", 409, 403, 0]
     assert len(used) == 2  # the tap paid nothing; nor did the second worker
     assert after.status_code == 200 and after.json().get("cached") is True and len(used) == 2
     assert claims == 0  # every claim released
+
+
+def _between_check_and_claim(monkeypatch, report_ai, step):
+    """Runs `step` once, after the job has read the car and its orderer and before it takes the result's claim."""
+    real, seen = report_ai._actor, []
+
+    async def actor(user_id, sub):
+        if not seen:
+            seen.append(await step())
+        return await real(user_id, sub)
+    monkeypatch.setattr(report_ai, "_actor", actor)
+    return seen
+
+
+def test_an_admin_making_it_between_the_jobs_check_and_its_claim_is_not_paid_for_again(monkeypatch, fake):
+    """Re-review of #634: an admin's own run (which never reuses a result) finishes just before the job's claim; the
+    job's check inside the claim sees it current and pays nothing for it."""
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        used: list = []
+        fake_api(monkeypatch, used)
+
+        async def admin_makes_it():
+            res = await api.post("/api/submissions/sub-p/tyre-estimate", headers=auth(tokens["admin"]))
+            return res.status_code, len(used)
+        seen = _between_check_and_claim(monkeypatch, report_ai, admin_makes_it)
+        await report_ai.drain()
+        return seen, len(used), await _job(db)
+
+    seen, paid, job = run(monkeypatch, scenario)
+    assert seen == [(200, 1)]          # the admin's tyre estimate: one paid call
+    assert paid == 2 and job["status"] == "done"  # then only the recall check; the tyre estimate was not made again
+
+
+def test_an_order_replaced_after_the_jobs_check_is_not_paid_for(monkeypatch, fake):
+    """Re-review of #634: the report ordered again after the job's first read, before the call: refused inside the
+    claim, on the handler's own read, before anything is paid."""
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        used: list = []
+        fake_api(monkeypatch, used)
+
+        async def reorder():
+            await db.submissions.update_one({"id": "sub-p"}, {"$set": {"reports.kredo_cartrust.ack.client_guid": "g2"}})
+        _between_check_and_claim(monkeypatch, report_ai, reorder)
+        await report_ai.drain()
+        return used, await _job(db)
+
+    used, job = run(monkeypatch, scenario)
+    assert used == [] and job["status"] == "failed" and job["last_error"].startswith("404")
+
+
+def test_an_order_replaced_during_the_call_keeps_its_result_out(monkeypatch, fake):
+    """The save is fenced to the order: a re-order while the model answers is paid for (it was already asked) but
+    nothing is kept for it, and the job ends."""
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        used: list = []
+
+        async def reorder():
+            await db.submissions.update_one({"id": "sub-p"}, {"$set": {"reports.kredo_cartrust.ack.client_guid": "g2"}})
+        fake_api(monkeypatch, used, reorder)
+        await report_ai.drain()
+        return used, await _job(db), await db.submissions.find_one({"id": "sub-p"}, {"_id": 0})
+
+    used, job, car = run(monkeypatch, scenario)
+    assert len(used) == 1 and not car.get("tyre_estimate") and not car.get("vehicle_insights")
+    assert job["status"] == "failed" and job["last_error"].startswith("404")
+
+
+def test_a_button_call_is_stopped_at_its_deadline_and_frees_the_claim(monkeypatch, fake):
+    """Re-review of #634: the dealer's call is bounded like the job's, so its claim never runs out under a live call."""
+    from routes import submission_ai
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(SUB))
+        monkeypatch.setattr(submission_ai, "CALL_DEADLINE_S", 0.5)
+
+        async def slow():
+            await asyncio.sleep(3)
+        fake_api(monkeypatch, [], slow)
+        res = await api.post("/api/submissions/sub-p/tyre-estimate", headers=auth(tokens["a"]))
+        return res, await db.ai_result_claims.count_documents({})
+
+    res, claims = run(monkeypatch, scenario)
+    assert res.status_code == 504 and claims == 0
+
+
+def test_claims_and_leases_outlive_the_calls_they_cover():
+    from routes import report_ai, submission_ai
+    assert submission_ai.CLAIM_S > submission_ai.CALL_DEADLINE_S
+    assert report_ai.LEASE_S > 2 * submission_ai.CALL_DEADLINE_S
+
+
+def test_a_job_whose_workers_kept_dying_stops_and_a_live_lease_is_left_alone(monkeypatch, fake):
+    """Re-review of #634: every claim counts, so a job claimed MAX_ATTEMPTS times by workers that never recorded an
+    outcome is marked failed without another call; a job under a live lease is not claimed at all."""
+    async def scenario(api, tokens, db):
+        report_ai = await _queued(db)
+        used: list = []
+        fake_api(monkeypatch, used)
+        now = datetime.now(timezone.utc)
+        await db.report_ai_jobs.update_one({}, {"$set": {"attempts": 2, "lease_token": "lost",
+                                                         "lease_until": (now + timedelta(minutes=5)).isoformat()}})
+        leased = await report_ai.drain()
+        await db.report_ai_jobs.update_one({}, {"$set": {"attempts": report_ai.MAX_ATTEMPTS,
+                                                         "lease_until": (now - timedelta(minutes=1)).isoformat()}})
+        await report_ai.drain()
+        return leased, used, await _job(db)
+
+    leased, used, job = run(monkeypatch, scenario)
+    assert leased == 0 and used == []
+    assert job["status"] == "failed" and "without an outcome" in job["last_error"]
 
 
 def test_a_replaced_order_makes_nothing(monkeypatch, fake):
