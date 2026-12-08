@@ -62,7 +62,7 @@
    "Mercedes-Benz",
    "E CLASS 2002 - ON / CLS",
    "E 200 AVANTGARDE",
-   "2019 Mercedes-Benz E 200 AVANTGARDE"
+   "2019 Mercedes-Benz E CLASS / CLS E 200 AVANTGARDE"
   ],
   [
    2019,
@@ -76,7 +76,7 @@
    "Abarth",
    "500/695",
    "ABARTH 595 1.4T TURISMO",
-   "2020 Abarth 595 1.4T TURISMO"
+   "2020 Abarth 500/695 595 1.4T TURISMO"
   ],
   [
    2020,
@@ -105,6 +105,13 @@
    "3 SERIES",
    "320i M SPORT",
    "2021 BMW 3 SERIES 320i M SPORT"
+  ],
+  [
+   2020,
+   "Abarth",
+   "500/695",
+   "ABARTH 695 1.4T BIPOSTO",
+   "2020 Abarth 695 1.4T BIPOSTO"
   ]
  ]
 }

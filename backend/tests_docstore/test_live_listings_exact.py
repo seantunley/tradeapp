@@ -400,3 +400,26 @@ def test_an_advert_that_states_our_trim_but_no_engine_size_is_a_close_match():
     assert ll.with_trim(ad("2.0 GTI"), "Volkswagen", "Polo", car, c)["match"] == "exact"  # engine stated: exact
     for other in ("1.0 TSI Comfortline", "Comfortline", "TSI", "1.4 GTI"):
         assert ll.with_trim(ad(other), "Volkswagen", "Polo", car, c)["match"] is None, other
+
+
+def test_a_stated_fuel_or_gearbox_that_differs_is_never_a_match_and_close_ones_stay_out_of_the_figures(monkeypatch):
+    """#663 review: an advert that states another fuel or gearbox is another car (None), close or not; only an unstated
+    one is "not stated". Close adverts are never part of the default figures (comparables' `listings` / `summary`)."""
+    car = ll.describe("POLO 2.0 GTI DSG (147KW)", "Volkswagen", "Polo", "POLO PLAYA / POLO")
+    c = ll.Criteria(2018, 2026, "Petrol", "Automatic")
+    ad = lambda variant, fuel="Petrol", box="Automatic", n=1: ll._listing(  # noqa: E731
+        year=2019, variant=variant, price=380000, mileage=60000, colour="Red", location="Pretoria", fuel=fuel,
+        transmission=box, site="autotrader", url=f"https://www.autotrader.co.za/car-for-sale/volkswagen/polo/{n}")
+    m = lambda x: ll.with_trim(x, "Volkswagen", "Polo", car, c)["match"]  # noqa: E731
+    assert m(ad("GTI", fuel="Diesel")) is None and m(ad("GTI", box="Manual")) is None
+    assert m(ad("2.0 GTI", fuel="Diesel")) is None and m(ad("2.0 GTI", box="Manual")) is None
+    assert m(ad("GTI", fuel=None)) == "wider" and m(ad("2.0 GTI", box=None)) == "wider"  # unstated: close
+    assert m(ad("1.8 GTI")) is None  # another engine stated: another car
+
+    async def search(*a, **k):
+        rows = [ll.with_trim(ad(v, n=i), "Volkswagen", "Polo", car, c) for i, v in enumerate(("2.0 GTI", "GTI", "GTI"))]
+        return {"status": "ok", "listings": rows, "search_url": "", "fetched_at": "", "total_on_site": 3}
+    monkeypatch.setattr(ll, "search", search)
+    got = asyncio.run(ll.comparables("autotrader", "Volkswagen", "Polo", "POLO 2.0 GTI DSG (147KW)", 2019, c))
+    assert [x["match"] for x in got["listings"]] == ["exact"] and got["summary"]["count"] == 1  # the figures
+    assert sorted(x["match"] for x in got["wider_listings"]) == ["exact", "wider", "wider"]     # the widened view

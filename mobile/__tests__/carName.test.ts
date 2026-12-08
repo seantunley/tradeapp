@@ -45,3 +45,11 @@ describe("the shared cases (#662)", () => {
     expect(siteNames("webuycars", "Volkswagen", "POLO PLAYA / POLO", "POLO 2.0 GTI DSG (147KW)")?.model).toBe("Polo");
   });
 });
+
+describe("a leading make on the derivative (#663 review)", () => {
+  it("is read past when matching the halves of a model naming two, as the backend does", () => {
+    expect(modelLabel("500/695", "ABARTH 695 1.4T BIPOSTO", "Abarth")).toBe("695");
+    expect(modelLabel("500/695", "ABARTH 595 1.4T", "Abarth")).toBe("500/695"); // names neither: kept whole
+    expect(carName(2020, "Abarth", "500/695", "ABARTH 595 1.4T")).toBe("2020 Abarth 500/695 595 1.4T");
+  });
+});

@@ -759,7 +759,11 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
     got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
     match, unconfirmed = None, []
     unsized = not same_trim(key, car["trim_key"]) and same_trim_unsized(key, car["trim_key"])
-    if (same_trim(key, car["trim_key"]) or unsized) and not any(car[a] and got[a] and car[a] != got[a] for a in got):
+    # A fuel or gearbox the advert states and that differs from ours is another car, never "not stated" (#663 review).
+    fuel, box = normalise_fuel(x.get("fuel")), normalise_transmission(x.get("transmission"))
+    contradicts = bool((c.fuel and fuel and fuel != c.fuel) or (c.transmission and box and box != c.transmission))
+    if ((same_trim(key, car["trim_key"]) or unsized) and not contradicts
+            and not any(car[a] and got[a] and car[a] != got[a] for a in got)):
         unconfirmed = [name for name, ok in (
             ("engine", not unsized),
             ("fuel", c.fuel and normalise_fuel(x.get("fuel")) == c.fuel),

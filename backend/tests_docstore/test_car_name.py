@@ -34,3 +34,9 @@ def test_the_shared_cases_name_each_car_as_the_app_does():
     for year, make, model, derivative, expected in cases:
         assert car_name(year, make, model, derivative) == expected, (model, derivative)
     assert model_label("POLO PLAYA / POLO", "POLO 2.0 GTI") == "POLO"
+
+
+def test_a_leading_make_on_the_derivative_is_read_past():
+    """#663 review: the halves of a model naming two are matched against the derivative without its make."""
+    assert model_label("500/695", "ABARTH 695 1.4T BIPOSTO", "Abarth") == "695"
+    assert model_label("500/695", "ABARTH 595 1.4T", "Abarth") == "500/695"  # names neither: kept whole

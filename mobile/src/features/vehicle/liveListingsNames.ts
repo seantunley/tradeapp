@@ -25,7 +25,7 @@ export function siteNames(
   site: ListingsSite, rawMake?: string | null, rawModel?: string | null, rawDerivative?: string | null,
 ): { make: string; model: string } | null {
   const make0 = clean(rawMake);
-  const model0 = modelLabel(clean(rawModel), clean(rawDerivative)); // titles' rules (#662): one source
+  const model0 = modelLabel(clean(rawModel), clean(rawDerivative), make0); // titles' rules (#662): one source
   if (!make0 || !model0) return null;
   const at = site === "autotrader";
   const make = (at ? resolveAtMake(make0) : resolveWbcMake(make0)) || titleCase(make0);
