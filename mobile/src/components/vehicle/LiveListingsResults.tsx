@@ -338,7 +338,7 @@ function ListingCard({ l, title, site, styles, colors }: {
         </Text>
         {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
         {l.match && l.unconfirmed?.length ? (
-          <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.join(", ").replace("_", " ")}`}</Text>
+          <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.map((u) => (u === "engine" ? "engine size" : u.replace("_", " "))).join(", ")}`}</Text>
         ) : null}
       </View>
       <Ionicons name="open-outline" size={14} color={colors.textSecondary} style={{ alignSelf: "flex-start" }} />
