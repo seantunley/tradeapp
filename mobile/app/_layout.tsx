@@ -1,3 +1,4 @@
+import "@/src/utils/sast"; // first: every date shown is SAST (#671)
 import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef } from "react";

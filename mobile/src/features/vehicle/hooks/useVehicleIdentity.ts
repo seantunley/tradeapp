@@ -1,3 +1,4 @@
+import { sastDate, sastParts } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -125,14 +126,12 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
     if (!iso) return "";
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
-    const now = new Date();
-    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const sameDay = sastDate(d) === sastDate(new Date()); // SAST (#671)
     if (sameDay) {
-      const hh = String(d.getHours()).padStart(2, "0");
-      const mm = String(d.getMinutes()).padStart(2, "0");
-      return `Last updated today ${hh}:${mm}`;
+      const { hours, minutes } = sastParts(d);
+      return `Last updated today ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
     }
-    return `Last updated ${d.toISOString().slice(0, 10)}`;
+    return `Last updated ${sastDate(d)}`;
   };
   // Bimmervin factory spec (BMW / MINI / Rolls-Royce / ALPINA) — admin-only,
   // on-demand button. First call spends ~3 credits (~€3 = R60); subsequent

@@ -1,4 +1,5 @@
 /** Rewards (13, prototype #2d) on today's rules: one voucher, points from the ledger (owner's decision). */
+import { sastParts } from "@/src/utils/sast";
 import { clearUnconfirmed, isUnconfirmed, keepUnconfirmed, loadUnconfirmed, type MoneyAttempt, newAttemptKey } from "@/src/utils/moneyAttempt";
 
 export type Ledger = { id: string; type: string; delta: number; note?: string; at: string; referral_of_reference?: string | null };
@@ -17,7 +18,9 @@ export const signedPts = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${gr
 /** "28 Nov 2026". */
 export function dayMonthYear(iso?: string | null) {
   const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : "";
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const p = sastParts(d); // SAST (#671)
+  return `${p.day} ${MONTHS[p.month]} ${p.year}`;
 }
 
 export const voucherName = (provider: string, value: number) => `${provider} R${group(value)}`;

@@ -3,6 +3,7 @@
  * the filters offer, and the CSV download. Nothing here swallows an error: a failed load is returned to the panel,
  * which shows it, and apiFetch has already reported a server failure (#290).
  */
+import { sastStartOfDay } from "@/src/utils/sast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { apiFetch } from "@/src/api";
@@ -32,7 +33,7 @@ export function rangeBounds(range: Range, now = new Date()): { since: string; un
   if (range.key === "24h") return { since: back(24 * 3600e3), until: "" };
   if (range.key === "7d") return { since: back(7 * 24 * 3600e3), until: "" };
   if (range.key === "30d") return { since: back(30 * 24 * 3600e3), until: "" };
-  if (range.key === "today") return { since: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(), until: "" };
+  if (range.key === "today") return { since: sastStartOfDay(now).toISOString(), until: "" }; // today in SAST (#671)
   if (range.key === "custom") {
     const day = (text: string, end: boolean) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
