@@ -1,14 +1,11 @@
+import { useEffect, useRef } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Platform, UIManager } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import * as WebBrowser from "expo-web-browser";
-import * as FileSystem from "expo-file-system/legacy";
-import * as Sharing from "expo-sharing";
 import { spacing, radius } from "@/src/theme";
-import { storage } from "@/src/utils/storage";
-import { TOKEN_KEY } from "@/src/api";
+import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import BrandLogo from "@/src/components/BrandLogo";
 import { useVehicleDetail, deriveVehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { VehicleDetailMobile } from "@/src/features/vehicle/VehicleDetailMobile";
@@ -24,72 +21,21 @@ if (Platform.OS === "android" && UIManager?.setLayoutAnimationEnabledExperimenta
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-/** The last good snapshot of an expired car as a PDF (the backend stamps "SUBMISSION EXPIRED" on page 1). */
-async function downloadSnapshot(id: string) {
-  // Download the last-known-good snapshot. The backend
-  // stamps a red "SUBMISSION EXPIRED" banner on page 1
-  // so the dealer never mistakes this for a live doc.
-  try {
-    // IMPORTANT: auth tokens are written via
-    // `storage.secureSet` (Keychain / SecureStore).
-    // Reading with `getItem` (AsyncStorage) returns
-    // null and the request goes out unauthenticated →
-    // the backend rejects it with 401. Always use
-    // `secureGet` for TOKEN_KEY.
-    const token = await storage.secureGet<string>(TOKEN_KEY, "");
-    const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
-    const fetchUrl = `${base}/api/submissions/${id}/valuation.pdf`;
-    const res = await fetch(fetchUrl, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-    if (!res.ok) throw new Error(`Server returned ${res.status}`);
-    const blob = await res.blob();
-    if (Platform.OS === "web") {
-      const dl = URL.createObjectURL(blob);
-      const a = globalThis.document?.createElement?.("a");
-      if (a) {
-        a.href = dl;
-        a.download = `TradeAPP_Trust_Report_${id}_expired.pdf`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(dl), 60_000);
-      }
-    } else {
-      // Native: write the blob to the cache dir as a
-      // real .pdf and hand it to the OS viewer / share
-      // sheet. We can't rely on `Linking.openURL` for
-      // the raw API URL because it wouldn't carry the
-      // Authorization header.
-      const b64: string = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      });
-      const path = `${FileSystem.cacheDirectory}TradeAPP_Trust_Report_${id}_expired.pdf`;
-      await FileSystem.writeAsStringAsync(path, b64, { encoding: FileSystem.EncodingType.Base64 });
-      // iOS `WebBrowser.openBrowserAsync` refuses
-      // file:// URLs ("The provided URL is not valid").
-      // Route through expo-sharing for an inline PDF
-      // preview + native save/print/mail options.
-      const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync(path, {
-          mimeType: "application/pdf",
-          dialogTitle: "Archived Trust Report",
-          UTI: "com.adobe.pdf",
-        });
-      } else {
-        await WebBrowser.openBrowserAsync(path);
-      }
-    }
-  } catch (err: any) {
-    toast.error("Couldn't download the PDF", err);
-  }
+/** The last good snapshot of an expired car as a PDF (the backend stamps "SUBMISSION EXPIRED" on page 1), through the
+ *  shared guarded delivery (src/utils/guardedPdf, #626 review): the session and acting dealership as apiFetch sends
+ *  them, PDF only, dropped once this screen or the session moves on, and the phone's copy in its own folder, cleaned
+ *  up. Called from the press. */
+function downloadSnapshot(id: string, isCurrent: () => boolean) {
+  void openGuardedPdf(`/api/submissions/${encodeURIComponent(id)}/valuation.pdf`, `TradeAPP_Trust_Report_${id}_expired.pdf`,
+    "download", { isCurrent, title: "Archived Trust Report" })
+    .catch((err) => { if (isCurrent()) toast.error("Couldn't download the PDF", err); });
 }
 
 /**
  * A car. Dealers get the Car Feed pages only (#621, #622): the owning dealership its car (VehicleRedesign), any other
  * dealer the covering dealer's car page at /cover/{id}. The classic page below is the admins' alone.
+ * A cover link (?cover=1) goes to the cover page without any owner-side read; when the car turns out to be the
+ * dealer's own, the cover endpoint says so and that page opens it here as theirs, without the flag (#626 review).
  */
 export default function VehicleDetail() {
   const { user } = useAuth();
@@ -100,6 +46,9 @@ export default function VehicleDetail() {
 
 function VehicleDetailScreen() {
   const vm = useVehicleDetail();
+  const alive = useRef(true); // a snapshot download answers only while this screen is open
+  useEffect(() => () => { alive.current = false; }, []);
+  const isCurrent = () => alive.current;
   const {
     loading,
     sub,
@@ -116,7 +65,7 @@ function VehicleDetailScreen() {
     // Dealers: the Car Feed versions (#621); the snapshot download is the same one.
     if (!vm.isAdmin && (expired || loadError)) {
       return <CarUnavailable expired={!!expired} error={loadError || null} onBack={() => router.back()}
-        onRetry={() => { setLoading(true); loadSub(); }} onDownload={() => downloadSnapshot(id)} onResubmit={() => router.push("/(app)/submit" as any)} />;
+        onRetry={() => { setLoading(true); loadSub(); }} onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push("/(app)/submit" as any)} />;
     }
     // "Expired" branch — sub was fetched and came back 404 (retention
     // window elapsed / archived). Show a friendly notice instead of
@@ -145,7 +94,7 @@ function VehicleDetailScreen() {
             <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm, flexWrap: "wrap", justifyContent: "center" }}>
               <TouchableOpacity
                 testID="expired-download-pdf"
-                onPress={() => downloadSnapshot(id)}
+                onPress={() => downloadSnapshot(id, isCurrent)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",

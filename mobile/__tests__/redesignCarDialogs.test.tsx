@@ -12,7 +12,8 @@ let mockUser: Record<string, unknown> = { id: "u1", role: "dealer" };
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
 
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn(() => new Promise(() => {})), TOKEN_KEY: "t", withSession: jest.fn(async () => ({})) }));
-jest.mock("@/src/utils/storage", () => ({ storage: { secureGet: jest.fn(async () => "tok") } }));
+const mockGuardedPdf = jest.fn((..._a: unknown[]) => Promise.resolve("done"));
+jest.mock("@/src/utils/guardedPdf", () => ({ openGuardedPdf: (...a: unknown[]) => mockGuardedPdf(...a) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/vehicle/useVehicleDetail", () => ({ useVehicleDetail: () => mockVm, deriveVehicleDetailView: () => ({}) }));
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({ id: "s1" }), Redirect: () => null, usePathname: () => "/", Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
@@ -78,16 +79,17 @@ describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
 describe("a car a dealer can't open (#621)", () => {
   const base = { loading: false, sub: null, styles: {}, colors: {}, router: mockRouter, id: "s1", setLoading: jest.fn(), loadSub: jest.fn(), _winWidth: 1440 };
 
-  it("expired: the Car Feed page, and the snapshot download still works", async () => {
+  it("expired: the Car Feed page, and the snapshot download goes through the guarded PDF delivery", async () => {
     mockVm = { ...base, expired: true, loadError: null, isAdmin: false };
-    const fetchMock = jest.fn(async () => ({ ok: true, blob: async () => new Blob(["%PDF"]) }));
-    (global as any).fetch = fetchMock;
+    mockGuardedPdf.mockClear();
     await render(<VehicleRoute />);
     expect(screen.getByTestId("submission-expired-state")).toBeTruthy();
     expect(screen.getByText("This car has expired")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("expired-download-pdf"));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect((fetchMock.mock.calls[0] as any[])[0]).toMatch(/\/api\/submissions\/s1\/valuation\.pdf$/);
+    await waitFor(() => expect(mockGuardedPdf).toHaveBeenCalled());
+    const [path, name, mode, opts] = mockGuardedPdf.mock.calls[0] as [string, string, string, { isCurrent: () => boolean }];
+    expect([path, name, mode]).toEqual(["/api/submissions/s1/valuation.pdf", "TradeAPP_Trust_Report_s1_expired.pdf", "download"]);
+    expect(opts.isCurrent()).toBe(true); // while the page is open; false once it closes
   });
 
   it("a failed load: why, with Retry", async () => {

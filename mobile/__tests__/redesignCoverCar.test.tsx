@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
-type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void };
+type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
 let mockUser: Record<string, unknown> = { id: "u1", role: "dealer", dealership_id: "DA" };
 let mockParams: Record<string, string> = { id: "c1" };
@@ -17,7 +17,7 @@ const mockToast = { success: jest.fn(), error: jest.fn() };
 
 jest.mock("@/src/api", () => ({
   apiFetch: (path: string, init?: { method?: string; body?: string }) =>
-    new Promise((resolve) => { mockPending.push({ path, method: init?.method ?? "GET", body: init?.body, resolve }); }),
+    new Promise((resolve, reject) => { mockPending.push({ path, method: init?.method ?? "GET", body: init?.body, resolve, reject }); }),
   grantedUrl: jest.fn(async (p: string) => p),
 }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => true }));
@@ -25,6 +25,10 @@ jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+let mockPdf: { args: unknown[]; reject: (e: unknown) => void }[] = [];
+jest.mock("@/src/utils/guardedPdf", () => ({
+  openGuardedPdf: (...args: unknown[]) => new Promise((_ok, reject) => { mockPdf.push({ args, reject }); }),
+}));
 jest.mock("expo-router", () => ({
   useRouter: () => mockRouter, useLocalSearchParams: () => mockParams,
   Redirect: ({ href }: { href: string }) => {
@@ -46,7 +50,7 @@ jest.mock("@/src/redesign/Sheet", () => {
     (open ? React.createElement(View, { testID: testID ?? "sheet" }, React.createElement(Text, null, title), typeof children === "string" ? React.createElement(Text, null, children) : children, actions) : null) };
 });
 
-const { CoverCar } = require("@/src/redesign/give/CoverCar");
+const Route = require("@/app/(app)/cover/[id]").default; // one page per opening (the route keys it)
 
 const detail = (id: string, extra: object = {}) => ({
   submission: { id, make_name: "VW", model_name: "Polo", year_registered: 2021, mileage: 54000, vin: "WVWZZZ1KZAW000001",
@@ -63,8 +67,15 @@ async function answer(path: string, body: unknown = {}, method = "GET") {
   const [p] = mockPending.splice(i, 1);
   await act(async () => { p.resolve(body); });
 }
+async function failWith(path: string, message: string, status: number) {
+  const i = mockPending.findIndex((p) => p.path === path && p.method === "GET");
+  expect(i).toBeGreaterThanOrEqual(0);
+  const [p] = mockPending.splice(i, 1);
+  await act(async () => { p.reject(Object.assign(new Error(message), { status })); });
+}
 async function open(id = "c1", body: unknown = detail(id)) {
-  const view = await render(<CoverCar id={id} />);
+  mockParams = { id };
+  const view = await render(<Route />);
   await answer("/api/cover/submissions", { submissions: [{ id: "c0" }, { id }, { id: "c2" }] });
   await answer(`/api/cover/submissions/${id}`, body);
   return view;
@@ -82,6 +93,7 @@ beforeEach(() => {
   Object.values(mockRouter).forEach((f) => (typeof f === "function" && "mockClear" in f ? (f as jest.Mock).mockClear() : null));
   mockToast.success.mockClear();
   mockToast.error.mockClear();
+  mockPdf = [];
 });
 
 describe("the covering dealer's car page (#621)", () => {
@@ -144,10 +156,63 @@ describe("the covering dealer's car page (#621)", () => {
   it("a give that answers after the page moved to another car changes nothing", async () => {
     const view = await open();
     await giveCover("251 000");
-    await view.rerender(<CoverCar id="c2" />); // Next
+    mockParams = { id: "c2" };
+    await view.rerender(<Route />); // Next
     await answer("/api/submissions/c1/covers", {}, "POST");
     expect(mockToast.success).not.toHaveBeenCalled();
     expect(gets().filter((p) => p === "/api/cover/submissions/c1")).toEqual([]);
+  });
+
+  it("the same car again (A, B, A) is a new page: the first opening's sheets, report and late give never reach it", async () => {
+    const view = await open();
+    await giveCover("251 000"); // still in flight when the dealer moves on
+    await fireEvent.press(screen.getByTestId("open-reports"));
+    await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
+    expect(screen.getByTestId("report-sheet")).toBeTruthy();
+    mockParams = { id: "c2" };
+    await view.rerender(<Route />);
+    mockParams = { id: "c1" };
+    await view.rerender(<Route />);
+    expect(screen.getByTestId("cover-car-loading")).toBeTruthy(); // read again, never the first opening's data
+    expect(screen.queryByTestId("report-sheet")).toBeNull();
+    await answer("/api/submissions/c1/covers", {}, "POST"); // the first opening's give answers now
+    expect(mockToast.success).not.toHaveBeenCalled();
+    await answer("/api/cover/submissions/c1", detail("c1"));
+    expect(screen.getByTestId("cover-car")).toBeTruthy();
+    expect(screen.queryByTestId("report-sheet")).toBeNull();
+    expect(screen.queryByTestId("reports-sheet")).toBeNull();
+    expect(gets().filter((p) => p === "/api/cover/submissions")).toEqual([]); // the queue loaded once, not per car
+  });
+
+  it("a report PDF goes through the guarded delivery, and one answering after the page closed says nothing", async () => {
+    const view = await open();
+    await fireEvent.press(screen.getByTestId("open-reports"));
+    await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
+    await fireEvent.press(screen.getByTestId("open-report-pdf"));
+    const [path, name, mode, opts] = mockPdf[0].args as [string, string, string, { isCurrent: () => boolean }];
+    expect([path, name, mode]).toEqual(["/api/submissions/c1/reports/bmw_options.pdf", "bmw_options_TA-c1.pdf", "view"]);
+    expect(opts.isCurrent()).toBe(true);
+    await view.unmount();
+    expect(opts.isCurrent()).toBe(false); // the delivery drops it: nothing shown, nothing shared
+    await act(async () => { mockPdf[0].reject(new Error("You can't open this report.")); });
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
+  it("an owner's cover link to their own car opens it as theirs, without any owner-side read here", async () => {
+    mockParams = { id: "c1" };
+    await render(<Route />);
+    await failWith("/api/cover/submissions/c1", "You cannot cover your own stock.", 403);
+    expect(mockRouter.replace).toHaveBeenCalledWith("/vehicle/c1");
+    expect(screen.queryByTestId("cover-car-error")).toBeNull();
+    expect(gets().filter((p) => /^\/api\/submissions\//.test(p))).toEqual([]);
+  });
+
+  it("a refusal that isn't the owner's own car shows the error, and stays", async () => {
+    mockParams = { id: "c1" };
+    await render(<Route />);
+    await failWith("/api/cover/submissions/c1", "This action is available to cover agents only.", 403);
+    expect(screen.getByTestId("cover-car-error")).toBeTruthy();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
   it("a decline that answers after the page closed goes nowhere", async () => {

@@ -25,7 +25,7 @@ export function useCarDetail(id: string | null, session = "") {
   const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [val, setVal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const inflight = useRef(false);
   const liveKey = useRef<string | null>(key);
@@ -44,11 +44,12 @@ export function useCarDetail(id: string | null, session = "") {
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         setVal(r?.my_cover?.price_zar ?? null);
       })
-      .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car" }); });
+      .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
     return () => { live = false; };
   }, [id, key, attempt]);
 
   const error = failed && failed.key === key ? failed.message : null;
+  const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
 
@@ -71,7 +72,7 @@ export function useCarDetail(id: string | null, session = "") {
   };
 
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error,
+    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
     busy,

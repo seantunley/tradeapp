@@ -26,7 +26,7 @@ jest.mock("@/src/utils/vinReportPdf", () => ({ openVinReportPdf: jest.fn() }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 jest.mock("expo-router", () => {
   const React = jest.requireActual<typeof import("react")>("react");
-  return { useRouter: () => ({ push: jest.fn() }), useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]) };
+  return { useRouter: () => ({ push: jest.fn(), setParams: jest.fn() }), useLocalSearchParams: () => ({}), useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]) };
 });
 // The page frame and the phone's wheel picker are not under test: a plain frame, and a make picker that picks on press.
 jest.mock("@/src/redesign/Page", () => {
