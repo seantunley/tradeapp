@@ -211,7 +211,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - **Car Feed adopted** (7 Dec 2026, #474). The dealer portal takes the Car Feed prototype's whole look (its design system replaces the earlier Barlow and sage redesign) and its screens (#476 design system, #477 to #485 screens).
   - Reference: `docs/design/prototype-car-feed` (DESIGN.md for the system, README for mock-versus-real and the screen-PR checklist, `tools/` for the server and checks). No on-screen "Prototype" label. Never deploy the folder.
   - Each screen PR shows prototype and app side by side at 1440x900, 390x844 and 1280x720 with every difference fixed.
-  - The redesign stays behind `EXPO_PUBLIC_DEALER_REDESIGN` until the owner switches it on; code lives in `mobile/src/redesign/`.
+  - The Car Feed is the only dealer UI (#622, 8 Dec 2026); code lives in `mobile/src/redesign/`. The `EXPO_PUBLIC_DEALER_REDESIGN` switch is gone.
   - Night is the default; Profile, Appearance offers Night and Day (8 Dec 2026, #521, #523). Car photos and the camera stay Night; the charcoal logo is used on light.
   - Market and Industry news need a data source before they ship.
 - **The prototype is UX/UI only** (7 Dec 2026). Engineering stays separate. Base every term, field and flow on the code on `origin/main` (`mobile/src/redesign/*`, fetch first) and copy its wording; no guesses. Modules the server switches off stay off in the prototype (Rewards, #440).

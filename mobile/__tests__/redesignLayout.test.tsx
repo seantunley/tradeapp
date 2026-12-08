@@ -1,6 +1,6 @@
 /**
- * The real app layout (app/(app)/_layout.tsx) (#476 review, #622): a dealer always gets the Car Feed, whatever
- * EXPO_PUBLIC_DEALER_REDESIGN says. On the web that puts Skip to content first, makes the content area `main` and
+ * The real app layout (app/(app)/_layout.tsx) (#476 review, #622): a dealer always gets the Car Feed (the
+ * only dealer UI). On the web that puts Skip to content first, makes the content area `main` and
  * focusable from a script (the skip link's target), shows the Car Feed top bar and gives the toasts its look. An admin on
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
@@ -26,7 +26,6 @@ jest.mock("@/src/context/AuthContext", () => ({
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ DealershipSwitcher: () => null, useActingDealership: () => null }));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false, loaded: true }) }));
 // The flag off, as in every hosted build: it no longer decides anything for these screens.
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), REDESIGN: false }));
 jest.mock("@/src/redesign/fonts", () => ({ ...jest.requireActual<object>("@/src/redesign/fonts"), useRedesignAssets: () => true }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,

@@ -78,9 +78,11 @@ jobs:
         # test file whole on one worker (--dist loadfile): most tests work in their own database schema. The files in
         # SERIAL share state across the whole database (AI provider settings, log scans that read every audit event,
         # schema setup), so they run after the rest, one at a time. Both parts always run; either failing fails the step.
+        # Every test_ai_* file is serial (#660): they all share the AI provider settings, and test_ai_hardening failed
+        # 21 tests when it ran beside another of them. A new test_ai_* file is serial without anyone remembering to list it.
         run: |
-          SERIAL="test_ai_round3.py test_ai_round4.py test_ai_anthropic.py test_ai_provider.py test_log_scans.py
-            test_operations_store_checks.py test_ops_alerts_hardening.py"
+          SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
+            test_ops_alerts_hardening.py"
           ignore=""; serial=""
           for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }
             ignore="$ignore --ignore=tests_docstore/$f"; serial="$serial tests_docstore/$f"; done
