@@ -20,23 +20,27 @@ type Row = {
   tier: "A" | "B" | "C" | "under_review" | "new";
   weakest: Component | null;
   components: Record<Component, number | null>;
-  counts: { cover_moves: number; reductions: number; cars_due: number; outcomes_recorded: number };
+  counts: { covers: number; covers_reduced: number; cars_due: number; outcomes_recorded: number };
 };
 type Rating = {
   since: string;
   until: string;
+  due_by: string;
+  covers_observed_from: string | null;
+  truncated: boolean;
   components: { key: Component; weight: number; measures: string }[];
   tiers: { tier: string; from: number }[];
   new_under: number;
   dealerships: Row[];
 };
 
-const LABEL: Record<Component, string> = { covers_held: "Covers held", outcomes_recorded: "Outcomes recorded" };
+const LABEL: Record<Component, string> = { covers_held: "Covers held (proxy)", outcomes_recorded: "Outcomes recorded" };
 const TIER: Record<Row["tier"], [string, Tone]> = {
   A: ["A", "ok"], B: ["B", "info"], C: ["C", "warn"], under_review: ["Under review", "danger"], new: ["New", "neutral"],
 };
 const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const daysBetween = (from: string, to: string) => Math.min(365, Math.max(1, Math.ceil((Date.parse(to) - Date.parse(from)) / 86400000)));
 
 export default function AdminRatingScreen() {
   const { c } = useAdminUi();
@@ -59,7 +63,7 @@ export default function AdminRatingScreen() {
       render: (r) => <Badge label={TIER[r.tier][0]} tone={TIER[r.tier][1]} /> },
     { key: "covers_held", label: LABEL.covers_held, flex: 1.4, sortValue: (r) => r.components.covers_held ?? -1,
       render: (r) => <View><Text style={{ color: c.text }}>{pct(r.components.covers_held)}</Text>
-        {sub(`${r.counts.reductions} of ${r.counts.cover_moves} moves reduced`)}</View> },
+        {sub(`${r.counts.covers_reduced} of ${r.counts.covers} covers ended lower`)}</View> },
     { key: "outcomes_recorded", label: LABEL.outcomes_recorded, flex: 1.4, sortValue: (r) => r.components.outcomes_recorded ?? -1,
       render: (r) => <View><Text style={{ color: c.text }}>{pct(r.components.outcomes_recorded)}</Text>
         {sub(`${r.counts.outcomes_recorded} of ${r.counts.cars_due} cars`)}</View> },
@@ -73,8 +77,16 @@ export default function AdminRatingScreen() {
   return (
     <AdminPage scroll testID="admin-rating">
       <PageHeader title="Dealer rating (trial)"
-        description={"Shadow mode: computed from recorded activity, seen only here. No dealer sees a score, and nothing in the product changes." +
-          (data ? ` Last 365 days: ${day(data.since)} to ${day(data.until)}.` : "")} />
+        description="Shadow mode: computed from recorded activity, seen only here. No dealer sees a score, and nothing in the product changes." />
+      {data ? (
+        <Card testID="rating-coverage" title="What the trial has observed" style={{ marginBottom: 16 }}
+          description={`Window: the last 365 days, ${day(data.since)} to ${day(data.until)}. ` +
+            `Outcomes: cars submitted ${day(data.since)} to ${day(data.due_by)}, the whole window. ` +
+            (data.covers_observed_from
+              ? `Covers: recorded from ${day(data.covers_observed_from)}, ${daysBetween(data.covers_observed_from, data.until)} of the 365 days observed. Cover price changes are on record only since the audit trail began naming them, so covers given before then can't count.`
+              : "Covers: none recorded in the window yet.") +
+            (data.truncated ? " Too much activity to read in one go: the figures cover only part of the window." : "")} />
+      ) : null}
       {formula ? <Card title="How the score is worked out" description={formula} style={{ marginBottom: 16 }} /> : null}
       <Card flush>
         {error && !data ? (

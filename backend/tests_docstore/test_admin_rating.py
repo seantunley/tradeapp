@@ -1,5 +1,5 @@
-"""Dealer rating shadow trial (#584): scored from the named events of the last 365 days only (#575), shown to admins
-only, and never in anything a dealer or a covering agent can read."""
+"""Dealer rating shadow trial (#584): scored from the last 365 days only (#575), one fact per cover and per car,
+shown to admins only, and never in anything a dealer or a covering agent can read."""
 import ast
 import pathlib
 import uuid
@@ -14,32 +14,40 @@ def ago(days):
     return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
 
 
-async def plant(db, event, days, dealership_id, entity_id, **details):
-    await db.audit_events.insert_one({"id": uuid.uuid4().hex, "at": ago(days), "op": "event", "event": event,
-                                      "dealership_id": dealership_id, "entity_id": entity_id, "details": details})
+async def move(db, event, days, dealership_id, cover, at=None, id=None, **prices):
+    await db.audit_events.insert_one({"id": id or uuid.uuid4().hex, "at": at or ago(days), "op": "event", "event": event,
+                                      "dealership_id": dealership_id, "entity_id": cover, "details": prices})
+
+
+async def car(db, sub_id, days, dealership_id="DB", **fields):
+    await db.submissions.insert_one({"id": sub_id, "reference": sub_id, "dealership_id": dealership_id, "dealer_id": "ub",
+                                     "status": "pending", "created_at": ago(days), **fields})
 
 
 async def seed(db):
-    await db.dealerships.insert_one({"id": "DC", "name": "C Cars"})
-    # DA covers: six moves in the window, one a reduction
+    await db.dealerships.insert_many([{"id": "DC", "name": "C Cars"}, {"id": "DD", "name": "D Cars"}])
+    # DA: five covers. c1 reduced; c2 raised then brought back to its first price (net not reduced); c3 renewed
+    # five times (still one cover).
     for i in range(1, 6):
-        await plant(db, "cover.placed", 10, "DA", f"c{i}")
-    await plant(db, "cover.reduced", 9, "DA", "c1")
-    # DC: one cover 364 days ago counts; a reduction 366 days ago is outside the window
-    await plant(db, "cover.placed", 364, "DC", "c9")
-    await plant(db, "cover.reduced", 366, "DC", "c9")
-    # DB owns cars
-    for car in ("s1", "s2", "s4", "s5"):
-        await plant(db, "submission.created", 30, "DB", car)
-    await plant(db, "submission.created", 5, "DB", "s3")  # still in its 14 days: not due yet
-    await plant(db, "submission.deleted", 28, None, "s4")  # moved to the trash: not due
-    await plant(db, "submission.resubmitted", 20, "DB", "s6", replaces="s5")  # s6 carries s5's outcome
-    await plant(db, "submission.deal_recorded", 25, "DB", "s1", done=True)
-    await plant(db, "submission.deal_recorded", 25, "DB", "s2", done=False)
-    await plant(db, "submission.deal_recorded", 24, "DB", "s2", done=None)  # reopened: no outcome now
-    await plant(db, "submission.deal_recorded", 15, "DB", "s6", done=True)
-    await plant(db, "submission.created", 400, "DB", "s0")  # before the window: neither due
-    await plant(db, "submission.deal_recorded", 10, "DB", "s0", done=True)  # nor credited
+        await move(db, "cover.placed", 10, "DA", f"c{i}", price_now=100000)
+    await move(db, "cover.reduced", 9, "DA", "c1", price_was=100000, price_now=90000)
+    await move(db, "cover.raised", 9, "DA", "c2", price_was=100000, price_now=110000)
+    await move(db, "cover.reduced", 8, "DA", "c2", price_was=110000, price_now=100000)
+    for _ in range(5):
+        await move(db, "cover.renewed", 8, "DA", "c3", price_was=100000, price_now=100000)
+    # DC: a cover placed 364 days ago counts, one placed 366 days ago doesn't
+    await move(db, "cover.placed", 364, "DC", "c9", price_now=100000)
+    await move(db, "cover.placed", 366, "DC", "c8", price_now=100000)
+    # DD: placed and reduced at the same instant: read in a fixed order (time, then id), so it ends reduced
+    same = ago(3)
+    await move(db, "cover.reduced", 0, "DD", "c7", at=same, id="2", price_was=100000, price_now=80000)
+    await move(db, "cover.placed", 0, "DD", "c7", at=same, id="1", price_now=100000)
+    # DB's cars, as they are now
+    await car(db, "s1", 30, deal={"done": True})
+    await car(db, "s2", 30, deal={"done": None})  # an outcome reopened: none now
+    await car(db, "s3", 5, deal={"done": False})  # still in its 14 days: not due yet
+    await car(db, "s4", 30, retracted=True)  # withdrawn for a re-submit: the new car is the one due
+    await car(db, "s0", 400, deal={"done": True})  # before the window
 
 
 def test_admin_sees_scores_from_the_365_day_window_only(monkeypatch):
@@ -50,18 +58,56 @@ def test_admin_sees_scores_from_the_365_day_window_only(monkeypatch):
 
     code, body = run(monkeypatch, scenario)
     assert code == 200
-    assert body["window_days"] == 365 and [c["key"] for c in body["components"]] == ["covers_held", "outcomes_recorded"]
+    assert body["window_days"] == 365 and body["truncated"] is False
+    assert [c["key"] for c in body["components"]] == ["covers_held", "outcomes_recorded"]
+    # the trail's first cover move in the window is the 364-day one: that is how far back covers are observed
+    assert body["since"] < body["covers_observed_from"] < ago(363)
     by = {d["dealership_id"]: d for d in body["dealerships"]}
-    assert set(by) == {"DA", "DB", "DC"}
-    # the 364-day cover counts, the 366-day reduction doesn't: held 1.0 (it would be 0.5 with it)
-    assert by["DC"]["counts"] == {"cover_moves": 1, "reductions": 0, "cars_due": 0, "outcomes_recorded": 0}
-    assert by["DC"]["components"] == {"covers_held": 1.0, "outcomes_recorded": None}
+    assert set(by) == {"DA", "DB", "DC", "DD"}
+    assert by["DC"]["counts"] == {"covers": 1, "covers_reduced": 0, "cars_due": 0, "outcomes_recorded": 0}
     assert (by["DC"]["shadow_score"], by["DC"]["tier"], by["DC"]["name"]) == (100, "new", "C Cars")
-    assert by["DA"]["components"]["covers_held"] == 0.833
-    assert (by["DA"]["shadow_score"], by["DA"]["tier"], by["DA"]["weakest"]) == (83, "B", "covers_held")
-    # due: s1, s2, s6 (s3 too new, s4 trashed, s5 re-submitted, s0 before the window); recorded: s1, s6
-    assert by["DB"]["counts"] == {"cover_moves": 0, "reductions": 0, "cars_due": 3, "outcomes_recorded": 2}
-    assert (by["DB"]["shadow_score"], by["DB"]["tier"], by["DB"]["weakest"]) == (67, "new", "outcomes_recorded")
+    assert by["DA"]["counts"] == {"covers": 5, "covers_reduced": 1, "cars_due": 0, "outcomes_recorded": 0}
+    assert (by["DA"]["shadow_score"], by["DA"]["tier"], by["DA"]["weakest"]) == (80, "B", "covers_held")
+    assert by["DD"]["counts"]["covers_reduced"] == 1
+    # due: s1 and s2 (s3 too new, s4 withdrawn, s0 before the window, sub-b a day old); recorded: s1
+    assert by["DB"]["counts"] == {"covers": 0, "covers_reduced": 0, "cars_due": 2, "outcomes_recorded": 1}
+    assert (by["DB"]["shadow_score"], by["DB"]["tier"], by["DB"]["weakest"]) == (50, "new", "outcomes_recorded")
+
+
+def test_a_car_deleted_restored_and_deleted_again_counts_only_while_listed(monkeypatch):
+    import routes.admin_rating as rating
+    monkeypatch.setattr(rating, "CACHE_S", 0)
+
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        await car(db, "s5", 30, deal={"done": True})
+
+        async def due():
+            body = (await api.get("/api/admin/dealer-rating", headers=admin)).json()
+            return next((d["counts"]["cars_due"] for d in body["dealerships"] if d["dealership_id"] == "DB"), 0)
+
+        seen = [await due()]
+        gone = await api.delete("/api/admin/submissions/s5", headers=admin)
+        seen.append(await due())
+        back = await api.post(f"/api/admin/trash/{gone.json()['trash_id']}/restore", headers=admin)
+        seen.append(await due())
+        assert (await api.delete("/api/admin/submissions/s5", headers=admin)).status_code == 200
+        seen.append(await due())
+        return gone.status_code, back.status_code, seen
+
+    assert run(monkeypatch, scenario) == (200, 200, [1, 0, 1, 0])
+
+
+def test_one_read_serves_views_for_a_minute(monkeypatch):
+    async def scenario(api, tokens, db):
+        admin = auth(tokens["admin"])
+        first = (await api.get("/api/admin/dealer-rating", headers=admin)).json()
+        await car(db, "s6", 30)
+        again = (await api.get("/api/admin/dealer-rating", headers=admin)).json()
+        return first, again
+
+    first, again = run(monkeypatch, scenario)
+    assert again == first and first["dealerships"] == []
 
 
 def test_dealers_and_covering_agents_are_refused(monkeypatch):

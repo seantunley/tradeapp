@@ -4,16 +4,26 @@ its one route is under /api/admin, and nothing else imports this module (tests_d
 
     GET /api/admin/dealer-rating     every dealership with activity in the window: score, tier, weakest component
 
-The score is read from the named business events already on the audit trail (#282: covers moved, cars submitted,
-outcomes recorded). Owner, 8 December 2026 (#575): all data is kept, never deleted by age; scoring reads only the
-last 365 days, both ends bounded on the trail's `at` index.
+Owner, 8 December 2026 (#575): all data is kept, never deleted by age; scoring reads only the last 365 days, both
+ends bounded on an indexed date. Two reads per view, each one bounded range on its own index:
 
-Computed when an admin opens the screen, not stored by a nightly job: one indexed read of the named events in the
-window costs nothing while nobody looks, where a nightly job would wake the database every night (economy mode,
-#314) and need a table of its own. Store it when the trial ends and dealers see a score (#195's data layer).
+- Outcomes come from the cars themselves (`submissions.created_at`), as they are now: a car in the trash isn't
+  there, a restored one is back, a withdrawn one (`retracted`) is left out, and a reopened outcome is no outcome.
+  The cars are the record, so this covers the whole 365 days.
+- Cover moves come from the named business events on the audit trail (#282, `audit_events.at`), the only record of
+  every price a cover had. One fact per cover: its final price against its first in the window, so editing a cover
+  many times counts once. A proxy for "covers that held". The trail only has these events since they were
+  deployed, so the answer says when the first one in the window is (`covers_observed_from`).
+
+Computed when an admin opens the screen, not stored by a nightly job: nothing is read while nobody looks, where a
+nightly job would wake the database every night (economy mode, #314) and need a table of its own. One result per
+process is kept CACHE_S, so reopening or several admins at once cost one read. Store it when the trial ends and
+dealers see a score (#195's data layer).
 """
 from __future__ import annotations
 
+import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
@@ -25,16 +35,35 @@ router = APIRouter()
 
 WINDOW_DAYS = 365
 DUE_AFTER_DAYS = 14  # a car is in the live feed 14 days (#454): until then no outcome is expected
-NEW_UNDER = 5  # fewer scored facts (cover moves + cars due an outcome) than this: tier "new"
-# The trial's starting values, one table for the owner to tune (#584). component: (weight, what it measures)
+NEW_UNDER = 5  # fewer scored facts (covers + cars due an outcome) than this: tier "new"
+MAX_ROWS = 100_000  # per read; more than this in a year is reported as `truncated`, never read unbounded
+CACHE_S = 60
+# The trial's starting values, one table for the owner to tune (#584; owner, 8 Dec: fine for the trial; recency #602).
+# component: (weight, what it measures)
 COMPONENTS = {
-    "covers_held": (0.5, "As the covering agent: share of cover moves that were not reductions"),
-    "outcomes_recorded": (0.5, "As the car's owner: share of cars past their 14 days with an outcome recorded"),
+    "covers_held": (0.5, "As the covering agent (proxy): share of its covers whose final price is not below the "
+                         "first price recorded in the window, one per cover"),
+    "outcomes_recorded": (0.5, "As the car's owner: share of its cars submitted 14 days ago or more (still listed, "
+                               "not withdrawn) that have an outcome recorded now"),
 }
 TIERS = (("A", 85), ("B", 70), ("C", 55))  # the first boundary the score reaches; below all of them: under_review
 
 COVER_MOVES = ("cover.placed", "cover.raised", "cover.reduced", "cover.renewed")
-CAR_EVENTS = ("submission.created", "submission.resubmitted", "submission.deleted", "submission.deal_recorded")
+
+_cache: tuple | None = None  # (database, expires, result)
+_lock: tuple | None = None  # (event loop, its lock), as governance._one_retry_at_a_time
+
+
+def _one_read_at_a_time() -> asyncio.Lock:
+    global _lock
+    loop = asyncio.get_running_loop()
+    if _lock is None or _lock[0] is not loop:
+        _lock = (loop, asyncio.Lock())
+    return _lock[1]
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def _tier(score: int | None, facts: int) -> str:
@@ -47,59 +76,66 @@ async def shadow_scores(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     since, until = (now - timedelta(days=WINDOW_DAYS)).isoformat(), now.isoformat()
     due_by = (now - timedelta(days=DUE_AFTER_DAYS)).isoformat()
-    rows = await db.audit_events.find(
-        {"event": {"$in": [*COVER_MOVES, *CAR_EVENTS]}, "at": {"$gte": since, "$lte": until}},
-        {"_id": 0, "event": 1, "at": 1, "dealership_id": 1, "entity_id": 1, "details.done": 1, "details.replaces": 1},
-    ).sort("at", 1).to_list(None)
 
-    moves: dict[str, int] = {}
-    reductions: dict[str, int] = {}
-    car_owner: dict[str, str] = {}  # cars submitted in the window and past their 14 days -> owning dealership
-    gone: set = set()  # withdrawn for a re-submit (the new car carries the outcome) or moved to the trash
-    closed: dict[str, bool] = {}  # the car's latest recorded outcome (rows are in time order): set, or reopened
-    for r in rows:
-        ev, did, eid = r["event"], r.get("dealership_id"), r.get("entity_id")
-        details = r.get("details") or {}
-        if ev in COVER_MOVES:
-            if did:
-                moves[did] = moves.get(did, 0) + 1
-                reductions[did] = reductions.get(did, 0) + (ev == "cover.reduced")
-        elif ev in ("submission.created", "submission.resubmitted"):
-            if did and eid and r["at"] <= due_by:
-                car_owner[eid] = did
-            if details.get("replaces"):
-                gone.add(details["replaces"])
-        elif ev == "submission.deleted":
-            gone.add(eid)
-        else:
-            closed[eid] = details.get("done") is not None
+    moves = await db.audit_events.find(
+        {"event": {"$in": list(COVER_MOVES)}, "at": {"$gte": since, "$lte": until}},
+        {"_id": 0, "event": 1, "at": 1, "dealership_id": 1, "entity_id": 1, "details.price_was": 1,
+         "details.price_now": 1},
+        sort=[("at", 1), ("id", 1)], limit=MAX_ROWS + 1).to_list(None)  # same-time events in a fixed order
+    cars = await db.submissions.find(
+        {"created_at": {"$gte": since, "$lte": due_by}},
+        {"_id": 0, "id": 1, "dealership_id": 1, "retracted": 1, "deal.done": 1}, limit=MAX_ROWS + 1).to_list(None)
+    truncated = len(moves) > MAX_ROWS or len(cars) > MAX_ROWS
+    moves, cars = moves[:MAX_ROWS], cars[:MAX_ROWS]
+
+    covers: dict[str, dict] = {}  # cover id -> its dealership, first and final price in the window
+    for r in moves:
+        cid, did, d = r.get("entity_id"), r.get("dealership_id"), r.get("details") or {}
+        if not cid or not did:
+            continue
+        c = covers.setdefault(cid, {"dealership": did, "first": None, "final": None})
+        if c["first"] is None:
+            first = d.get("price_now") if r["event"] == "cover.placed" else d.get("price_was")
+            c["first"] = first if _num(first) else d.get("price_now") if _num(d.get("price_now")) else None
+        if _num(d.get("price_now")):
+            c["final"] = d["price_now"]
+    given: dict[str, int] = {}
+    reduced: dict[str, int] = {}
+    for c in covers.values():
+        did = c["dealership"]
+        given[did] = given.get(did, 0) + 1
+        reduced[did] = reduced.get(did, 0) + (c["first"] is not None and c["final"] is not None
+                                              and c["final"] < c["first"])
 
     due: dict[str, int] = {}
     recorded: dict[str, int] = {}
-    for car, did in car_owner.items():
-        if car not in gone:
+    for car in cars:
+        did = car.get("dealership_id")
+        if did and car.get("retracted") is not True:
             due[did] = due.get(did, 0) + 1
-            recorded[did] = recorded.get(did, 0) + closed.get(car, False)
+            recorded[did] = recorded.get(did, 0) + ((car.get("deal") or {}).get("done") is not None)
 
-    ids = sorted(set(moves) | set(due))
+    ids = sorted(set(given) | set(due))
     names = {d["id"]: d.get("name") for d in await db.dealerships.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})
              .to_list(None)} if ids else {}
     out = []
     for did in ids:
-        rates = {"covers_held": 1 - reductions[did] / moves[did] if moves.get(did) else None,
+        rates = {"covers_held": 1 - reduced[did] / given[did] if given.get(did) else None,
                  "outcomes_recorded": recorded[did] / due[did] if due.get(did) else None}
         have = {k: v for k, v in rates.items() if v is not None}
         weight = sum(COMPONENTS[k][0] for k in have)
         score = round(100 * sum(COMPONENTS[k][0] * v for k, v in have.items()) / weight) if weight else None
-        facts = moves.get(did, 0) + due.get(did, 0)
         out.append({
-            "dealership_id": did, "name": names.get(did) or did, "shadow_score": score, "tier": _tier(score, facts),
+            "dealership_id": did, "name": names.get(did) or did, "shadow_score": score,
+            "tier": _tier(score, given.get(did, 0) + due.get(did, 0)),
             "weakest": min(have, key=have.get) if have else None,
             "components": {k: None if v is None else round(v, 3) for k, v in rates.items()},
-            "counts": {"cover_moves": moves.get(did, 0), "reductions": reductions.get(did, 0),
+            "counts": {"covers": given.get(did, 0), "covers_reduced": reduced.get(did, 0),
                        "cars_due": due.get(did, 0), "outcomes_recorded": recorded.get(did, 0)},
         })
-    return {"since": since, "until": until, "window_days": WINDOW_DAYS, "events_read": len(rows),
+    return {"since": since, "until": until, "due_by": due_by, "window_days": WINDOW_DAYS,
+            "covers_observed_from": moves[0]["at"] if moves else None, "computed_at": until,
+            "rows_read": len(moves) + len(cars), "truncated": truncated,
             "components": [{"key": k, "weight": w, "measures": m} for k, (w, m) in COMPONENTS.items()],
             "tiers": [{"tier": t, "from": f} for t, f in TIERS], "new_under": NEW_UNDER, "dealerships": out}
 
@@ -107,4 +143,10 @@ async def shadow_scores(now: datetime | None = None) -> dict:
 @router.get("/admin/dealer-rating")
 async def admin_dealer_rating(current: dict = Depends(require_admin)):
     """The shadow trial's scores (#584). Admins only; nothing here reaches a dealer."""
-    return await shadow_scores()
+    global _cache
+    async with _one_read_at_a_time():  # one read at a time; the others wait and take its result
+        if _cache and _cache[0] is db and _cache[1] > time.monotonic():
+            return _cache[2]
+        result = await shadow_scores()
+        _cache = (db, time.monotonic() + CACHE_S, result)
+        return result
