@@ -12,6 +12,7 @@ import AdminPartnerApiScreen from "@/src/components/AdminPartnerApiScreen";
 import AdminCatalogueScreen from "@/src/components/AdminCatalogueScreen";
 import AdminAiScreen from "@/src/features/admin-ai/AdminAiScreen";
 import AdminUsersScreen from "@/src/features/admin-users/AdminUsersScreen";
+import AdminRatingScreen from "@/src/features/admin-rating/AdminRatingScreen";
 import VinHistoryCompareModal from "@/src/components/VinHistoryCompareModal";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
@@ -74,6 +75,10 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
           <DealersScreen />
+        </View>
+      ) : view === "rating" ? (
+        <View style={{ flex: 1 }}>
+          <AdminRatingScreen />
         </View>
       ) : view === "rewards" ? (
         <View style={{ flex: 1 }}>

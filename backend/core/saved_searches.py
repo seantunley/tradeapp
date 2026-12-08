@@ -15,6 +15,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
+from core.auth import WITHOUT_PHOTOS
 from core.db import db
 
 logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ async def queue_alerts(sub_id: str) -> int:
     async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
         if not matches(sub, s.get("filters") or {}, dship.get("province")):
             continue
-        user = await db.users.find_one({"id": s["user_id"]}, {"_id": 0})
+        user = await db.users.find_one({"id": s["user_id"]}, WITHOUT_PHOTOS)
         if not await may_receive(user, sub):
             continue
         for channel in dict.fromkeys(channels_of(s)):
@@ -180,7 +181,7 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
     import html
     from core.deals import open_for_cover
     sub = await db.submissions.find_one({"id": payload["sub_id"]}, {"_id": 0, "photos": 0})
-    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    user = await db.users.find_one({"id": user_id}, WITHOUT_PHOTOS)
     # Checked again at every attempt: the car still open for cover, the dealer still allowed, and still asking.
     if not sub or not open_for_cover(sub) or not await may_receive(user, sub):
         return True  # no longer theirs to hear about: nothing to send, nothing to retry

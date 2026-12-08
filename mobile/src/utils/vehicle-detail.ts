@@ -20,7 +20,14 @@ export function resolvePhoto(
   fallback?: string,
 ): string {
   if (!photos) return "";
-  return photos[key] || (fallback ? photos[fallback] : "") || "";
+  return photoUri(photos[key] || (fallback ? photos[fallback] : "") || "");
+}
+
+/** A photo as an image source: the server's photo links (#546: a display copy at a hashed `/api/...` path, with its
+ *  grant) are on the API's host, so they are made absolute; a data URL or an older https link is used as it is. */
+export function photoUri(v: string | null | undefined): string {
+  if (!v) return "";
+  return v.startsWith("/api/") ? `${(process.env.EXPO_PUBLIC_BACKEND_URL || "").replace(/\/$/, "")}${v}` : v;
 }
 
 /** Format a Kredo market-value amount in R with no decimals. */

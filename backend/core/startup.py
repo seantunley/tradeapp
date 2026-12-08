@@ -42,6 +42,11 @@ def _report_configuration() -> None:
         missing = [k for k in keys if not os.environ.get(k) and not (k == "GEMINI_API_KEY" and os.environ.get("GOOGLE_API_KEY"))]
         if missing:
             logger.warning("%s is switched off: %s not set", name, ", ".join(missing))
+    from core import storage
+    if why := storage.configuration_problem():
+        logger.error("File storage: %s (#148)", why)
+    else:
+        logger.info("File storage: %s (#148)", "private R2 bucket" if storage.MEDIA_STORE == "r2" else "Postgres")
     if os.environ.get("TURNSTILE_TEST_BYPASS_TOKEN"):
         logger.error("TURNSTILE_TEST_BYPASS_TOKEN is set: public forms accept a bypass token. Unset it outside tests.")
 
@@ -160,23 +165,6 @@ async def _first_security_operator() -> None:
 _BACKGROUND: set = set()  # strong references, so a running start-up task isn't garbage-collected
 
 
-async def _backfill_thumbnails(batch: int = 25) -> int:
-    """List rows show a small `thumbnail` made at submission time (#160); give one to submissions made before it
-    existed. Runs after start-up, `batch` at a time, so at most `batch` sets of full photos are ever in memory.
-    Idempotent: a row is only written while it still has no thumbnail. Returns how many rows it filled."""
-    from core.storage import thumbnail
-    done = 0
-    missing = {"thumbnail": {"$exists": False}}
-    while rows := await db.submissions.find(missing, {"_id": 1, "photos": 1}).limit(batch).to_list(batch):
-        for s in rows:
-            thumb = await asyncio.to_thread(thumbnail, s.get("photos"))
-            await db.submissions.update_one({"_id": s["_id"], **missing}, {"$set": {"thumbnail": thumb}})
-        done += len(rows)
-    if done:
-        logger.info("Thumbnails made for %d older submissions (#160)", done)
-    return done
-
-
 def _start_report_seal() -> None:
     """Ownership reports stored before #466 are sealed in the background (services/cartrust_store: bounded batches
     from a checkpoint; resumes on the next start). Start-up doesn't wait for it."""
@@ -190,13 +178,44 @@ def _start_report_seal() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
-def _start_thumbnail_backfill() -> None:
+def _start_photo_move() -> None:
+    """Photos still on submission records move to core/photo_store, with display copies and any missing list thumbnail
+    (#160), in the background. Idempotent; resumes on the next start."""
+    from core.config import APP_ENV
+    from core import photo_store
+    if APP_ENV == "test":  # tests run photo_store.move_existing themselves
+        return
+    if not photo_store.flag_set():  # the compatible phase of the cutover (#552 review): photos stay on records
+        logger.info("Photo move paused: PHOTOS_OFF_RECORD is not set (compatible phase, #546)")
+        return
+
     async def run():
         try:
-            await _backfill_thumbnails()
+            if not await photo_store.cutover_confirmed():  # drained, backed up, rehearsed: scripts/photos_cutover.py
+                logger.warning("Photo move waiting: PHOTOS_OFF_RECORD is set but the cutover isn't confirmed (#552)")
+                return
+            await photo_store.move_existing()
         except Exception:
-            logger.exception("Thumbnail backfill stopped; it resumes on the next start (#160)")
-    task = asyncio.create_task(run(), name="thumbnail-backfill")
+            logger.exception("Photo move stopped; it resumes on the next start (#546)")
+    task = asyncio.create_task(run(), name="photo-move")
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+def _start_r2_sweep() -> None:
+    """Stored PDFs in R2 that no row names (pruned versions, cars purged from the trash) are deleted, in the
+    background, when R2 is configured (#148). Photos are swept by the photo move above."""
+    from core.config import APP_ENV
+    from core import storage, stored_documents
+    if APP_ENV == "test" or storage.documents() is None:  # tests call sweep_r2 themselves
+        return
+
+    async def run():
+        try:
+            await stored_documents.sweep_r2()
+        except Exception:
+            logger.exception("Stored PDF sweep in R2 stopped; it runs again on the next start (#148)")
+    task = asyncio.create_task(run(), name="r2-sweep")
     _BACKGROUND.add(task)
     task.add_done_callback(_BACKGROUND.discard)
 
@@ -207,8 +226,8 @@ TX_COLLECTIONS = [
     "access_requests", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
     "catalogue_versions", "cover_offers", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
     "market_estimate_history", "market_listings",
-    "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
-    "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submissions", "support_feedback_quota", "system_logs", "trash", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
+    "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "photo_blobs", "photo_uploads", "r2_copies", "report_orders", "reward_ledger", "reward_redemptions", "saved_searches", "scan_event_quota",
+    "scan_events", "scan_links", "security_approvals", "security_events", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
 ]
 
 
@@ -244,7 +263,10 @@ async def _seed_and_migrate():
     _start_report_seal()  # #466: ownership reports stored before sealing: sealed, links removed, in the background
     import governance
     await governance.scrub_history(db)  # SEC-03: and redacts them from older audit entries
-    _start_thumbnail_backfill()  # #160: list thumbnails for older submissions, in the background
+    from core import photo_store
+    await photo_store.load_cutover()  # #552: writes go off-record only once the cutover is recorded
+    _start_photo_move()  # #546: photos off the records, display copies, missing thumbnails; in the background
+    _start_r2_sweep()  # #148: stored PDFs in R2 that no row names any more deleted; in the background
     weekly_summary.start(_BACKGROUND)  # #211: Monday's weekly trading summary, for those who switched it on
     from routes import scan_links
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
