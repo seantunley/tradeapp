@@ -85,6 +85,16 @@ async def admin_audit(
                        before=before, limit=limit, time_field="at", extra=("doc ? 'error'",) if errors_only else ())
 
 
+@router.get("/admin/audit/events")
+async def admin_audit_events(current: dict = Depends(require_admin)):
+    """The named business events (#282), grouped, for the audit screen's filter."""
+    from core.business_events import EVENTS
+    groups: dict[str, list] = {}
+    for name, (group, meaning) in EVENTS.items():
+        groups.setdefault(group, []).append({"event": name, "meaning": meaning})
+    return {"groups": [{"group": g, "events": items} for g, items in groups.items()]}
+
+
 @router.get("/admin/audit/integrity")
 async def admin_audit_integrity(current: dict = Depends(require_admin)):
     """Is the trail append-only at the database (read from the triggers actually there), is sealing running, are

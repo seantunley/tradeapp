@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import contextlib
+import inspect
 import json
 import logging
 import os
@@ -161,17 +162,46 @@ _TX_CONN: "contextvars.ContextVar[Optional[asyncpg.Connection]]" = contextvars.C
 _AFTER_COMMIT: "contextvars.ContextVar[Optional[list]]" = contextvars.ContextVar("docstore_after_commit", default=None)
 
 
+_AFTER_TASKS: set = set()  # after-commit steps started outside a transaction, kept until they finish
+
+
+def _finished(task) -> None:
+    _AFTER_TASKS.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        logging.getLogger(__name__).error("An after-commit step failed; the transaction itself is committed",
+                                          exc_info=(type(task.exception()), task.exception(), task.exception().__traceback__))
+
+
 def after_commit(fn) -> None:
-    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback. `fn` is
-    synchronous and quick (a wake-up, not more database work); an exception from it is logged, never raised."""
+    """Call `fn()` once the current transaction has committed, or now outside one; never after a rollback.
+
+    Registered inside a savepoint, it runs only if that savepoint is kept and the outer transaction commits. `fn`
+    may be a plain function (a wake-up) or return an awaitable (a write that must follow the change but cannot be
+    part of it): after a commit the awaitable is awaited before transaction() returns; called outside a transaction
+    it is started as a task. An exception from either kind is logged, never raised: the change is already committed."""
     pending = _AFTER_COMMIT.get()
     if pending is not None:
         pending.append(fn)
         return
     try:
-        fn()
+        result = fn()
+        if inspect.isawaitable(result):
+            task = asyncio.ensure_future(result)
+            _AFTER_TASKS.add(task)
+            task.add_done_callback(_finished)
     except Exception:
-        logging.getLogger(__name__).exception("after_commit callback failed")
+        logging.getLogger(__name__).exception("An after-commit step failed; nothing was waiting on it")
+
+
+async def _run_committed(callbacks: list) -> None:
+    """The transaction has committed and its connection is back in the pool: run what was waiting on it, in order."""
+    for fn in callbacks:
+        try:
+            result = fn()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logging.getLogger(__name__).exception("An after-commit step failed; the transaction itself is committed")
 
 
 @contextlib.asynccontextmanager
@@ -257,8 +287,7 @@ async def transaction(db: "Database"):
             finally:
                 _TX_CONN.reset(token)
                 _AFTER_COMMIT.reset(hooks)
-    for fn in committed:
-        after_commit(fn)
+    await _run_committed(committed)
 
 
 async def prepare(db: "Database", names) -> None:
