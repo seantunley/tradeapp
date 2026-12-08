@@ -118,6 +118,9 @@ async def _valuation(sub_id: str, user: dict) -> tuple:
     dealership = sub.get("dealership_id") and await db.dealerships.find_one(
         {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
     submitter, dealership = submitter or {}, dealership or {}
+    if submitter:  # the profile picture as uploaded, from the photo store (#585): the same record as before it moved
+        from core import user_photos
+        submitter = {**await user_photos.originals(submitter_id, ("profile_pic",)), **submitter}
     fp = _compute_valuation_pdf_etag(sub, reports, cover_offers, expired=expired, submitter=submitter, dealership=dealership)
     return "owner", fp, lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_offers=cover_offers,
                                                      submitter=submitter, dealership=dealership), sub
