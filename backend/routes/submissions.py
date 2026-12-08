@@ -109,9 +109,10 @@ def _pop_media(doc: dict) -> dict:
 
 async def _prepared_media(doc: dict) -> dict:
     """The new record's photos and its recon lines' photos (#591), prepared for core.photo_store before the write's
-    transaction. The lines keep their photos only in the compatible phase of the cutover, as _pop_media's fields do."""
+    transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
+    knows them); the lines keep them too in the compatible phase, as _pop_media's fields do."""
     media = await photo_store.prepare(_pop_media(doc))
-    if any(photo_store.recon_photos(doc.get(photo_store.RECON))):
+    if photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON))):
         recon = await photo_store.prepare_recon(doc[photo_store.RECON])
         if photo_store.off_record():
             doc[photo_store.RECON] = photo_store.recon_without_photos(doc[photo_store.RECON])

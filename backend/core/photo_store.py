@@ -22,6 +22,7 @@ import base64
 import binascii
 import hashlib
 import io
+import json
 import logging
 import os
 import re
@@ -58,11 +59,40 @@ def off_record() -> bool:
     start-up move takes them off existing records (the savings). Writes go off-record only when the cutover is also
     recorded (`_CONFIRMED`, read at start-up, #552 review): the flag alone, set too early, changes nothing.
     Tests run with both on unless they say otherwise."""
+    return flag_set() and _recorded() >= 1
+
+
+def _recorded() -> int:
+    """The recorded cutover's sweep version as this process read it (0: none). Not read yet (load_cutover): only tests
+    count it as recorded, by this build."""
     confirmed = _CONFIRMED[0]
-    if confirmed is None:  # not read yet (load_cutover): only tests count it as recorded
+    if confirmed is None:
         from core.config import APP_ENV
-        confirmed = APP_ENV == "test"
-    return flag_set() and confirmed
+        confirmed = SWEEP_VERSION if APP_ENV == "test" else 0
+    return int(confirmed)
+
+
+# Stage 2 (#590, #591, #592): drafts, advertising slots and recon lines name photo bytes too. A sweep from a build
+# before them (#552 alone) doesn't know those references and would delete their bytes, so their writers name the store
+# only once the cutover was recorded by a build whose sweep knows them (SWEEP_VERSION, recorded with the cutover, whose
+# confirmation states every older server is drained). Until then they write exactly as before: the photos on the row,
+# no reference, no bytes in the store. A server reads it at start-up, as the cutover; the stage-2 moves check the
+# recorded value itself every time (stage2_recorded).
+SWEEP_VERSION = 2
+
+
+def refs_on() -> bool:
+    """Drafts, ads and recon lines may name photo store bytes (stage 2 recorded, as this process read it)."""
+    return _recorded() >= SWEEP_VERSION
+
+
+async def stage2_recorded() -> bool:
+    """The recorded value itself, for the destructive stage-2 moves (tests that never loaded it count it, as above)."""
+    if _CONFIRMED[0] is None:
+        from core.config import APP_ENV
+        if APP_ENV == "test":
+            return True
+    return await cutover_version() >= SWEEP_VERSION
 
 
 def flag_set() -> bool:
@@ -76,30 +106,39 @@ def flag_set() -> bool:
 # at start-up (load_cutover): one started before the confirmation keeps writing photos on records until it restarts,
 # the safe direction. The destructive steps (the move, the sweep) check the recorded value itself every time.
 CUTOVER = "photo-cutover"
-_CONFIRMED: list = [None]  # None until load_cutover reads it
+_CONFIRMED: list = [None]  # None until load_cutover reads it; then the recorded sweep version (0: not recorded)
+
+
+async def cutover_version() -> int:
+    """0: not recorded. Otherwise the sweep version of the build that recorded it (1: #552's, which didn't say)."""
+    doc = await db.migrations.find_one({"id": CUTOVER, "confirmed": True}, {"_id": 0, "sweep": 1})
+    return int(doc.get("sweep") or 1) if doc is not None else 0
 
 
 async def cutover_confirmed() -> bool:
-    return bool(await db.migrations.find_one({"id": CUTOVER, "confirmed": True}, {"_id": 0, "id": 1}))
+    return bool(await cutover_version())
 
 
 async def load_cutover() -> bool:
     """Read the recorded cutover into this process (start-up). In tests it counts as recorded, as the flag does."""
     from core.config import APP_ENV
-    _CONFIRMED[0] = APP_ENV == "test" or await cutover_confirmed()
-    return _CONFIRMED[0]
+    _CONFIRMED[0] = SWEEP_VERSION if APP_ENV == "test" else await cutover_version()
+    return bool(_CONFIRMED[0])
 
 
 async def confirm_cutover(by: str, steps: dict) -> None:
+    """Recorded with this build's sweep version: confirming with a stage-2 build (old servers drained) turns stage 2
+    on. A cutover recorded by #552's build is confirmed again with this one (scripts/photos_cutover.py)."""
     from core.util import now_utc
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": True, "by": by, "steps": steps,
-                                                              "confirmed_at": now_utc()}}, upsert=True)
-    _CONFIRMED[0] = True
+                                                              "sweep": SWEEP_VERSION, "confirmed_at": now_utc()}},
+                                   upsert=True)
+    _CONFIRMED[0] = SWEEP_VERSION
 
 
 async def withdraw_cutover() -> None:
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": False}}, upsert=True)
-    _CONFIRMED[0] = False
+    _CONFIRMED[0] = 0
 
 
 def _key(kind: str, data: bytes) -> str:
@@ -337,8 +376,19 @@ async def display(sub_id: str, fields=FIELDS) -> Optional[dict]:
 # `reconditioning_items`: {"lines": [{"photos": [entry, ...], "photo": entry} or {}, ...]}, line for line with the
 # record's list, holding exactly the photo keys each line had. The record keeps its lines without those keys (after the
 # cutover); a line that still has them holds its own photos (not moved yet, or written by an older server).
+# Each manifest line also carries `line`, a fingerprint of the record line it was written from (_line_id: what the line
+# is, not its supplier); photos are only ever put back on a record line with that same fingerprint at that same place.
+# Submitted lines don't change (only a supplier is assigned, routes/suppliers.py) and nothing reorders or removes them,
+# but if anything ever did, even an older server, a line's photos could never show on another line: they would show on
+# none, and the way back would report the car as not safe (uncovered) instead of guessing.
 RECON = "reconditioning_items"
 _LINE_PHOTOS = ("photos", "photo")
+_LINE_ID = ("category", "label", "area", "amount_zar")
+
+
+def _line_id(item) -> str:
+    what = {k: item.get(k) for k in _LINE_ID} if isinstance(item, dict) else item
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def recon_photos(items) -> list:
@@ -358,6 +408,8 @@ def _flat(lines: list, only=None) -> dict:
         if only is not None and i not in only:
             continue
         for k, v in (line or {}).items():
+            if k not in _LINE_PHOTOS:
+                continue
             if k == "photos" and isinstance(v, list):
                 out |= {f"{i}/photos/{j}": p for j, p in enumerate(v)}
             else:
@@ -369,6 +421,8 @@ def _unflat(line: dict, i: int, values: dict, drop_empty: bool = False) -> dict:
     """One line's photo fields rebuilt from `values` (as _flat named them)."""
     out = {}
     for k, v in line.items():
+        if k not in _LINE_PHOTOS:
+            continue
         if k == "photos" and isinstance(v, list):
             out[k] = [p for j in range(len(v)) if (p := values[f"{i}/photos/{j}"]) is not None or not drop_empty]
         else:
@@ -381,14 +435,26 @@ async def prepare_recon(items) -> dict:
     event loop, before the write's transaction; `put` stores it."""
     lines = recon_photos(items)
     prepared = await prepare_values(_flat(lines))
-    return {"set": {RECON: {"lines": [_unflat(line, i, prepared["set"]) for i, line in enumerate(lines)]}},
+    return {"set": {RECON: {"lines": [{**_unflat(line, i, prepared["set"]), "line": _line_id(items[i])}
+                                      for i, line in enumerate(lines)]}},
             "blobs": prepared["blobs"]}
 
 
 def _bare_lines(items, lines: list) -> set:
-    """The indexes of record lines without photo keys that the manifest holds photos for."""
-    return {i for i, it in enumerate(items) if isinstance(it, dict) and i < len(lines) and lines[i]
+    """The indexes of record lines without photo keys that the manifest holds photos for, written from that very
+    line (same place, same fingerprint)."""
+    return {i for i, it in enumerate(items) if isinstance(it, dict) and i < len(lines)
+            and any(k in lines[i] for k in _LINE_PHOTOS) and lines[i].get("line") == _line_id(it)
             and not any(k in it for k in _LINE_PHOTOS)}
+
+
+def _unbound_lines(items, lines: list) -> bool:
+    """A manifest line holding photos whose record line is gone, moved or changed, and holds no photos of its own:
+    photos the record can't show, nor get back."""
+    bound = _bare_lines(items, lines)
+    return any(any(k in line for k in _LINE_PHOTOS) and i not in bound
+               and not (i < len(items) and isinstance(items[i], dict) and any(k in items[i] for k in _LINE_PHOTOS))
+               for i, line in enumerate(lines))
 
 
 async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False) -> list:
@@ -491,8 +557,10 @@ async def _restore_recon_one(sub_id: str) -> bool:
 
 
 def _recon_uncovered(rec: dict, manifest: dict) -> bool:
-    items = rec.get(RECON)
-    return isinstance(items, list) and bool(_bare_lines(items, ((manifest or {}).get(RECON) or {}).get("lines") or []))
+    """A recon line without the photos stored for it, or stored photos no line can take back."""
+    items = rec.get(RECON) if isinstance(rec.get(RECON), list) else []
+    lines = ((manifest or {}).get(RECON) or {}).get("lines") or []
+    return bool(_bare_lines(items, lines)) or _unbound_lines(items, lines)
 
 
 # ----------------------------------------------------------------------------- moving photos off existing records
@@ -567,6 +635,19 @@ async def sweep() -> int:
 
 
 async def _wanted(trash: str) -> set:
+    wanted = await _live_wanted()
+    for entry in await db[trash].find(TRASHED, {"_id": 0, "bundle": 1}).to_list(None):
+        wanted |= _bundle_keys(entry)
+    return wanted
+
+
+# The trash entries that can name photo bytes: a car's or a person's (their manifest is bundled), a draft's or an ad
+# slot's (the row names them itself). The same three helpers serve R2's certification of every reference (#593).
+TRASHED = {"collection": {"$in": ["submissions", "users", *ROW_REFS]}}
+
+
+async def _live_wanted() -> set:
+    """The blobs named by live manifests, pending uploads, drafts and ad slots."""
     wanted = set()
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
@@ -574,15 +655,19 @@ async def _wanted(trash: str) -> set:
     for coll, field in ROW_REFS.items():  # only the field the server writes: a draft's own data is the dealer's text
         for doc in await db[coll].find({}, {"_id": 0, field: 1}).to_list(None):
             wanted |= _keys(doc.get(field))
-    for entry in await db[trash].find({"collection": {"$in": ["submissions", "users", *ROW_REFS]}},
-                                      {"_id": 0, "bundle": 1}).to_list(None):
-        for part in entry.get("bundle") or []:
-            if part.get("collection") in (MEDIA, USER_MEDIA):
-                for doc in part.get("documents") or []:
-                    wanted |= _keys(doc)
-            elif part.get("collection") in ROW_REFS:
-                for doc in part.get("documents") or []:
-                    wanted |= _keys(doc.get(ROW_REFS[part["collection"]]))
+    return wanted
+
+
+def _bundle_keys(entry: dict) -> set:
+    """The blobs named by the manifests and rows in one trash entry."""
+    wanted = set()
+    for part in entry.get("bundle") or []:
+        if part.get("collection") in (MEDIA, USER_MEDIA):
+            for doc in part.get("documents") or []:
+                wanted |= _keys(doc)
+        elif part.get("collection") in ROW_REFS:
+            for doc in part.get("documents") or []:
+                wanted |= _keys(doc.get(ROW_REFS[part["collection"]]))
     return wanted
 
 
@@ -616,7 +701,8 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
             except Exception:
                 logger.exception("photo move: %s left on its record; the next start tries again", sub_id)
         last = ids[-1]
-    await _move_recon_existing(batch)  # #591: recon line photos too, before the sweep
+    if await stage2_recorded():  # stage 2 (#591): only once every running sweep knows recon lines
+        await _move_recon_existing(batch)
     swept = await sweep()
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)

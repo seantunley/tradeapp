@@ -85,7 +85,8 @@ def test_the_cutover_moves_recon_photos_exactly_and_the_way_back_restores_them(m
         fp = lambda: submission_pdfs._reconditioning("sub-b", owner)  # noqa: E731
         before = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
         fps = [(await fp())[1]]
-        moved = [await photo_store.move_existing(), await photo_store.move_existing()]
+        await photo_store.move_existing()
+        await photo_store.move_existing()  # idempotent: the second finds nothing to move
         after = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
         fps.append((await fp())[1])
         ai_after = await db.submissions.find_one({"id": "sub-ai"}, {"_id": 0})
@@ -139,3 +140,59 @@ def test_an_older_app_and_server_in_the_compatible_phase(monkeypatch):
     assert record["reconditioning_items"][0]["photos"] == [DENT] and record["reconditioning_items"][0]["photo"] == DENT
     assert old["reconditioning_items"][0]["photos"] == [DENT]  # exactly as before
     assert stored["reconditioning_items"][0]["photos"] == [DENT] and uncovered == []  # and in the store
+
+
+def test_before_stage_two_is_recorded_recon_photos_stay_on_the_lines_only(monkeypatch):
+    """A cutover recorded by #552's build alone (whose sweep doesn't know recon lines): a new car's recon photos are
+    written exactly as before, on its lines, and nothing names them in the store; the stage-2 move doesn't run."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from test_lifecycle import CAR
+        await db.migrations.insert_one({"id": photo_store.CUTOVER, "confirmed": True})  # recorded by #552's build
+        photo_store._CONFIRMED[0] = 1
+        await db.users.update_one({"id": "ub"}, {"$set": {"dealer_info": {"first_name": "Bea", "last_name": "B", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "B Motors"}}})
+        recon = [{"category": "Bodywork", "amount_zar": 1500, "photos": [DENT]}]
+        sub_id = (await api.post("/api/submissions", headers=auth(tokens["b"]), json={**CAR, "reconditioning_items": recon})).json()["id"]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": LINES}})
+        await photo_store.move_existing()
+        new = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reconditioning_items": 1})
+        old = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "reconditioning_items": 1})
+        return new, old, await db.submission_media.find({}, {"_id": 0, "reconditioning_items": 1}).to_list(None)
+
+    from core import photo_store as ps
+    monkeypatch.setattr(ps, "_CONFIRMED", [None])
+    new, old, manifests = run(monkeypatch, scenario)
+    assert new["reconditioning_items"][0]["photos"] == [DENT] and old["reconditioning_items"] == LINES
+    assert not any("reconditioning_items" in m for m in manifests)
+
+
+def test_a_lines_photos_never_show_on_another_line(monkeypatch):
+    """The manifest binds each line's photos to the line they were written from (place and fingerprint). Submitted
+    lines don't change, but if a writer (even an older server) reordered, removed or edited them, no photo would show
+    on another line: it shows on none, and the way back reports the car instead of guessing."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": LINES}})
+        await photo_store.move_existing()
+        b = auth(tokens["b"])
+        views = {}
+        for name, lines in (("reordered", [BARE[1], BARE[0], BARE[2]]), ("removed", BARE[1:]),
+                            ("edited", [{**BARE[0], "amount_zar": 99.0}, *BARE[1:]]), ("supplier", [{**BARE[0], "supplier": {"id": "s1"}}, *BARE[1:]])):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": lines}})
+            shown = (await api.get("/api/submissions/sub-b?light=1", headers=b)).json()["submission"]["reconditioning_items"]
+            back = await photo_store.restore_inline()
+            after = (await db.submissions.find_one({"id": "sub-b"}, {"_id": 0}))["reconditioning_items"]
+            views[name] = (shown, back, after)
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": BARE}})  # as moved
+        return views
+
+    views = run(monkeypatch, scenario)
+    for name in ("reordered", "removed", "edited"):  # the Bodywork line's two photos: shown on no line, put on none
+        shown, back, after = views[name]
+        assert not any(x.get("photos") or x.get("photo") for x in shown), name
+        assert not any(x.get("photos") or x.get("photo") for x in after), name
+        assert back["uncovered"] == ["sub-b"], name  # and the way back says it is not safe
+    shown, back, after = views["supplier"]  # assigning a supplier changes nothing
+    assert len(shown[0]["photos"]) == 2 and back["recon"] == 1 and back["uncovered"] == []
+    assert after[0]["photos"] == [DENT, SCRATCH] and after[0]["supplier"] == {"id": "s1"}
