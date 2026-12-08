@@ -393,12 +393,13 @@ async def fetch_outvin_spec(vin: str) -> dict[str, Any]:
         if raw.get("__outvin_transient__"):
             us = raw.get("__upstream_status__")
             if not isinstance(us, int) or us < 100:  # no HTTP answer at all: a timeout or a network failure
-                return {"status": "not_found",
+                return {"status": "not_found", "transient": True,
                         "error": "The factory options report couldn't be fetched just now. Nothing was charged. "
                                  "Try again in a few minutes."}
             logger.warning("outvin: answered %s after retries for VIN %s", us, vin)
             return {
                 "status": "not_found",
+                "transient": True,  # not a "no records" answer: the order says to try again (#510 review)
                 # The provider answers "try again later" (503) both when it is down and when the VIN belongs to a
                 # make it doesn't cover (a Suzuki, 4 December 2026), so the message covers both.
                 "error": (

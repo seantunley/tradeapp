@@ -43,7 +43,7 @@ export function MarketAnalysisCard({
 
   return (
     <CollapsibleSection
-      title="AI Market Analysis"
+      title="Market estimate"
       open={open}
       onToggle={onToggle}
       summary={summary}
@@ -72,7 +72,7 @@ export function MarketAnalysisCard({
     >
       {analysis?.generated_at ? (
         <Text style={[styles.analysisTs, { marginBottom: spacing.sm }]}>
-          Generated {new Date(analysis.generated_at).toLocaleString()}
+          Updated {new Date(analysis.generated_at).toLocaleString()}
         </Text>
       ) : null}
 
@@ -154,15 +154,6 @@ export function MarketAnalysisCard({
             </View>
           ) : null}
 
-          {analysis.analysis.kredo_alignment ? (
-            <View style={styles.factorsBox}>
-              <Text style={styles.factorsTitle}>KREDO ALIGNMENT</Text>
-              <Text style={styles.factorText}>
-                {analysis.analysis.kredo_alignment}
-              </Text>
-            </View>
-          ) : null}
-
           {analysis.analysis.recon_impact_zar ? (
             <Text style={styles.confidence}>
               Recon adjustment: −R {analysis.analysis.recon_impact_zar.toLocaleString()}
@@ -180,7 +171,7 @@ export function MarketAnalysisCard({
           ) : null}
 
           {analysis.inputs_unverified ? (
-            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: regenerate to confirm it still matches the vehicle and its reports.</Text>
+            <Text testID="ai-inputs-unverified" style={styles.disclaimer}>Made before input checks existed: refresh to confirm it still matches the vehicle and its reports.</Text>
           ) : null}
           {analysis.analysis.disclaimer ? (
             <Text style={styles.disclaimer}>{analysis.analysis.disclaimer}</Text>
@@ -190,8 +181,8 @@ export function MarketAnalysisCard({
         <View style={styles.analysisEmpty}>
           <Ionicons name="analytics-outline" size={20} color={colors.textSecondary} />
           <Text style={styles.analysisEmptyText}>
-            Tap Analyse for a GPT-5.2 market overview comparing this car against typical
-            autotrader.co.za and cars.co.za listings.
+            Tap Analyse for an estimate of this car&apos;s market value from its details and TransUnion values.
+            It is not a read of live adverts.
           </Text>
         </View>
       )}

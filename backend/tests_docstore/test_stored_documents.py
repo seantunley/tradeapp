@@ -3,7 +3,10 @@
 Off: built fresh every time and nothing stored, as before. On: an unchanged car's PDF is served from its stored copy
 without a rebuild; a change makes a new version and the old one stays; simultaneous builds never serve a PDF that
 wasn't stored; a car deleted, or access lost, during a build stores nothing; a failed store fails the download;
-owner and cover-agent copies are kept apart; the audit trail never holds the bytes; versions and size are bounded."""
+owner and cover-agent copies are kept apart; the audit trail never holds the bytes; versions and size are bounded.
+Every copy served (stored, new, or too big to store) is checked again with the user read afresh: lost access, a
+suspended account or dealership, a group change, a deleted or changed car, and nothing is served or stored. Builds at
+once and versions per car are bounded, and a restore from the trash never brings back more than the bounds."""
 import asyncio
 import base64
 import json
@@ -51,6 +54,22 @@ async def rows(db, **flt):
 
 def pdf_of(row):
     return base64.b64decode(row["stored"]["pdf_b64"])
+
+
+def same_user(monkeypatch):
+    """For stored_pdf called directly with a made-up user: reading the user afresh gives the same user."""
+    from core import stored_documents as sd
+
+    async def same(user):
+        return user
+    monkeypatch.setattr(sd, "reload_user", same)
+
+
+def unchanged(aud, fp):
+    """A route recheck that finds the car as it was and the caller still allowed."""
+    async def recheck(user):
+        return aud, fp
+    return recheck
 
 
 def test_off_by_default_builds_every_time_and_stores_nothing(monkeypatch):
@@ -103,15 +122,13 @@ def test_simultaneous_builds_serve_only_stored_copies_and_the_database_enforces_
             return lock
     monkeypatch.setattr(sd, "_locks", NoLocks())
     user = {"id": "ub", "role": "dealer"}
-
-    async def yes(sub):
-        return True
+    same_user(monkeypatch)
 
     def download(kind, fp, content):
         async def build():
             await asyncio.sleep(0.05)  # both builds are under way before either is stored
             return content
-        return sd.stored_pdf("sub-b", kind, "owner", fp, build, requested_by=user, allowed=yes)
+        return sd.stored_pdf("sub-b", kind, "owner", fp, build, requested_by=user, recheck=unchanged("owner", fp))
 
     async def scenario(api, tokens, db):
         from unique_indexes import ensure_unique_indexes
@@ -126,7 +143,8 @@ def test_simultaneous_builds_serve_only_stored_copies_and_the_database_enforces_
     different, same, val, profit = run(monkeypatch, scenario)
     assert different == [b"%PDF-a", b"%PDF-b"]                        # each served its own build...
     assert [r["version"] for r in val] == [1, 2]                      # ...stored as its own version
-    assert {r["fingerprint"]: pdf_of(r) for r in val} == {"fp-a": b"%PDF-a", "fp-b": b"%PDF-b"}
+    assert {r["fingerprint"]: pdf_of(r) for r in val} == {f"fp-a:{sd.BUILDER_CODE}": b"%PDF-a",
+                                                          f"fp-b:{sd.BUILDER_CODE}": b"%PDF-b"}
     assert len(profit) == 1 and same == [pdf_of(profit[0])] * 2       # same inputs: one copy, served to both
 
 
@@ -270,11 +288,15 @@ def test_trash_and_restore_take_the_stored_pdfs_with_the_car(monkeypatch, on):
         admin = auth(tokens["admin"])
         gone = await api.delete("/api/admin/submissions/sub-b", headers=admin)
         trashed = await rows(db)
+        preview = await api.get(f"/api/admin/trash/{gone.json()['trash_id']}", headers=admin)
         back = await api.post(f"/api/admin/trash/{gone.json()['trash_id']}/restore", headers=admin)
-        return gone.status_code, before, trashed, back.status_code, await rows(db), await db.trash.count_documents({})
+        return gone.status_code, before, trashed, preview, back.status_code, await rows(db), await db.trash.count_documents({})
 
-    gone, before, trashed, back, after, in_trash = run(monkeypatch, scenario)
+    gone, before, trashed, preview, back, after, in_trash = run(monkeypatch, scenario)
     assert gone == 200 and len(before) == 1 and trashed == []
+    shown = {p["collection"]: p["documents"] for p in preview.json()["preview"]}
+    assert shown["stored_documents"][0]["version"] == 1                    # the admin sees the copy's metadata...
+    assert "pdf_b64" not in preview.text and "stored" not in shown["stored_documents"][0]   # ...never its bytes
     assert back == 200 and after == before and in_trash == 0      # moved back exactly, no second copy left behind
 
 
@@ -336,3 +358,231 @@ def test_versions_and_size_are_bounded_and_a_damaged_copy_is_never_served(monkey
     assert kept == [2, 3]                                   # only the latest MAX_VERSIONS kept
     assert repaired == b"%PDF-4" and after_repair == [3, 4]
     assert big == b"%PDF-5" and final == [3, 4] and len(calls) == 5
+
+
+def test_a_stored_copy_is_never_served_once_access_or_the_account_is_gone(monkeypatch, on):
+    from fastapi import HTTPException
+
+    from core import stored_documents as sd
+    from core.auth import _user_from_token
+    from routes import submission_pdfs as sp
+    calls = val_builder(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await api.get(VAL, headers=auth(tokens["b"]))                      # version 1 stored
+        codes = []
+        for revoke, undo in (
+            (("submissions", "sub-b", {"dealership_id": "DA"}), {"dealership_id": "DB"}),   # the car moved on
+            (("users", "ub", {"active": False}), {"active": True}),                          # the account suspended
+            (("dealerships", "DB", {"active": False}), {"active": True}),                    # the dealership suspended
+        ):
+            user = await _user_from_token(tokens["b"])
+            aud, fp, build, _ = await sp._valuation("sub-b", user)          # the request's own checks pass...
+            coll, row_id, change = revoke
+            await db[coll].update_one({"id": row_id}, {"$set": change})     # ...then access goes, before serving
+            try:
+                await sd.stored_pdf("sub-b", "valuation", aud, fp, build, requested_by=user,
+                                    recheck=lambda u: sp._valuation("sub-b", u))
+                codes.append(200)
+            except HTTPException as e:
+                codes.append(e.status_code)
+            await db[coll].update_one({"id": row_id}, {"$set": undo})
+        return codes, len(calls), await rows(db)
+
+    codes, built, stored = run(monkeypatch, scenario)
+    assert codes == [403, 401, 401]                                       # the stored copy was there, never served
+    assert built == 1 and [r["version"] for r in stored] == [1]
+
+
+@pytest.mark.parametrize("coll, row_id, change, status", [
+    ("users", "ub", {"$set": {"active": False}}, 401),                    # account suspended
+    ("users", "ub", {"$inc": {"session_gen": 1}}, 401),                   # signed out everywhere
+    ("dealerships", "DB", {"$set": {"active": False}}, 401),              # dealership suspended
+])
+def test_suspension_during_the_build_stores_and_serves_nothing(monkeypatch, on, coll, row_id, change, status):
+    async def suspend():
+        from core.db import db
+        await db[coll].update_one({"id": row_id}, change)
+    val_builder(monkeypatch, during=suspend)
+
+    async def scenario(api, tokens, db):
+        r = await api.get(VAL, headers=auth(tokens["b"]))
+        return r, await rows(db)
+
+    r, stored = run(monkeypatch, scenario)
+    assert r.status_code == status and b"%PDF" not in r.content and stored == []
+
+
+def test_group_reach_removed_during_the_build_stores_and_serves_nothing(monkeypatch, on):
+    async def leave():
+        from core.db import db
+        await db.dealer_groups.update_one({"id": "g1"}, {"$set": {"dealership_ids": ["DA"]}})
+    calls = val_builder(monkeypatch, during=leave)
+
+    async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "g1", "name": "North", "dealership_ids": ["DA", "DB"]})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_group_id": "g1"}})  # a manages DA and DB
+        r = await api.get(VAL, headers=auth(tokens["a"]))                  # B's car, through the group
+        return r, await rows(db)
+
+    r, stored = run(monkeypatch, scenario)
+    assert len(calls) == 1                                                  # allowed when it started
+    assert r.status_code == 403 and b"%PDF" not in r.content and stored == []
+
+
+def test_an_oversized_pdf_is_not_served_when_the_car_is_deleted_during_its_build(monkeypatch, on):
+    import trash
+
+    from core import stored_documents as sd
+    monkeypatch.setattr(sd, "MAX_PDF_BYTES", 3)                             # too big to store
+
+    async def delete_car():
+        from core.db import db
+        await trash.move_to_trash(db, "submissions", {"id": "sub-b"}, label="TA-9", reason="test")
+    val_builder(monkeypatch, during=delete_car)
+
+    async def scenario(api, tokens, db):
+        return await api.get(VAL, headers=auth(tokens["b"]))
+
+    r = run(monkeypatch, scenario)
+    assert r.status_code == 404 and b"%PDF" not in r.content
+
+
+def test_a_car_changed_during_the_build_stores_and_serves_nothing(monkeypatch, on):
+    async def edit():
+        from core.db import db
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"mileage": 99}})
+    val_builder(monkeypatch, during=edit)
+
+    async def scenario(api, tokens, db):
+        r = await api.get(VAL, headers=auth(tokens["b"]))
+        return r, await rows(db)
+
+    r, stored = run(monkeypatch, scenario)
+    assert r.status_code == 409 and b"%PDF" not in r.content and stored == []
+
+
+def test_distinct_builds_at_once_are_bounded(monkeypatch, on):
+    from fastapi import HTTPException
+
+    from core import stored_documents as sd
+    same_user(monkeypatch)
+    monkeypatch.setattr(sd, "MAX_BUILDS", 2)
+    running, peak = [0], [0]
+
+    def download(kind):
+        async def build():
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+            await asyncio.sleep(0.1)
+            running[0] -= 1
+            return f"%PDF-{kind}".encode()
+        return sd.stored_pdf("sub-b", kind, "owner", kind, build, requested_by={"id": "ub", "role": "dealer"},
+                             recheck=unchanged("owner", kind))
+
+    async def scenario(api, tokens, db):
+        got = await asyncio.gather(*(download(f"k{i}") for i in range(5)))  # five different PDFs at once
+        stored = await db.stored_documents.count_documents({"submission_id": "sub-b"})
+        sd._slots.clear()
+        monkeypatch.setattr(sd, "MAX_BUILDS", 1)
+        monkeypatch.setattr(sd, "ADMISSION_WAIT", 0.02)                     # no slot soon enough: 503, not a pile-up
+        busy = await asyncio.gather(download("x1"), download("x2"), return_exceptions=True)
+        return got, stored, busy
+
+    got, stored, busy = run(monkeypatch, scenario)
+    assert got == [f"%PDF-k{i}".encode() for i in range(5)] and stored == 5
+    assert peak[0] == 2                                                     # never more than MAX_BUILDS at once
+    assert sorted(b.status_code if isinstance(b, HTTPException) else 200 for b in busy) == [200, 503]
+
+
+def test_per_car_quota_and_restore_never_exceed_the_bounds(monkeypatch, on):
+    from core import stored_documents as sd
+    same_user(monkeypatch)
+    monkeypatch.setattr(sd, "MAX_VERSIONS", 2)
+    monkeypatch.setattr(sd, "MAX_PER_CAR", 3)
+
+    async def store(kind, fp):
+        async def build():
+            return f"%PDF-{kind}-{fp}".encode()
+        await sd.stored_pdf("sub-b", kind, "owner", fp, build, requested_by={"id": "ub", "role": "dealer"},
+                            recheck=unchanged("owner", fp))
+
+    async def kept(db):
+        return sorted((r["kind"], r["version"]) for r in await rows(db))
+
+    async def scenario(api, tokens, db):
+        for fp in ("1", "2", "3"):
+            await store("valuation", fp)
+        per_kind = await kept(db)                                           # 2 per kind and audience
+        await store("profit", "1")
+        await store("profit", "2")
+        per_car = await kept(db)                                            # 3 per car: the oldest went
+        admin = auth(tokens["admin"])
+        gone = await api.delete("/api/admin/submissions/sub-b", headers=admin)
+        monkeypatch.setattr(sd, "MAX_PER_CAR", 1)                           # bounds lowered while in the trash
+        back = await api.post(f"/api/admin/trash/{gone.json()['trash_id']}/restore", headers=admin)
+        return per_kind, per_car, back.status_code, await kept(db)
+
+    per_kind, per_car, back, restored = run(monkeypatch, scenario)
+    assert per_kind == [("valuation", 2), ("valuation", 3)]
+    assert per_car == [("profit", 1), ("profit", 2), ("valuation", 3)]
+    assert back == 200 and restored == [("profit", 2)]                      # a restore never brings back more
+
+
+def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
+    """Review of #430: a byte limit per car (the newest copy always kept) and in all; past the total, a PDF is
+    served as built and not stored."""
+    from core import stored_documents as sd
+    same_user(monkeypatch)
+    monkeypatch.setattr(sd, "MAX_CAR_BYTES", 20)                            # one of these small PDFs fits, two don't
+
+    async def store(kind, fp):
+        async def build():
+            return f"%PDF-{kind}-{fp}".encode()
+        return await sd.stored_pdf("sub-b", kind, "owner", fp, build, requested_by={"id": "ub", "role": "dealer"},
+                                   recheck=unchanged("owner", fp))
+
+    async def scenario(api, tokens, db):
+        await store("valuation", "1")
+        await store("profit", "1")
+        per_car = sorted(r["kind"] for r in await rows(db))
+        monkeypatch.setattr(sd, "MAX_TOTAL_BYTES", 1)                       # no room left anywhere
+        served = await store("valuation", "2")
+        return per_car, served, sorted((r["kind"], r["version"]) for r in await rows(db))
+
+    per_car, served, after = run(monkeypatch, scenario)
+    assert per_car == ["profit"]                                            # the older copy went
+    assert served == b"%PDF-valuation-2" and after == [("profit", 1)]       # served, not stored
+
+
+def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(monkeypatch, on):
+    """Review of #430: the total is checked inside each store's transaction, one store at a time across cars, after
+    the car's own pruning, in what the copies take in the database (base64)."""
+    from core import stored_documents as sd
+    same_user(monkeypatch)
+    monkeypatch.setattr(sd, "MAX_VERSIONS", 1)
+    pdf = b"%PDF-" + b"x" * 295                                             # 300 bytes: 400 stored as base64
+
+    async def store(sub_id, kind, fp):
+        async def build():
+            return pdf
+        return await sd.stored_pdf(sub_id, kind, "owner", fp, build, requested_by={"id": "ub", "role": "dealer"},
+                                   recheck=unchanged("owner", fp))
+
+    async def stored(db):
+        return sorted((r["submission_id"], r["kind"], r["version"])
+                      for r in await db.stored_documents.find({}, {"_id": 0, "stored": 0}).to_list(None))
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "sub-c", "reference": "TA-10", "dealership_id": "DB", "dealer_id": "ub"})
+        monkeypatch.setattr(sd, "MAX_TOTAL_BYTES", 600)                     # room for one copy, not two
+        await store("sub-b", "valuation", "1")
+        await store("sub-b", "valuation", "2")                              # replaces version 1: adds nothing
+        replaced = await stored(db)
+        await db.stored_documents.delete_many({})
+        both = await asyncio.gather(store("sub-b", "profit", "1"), store("sub-c", "profit", "1"))  # two cars at once
+        return replaced, both, await stored(db)
+
+    replaced, both, kept = run(monkeypatch, scenario)
+    assert replaced == [("sub-b", "valuation", 2)]
+    assert both == [pdf, pdf] and len(kept) == 1                            # both served, only one stored

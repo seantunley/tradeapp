@@ -208,7 +208,7 @@ def _mock_report_data(report_type: str, sub: dict) -> dict:
     if report_type == "car_vertical":
         return {
             "summary": (
-                f"CarVertical dossier for VIN {vin}. Cross-referenced against 900+ international "
+                f"International history dossier for VIN {vin}. Cross-referenced against 900+ international "
                 "databases including EU imports, mileage records, and damage archives."
             ),
             "sections": {

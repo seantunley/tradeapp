@@ -354,9 +354,19 @@ _SEARCH_URL = {"autotrader": autotrader_url, "webuycars": webuycars_url, "carsco
 
 # ---- Matching and summary ----
 # Words that are not trim words: gearbox (a search criterion), body, doors and drive (read as attributes below), filler.
-_NOISE = {"auto", "automatic", "manual", "cvt", "at", "mt", "dct", "dsg", "tiptronic", "steptronic", "tronic", "hatch",
-          "hatchback", "sedan", "5dr", "4dr", "3dr", "5", "4", "3", "dr", "door", "doors", "4x4", "4x2", "awd", "4wd",
-          "2wd", "fwd", "rwd", "the", "and", "with"}
+_NOISE = {"auto", "automatic", "manual", "cvt", "at", "mt", "amt", "dct", "dsg", "tiptronic", "steptronic", "tronic",
+          "hatch", "hatchback", "sedan", "5dr", "4dr", "3dr", "5", "4", "3", "dr", "door", "doors", "4x4", "4x2", "awd",
+          "4wd", "2wd", "fwd", "rwd", "the", "and", "with"}
+# An engine size: "1.5", or the hundreds some makers write it in ("250" is Isuzu's 2.5), with a single letter written
+# onto it that names the engine ("250C" is not the "250" HO).
+_ENGINE = re.compile(r"(?:\d\.\d|[1-9]\d0)[a-z]?", re.I)
+# Engine and fuel technology words. They must agree like any trim word (SiT is not BiTurbo), but never name a trim on
+# their own: "2.4 GD-6" or "1.0 TSI" alone could be any trim with that engine.
+_TECH = {"tsi", "tfsi", "fsi", "tdi", "tdci", "gd6", "d4d", "vvti", "vvt", "ddti", "dci", "crdi", "ecoboost", "biturbo",
+         "sit", "tivct", "turbo", "mpi", "gdi", "tgdi", "de", "dohc", "16v", "8v"}
+# The catalogue's drive codes (vehicle_specs `drive`): front or rear wheels driven is 4x2, both is 4x4 (and our own
+# form, read back as itself).
+_CATALOGUE_DRIVE = {"F": "4x2", "R": "4x2", "FR": "4x4", "F/R": "4x4", "4X2": "4x2", "4X4": "4x4"}
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
 _NUM = r"(\d{1,2}|viii|vii|iii|ix|iv|vi|ii|x|v|i)"
 
@@ -370,12 +380,18 @@ def _rx(pattern: str) -> re.Pattern:
 # numeral only II to IX without V: I, V and X are trim letters). The first pattern that matches in a text wins.
 _ATTRS: dict[str, tuple[tuple[re.Pattern, str], ...]] = {
     "generation": ((_rx(rf"(?:gen(?:eration)?|mk|mark)[\s.-]*{_NUM}"), "gen"), (_rx(r"(ii|iii|iv|vi|vii|viii|ix)"), "gen")),
-    "drive": ((_rx(r"4x4|4wd|awd"), "4x4"), (_rx(r"4x2|2wd|fwd|rwd"), "4x2")),
+    # AllGrip is Suzuki's name for its 4x4 system ("1.5 GLX AllGrip" is a GLX 4x4; "AllGrip Pro" keeps "Pro" as a trim
+    # word); Hi-Rider is Ford's raised 4x2 (#518), R/B (raised body) Toyota's.
+    "drive": ((_rx(r"4x4|4wd|awd|all[\s-]?grip"), "4x4"),
+              (_rx(r"4x2|2wd|fwd|rwd|hi[\s-]?rider|r/b|raised[\s-]?body"), "4x2")),
     "body_type": ((_rx(r"d/?cab|d/c|dc|double[\s-]?cab"), "Double cab"), (_rx(r"s/?cab|s/c|sc|single[\s-]?cab"), "Single cab"),
                   (_rx(r"[ex]/?cab|ext(?:ended)?[\s-]?cab|xtra[\s-]?cab|super[\s-]?cab|club[\s-]?cab|king[\s-]?cab"),
                    "Extended cab"),
                   (_rx(r"hatch(?:back)?|h/b"), "Hatch"), (_rx(r"sedan|saloon"), "Sedan"), (_rx(r"coup[eé]"), "Coupe"),
-                  (_rx(r"cabrio(?:let)?|convertible"), "Convertible"), (_rx(r"(?:station[\s-]?)?wagon|estate"), "Wagon")),
+                  (_rx(r"cabrio(?:let)?|convertible"), "Convertible"), (_rx(r"(?:station[\s-]?)?wagon|estate"), "Wagon"),
+                  (_rx(r"p/v|panel[\s-]?van"), "Panel van")),
+    # What a bakkie carries behind its cab: a load box (P/U, pick-up) or a bare chassis (C/C) for a body of its own.
+    "load": ((_rx(r"c/c|chassis[\s-]?cab|cab[\s-]?chassis"), "Chassis cab"), (_rx(r"p/u|pick[\s-]?up"), "Pick-up")),
     "doors": ((_rx(r"([2-5])[\s-]?d(?:r|oor)s?"), "doors"),),
 }
 # Attributes an exact match needs stated, the same, by our car and the advert. Doors only ever tell two apart.
@@ -383,8 +399,9 @@ _REQUIRED = ("generation", "drive", "body_type")
 
 
 def attributes(*texts: str) -> dict:
-    """Generation, drive, body type and doors, each as the first text that states it gives it ("Gen 3", "4x4",
-    "Double cab", "5dr"), else None: None is unknown, never a value of its own."""
+    """Generation, drive, body type, load (pick-up or chassis cab) and doors, each as the first text that states it
+    gives it ("Gen 3", "4x4", "Double cab", "Chassis cab", "5dr"), else None: None is unknown, never a value of its
+    own."""
     out: dict = dict.fromkeys(_ATTRS)
     for name, specs in _ATTRS.items():
         for t in texts:
@@ -406,31 +423,64 @@ def generation(*texts: str) -> Optional[str]:
 def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
     """(label, key) of a derivative's own words: engine size and trim words, without gearbox, body, drive or
     generation words or the make and model. Whole words only, so "GL" is never "GLX". The key is the same words in
-    a fixed order, lower case: "1.5 GLX Auto" and "GLX 1.5" are one trim."""
-    text = re.sub(r"\b([AaMm])/[Tt]\b", r"\1t", variant or "")
+    a fixed order, lower case: "1.5 GLX Auto" and "GLX 1.5" are one trim.
+    The catalogue and the sites write the same car differently (#518), so both are read the same way first:
+    - a bracketed code is dropped: "318i A/T (G20)", "(5DR)" (doors are read from the original text); "(Aircon)" stays;
+    - bi-turbo is one word: "BI-T", "Bi-Turbo", "2.0BiTurbo"; A/C is "Aircon", as the sites write it;
+    - body, drive, load and gearbox short forms (D/C, R/B, P/U, C/C, P/V, A/T) are attributes or noise, never trim
+      words; so is any other one-letter slash form (F/C);
+    - hyphens are ignored: "GD-6" is "GD6", "X-Line" "XLine";
+    - letters written onto the engine size: a lone D, T, I or L is the fuel, turbo, injection or litres and is dropped
+      ("2.0D" and "1.0T" are 2.0 and 1.0); another lone letter names the engine and stays on it ("250C"); a longer word
+      is read apart ("2.4GD-6" is 2.4 and GD6, "2.5DE" 2.5 and DE, "1.0TSI" 1.0 and TSI)."""
+    text = re.sub(r"\([^)]*\d[^)]*\)", " ", variant or "")
+    text = re.sub(r"(?<![A-Za-z])bi[\s-]?t(?:urbo)?\b", " BiTurbo", text, flags=re.I)
+    text = re.sub(r"\ba/c\b", " Aircon ", text, flags=re.I)
     for specs in _ATTRS.values():  # read as attributes (attributes()), never dropped unread
         for rx, _ in specs:
             text = rx.sub(" ", text)
-    skip = _NOISE | {w.lower() for w in re.findall(r"[A-Za-z0-9]+", f"{make} {model}")}
+    text = re.sub(r"\b[a-z]/[a-z]\b", " ", text, flags=re.I)
+    text = re.sub(r"(?<=[A-Za-z0-9])-(?=[A-Za-z0-9])", "", text)
+    text = re.sub(r"\b(\d\.\d|[1-9]\d0)[dtil]\b", r"\1", text, flags=re.I)
+    text = re.sub(r"\b(\d\.\d|[1-9]\d0)(?=[a-z]{2})(?!kw)", r"\1 ", text, flags=re.I)  # 110kW is power, not 110
+    names = f"{make} {model}"
+    skip = _NOISE | {w.lower() for w in re.findall(r"[A-Za-z0-9]+", f"{names} {names.replace('-', '')}")}
     seen: set[str] = set()
-    words = [w for w in re.findall(r"\d+\.\d+|[A-Za-z0-9]+", text)
+    words = [w for w in re.findall(r"\d+\.\d+[A-Za-z]?\b|[A-Za-z0-9]+", text)
              if w.lower() not in skip and not (w.lower() in seen or seen.add(w.lower()))]
-    engine = sorted(w.lower() for w in words if "." in w)
-    rest = sorted(w.lower() for w in words if "." not in w)
+    engine = sorted(w.lower() for w in words if _ENGINE.fullmatch(w))
+    rest = sorted(w.lower() for w in words if not _ENGINE.fullmatch(w))
     return " ".join(words), " ".join(engine + rest)
 
 
+def same_trim(advert_key: str, our_key: str) -> bool:
+    """An advert's trim key (trim()) names our car's: the same engine size, every trim word it states is one of ours
+    (the catalogue often says more: "B4 DISC", "VVTI"), and at least one of them is a real trim word, not only an
+    engine one ("1.5" or "2.4 GD-6" alone could be any trim). A derivative named by its engine alone ("FORTUNER
+    2.4GD-6 R/B") is matched by an advert that states all of it. Whole words: GL is not GLX, and GLX AllGrip Pro is
+    not GLX."""
+    engine = lambda key: sorted(w for w in key.split() if _ENGINE.fullmatch(w))  # noqa: E731
+    words = lambda key: {w for w in key.split() if not _ENGINE.fullmatch(w)}  # noqa: E731
+    ad, ours = words(advert_key), words(our_key)
+    return (bool(ours) and engine(advert_key) == engine(our_key) and ad <= ours
+            and (bool(ad - _TECH) or ad == ours))
+
+
 def matches_derivative(variant: str, derivative: str, make: str = "", model: str = "") -> bool:
-    """The advert names our derivative's trim: the same engine size and exactly the same trim words (whole words:
-    Comfortline is not Highline, GL is not GLX, and GLX is not GLX AllGrip Pro). The same advertised trim only: an
-    exact match also needs the fuel, gearbox, generation, drive and body confirmed (with_trim)."""
-    ours = trim(derivative, make, model)[1]
-    return bool(ours) and trim(variant, make, model)[1] == ours
+    """The advert names our derivative's trim (same_trim). The same advertised trim only: an exact match also needs
+    the fuel and gearbox confirmed and nothing stated that differs (with_trim)."""
+    return same_trim(trim(variant, make, model)[1], trim(derivative, make, model)[1])
+
+
+def catalogue_drive(code: Optional[str]) -> Optional[str]:
+    """The catalogue's drive code (vehicle_specs `drive`) as an advert's drive: "4x2" or "4x4", else None."""
+    return _CATALOGUE_DRIVE.get((code or "").strip().upper())
 
 
 def summarise(listings: list[dict]) -> dict:
     """Figures with their denominators: `count` listings, of which `priced` have a price (the price figures) and
-    `with_mileage` a mileage (the mileage figures), and `verified` state our fuel and gearbox."""
+    `with_mileage` a mileage (the mileage figures), `verified` state our fuel and gearbox, and `unconfirmed` leave
+    something unstated (a generation, drive or body: labelled, #519 review), so a figure never reads as all confirmed."""
     prices = sorted(x["price"] for x in listings if x["price"])
     kms = [x["mileage_km"] for x in listings if x["mileage_km"] is not None]
     priced = [x for x in listings if x["price"]]
@@ -438,6 +488,7 @@ def summarise(listings: list[dict]) -> dict:
     return {
         "count": len(listings), "priced": len(priced), "with_mileage": len(with_km),
         "verified": sum(1 for x in listings if x.get("verified")),
+        "unconfirmed": sum(1 for x in listings if x.get("unconfirmed")),
         "price": {"min": prices[0], "max": prices[-1], "avg": round(statistics.mean(prices)),
                   "median": round(statistics.median(prices))} if prices else None,
         "mileage_km": {"min": min(kms), "max": max(kms), "avg": round(statistics.mean(kms))} if kms else None,
@@ -498,10 +549,12 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
 
 
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
-                 dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "") -> dict:
+                 dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
+                 drive_code: Optional[str] = None) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
     (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
     see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
+    `drive_code`: the catalogue's drive for the derivative, when known (describe).
     Never raises for a site's sake: anything that goes wrong becomes "unavailable" with the site link."""
     url = _SEARCH_URL[source](make, model, c)
     down = {"source": source, "site": SITE_NAMES[source], "status": "unavailable", "search_url": url}
@@ -552,7 +605,7 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             while len(_failed) > CACHE_MAX:
                 _failed.pop(next(iter(_failed)))
             return {**down, "message": message}
-    car = describe(derivative, make, model, car_model)
+    car = describe(derivative, make, model, car_model, drive_code)
     listings = [with_trim(x, make, model, car, c) for x in fetched["listings"]]
     rank = {"exact": 0, "wider": 1}
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
@@ -563,38 +616,47 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2), x["price"] or 0))}
 
 
-def describe(derivative: str, make: str = "", model: str = "", car_model: str = "") -> dict:
-    """Our car's trim (label and key), generation, drive, body type and doors, read as an advert's are, from its
-    derivative and its model names (the car's own `car_model` as recorded, e.g. "Golf VII", and the site's)."""
+def describe(derivative: str, make: str = "", model: str = "", car_model: str = "",
+             drive_code: Optional[str] = None) -> dict:
+    """Our car's trim (label and key), generation, drive, body type, load and doors, read as an advert's are, from its
+    derivative and its model names (the car's own `car_model` as recorded, e.g. "Golf VII", and the site's).
+    `drive_code`: the catalogue's drive for the derivative ("F", "R", "FR", or "4x2"/"4x4"); when known and the words
+    don't say, it is the car's drive, so a 4x4 and a 4x2 are never one car. Words that state the other drive win
+    over nothing: the drive is then unknown (#519 review). Unknown catalogue drive: the words', as before."""
     label, key = trim(derivative, make, model)
-    return {"trim": label, "trim_key": key, **attributes(derivative, car_model, model)}
+    got = attributes(derivative, car_model, model)
+    known, said = catalogue_drive(drive_code), got["drive"]
+    return {"trim": label, "trim_key": key, **got, "drive": said if not known else (known if said in (None, known) else None)}
 
 
 def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
     """An advert with its trim, attributes (from its variant, its body and its link) and how it compares with our
     car (`match`):
-    - None: another trim (or we have none), or a stated generation, drive, body or doors that differ from ours.
-    - "exact": the same trim, and every one of fuel, gearbox, generation, drive and body is stated, by the advert and
-      by our car alike, and the same. Unknown is never a match: two unstated generations are not the same one.
-    - "wider": the same advertised trim, but some of those aren't stated (`unconfirmed` names them): never part of the
-      default figures, only of a view the dealer widens to, labelled as such.
+    - None: another trim (same_trim; or we have none), or a stated generation, drive, body, load or doors that differ
+      from ours.
+    - "exact": the same trim, its fuel and gearbox stated and the same as ours, and nothing it states differs. A
+      generation, drive or body that the advert or our car doesn't state doesn't stop the match (owner, 7 December
+      2026, #518: sites rarely state a generation, so the stricter rule left almost every car with nothing); it is
+      named in `unconfirmed` so the app can say so.
+    - "wider": the same advertised trim, but its fuel or gearbox isn't stated: never part of the default figures,
+      only of a view the dealer widens to, labelled as such.
     `exact` (match == "exact") is kept for older app builds."""
     label, key = trim(x.get("variant") or "", make, model)
     got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
     match, unconfirmed = None, []
-    if car["trim_key"] and key == car["trim_key"] and not any(car[a] and got[a] and car[a] != got[a] for a in got):
+    if same_trim(key, car["trim_key"]) and not any(car[a] and got[a] and car[a] != got[a] for a in got):
         unconfirmed = [name for name, ok in (
             ("fuel", c.fuel and normalise_fuel(x.get("fuel")) == c.fuel),
             ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
-        match = "wider" if unconfirmed else "exact"
+        match = "wider" if {"fuel", "gearbox"} & set(unconfirmed) else "exact"
     return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
             "exact": match == "exact"}
 
 
 async def comparables(source: str, make: str, model: str, derivative: str, year: int, c: Criteria, *,
                       year_window: int = 0, user_id: str = "", dealership_id: Optional[str] = None,
-                      car_model: str = "") -> dict:
+                      car_model: str = "", drive_code: Optional[str] = None) -> dict:
     """Comparable adverts on one site, for a year within `year_window` of ours. Shared by live listings and the market
     estimate (#371). The contract:
     - `listings` / `summary`: the verified exact comparables only (with_trim: match "exact"). Default figures and
@@ -603,13 +665,15 @@ async def comparables(source: str, make: str, model: str, derivative: str, year:
       generation, drive or body (match "wider", each with `unconfirmed`). Only for a view the dealer chooses to
       widen to, always labelled as wider; never a default figure or an estimate.
     Reads through search(), so its cache, failed-search pause, budgets and per-site limits apply; a link-only site
-    (Cars.co.za) is never read. `make`/`model` are the site's own names, as for search(); `car_model` the car's own."""
+    (Cars.co.za) is never read. `make`/`model` are the site's own names, as for search(); `car_model` the car's own;
+    `drive_code` the catalogue's drive (describe)."""
     empty = {"source": source, "site": SITE_NAMES[source], "listings": [], "summary": summarise([]),
-             "wider_listings": [], "wider_summary": summarise([]), "car": describe(derivative, make, model, car_model)}
+             "wider_listings": [], "wider_summary": summarise([]),
+             "car": describe(derivative, make, model, car_model, drive_code)}
     if source in LINK_ONLY:
         return {**empty, "status": "link", "search_url": _SEARCH_URL[source](make, model, c)}
     res = await search(source, make, model, c, derivative, user_id=user_id, dealership_id=dealership_id,
-                       car_model=car_model)
+                       car_model=car_model, drive_code=drive_code)
     if res.get("status") != "ok":
         return {**empty, **{k: v for k, v in res.items() if k not in ("listings", "summary")}}
     near = [x for x in res["listings"] if x["match"] and x["year"] and abs(x["year"] - year) <= year_window]

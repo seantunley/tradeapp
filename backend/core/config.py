@@ -171,12 +171,26 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 # so a dealer always has the same predictable window to record an
 # outcome regardless of how quickly TradeAPP priced the car.
 ARCHIVE_AFTER_DAYS = 30
+# A loaded car is in the live feed (Give cover) for this many days from submission; a re-submitted car is a new
+# submission, so it starts again. Covers given in that time stay valid after it, until the outcome (owner, #454).
+COVER_FEED_DAYS = 14
 
 
 # ============ TradeAPP Rewards ============
 # 1 point per submission that becomes billable. 50 points redeems for a
 # R500 Takealot voucher. Points are per USER (not per dealership).
 REWARD_POINT_LABEL = "TradeAPP Rewards"
+
+
+def rewards_enabled() -> bool:
+    """TradeAPP Rewards is a module switched on later (owner, 7 December 2026, #440): off unless REWARDS_ENABLED is
+    set. Off, the rewards routes answer 404, no points are earned and the app shows no rewards (GET /api/app-config
+    `features`); points and redemptions already recorded are left as they are. Read on every call, so the setting
+    takes effect without a code change."""
+    return os.environ.get("REWARDS_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
+
 REWARD_POINTS_PER_VOUCHER = 50
 REWARD_VOUCHER_VALUE_ZAR = 500
 REWARD_VOUCHER_PROVIDER = "Takealot"

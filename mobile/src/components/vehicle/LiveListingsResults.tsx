@@ -18,8 +18,9 @@ export type Listing = {
   fuel: string | null; body: string | null; seller: string | null; note: string | null;
   /** The advert's own trim words and generation, as the backend reads them (#377). */
   trim?: string; trim_key?: string; generation?: string | null;
-  /** "exact": this car, with its fuel, gearbox, generation, drive and body all confirmed. "wider": the same advertised
-   * trim, but `unconfirmed` names what isn't stated. Missing (another trim or vehicle, or an older server): neither. */
+  /** "exact": this car: the same trim, with its fuel and gearbox stated and nothing stated that differs (#518, the
+   * owner's rule); a generation, drive or body it doesn't state is named in `unconfirmed`. "wider": the same advertised
+   * trim, but its fuel or gearbox isn't stated (also in `unconfirmed`). Missing (another trim or vehicle): neither. */
   match?: "exact" | "wider" | null; unconfirmed?: string[];
 };
 export type Summary = {
@@ -79,8 +80,8 @@ export function filterOptions(rows: Listing[], f: Filters, d: Dim): { key: strin
   return d === "year" ? opts.sort((a, b) => b.key.localeCompare(a.key)) : opts.sort((a, b) => b.total - a.total);
 }
 
-/** The default view: the confirmed exact adverts of this car's own year. Nothing unconfirmed is in it, so a car
- * whose adverts don't state their fuel, gearbox, generation, drive or body has no default figure. */
+/** The default view: the exact adverts of this car's own year. Some may leave a generation, drive or body unstated:
+ * each says so, and so does the figure (#519 review). Adverts that don't state their fuel or gearbox aren't in it. */
 export function defaultFilters(carYear?: number | null): Filters {
   return { match: "exact", year: carYear ? String(carYear) : ALL, trim: ALL, gen: ALL };
 }
@@ -216,6 +217,7 @@ export function LiveListingsResults({
   const f: Filters = { ...defaultFilters(carYear), ...(chosen.key === key ? chosen.f : {}) };
   const rows = applyFilters(all, f);
   const s = summarise(rows);  // every figure is for exactly the listings shown
+  const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
   const topColour = s.colours[0];
   const widened = f.match !== "exact";
 
@@ -259,7 +261,7 @@ export function LiveListingsResults({
         <Text style={styles.note} testID="live-listings-none">
           {!all.length ? "No listings found for this search right now."
             : f.match === "exact"
-              ? "No advert is confirmed as exactly this car for its year (the same trim, with the fuel, gearbox, generation, drive and body all stated and the same), so there is no figure. Choose a wider match to see the others, labelled as such."
+              ? "No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure. Choose a wider match to see the others, labelled as such."
               : "No adverts match these filters."}
         </Text>
       ) : (
@@ -278,6 +280,11 @@ export function LiveListingsResults({
             <Stat icon="color-palette-outline" label="Most common colour" styles={styles} colors={colors}
               value={topColour ? `${topColour.colour} (${topColour.count})` : site === "autotrader" ? "Not listed" : "—"} />
           </View>
+          {unstated ? (
+            <Text style={styles.note} testID="live-listings-unstated">
+              {`${s.count === 1 ? "This advert doesn't" : `${unstated} of these ${s.count} adverts ${unstated === 1 ? "doesn't" : "don't"}`} state every detail (generation, drive or body), so ${unstated === 1 ? "it is" : "they are"} counted as this car without that being confirmed. Each says what it leaves out.`}
+            </Text>
+          ) : null}
           {s.colours.length > 1 ? (
             <Text style={styles.note}>Colours: {s.colours.map((c) => `${c.colour} ${c.count}`).join(" · ")}</Text>
           ) : null}
@@ -328,7 +335,7 @@ function ListingCard({ l, title, site, styles, colors }: {
           {[l.seller, l.location].filter(Boolean).join(" · ")}
         </Text>
         {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
-        {l.match === "wider" && l.unconfirmed?.length ? (
+        {l.match && l.unconfirmed?.length ? (
           <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.join(", ").replace("_", " ")}`}</Text>
         ) : null}
       </View>

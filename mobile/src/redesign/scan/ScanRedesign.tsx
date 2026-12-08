@@ -50,10 +50,10 @@ import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { clearScan, decodePhoto, decodeRaw, type DiscScan, scanReturnTarget, scanTarget, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { recordScan, type ScanResult } from "@/src/features/scan/scanEvents";
-import { body, heading, mono } from "../fonts";
+import { body, heading, mono, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
-import { useTokens } from "../tokens";
+import { C, useTokens } from "../tokens";
 import { Btn, Tag } from "../ui";
 import { hapticSuccess } from "@/src/utils/haptics";
 import { discCrop } from "./discCrop";
@@ -504,20 +504,28 @@ export function ScanRedesign() {
       {disc ? null : (
         <View style={s.actions}>
           {note ? <Text style={[body(400), s.note]} testID="scan-note">{note}</Text> : null}
-          <Btn kind="primary" size={17} label={busy ? "Reading…" : "Capture"} onPress={capture} disabled={busy} style={{ minHeight: 52 }} testID="scan-capture" />
+          {/* `.cam .ctl`: Upload photo, the shutter (Capture) and Type it (app.js vScan). */}
+          <View style={s.ctl}>
+            <Side icon="upload" label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
+              a11y="Upload a photo of the licence disc from your gallery" testID="scan-upload" />
+            <Pressable onPress={capture} disabled={busy} accessibilityRole="button" accessibilityLabel={busy ? "Reading…" : "Capture"}
+              accessibilityState={{ disabled: busy }} testID="scan-capture" style={[s.side, { opacity: busy ? 0.6 : 1 }]}>
+              {({ pressed }: any) => (
+                <>
+                  <View style={s.shutter}><View style={[s.shutterIn, pressed && { transform: [{ scale: 0.9 }] }]} /></View>
+                  <Text style={[TYPE.textXs, { color: C.sand }]}>{busy ? "Reading…" : "Capture"}</Text>
+                </>
+              )}
+            </Pressable>
+            <Side icon="type" label="Type it" a11y="Enter details manually" testID="scan-manual" onPress={() => {
+              endScan(session.current, Date.now() - openedAt.current, "manual");
+              router.replace("/submit" as never);
+            }} />
+          </View>
           {web ? null : (
-            <Btn label="Take photo" onPress={() => { void takePhoto(); }} disabled={busy}
-              accessibilityLabel="Take a photo of the licence disc with the camera" style={{ minHeight: 44, borderColor: EDGE }}
-              textStyle={{ color: INK }} testID="scan-take-photo" />
+            <Btn kind="link" label="Take photo" onPress={() => { void takePhoto(); }} disabled={busy} style={{ alignSelf: "center" }}
+              accessibilityLabel="Take a photo of the licence disc with the camera" testID="scan-take-photo" />
           )}
-          <Btn label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
-            accessibilityLabel="Upload a photo of the licence disc from your gallery" style={{ minHeight: 44, borderColor: EDGE }}
-            textStyle={{ color: INK }} testID="scan-upload" />
-          <Btn label="Enter details manually" onPress={() => {
-            endScan(session.current, Date.now() - openedAt.current, "manual");
-            router.replace("/submit" as never);
-          }} style={{ minHeight: 44, borderColor: EDGE }}
-            textStyle={{ color: INK }} testID="scan-manual" />
         </View>
       )}
       {disc ? (
@@ -575,7 +583,23 @@ export function ScanRedesign() {
   );
 }
 
+/** `.cam .side`: a 44 round icon over its 12px sand caption. */
+function Side({ icon, label, a11y, onPress, disabled, testID }: { icon: "upload" | "type"; label: string; a11y: string; onPress: () => void; disabled?: boolean; testID: string }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ disabled: !!disabled }}
+      testID={testID} style={[s.side, { opacity: disabled ? 0.4 : 1 }]}>
+      <View style={s.round}><NavIcon name={icon} size={22} color={C.white} /></View>
+      <Text style={[TYPE.textXs, { color: C.sand }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
+  ctl: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 6 },
+  side: { flex: 1, alignItems: "center", gap: 6 },
+  round: { width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
+  shutter: { width: 78, height: 78, borderRadius: 39, borderWidth: 3, borderColor: C.white, alignItems: "center", justifyContent: "center" },
+  shutterIn: { width: 62, height: 62, borderRadius: 31, backgroundColor: C.white },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6, paddingHorizontal: 14, paddingBottom: 10 },
   x: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: EDGE, alignItems: "center", justifyContent: "center" },
   hint: { position: "absolute", left: 0, right: 0, textAlign: "center", fontSize: 14, lineHeight: 21.7, color: "rgba(244,244,242,0.85)" },

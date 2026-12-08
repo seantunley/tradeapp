@@ -1,8 +1,11 @@
 /** Submit (03, prototype #5a): the four steps, the condition pills, the catalogue's order and the summary's wording. */
 import type { User } from "@/src/context/AuthContext";
 
+/** The phone's four steps (app.js STEPS); the desktop splits the last into Recon and Review & submit (DSTEPS). */
 export const STEPS = ["Vehicle", "Service history & plans", "Condition & photos", "Recon & submit"] as const;
-export type Step = 1 | 2 | 3 | 4;
+export const DSTEPS = ["Vehicle", "Service history & plans", "Condition & photos", "Recon", "Review & submit"] as const;
+export type Step = 1 | 2 | 3 | 4 | 5;
+export const stepsFor = (desk: boolean): readonly string[] => (desk ? DSTEPS : STEPS);
 
 export const BODY_TYPES = ["Hatchback", "Sedan", "SUV", "Bakkie"];
 
@@ -37,12 +40,12 @@ export const PRESET: Record<string, Pill[]> = {
   Fair: ["Fair", "Fair", "Poor", "Fair"],
 };
 
-/** Stored service-history values with the design's wording, and the summary's short form. */
+/** Stored service-history values with the design's chip wording (app.js step 2), and the summary's short form. */
 export const SERVICE: [string, string, string][] = [
-  ["Full Service History with Agents", "Full service history with agents", "Full, agents"],
-  ["Full Service History with Agents & Non-Agents", "Full service history with agents & non-agents", "Full, agents & non-agents"],
-  ["Partial Service History", "Partial service history", "Partial"],
-  ["No Service History", "No service history", "None"],
+  ["Full Service History with Agents", "Full, with agents", "Full, agents"],
+  ["Full Service History with Agents & Non-Agents", "Full, agents and non-agents", "Full, agents & non-agents"],
+  ["Partial Service History", "Partial", "Partial"],
+  ["No Service History", "None", "None"],
 ];
 
 /** Catalogue fields in the design's order. Each list is filtered by the fields before it (/api/vehicles/options takes

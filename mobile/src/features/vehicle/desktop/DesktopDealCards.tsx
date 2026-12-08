@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { Pressable } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -155,7 +156,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                       color="#E5E5E5"
                       style={{ marginRight: 2 }}
                     />
-                    <Text style={webStyles.cardTitle}>Valuation PDF</Text>
+                    <Text style={webStyles.cardTitle}>Trust Report</Text>
                   </View>
                 </View>
                 <Text style={webStyles.cardBody}>
@@ -182,7 +183,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                         color="#0C0C0C"
                       />
                       <Text style={webStyles.pdfBtnText}>
-                        Download Valuation PDF
+                        Download Trust Report
                       </Text>
                     </>
                   )}
@@ -191,7 +192,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                   {sub.reference ? `${sub.reference} · ` : ""}
                   {sub.year ? `${sub.year} ` : ""}
                   {sub.make_name ? `${sub.make_name} ` : ""}
-                  {sub.model_name || ""}
+                  {modelLabel(sub.model_name)}
                   {typeof sub.mileage === "number"
                     ? ` · ${sub.mileage.toLocaleString("en-ZA")} km`
                     : ""}
@@ -244,7 +245,7 @@ export function DesktopDealCards({ view }: { view: VehicleDetailView }) {
                         <Text
                           style={[webStyles.cardBody, { marginTop: 8 }]}
                         >
-                          Mark the deal as Done to unlock AI-generated
+                          Mark the deal as Done to unlock
                           advert copy for this vehicle.
                         </Text>
                       </>

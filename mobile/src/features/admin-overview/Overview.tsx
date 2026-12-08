@@ -1,7 +1,9 @@
+import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { Car, CircleCheck, Download, Gift, Inbox, RefreshCw } from "lucide-react-native";
 import { apiFetch } from "@/src/api";
+import { useFeatures } from "@/src/utils/features";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import {
   Badge,
@@ -24,7 +26,9 @@ const TASK_ICON: Record<TaskKind, typeof Inbox> = {
 function useAttentionData() {
   const [vouchers, setVouchers] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
+  const { rewards } = useFeatures(); // no voucher requests while the rewards module is off (#440)
   useEffect(() => {
+    if (!rewards) return;
     let live = true;
     void apiFetch("/api/admin/reward-redemptions?status=pending").then(
       (v) => { if (live) setVouchers(Number(v?.pending_count ?? v?.redemptions?.length ?? 0)); },
@@ -33,9 +37,9 @@ function useAttentionData() {
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [version, rewards]);
   const reload = useCallback(() => setVersion((n) => n + 1), []);
-  return { vouchers, reload };
+  return { vouchers: rewards ? vouchers : 0, reload };
 }
 
 function today(): string {
@@ -203,7 +207,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
           ) : homeIncomingRows.length ? (
             homeIncomingRows.map((r) => {
               const wait = waited(r.submitted_at || r.created_at, nowMs);
-              const car = [r.year, r.make_name, r.model_name].filter(Boolean).join(" ") || r.reference || "Vehicle";
+              const car = carName(r.year, r.make_name, r.model_name) || r.reference || "Vehicle";
               const sub = [
                 r.derivative_name,
                 typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",

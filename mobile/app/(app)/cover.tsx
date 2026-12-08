@@ -1,3 +1,4 @@
+import { modelLabel } from "@/src/utils/carName";
 import { REDESIGN } from "@/src/redesign/tokens";
 import { GiveRedesign } from "@/src/redesign/give/GiveRedesign";
 import { manualMonitoring } from "@/src/features/operations/economy";
@@ -31,7 +32,7 @@ import { apiFetch } from "@/src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
-import { type CoverSub, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
+import { type CoverSub, redo, resolveSubMmCode, type Tab } from "@/src/features/cover/model";
 import { styles } from "@/src/features/cover/styles";
 import { useChangeWatch } from "@/src/redesign/useChangeWatch";
 
@@ -155,9 +156,9 @@ function LegacyGiveCover() {
   // Economy mode skips the poll above; the change check reads no database, so new cars still show (#332).
   useChangeWatch(() => { void load({ silent: true }); }, process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true");
 
-  const available = useMemo(() => subs.filter((s) => !s.my_cover), [subs]);
+  const available = useMemo(() => subs.filter((s) => !s.my_cover || redo(s)), [subs]);
   const given = useMemo(
-    () => subs.filter((s) => s.my_cover)
+    () => subs.filter((s) => s.my_cover && !redo(s))
       .sort((a, b) => (
         (b.my_cover?.updated_at || b.my_cover?.created_at || "") <
         (a.my_cover?.updated_at || a.my_cover?.created_at || "") ? -1 : 1
@@ -195,7 +196,7 @@ function LegacyGiveCover() {
     setDeclinedSubs((prev) =>
       prev.some((s) => s.id === sub.id) ? prev : [decliedRow, ...prev]
     );
-    const label = [sub.reference, sub.make_name, sub.derivative_name || sub.model_name]
+    const label = [sub.reference, sub.make_name, sub.derivative_name || modelLabel(sub.model_name)]
       .filter(Boolean)
       .join(" · ");
     setUndoState({ subId: sub.id, label });
@@ -390,7 +391,7 @@ function LegacyGiveCover() {
         <View style={styles.explainerBulletRow}>
           <Ionicons name="repeat-outline" size={13} color={colors.textSecondary} />
           <Text style={[styles.explainerBullet, { color: colors.textSecondary }]}>
-            Change your mind? Open any car in <Text style={{ color: colors.text, fontWeight: "700" }}>Cover given</Text> and update your price — no extra charge.
+            Your price can be changed while the car is in the live feed (14 days from when it was loaded).
           </Text>
         </View>
       </View>
@@ -689,7 +690,9 @@ function LegacyGiveCover() {
                           </Text>
                         </View>
                         <Text style={[styles.gridFootnote, { color: colors.textDisabled }]}>
-                          {historyCount > 0
+                          {s.my_cover?.status === "declined" // the owner declined it (#442)
+                            ? (s.can_place_cover === false ? "Declined by the dealer" : "Declined by the dealer · tap to give another price")
+                            : historyCount > 0
                             ? `Updated ${new Date(s.my_cover!.updated_at || s.my_cover!.created_at).toLocaleDateString()} · ${historyCount + 1} versions · tap to change`
                             : `Placed ${new Date(s.my_cover!.created_at).toLocaleDateString()} · tap to change`}
                         </Text>

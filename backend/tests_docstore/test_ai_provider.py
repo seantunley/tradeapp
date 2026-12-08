@@ -302,7 +302,9 @@ def test_refreshes_before_expiry_and_reports_a_dead_sign_in(monkeypatch, fake):
     assert json.loads(reply)["auth"] == ACCESS_2[-6:]  # the call went out on the renewed token
     assert renewed == {"access": ACCESS_2, "refresh": REFRESH_2}
     assert str(dead).startswith("AI unavailable: ChatGPT sign-in expired")
-    assert endpoint.status_code == 502 and "AI unavailable: ChatGPT sign-in expired" in endpoint.json()["detail"]
+    # The dealer-facing endpoint says it plainly, with no AI wording (#378); the reason is the cockpit's (status).
+    assert endpoint.status_code == 502 and endpoint.json()["detail"] == (
+        "Vehicle insights unavailable: it can't be made right now. Try again later.")
     assert status.json()["chatgpt"]["state"] == "expired"
     assert "ai.chatgpt_signin_expired" in [e.get("event") for e in events]
 

@@ -4,13 +4,13 @@
  * licence-disc dates, which the allowlist keeps from other dealerships.
  */
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono } from "../fonts";
 import { TransUnionLogo } from "../TransUnionLogo";
-import { useTokens } from "../tokens";
-import { Label, Tag } from "../ui";
+import { C, useTokens } from "../tokens";
+import { Label, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import type { SiteSummary } from "../vehicle/useMarket";
 import { BAND_LABELS, bandOf, fuelOf, transOf, yearOf } from "./filters";
@@ -22,17 +22,9 @@ const COND_DESC: Record<string, string> = {
 const SCALE = ["Fair", "Good", "Very good", "Excellent"];
 const PLAN: Record<string, string> = { active: "Active", expired: "Expired" };
 
+/** A detail section is the design system's Panel: a bordered ink block on desktop, a hairline section on the phone. */
 export function Section({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
-  const t = useTokens();
-  return (
-    <View style={[s.section, { borderColor: t.divider }]}>
-      <View style={s.sectionHead}>
-        <Text style={[heading(600), { flex: 1, fontSize: 18, color: t.text }]}>{title}</Text>
-        {right}
-      </View>
-      {children}
-    </View>
-  );
+  return <Panel title={title} right={right}>{children}</Panel>;
 }
 
 const muted55 = (mode: string) => (mode === "dark" ? "rgba(244,244,242,0.55)" : "rgba(12,12,12,0.55)");
@@ -66,21 +58,21 @@ export function MileageIndicator({ sub }: { sub: any }) {
   const group = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   return (
     <Section title="Mileage indicator" right={
-      <View style={[s.bandTag, { backgroundColor: t.mileage[bi] }]}><Text style={[body(600), { fontSize: 11, color: "#0A0A0A" }]}>{BAND_LABELS[bi]}</Text></View>}>
+      <View style={[s.bandTag, { backgroundColor: t.mileage[bi] }]}><Text style={[body(600), { fontSize: 12, color: "#0A0A0A" }]}>{BAND_LABELS[bi]}</Text></View>}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-        <Text style={[heading(600), { fontSize: 28, lineHeight: 28, color: t.text, fontVariant: ["tabular-nums"] }]}>{group(sub?.mileage ?? 0)}</Text>
-        <Text style={[body(400), { fontSize: 15, color: t.muted }]}>km</Text>
+        <Text style={[heading(600), { fontSize: 40, lineHeight: 39, color: t.text, fontVariant: ["tabular-nums"] }]}>{group(sub?.mileage ?? 0)}</Text>
+        <Text style={[body(400), { fontSize: 16, color: t.muted }]}>km</Text>
       </View>
       <Text style={[body(400), s.l13, { marginTop: 4, color: t.muted }]}>{`on a ${y ?? "—"} model · ${group((sub?.mileage ?? 0) / age)} km/yr`}</Text>
       <View style={{ marginTop: 12 }}>
         <View style={{ flexDirection: "row", gap: 2 }}>
-          {t.mileage.map((h, i) => <View key={h} style={{ flex: 1, height: 8, backgroundColor: h, opacity: i === bi ? 1 : 0.28 }} />)}
+          {t.mileage.map((h, i) => <View key={i} style={{ flex: 1, height: 8, backgroundColor: h, opacity: i === bi ? 1 : 0.28 }} />)}
         </View>
         <View style={[s.marker, { left: `${((bi + fr) / 5) * 100}%`, backgroundColor: t.bg, borderColor: t.text }]} />
       </View>
       <View style={{ flexDirection: "row", gap: 2, marginTop: 6 }}>
         {BAND_LABELS.map((l, i) => (
-          <Text key={l} style={[i === bi ? body(600) : body(400), { flex: 1, textAlign: "center", fontSize: 11, color: i === bi ? t.mileage[i] : t.muted }]}>{l}</Text>
+          <Text key={l} style={[i === bi ? body(600) : body(400), { flex: 1, textAlign: "center", fontSize: 12, color: i === bi ? t.mileage[i] : t.muted }]}>{l}</Text>
         ))}
       </View>
       <Text style={[body(400), s.l12, { marginTop: 8, color: t.muted }]}>{`Typical for a ${age.toFixed(1)}-year-old car: ${group(ex[2])}–${group(ex[3])} km`}</Text>
@@ -100,7 +92,7 @@ export function ConditionService({ sub }: { sub: any }) {
       <View style={[s.overall, { borderColor: t.text }]}>
         <View style={{ flex: 1 }}>
           <Label size={10} style={{ color: muted55(t.mode) }}>Overall condition</Label>
-          <Text style={[heading(600), { fontSize: 22, color: t.text }]}>{cond}</Text>
+          <Text style={[heading(600), { fontSize: 24, color: t.text }]}>{cond}</Text>
           <Text style={[body(400), s.l12, { color: t.muted }]}>{COND_DESC[cond] ?? ""}</Text>
         </View>
         <View style={{ flexDirection: "row", gap: 3 }}>
@@ -149,7 +141,7 @@ export function Recalls({ sub }: { sub: any }) {
               ))}
             </View>
           ))}
-          <Text style={[body(400), { fontSize: 11, color: t.muted }]}>AI summary · confirm recall status with the manufacturer by VIN</Text>
+          <Text style={[body(400), { fontSize: 12, color: t.muted }]}>General guidance · confirm recall status with the manufacturer by VIN</Text>
         </View>
       ) : (
         <View style={[s.idle, { borderColor: t.divider }]}>
@@ -183,7 +175,7 @@ export function Reports({ reports }: { reports: any[] }) {
       {reports.length ? reports.map((r) => (
         <View key={r.id} style={[s.report, { borderBottomColor: t.divider }]}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[heading(600), { fontSize: 15, color: t.text }]}>{r.name || r.type}</Text>
+            <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{r.name || r.type}</Text>
             <Text style={[body(400), s.l12, { color: t.muted }]}>{r.status === "delivered" ? "Ordered by the seller" : "Ordered by the seller · pending"}</Text>
           </View>
         </View>
@@ -192,40 +184,49 @@ export function Reports({ reports }: { reports: any[] }) {
   );
 }
 
+/** The TransUnion strip: the logo, then the M&M code, list price, trade and retail values. */
 export function TuValues({ sub }: { sub: any }) {
-  const t = useTokens();
   const rows: [string, string, boolean][] = [["M&M code", sub?.tu_values_mm_code ?? "—", true], ["New list price", rand(sub?.tu_values_list_price), false],
     ["Trade value", rand(sub?.tu_values_trade), false], ["Retail value", rand(sub?.tu_values_retail), false]];
   return (
-    <View style={[s.section, { borderColor: t.divider }]}>
-      <View style={{ marginBottom: 8 }}>
-        <TransUnionLogo height={26} color={t.text} />
-        <Text style={[body(400), s.l13, { marginTop: 6, color: t.muted }]}>Vehicle values</Text>
+    <Panel>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <TransUnionLogo height={20} color={C.white} />
+        <Text style={[body(400), s.l13, { color: C.sand }]}>{sub?.tu_values_fetched_at ? `Vehicle values · updated ${dayMonth(sub.tu_values_fetched_at)}` : "Vehicle values"}</Text>
       </View>
-      {rows.map(([k, v, code]) => (
-        <View key={k} style={[s.kv, { alignItems: "baseline", borderBottomColor: t.divider }]}>
-          <Text style={[body(400), s.l13, { color: t.text65 }]}>{k}</Text>
-          <Text style={code ? [mono, { fontSize: 17, color: t.text }] : [heading(600), { fontSize: 20, color: t.text }]}>{v}</Text>
-        </View>
-      ))}
-      {sub?.tu_values_fetched_at ? <Text style={[body(400), { fontSize: 11, marginTop: 6, color: t.muted }]}>{`Updated ${dayMonth(sub.tu_values_fetched_at)}`}</Text> : null}
-    </View>
+      <Rows>
+        {rows.map(([k, v, code]) => (
+          <Row key={k} label={k} value={<Text style={code ? [mono, { fontSize: 18, lineHeight: 24, color: C.white }] : [heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{v}</Text>} />
+        ))}
+      </Rows>
+    </Panel>
   );
 }
 
-/** The live listing counts and prices. Read only: no listing link is approved for cover agents yet (review #234). */
+const LOGOS: Record<string, number> = {
+  autotrader: require("@/assets/images/logos/autotrader.png"),
+  webuycars: require("@/assets/images/logos/webuycars.png"),
+  carscoza: require("@/assets/images/logos/carscoza.png"),
+};
+
+/** The live listing counts and prices, each by its site's logo. Read only: no listing link is approved for cover
+ *  agents yet (review #234). */
 export function Listings({ sites }: { sites: SiteSummary[] }) {
-  const t = useTokens();
   return (
     <Section title="Live listings">
-      {sites.map((x) => (
-        <View key={x.site} style={[s.kv, { borderBottomColor: t.divider }]}>
-          <Text style={[body(500), s.l13, { color: t.text }]}>{x.label}</Text>
-          <Text style={[body(400), s.l13, { color: t.text }]}>
-            {x.loading ? "…" : x.count != null ? `${x.price ? randK(x.price) : "—"} · ${x.count} exact match${x.count === 1 ? "" : "es"}` : "—"}
-          </Text>
-        </View>
-      ))}
+      <View style={{ gap: 8 }}>
+        {sites.map((x) => (
+          <View key={x.site} style={s.site}>
+            <Image source={LOGOS[x.site]} style={s.logo} resizeMode="cover" accessibilityIgnoresInvertColors />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
+              <Text style={[body(400), s.l13, { color: C.sand }]}>
+                {x.loading ? "Looking…" : x.count != null ? `${x.count} exact match${x.count === 1 ? "" : "es"}${x.price ? ` · median ${randK(x.price)}` : ""}` : "No figures yet"}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
     </Section>
   );
 }
@@ -238,11 +239,11 @@ export const facts = (sub: any, closes: string) => [
 export { km };
 
 const s = StyleSheet.create({
-  section: { borderWidth: 1, padding: 16 },
-  sectionHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
+  site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
+  logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
   grid: { flexDirection: "row", flexWrap: "wrap" },
-  l12: { fontSize: 12, lineHeight: 18.6 },
-  l13: { fontSize: 13, lineHeight: 20.15 },
+  l12: { fontSize: 12, lineHeight: 18 },
+  l13: { fontSize: 14, lineHeight: 21 },
   bandTag: { borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10 },
   marker: { position: "absolute", top: -4, width: 16, height: 16, marginLeft: -8, borderRadius: 8, borderWidth: 2 },
   overall: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 8, borderWidth: 1 },

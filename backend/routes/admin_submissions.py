@@ -11,13 +11,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.auth import require_admin
-from core.config import ARCHIVE_AFTER_DAYS, logger
+from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket
 from core.notifications import send_push
 from core.rewards import points_already_spent
 from core.util import now_utc
-from core.vin import clean_vin
+from core.vin import VIN_RE, clean_vin, typed_vin
 
 router = APIRouter()
 
@@ -32,7 +32,7 @@ async def award_reward_point_for_submission(sub: dict) -> None:
     Rewards screen can render it as "Referred point from FB-000XXX" — no
     car details, no dealership leaks between accounts.
     """
-    if not sub or sub.get("retracted"):
+    if not sub or sub.get("retracted") or not rewards_enabled():  # no points while the module is off (#440)
         return
     user_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
     if not user_id:
@@ -116,8 +116,8 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
     if not sub:
         raise HTTPException(404, "Submission not found")
 
-    vin = clean_vin(sub.get("vin"))
-    if len(vin) != 17:
+    vin = typed_vin(sub.get("vin"))  # checked as stored, never upper-cased first (#456)
+    if not VIN_RE.match(vin):  # #456
         raise HTTPException(400, "Submission has no valid 17-character VIN yet.")
 
     make = sub.get("make_name") or sub.get("make") or ""
@@ -191,10 +191,14 @@ async def admin_list_submissions(
     Query param `bucket` (default 'all'): filter the returned list to a single
     silo. Counts always cover the full dataset so the UI can render badges.
     """
-    # Photos stay in the database (#160): the row shows the small thumbnail made at submission time.
-    subs = await db.submissions.find({}, {"_id": 0, "photos": 0}).sort("created_at", -1).to_list(4000)
+    # List fields only (#470): photos, embedded PDFs, supplier payloads and AI write-ups are left out, as for the
+    # dealers' lists (_LIST_EXCLUDE); the cockpit reads one car's full record from the detail endpoint.
+    from core.cover_view import without_vendor_report
+    from routes.submissions import _LIST_EXCLUDE
+    subs = await db.submissions.find({}, _LIST_EXCLUDE).sort("created_at", -1).to_list(4000)
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
     for s in subs:
+        without_vendor_report(s)  # the ownership report's state only: no link or supplier acknowledgement (#470)
         b = compute_bucket(s)
         s["bucket"] = b
         s["front_photo"] = s.pop("thumbnail", None)

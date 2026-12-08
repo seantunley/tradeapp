@@ -63,6 +63,19 @@ def reveal(sealed: Optional[str], field: str) -> Optional[str]:
         return None
 
 
+# Supplier documents sealed in place (#466, services/cartrust_store): the field keeps its name and holds "fe1:…".
+CARTRUST_PDF = "cartrust.pdf_b64"          # the supplier's own report PDF, base64
+CARTRUST_CERT = "cartrust.certificate_b64"  # the supplier's certificate PDF, base64 (#471)
+
+
+def open_text(value, field: str):
+    """A value sealed in place: its plain text (None when it can't be opened). A plain value (stored before sealing)
+    as it is."""
+    if isinstance(value, str) and value.startswith(PREFIX + ":"):
+        return reveal(value, field)
+    return value
+
+
 def take(updates: dict, field: str, last4: bool = False) -> dict:
     """Moves a plain value out of a `$set` before it is written: sealed into `<field>_enc` (and `<field>_last4`), and
     returns the `$unset` for the plain field. A masked value sent back unchanged (a form pre-filled by `present`) is
