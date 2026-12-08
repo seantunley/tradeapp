@@ -9,7 +9,7 @@ the sweep. Until it is confirmed, no server moves or sweeps anything. The rollba
 --rollback-rehearsed    scripts/photos_back_on_records.py ran on a copy and exited 0
 """
 import asyncio
-import os
+import getpass
 import sys
 
 STEPS = ("--old-servers-drained", "--backup-taken", "--rollback-rehearsed")
@@ -24,7 +24,7 @@ async def main(argv: list) -> int:
     if not photo_store.off_record():
         print("PHOTOS_OFF_RECORD is not set to 1 for this build: set it (only after the old servers are drained) first")
         return 1
-    await photo_store.confirm_cutover(os.environ.get("USER") or os.environ.get("USERNAME") or "operator",
+    await photo_store.confirm_cutover(getpass.getuser(),  # who ran it, for the record (not a setting)
                                       {s.strip("-"): True for s in STEPS})
     moved = await photo_store.move_existing()
     print(f"cutover confirmed; photos moved off {moved} records")
