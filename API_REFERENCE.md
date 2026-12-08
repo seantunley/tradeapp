@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-255 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+257 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -223,7 +223,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/admin/vehicle-specs/reseed` | admin | Explicit, admin-only reseed of the `vehicle_specs` collection from the bundled Kredo flat-file. |
 | GET | `/api/admin/vehicle-specs/status` | admin | Whether the loaded catalogue is the one last loaded completely (shared by every server; #37 RR-20). While it is not, picking a vehicle from the catalogue is ref |
-| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Accept a fresh TransUnion / Kredo flat-file XLSX from the admin cockpit, convert it in-process, persist the new `vehicle_specs_kredo.json`, and reseed the `vehi |
+| POST | `/api/admin/vehicle-specs/upload-flatfile` | admin | Preview a fresh TransUnion / Kredo flat-file (CSV or XLSX) from the admin cockpit: convert and check it, without changing the catalogue, and return what replaci |
+| POST | `/api/admin/vehicle-specs/upload-flatfile/confirm` | admin | Replace the catalogue with exactly the rows of a preview (upload-flatfile), by the admin who made it, within 30 minutes. When the preview had warnings, `acknowl |
 
 ## ads
 
@@ -499,6 +500,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
 | POST | `/api/submissions/{sub_id}/market-analysis` | signed in | On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in the last 10 minutes from the same fields is ret |
+| GET | `/api/submissions/{sub_id}/market-values` | signed in | Only the car's market values, for the "Fetching" card's poll (#551): a few hundred bytes instead of the whole record every 3 s. get_submission's access check an |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
 | GET | `/api/submissions/{sub_id}/media` | signed in | A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the submitter's pictures (shown to every viewer, SD-7), with |
 | GET | `/api/submissions/{sub_id}/people/{user_id}/photos/{digest}` | signed in, or a download grant for this path | A person's picture shown with a car (#585): its submitter's profile picture and cover photo (to every viewer of the car, SD-7), or the profile picture of a deal |

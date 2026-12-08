@@ -29,7 +29,12 @@ Rules:
   to pick, so referenced M&M codes and new-list prices are deterministic.
 - Skip rows with missing/empty make/model/variant/year.
 """
+import codecs
+import csv
+import io
+import itertools
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -95,6 +100,65 @@ def _display_make(m: str) -> str:
         "-".join(x.capitalize() for x in w.split("-"))
         for w in m_upper.split()
     )
+
+
+_INT = re.compile(r"-?\d+")
+_DEC = re.compile(r"-?\d+\.\d+")
+
+
+def _csv_cell(v: str, decimal_comma: bool):
+    """A CSV cell as the workbook gives it: empty is None, whole numbers int, decimals float, else the text."""
+    s = v.strip()
+    if not s:
+        return None
+    if decimal_comma and re.fullmatch(r"-?\d+,\d+", s):
+        s = s.replace(",", ".")
+    if _INT.fullmatch(s):
+        return int(s)
+    if _DEC.fullmatch(s):
+        return float(s)
+    return v
+
+
+class _CsvSheet:
+    """One pass over the CSV's typed rows, header first, read as the converter asks for them: the file is never
+    held as decoded text or as a list of rows (a 60 MB upload stays about the size of its bytes)."""
+
+    def __init__(self, header: list, reader, decimal_comma: bool):
+        self._header, self._reader, self._decimal_comma = header, reader, decimal_comma
+
+    def iter_rows(self, values_only=True):
+        yield self._header
+        pad = (None,) * len(self._header)  # a short row reads as empty cells, as the workbook's would
+        for r in self._reader:
+            if any(v.strip() for v in r):
+                yield (tuple(_csv_cell(v, self._decimal_comma) for v in r) + pad)[:max(len(r), len(self._header))]
+
+
+def _is_utf8(data: bytes) -> bool:
+    """Whether `data` decodes as UTF-8, checked in 1 MB pieces (no decoded copy of the whole file)."""
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    try:
+        for i in range(0, len(data), 1 << 20):
+            decoder.decode(data[i:i + (1 << 20)])
+        decoder.decode(b"", final=True)
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def workbook_from_csv(data: bytes) -> dict:
+    """The flat-file CSV (UTF-8 with or without a BOM, else cp1252; comma or semicolon delimited), shaped as the
+    workbook convert_workbook_to_specs reads: {"Final": sheet}, with cell values typed as the workbook's are. An
+    empty file is refused here (ValueError); a malformed row raises csv.Error while the converter reads it."""
+    text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig" if _is_utf8(data) else "cp1252", newline="")
+    first = text.readline()
+    if not first.strip():
+        raise ValueError("the file is empty or has no header row")
+    delimiter = ";" if first.count(";") > first.count(",") else ","
+    reader = csv.reader(itertools.chain([first], text), delimiter=delimiter, strict=True)
+    header = [h.strip() for h in next(reader)]
+    return {"Final": _CsvSheet(header, reader, delimiter == ";")}
 
 
 def convert_workbook_to_specs(wb) -> tuple[list[dict], dict]:

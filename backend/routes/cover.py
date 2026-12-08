@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from core.car_name import car_name
 import uuid
+from collections import Counter
 
 from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
@@ -116,6 +117,8 @@ _LIST_FIELDS = {
     "year_registered": 1, "mileage": 1, "status": 1, "thumbnail": 1, "vin": 1, "colour": 1, "fuel_type": 1,
     "transmission": 1, "created_at": 1, "priced_at": 1, "body_type": 1, "dealership_id": 1, "mechanical_condition": 1,
     "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1, "overall_condition": 1,
+    # the TransUnion values the car's detail already shows a cover agent: Give cover's Trade and Retail columns (#615)
+    "tu_values_trade": 1, "tu_values_retail": 1,
     # read for core.deals.open_for_cover only; list_card keeps none of them
     "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1,
 }
@@ -145,14 +148,20 @@ WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
 
 async def _list_cards(subs: list) -> dict:
     """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
-    (`open_until`, the car's time left) and whether a cover can be given or changed now (`can_place_cover`, #454)."""
+    (`open_until`, the car's time left), whether a cover can be given or changed now (`can_place_cover`, #454) and
+    how many covers stand on it (`open_cover_count`, Give cover's Covers column, #615): a count only, never whose or
+    how much, since agents never see each other's covers."""
     from core.deals import feed_until
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
+    sub_ids = [s["id"] for s in subs]
+    standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
+        {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
+        {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
     return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
                                               "open_until": feed_until(s)}),
-                      "can_place_cover": open_for_cover(s)} for s in subs}
+                      "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]]} for s in subs}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least

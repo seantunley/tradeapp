@@ -34,6 +34,8 @@ type Props<T> = {
   label: string;
   /** Shown in place of the rows when there are none. */
   empty?: React.ReactNode;
+  /** A row opened in place (`.xrow`): what shows under it, or null while it is shut. The row says it is expanded. */
+  expand?: (row: T) => React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
   flat?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -57,7 +59,7 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, flat, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, style, testID }: Props<T>) {
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -105,18 +107,28 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, flat, s
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
           const on = k === sel;
+          const open = expand?.(r) ?? null;
+          const last = i === rows.length - 1;
           return (
-            <Pressable key={k} ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
-              role="row" {...(Platform.OS === "web" ? { tabIndex: k === tabStop ? 0 : -1 } : {})} accessibilityState={{ selected: on }} aria-selected={on}
-              onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
-              testID={testID ? `${testID}-row-${k}` : undefined}
-              style={({ hovered }: any) => [s.tr, i < rows.length - 1 && s.line, (hovered || on) && { backgroundColor: C.slate }]}>
-              {columns.map((c, j) => (
-                <View key={c.key} style={[cell(c, j), s.td]} role="cell">
-                  {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
+            <React.Fragment key={k}>
+              <Pressable ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
+                role="row" {...(Platform.OS === "web" ? { tabIndex: k === tabStop ? 0 : -1 } : {})} accessibilityState={{ selected: on, ...(expand ? { expanded: !!open } : {}) }}
+                aria-selected={on} {...(expand ? { "aria-expanded": !!open } : {})}
+                onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
+                testID={testID ? `${testID}-row-${k}` : undefined}
+                style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }]}>
+                {columns.map((c, j) => (
+                  <View key={c.key} style={[cell(c, j), s.td]} role="cell">
+                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
+                  </View>
+                ))}
+              </Pressable>
+              {open ? (
+                <View role="row" style={[s.xrow, !last && s.line, { paddingHorizontal: flat ? 0 : 22 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
+                  <View role="cell" style={{ flex: 1, minWidth: 0 }}>{open}</View>
                 </View>
-              ))}
-            </Pressable>
+              ) : null}
+            </React.Fragment>
           );
         }) : empty}
       </ScrollView>
@@ -132,6 +144,7 @@ const s = StyleSheet.create({
   thText: { fontSize: 14, lineHeight: 21, color: C.sand },
   body: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },
+  xrow: { flexDirection: "row", paddingTop: 18, paddingBottom: 22, backgroundColor: "#16181D" }, // desktop.css `.give-desk .xrow td`
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   td: { paddingVertical: 10, justifyContent: "center" },
   tdText: { ...body(400), fontSize: 14, lineHeight: 21, color: C.white },

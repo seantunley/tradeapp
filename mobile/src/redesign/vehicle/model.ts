@@ -1,5 +1,6 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
 import { carName } from "@/src/utils/carName";
+import { tuFigures } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
@@ -59,9 +60,10 @@ export const metaLine = (sub: any) =>
 /** TransUnion gives one trade and one retail value. */
 export function marketLine(sub: any) {
   const v = valuationOf(sub);
+  const tu = tuFigures(sub, rand);  // after a no-price answer the older price is labelled, never current (#571)
   const parts = [v != null ? `Valuation ${rand(v)}` : null,
-    typeof sub?.tu_values_trade === "number" ? `trade ${rand(sub.tu_values_trade)}` : null,
-    typeof sub?.tu_values_retail === "number" ? `retail ${rand(sub.tu_values_retail)}` : null];
+    tu.trade !== null ? `trade ${rand(tu.trade)}` : null,
+    tu.retail !== null ? `retail ${rand(tu.retail)}` : null, tu.previous];
   return parts.filter(Boolean).join(" · ");
 }
 

@@ -236,6 +236,12 @@ export type Submission = {
   tu_values_retail?: number | null;
   tu_values_list_price?: number | null;
   tu_values_fetched_at?: string | null;
+  tu_values_last_attempt_at?: string | null;
+  tu_values_result_code?: string | null;
+  // the latest TransUnion answer, keyed by the details it was for, and the details the last good valuation was for (#571)
+  tu_values_attempt?: { key?: string | null; at?: string | null; trade?: number | null; retail?: number | null;
+    list_price?: number | null; mm_code?: string | null; result_code?: string | null } | null;
+  tu_values_valued_key?: string | null;
 };
 
 /** Photo slot ordering matches the submit flow. Feb 2027: added

@@ -363,6 +363,7 @@ _SUBMISSION = _obj(
                        unresolvable=_bool),
     tu_values_fetched_at=_date, tu_values_list_price=_ZAR, tu_values_mm_code=_code(20), tu_values_retail=_ZAR,
     tu_values_trade=_ZAR, tu_values_result_code=_code(20), tu_values_result_description=_label(120),
+    tu_values_last_attempt_at=_date,  # when TransUnion last answered, priced or not (#553)
     reports=_reports,
     market_analysis=_MARKET_ANALYSIS, market_analysis_at=_date, tyre_estimate=_TYRE_ESTIMATE, tyre_estimate_at=_date,
     vehicle_insights=_VEHICLE_INSIGHTS, vehicle_insights_at=_date, landrover_osh=_OSH, outvin_spec=_OPTIONS,
