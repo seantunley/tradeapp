@@ -12,10 +12,12 @@ form reads a draft, and it sends the photos back as they were.
   old or new, reads it as before. The list gives no photos at all (no screen shows them).
 * The disc is sensitive, as a car's disc photo is: it only ever goes back to the dealer who drafted it, never into a
   list, and has no display copy.
-* Staged with a car's photos (photo_store.off_record): until the recorded cutover, a save keeps the photos in `data`
-  too, so an older server reads them; a save by an older server changes `updated_at` but not `media_at`, so its
-  `media` is stale and never used. After it, `data` keeps None where a photo was, and move_existing takes them out of
-  rows saved before. restore_inline is the way back."""
+* Staged: nothing names the store until stage 2 is recorded (photo_store.refs_on: the cutover recorded by a build whose
+  sweep knows drafts, every older server drained), so no older sweep can delete a draft's bytes; until then a save is
+  exactly as before. After it, in the compatible phase (photo_store.off_record unset), a save keeps the photos in
+  `data` too; a save by an older server changes `updated_at` but not `media_at`, so its `media` is stale and never
+  used. Off-record, `data` keeps None where a photo was, and move_existing takes them out of rows saved before.
+  restore_inline is the way back: data whole again and the references dropped, as an older server writes the row."""
 from __future__ import annotations
 
 import copy
@@ -75,6 +77,11 @@ async def prepare(data: dict) -> dict:
 def stripped(data: dict, media: list) -> dict:
     """`data` without the photos `media` names (None where each was): what the row keeps after the cutover."""
     return _with(data, [(m["at"], None) for m in media])
+
+
+def without_photos(data: dict) -> dict:
+    """`data` with None wherever a photo is: what a save answers (the app has the photos)."""
+    return _with(data, [(p, None) for p, _ in spots(data)])
 
 
 def _fresh(draft: dict) -> list:
@@ -160,7 +167,9 @@ async def _restore_one(draft_id: str) -> bool:
         if not d or not _missing(d, _fresh(d)):
             return False
         back = (await with_photos(d, strict=True))["data"]
-        await db[DRAFTS].update_one({"id": draft_id}, {"$set": {"data": back}})
+        # The row exactly as an older server writes it: no references left that a sweep from before stage 2 could
+        # leave dangling (it doesn't know them).
+        await db[DRAFTS].update_one({"id": draft_id}, {"$set": {"data": back}, "$unset": {"media": "", "media_at": ""}})
         after = await db[DRAFTS].find_one({"id": draft_id}, {"_id": 0, "data": 1})
         if after.get("data") != back:
             raise RuntimeError(f"draft photo restore: {draft_id} did not verify")  # rolled back
@@ -181,6 +190,8 @@ async def _restore_trashed() -> tuple[int, list]:
                     for doc in part.get("documents") or []:
                         if _missing(doc, _fresh(doc)):
                             doc["data"] = (await with_photos(doc, strict=True))["data"]
+                            doc.pop("media", None)  # as an older server would have trashed it
+                            doc.pop("media_at", None)
                             changed = True
             if changed:
                 await docstore.prepare(db, [trash])

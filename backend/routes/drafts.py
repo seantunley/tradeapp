@@ -58,8 +58,9 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     admins. Deleting a draft moves it to the trash.
 
     The photos go to the photo store (core/draft_photos, #590), each stored once however often the draft is saved;
-    the row names them. Until the recorded cutover they stay in `data` too, as older servers read them. The answer
-    carries the draft without its photos (the app doesn't read them back; it has them)."""
+    the row names them, once stage 2 is recorded (photo_store.refs_on: every running sweep knows drafts); before that
+    a draft is saved exactly as before. In the compatible phase they stay in `data` too, as older servers read them.
+    The answer carries the draft without its photos (the app doesn't read them back; it has them)."""
     if current.get("role") == "admin":
         raise HTTPException(403, "Drafts are dealer-only")
     now = now_utc()
@@ -72,9 +73,10 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             raise HTTPException(404, "Draft not found")
     draft_id = payload.id or str(uuid.uuid4())
     data = dict(payload.data or {})
-    media = await draft_photos.prepare(data)  # off the event loop, before the transaction
-    kept = draft_photos.stripped(data, media["media"]) if photo_store.off_record() else data
-    refs = {"media": media["media"], "media_at": now}
+    on = photo_store.refs_on()
+    media = await draft_photos.prepare(data) if on else {"media": [], "blobs": {}}  # off the event loop, before the tx
+    kept = draft_photos.stripped(data, media["media"]) if on and photo_store.off_record() else data
+    refs = {"$set": {"media": media["media"], "media_at": now}} if on else {"$unset": {"media": "", "media_at": ""}}
     import docstore
     await docstore.prepare(db, ["submission_drafts"])
     if existing:
@@ -85,12 +87,13 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
         }
         async with docstore.transaction(db):  # the row first (its lock), then the bytes under the sweep lock
             r = await db.submission_drafts.update_one(
-                {"id": payload.id, "dealer_id": current["id"]}, {"$set": {**update, **refs}}
+                {"id": payload.id, "dealer_id": current["id"]},
+                {"$set": {**update, **refs.get("$set", {})}, **({"$unset": refs["$unset"]} if "$unset" in refs else {})}
             )
             if not r.matched_count:  # deleted meanwhile
                 raise HTTPException(404, "Draft not found")
             await photo_store.store_blobs(media["blobs"])
-        return {"draft": {**existing, **update, "data": draft_photos.stripped(data, media["media"])}}
+        return {"draft": {**existing, **update, "data": draft_photos.without_photos(data)}}
     # New draft — synthesize a friendly label from the vehicle bits if the
     # client didn't provide one.
     label = payload.label or " ".join(
@@ -109,9 +112,9 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
         "updated_at": now,
     }
     async with docstore.transaction(db):
-        await db.submission_drafts.insert_one({**doc, **refs})
+        await db.submission_drafts.insert_one({**doc, **refs.get("$set", {})})
         await photo_store.store_blobs(media["blobs"])
-    return {"draft": {**doc, "data": draft_photos.stripped(data, media["media"])}}
+    return {"draft": {**doc, "data": draft_photos.without_photos(data)}}
 
 
 @router.delete("/drafts/{draft_id}")

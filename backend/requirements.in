@@ -18,9 +18,9 @@ segno==1.6.6             # QR code for the authenticator set-up (pure Python, no
 httpx==0.28.1
 h2==4.4.1                # HTTP/2 for Apple push (APNs)
 http-ece==1.2.1          # web push payload encryption (RFC 8291, #178)
-openai==1.99.9
+openai==3.65.0
 anthropic==2.16.0       # Claude, the "anthropic_api" AI provider (services/anthropic_client.py)
-google-genai==2.11.0
+google-genai==3.7.0
 reportlab==5.0.0
 pyhanko==0.38.2          # PDF digital signatures: the seal on the Trust Report (core/pdf_seal.py, #489)
 pillow==13.0.0

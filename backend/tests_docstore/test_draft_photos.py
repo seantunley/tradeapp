@@ -121,7 +121,7 @@ def test_older_servers_and_apps_during_the_staged_cutover_and_the_way_back(monke
         moved = await db.submission_drafts.find_one({"id": keep}, {"_id": 0})
         monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
         back = [await photo_store.restore_inline(), await photo_store.restore_inline()]
-        row = await db.submission_drafts.find_one({"id": keep}, {"_id": 0, "data": 1})
+        row = await db.submission_drafts.find_one({"id": keep}, {"_id": 0})
         return compatible, old_server, listed, moved, back, row, await draft_photos.uncovered()
 
     compatible, old_server, listed, moved, back, row, uncovered = run(monkeypatch, scenario)
@@ -130,4 +130,75 @@ def test_older_servers_and_apps_during_the_staged_cutover_and_the_way_back(monke
     assert all(set(d) >= {"id", "label", "updated_at"} and not set(HEAVY) & set(d["data"]) for d in listed)
     assert moved["data"]["photos"]["front"] is None and moved["media_at"] == moved["updated_at"]
     assert back[0]["drafts"] == 1 and back[1]["drafts"] == 0 and back[0]["failed"] == [] and back[0]["uncovered"] == []
-    assert row["data"] == DATA and uncovered == []
+    assert row["data"] == DATA and "media" not in row and uncovered == []  # as an older server writes the row
+
+
+def test_before_stage_two_is_recorded_a_draft_is_saved_exactly_as_before(monkeypatch):
+    """A cutover recorded by #552's build alone (its sweep doesn't know drafts): a save keeps the photos in data, names
+    nothing in the store and stores no bytes; references from an earlier stage-2 save are dropped; nothing moves."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from core.storage import BLOBS
+        b = auth(tokens["b"])
+        draft_id = (await api.post("/api/drafts", headers=b, json={"data": DATA})).json()["draft"]["id"]  # stage 2 on
+        await db.migrations.insert_one({"id": photo_store.CUTOVER, "confirmed": True})  # recorded by #552's build
+        photo_store._CONFIRMED[0] = 1
+        await api.post("/api/drafts", headers=b, json={"id": draft_id, "data": DATA})
+        new = (await api.post("/api/drafts", headers=b, json={"data": {**DATA, "photos": {"front": REAR}}})).json()["draft"]["id"]
+        await photo_store.move_existing()
+        rows = {d["id"]: d for d in await db.submission_drafts.find({}, {"_id": 0}).to_list(None)}
+        opened = (await api.get(f"/api/drafts/{new}", headers=b)).json()["draft"]["data"]
+        return rows[draft_id], rows[new], opened, await BLOBS.keys()
+
+    from core import photo_store as ps
+    monkeypatch.setattr(ps, "_CONFIRMED", [None])
+    old, new, opened, blobs = run(monkeypatch, scenario)
+    assert old["data"] == DATA and "media" not in old and "media_at" not in old
+    assert new["data"]["photos"] == {"front": REAR} and "media" not in new and opened["photos"] == {"front": REAR}
+    assert blobs == set()  # the earlier save's bytes were named by nothing once it was saved again: swept
+
+
+def test_one_way_back_for_cars_recon_lines_and_drafts_together(monkeypatch):
+    """Every holder moved by one cutover and put back by one rollback: a car's recon lines and a draft, live and in the
+    trash; the sweep in between deletes nothing any of them names; lost bytes in any holder fail it closed."""
+    async def scenario(api, tokens, db):
+        import trash
+        from core import photo_store
+        from core.storage import BLOBS
+        from test_recon_photos import LINES
+        b = auth(tokens["b"])
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        live = (await api.post("/api/drafts", headers=b, json={"data": DATA})).json()["draft"]["id"]
+        gone = (await api.post("/api/drafts", headers=b, json={"data": {**DATA, "photos": {"front": REAR}}})).json()["draft"]["id"]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": LINES}})
+        await db.submissions.insert_one({"id": "sub-t", "dealership_id": "DB", "dealer_id": "ub", "reference": "TA-T",
+                                         "reconditioning_items": LINES})
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        await photo_store.move_existing()
+        await api.delete(f"/api/drafts/{gone}", headers=b)
+        await trash.move_to_trash(db, "submissions", {"id": "sub-t"}, label="t", reason="test")
+        named = await BLOBS.keys()
+        swept = await photo_store.sweep()
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        back = await photo_store.restore_inline()
+        draft = await db.submission_drafts.find_one({"id": live}, {"_id": 0, "data": 1})
+        car = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "reconditioning_items": 1})
+        bundles = {e["collection"]: e["bundle"][0]["documents"][0]
+                   for e in await db.trash.find({}, {"_id": 0, "collection": 1, "bundle": 1}).to_list(None)}
+        # lost bytes: a draft saved off-record again, then one of its blobs disappears
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        await api.post("/api/drafts", headers=b, json={"id": live, "data": DATA})
+        key = (await db.submission_drafts.find_one({"id": live}, {"_id": 0}))["media"][0]["entry"]["original"]["key"]
+        await db.photo_blobs.delete_many({"id": key})
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        broken = await photo_store.restore_inline()
+        return named, swept, back, draft, car, bundles, broken, live
+
+    named, swept, back, draft, car, bundles, broken, live = run(monkeypatch, scenario)
+    from test_recon_photos import LINES
+    assert named and swept == 0  # every byte named by a live or trashed car, recon line or draft is kept
+    assert back["recon"] == 1 and back["drafts"] == 2 and back["failed"] == [] and back["uncovered"] == []
+    assert draft["data"] == DATA and car["reconditioning_items"] == LINES
+    assert bundles["submissions"]["reconditioning_items"] == LINES
+    assert bundles["submission_drafts"]["data"]["photos"] == {"front": REAR}
+    assert broken["failed"] == [f"draft:{live}"] and broken["uncovered"] == [f"draft:{live}"]  # fails closed

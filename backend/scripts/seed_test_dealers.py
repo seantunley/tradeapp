@@ -32,6 +32,22 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
 
+
+def _test_photo(label: str = "TEST VEHICLE") -> str:
+    """A small real JPEG (a labelled grey card), so seeded vehicles show a picture everywhere. A placeholder that only
+    looks like a JPEG is dropped by the cover agent's view (core.cover_view decodes every inline photo)."""
+    import base64
+    import io
+
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (320, 200), (58, 62, 70))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((8, 8, 311, 191), outline=(140, 146, 156), width=2)
+    draw.text((20, 90), label, fill=(235, 238, 242))
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=70)
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+
 async def _new_referral_code(db) -> str:
     """Generate a unique 8-char uppercase referral code (matches
     `services.referral.allocate_unique_code` style but standalone)."""
@@ -175,13 +191,7 @@ async def _seed_submissions(db, dealership_id: str) -> None:
         return
     dealer_id = dealer1["id"]
 
-    # ~700-byte JPEG-shaped placeholder; passes _valid_front_photo (>=500B)
-    # so the list thumbnail renders instead of the fallback icon.
-    tiny_photo = (
-        "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/"
-        + ("A" * 620)
-        + "//Z"
-    )
+    tiny_photo = _test_photo()
 
     common = {
         "dealer_id": dealer_id,
@@ -585,7 +595,7 @@ async def _seed_cover_targets(db) -> None:
         print(f"[dealer2] created: {d2_email}")
 
     now = datetime.now(timezone.utc)
-    tiny_photo = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/" + ("A" * 620) + "//Z"
+    tiny_photo = _test_photo("TEST COVER VEHICLE")
     suffix = d2_id[:8]
 
     # -------- Legacy target (kept for backwards compat) --------

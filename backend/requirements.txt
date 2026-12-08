@@ -53,9 +53,7 @@ charset-normalizer==3.4.9
 click==8.4.2
     # via uvicorn
 colorama==0.4.6
-    # via
-    #   click
-    #   tqdm
+    # via click
 cryptography==50.0.2
     # via
     #   -r requirements.in
@@ -67,9 +65,7 @@ cryptography==50.0.2
     #   pyopenssl
     #   webauthn
 distro==1.9.0
-    # via
-    #   google-genai
-    #   openai
+    # via google-genai
 dnspython==2.9.2
     # via
     #   -r requirements.in
@@ -89,7 +85,7 @@ frozenlist==1.8.0
     #   aiosignal
 google-auth==2.56.0
     # via google-genai
-google-genai==2.11.0
+google-genai==3.7.0
     # via -r requirements.in
 greenlet==3.5.4
     # via playwright
@@ -109,12 +105,12 @@ httpcore==1.0.9
 httpcore2==2.17.0
     # via httpx2
 httpx==0.28.1
+    # via -r requirements.in
+httpx2==2.17.0
     # via
-    #   -r requirements.in
+    #   anthropic
     #   google-genai
     #   openai
-httpx2==2.17.0
-    # via anthropic
 hyperframe==6.1.0
     # via h2
 idna==3.18
@@ -135,7 +131,7 @@ multidict==7.2.1
     # via
     #   aiohttp
     #   yarl
-openai==1.99.9
+openai==3.65.0
     # via -r requirements.in
 openpyxl==3.1.5
     # via -r requirements.in
@@ -217,8 +213,6 @@ starlette==1.10.0
     #   fastapi
 tenacity==9.1.4
     # via google-genai
-tqdm==4.68.4
-    # via openai
 truststore==0.10.5
     # via
     #   httpcore2

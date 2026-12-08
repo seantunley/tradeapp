@@ -28,3 +28,27 @@ def test_the_sweep_keeps_what_drafts_ads_and_recon_lines_name(monkeypatch):
 
     swept, left, keys = run(monkeypatch, scenario)
     assert swept == 2 and left == {keys[n] for n in ("draft", "trashed-draft", "ad", "trashed-ad", "recon")}
+
+
+def test_stage_two_writers_wait_for_a_cutover_recorded_by_a_build_whose_sweep_knows_them(monkeypatch):
+    """A sweep from #552's build alone doesn't know drafts', ads' or recon lines' references, so they are written only
+    once the cutover is recorded by a build that does (old servers drained): one recorded by #552's build, or none,
+    keeps them off. Confirming again with this build turns them on; the way back turns them off."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        await db.migrations.insert_one({"id": photo_store.CUTOVER, "confirmed": True})  # recorded by #552's build
+        photo_store._CONFIRMED[0] = await photo_store.cutover_version()  # what load_cutover reads on a server
+        old = (photo_store.off_record(), photo_store.refs_on(), await photo_store.stage2_recorded())
+        await photo_store.confirm_cutover("test", {})
+        photo_store._CONFIRMED[0] = await photo_store.cutover_version()  # what load_cutover reads on a server
+        new = (photo_store.off_record(), photo_store.refs_on(), await photo_store.stage2_recorded())
+        await photo_store.withdraw_cutover()
+        back = (photo_store.off_record(), photo_store.refs_on(), await photo_store.stage2_recorded())
+        return old, new, back
+
+    from core import photo_store as ps
+    monkeypatch.setattr(ps, "_CONFIRMED", [None])
+    monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+    old, new, back = run(monkeypatch, scenario)
+    assert old == (True, False, False)  # #552's cutover: its own photos off records, stage 2 still off
+    assert new == (True, True, True) and back == (False, False, False)
