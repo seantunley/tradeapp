@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
-import { activity, coverRange, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
+import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -59,6 +59,17 @@ describe("Home model", () => {
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
     expect(items.filter((t) => inFilter("call", t, NOW)).map((t) => t.id)).toEqual(["b", "a"]);
     expect(items.filter((t) => inFilter("give", t, NOW)).map((t) => t.id)).toEqual(["back", "q1", "q2"]);
+  });
+
+  it("believes the server's feed word, counts covers truly, and counts exactly 24 hours as leaving (#676 review)", () => {
+    const closed = car("closed", 1, { open_cover_count: 0, can_place_cover: false }); // a future date, but out
+    const items = todo([closed, car("edge", 13, { open_cover_count: 0, feed_until: iso(NOW + 24 * H) })], [], {}, null);
+    expect(feedState(items.find((t) => t.id === "closed")!, NOW)).toBe("out");
+    expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["edge"]);
+    expect(feedState({ k: "mine", at: null, s: {} }, NOW)).toBe("unknown");
+    expect(coversLine({ open_cover_count: 2, cover_count: 3 })).toBe("2 open covers");
+    expect(coversLine({ open_cover_count: 0, cover_count: 2 })).toBe("None open · 2 in all");
+    expect(coversLine({})).toBe("None yet");
   });
 
   it("leaving the feed: your cars and cars you can cover that leave within 24 hours, never ones already out", () => {
@@ -118,6 +129,40 @@ describe("Home screen", () => {
     await answer(2, 0);
     expect(screen.getByText("2 cars ready to sell")).toBeTruthy();
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
+  });
+
+  it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {
+    await render(<HomeRedesign />);
+    const now = Date.now();
+    const at = (h: number) => new Date(now + h * H).toISOString();
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+        ? { truncated: true, submissions: [
+          { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
+          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, feed_until: at(10) },
+          { id: "sold", status: "priced", make_name: "BMW", model_name: "X3", deal: { done: true }, feed_until: at(100) }] }
+        : p.path === "/api/cover/submissions" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
+          : { submissions: [], has_more: false }));
+    });
+    const covers = mockPending.splice(0);
+    await act(async () => { covers.forEach((p) => p.resolve({ covers: [] })); });
+    expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // no covers: listed (it wasn't before)
+    expect(screen.getByTestId("home-row-ready")).toBeTruthy();
+    expect(screen.getByTestId("home-row-q1")).toBeTruthy();
+    expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
+    expect(screen.getByText(/Waiting for covers · None yet/)).toBeTruthy();
+    expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
+    await fireEvent.press(screen.getByTestId("home-pf-today"));
+    expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h
+    expect(screen.queryByTestId("home-row-ready")).toBeNull();
+    expect(screen.queryByTestId("home-row-q1")).toBeNull();
+    await fireEvent.press(screen.getByTestId("home-pf-call"));
+    expect(screen.getByTestId("home-row-ready")).toBeTruthy();
+    expect(screen.queryByTestId("home-row-bare")).toBeNull();
+    await fireEvent.press(screen.getByTestId("home-pf-give"));
+    expect(screen.getByTestId("home-row-q1")).toBeTruthy();
+    expect(screen.queryByTestId("home-row-ready")).toBeNull();
   });
 
   it("shows a failed load as an error with Retry, never as nothing to do", async () => {
