@@ -23,10 +23,12 @@ DOCS = [
     {"id": "f", "s": "a\x00b"},                                      # NUL: read whole
 ]
 FILTERS = [{}, {"n": {"$gte": 2}}, {"photos.front": {"$exists": True}}, {"deal.price": {"$gte": 60}},
-           {"$or": [{"tags": "x"}, {"n": None}]}, {"id": {"$in": ["e", "f"]}}]
+           {"$or": [{"tags": "x"}, {"n": None}]}, {"id": {"$in": ["e", "f"]}},
+           {"n": {"$ne": 2}}, {"deal.price": {"$ne": 100}}, {"deal.done": {"$ne": 1}}]  # #554: $ne narrowed in SQL
 PROJECTIONS = [
     {"_id": 0, "photos": 0}, {"photos": 0}, {"_id": 0, "photos": 0, "deal.price": 0}, {"_id": 0, "id": 1, "n": 1},
     {"id": 1, "deal.done": 1}, {"_id": 0, "id": 1, "big": 1, "small": 1, "s": 1}, {"_id": 0}, None,
+    {"_id": 0, "photos.rear": 1, "deal.price": 1}, {"_id": 0, "deal": 1, "deal.done": 1},  # #550: nested, in SQL
 ]
 SORTS = [None, [("at", -1)], [("n", 1)]]
 
@@ -115,6 +117,48 @@ def test_a_real_photo_never_leaves_the_database(monkeypatch):
     assert plain == {"id": "p", "price": 1.5}
     assert plain_raws and not any(photo[100:200] in raw for raw in plain_raws)  # the photo stayed in Postgres
     assert odd == {"id": "x", "big": 1e20} and isinstance(odd["big"], float)    # exponent: read whole, still exact
+
+
+@db_only
+def test_a_nested_inclusion_and_a_ne_filter_leave_the_rest_in_the_database(monkeypatch):
+    """#550: {"reports.kredo.status": 1} reads that path, not the report's PDF beside it nor the other reports.
+    #554: rows a numeric $ne rules out are never read; missing, null and arrays still are, and match as Mongo's."""
+    from docstore import AsyncIOMotorClient
+    loaded: list[str] = []
+    real_load = docstore._load
+    monkeypatch.setattr(docstore, "_load", lambda raw: (loaded.append(raw), real_load(raw))[1])
+    pdf, other = "PDFBYTES" * 100, "OTHERREPORT" * 100
+    rows = [{"id": "v4", "r": {"k": {"status": "done", "pdf": pdf, "d": {"v": 4}}, "other": other}},
+            {"id": "v4f", "r": {"k": {"status": "done", "pdf": pdf, "d": {"v": 4.0}}}},
+            {"id": "v3", "r": {"k": {"status": "done", "pdf": pdf, "d": {"v": 3}}}},
+            {"id": "none", "r": {"k": {"status": "done", "pdf": pdf, "d": None}}},
+            {"id": "missing", "r": {"k": {"status": "done", "pdf": pdf}}},
+            {"id": "arr", "r": {"k": [{"status": "done", "d": {"v": 4}}, {"d": {"v": 2}}]}},
+            {"id": "arr4", "r": {"k": {"status": "done", "d": {"v": [3, 4]}}}}]
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        try:
+            await db.things.insert_many([dict(r) for r in rows])
+            loaded.clear()
+            got = await db.things.find_one({"id": "v4"}, {"_id": 0, "id": 1, "r.k.status": 1})
+            nested_raws = list(loaded)
+            loaded.clear()
+            due = await db.things.find({"r.k.d.v": {"$ne": 4}}, {"_id": 0, "id": 1}).sort("id", 1).to_list(None)
+            return got, nested_raws, [d["id"] for d in due], [raw for raw in loaded]
+        finally:
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+            await docstore.close_loop_pools()
+
+    got, nested_raws, due, due_raws = asyncio.run(go())
+    assert got == {"id": "v4", "r": {"k": {"status": "done"}}}
+    assert not any(pdf in raw or other in raw for raw in nested_raws)
+    assert due == ["missing", "none", "v3"]                    # as Mongo: [3, 4] and the array holding 4 don't match
+    assert len(due_raws) == 5                                  # v4 and 4.0 never left Postgres; arrays re-checked
 
 
 def _jpeg(w, h) -> str:

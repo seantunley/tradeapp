@@ -555,14 +555,9 @@ async def purge_expired_previews() -> int:
 
 async def preview_purge_loop() -> None:
     """Hourly, started at server start (server.py): an abandoned preview's staged file doesn't wait for the next
-    upload to be deleted."""
-    from core import economy
-    while True:
-        try:
-            await purge_expired_previews()
-        except Exception:  # noqa: BLE001 - keep the job alive; the next pass retries
-            logger.exception("Catalogue preview clean-up failed")
-        await asyncio.sleep(economy.interval(3600))
+    upload to be deleted. The next pass retries a failed one; in economy mode it runs at the shared wake-up."""
+    from core import job_loop
+    await job_loop.run_tracked("catalogue_preview_retention", 3600, purge_expired_previews, logger)
 
 
 def _preview_key(token: str) -> str:

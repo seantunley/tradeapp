@@ -39,6 +39,8 @@ def _default(o):
 async def main() -> int:
     client = AsyncIOMotorClient(os.environ["DATABASE_URL"])
     db = client[os.environ.get("DB_NAME", "fourbuy")]
+    import governance  # late: the script sets its path and environment first
+    governance.use_database(db)  # its named events (governance.record) are stored here too
 
     # --- Figure out which dealership IDs to KEEP ---
     keep_ids: set[str] = set()
@@ -140,4 +142,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    import governance  # this script's writes go on the audit trail under its own name (#297)
+    sys.exit(asyncio.run(governance.run_script("purge-test-dealers", main)))
