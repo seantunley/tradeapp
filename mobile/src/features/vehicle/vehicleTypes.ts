@@ -78,7 +78,8 @@ export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the r
     //                 downstream feed hasn't backfilled yet).
     //   "unknown"   — couldn't locate an ownership block (schema drift).
     //   "no_record" — a finished report whose JSON and PDF hold no owners (#467).
-    ownership_status?: "populated" | "no_record" | "pending" | "unknown" | null;
+    //   "not_included" — a finished report without an ownership section: its owners weren't included (#527).
+    ownership_status?: "populated" | "no_record" | "not_included" | "pending" | "unknown" | null;
     last_callback_at?: string | null;
   };
 
