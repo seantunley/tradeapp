@@ -394,6 +394,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
     if "photos" not in sub:  # a record whose photos have moved (all of them, once the start-up move has run)
         sub.update(await photo_store.display(sub_id, ("photos",)) or {})
+    sub = await photo_store.with_recon(sub)  # recon line photos' display copies (#591), through the same allowlist
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(
