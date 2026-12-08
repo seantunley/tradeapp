@@ -400,3 +400,59 @@ def test_a_dealer_cannot_fetch_another_dealers_photos_or_pdfs_from_r2(fake, monk
     names = set(fake.objects)
     assert {n.split("/")[0] for n in names} == {"photos", "documents"}  # nothing about the car or its dealer
     assert not any("sub-b" in n or "DB" in n for n in names)
+
+
+@needs_db
+def test_the_one_sweep_and_the_cutover_work_through_both_stores(fake, monkeypatch):
+    """#552 + #593: with R2 on, the one sweep keeps a named blob in whichever store holds it (an older one still in
+    Postgres, a new one in R2) and deletes an unnamed one from both. The recorded cutover moves a car's photos into R2
+    (its disc photo sealed), and the fail-closed rollback reads them back from R2, exactly, onto the record."""
+    import sys
+    from test_api_core import run
+    from core import photo_store, storage
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    import photos_back_on_records
+    import photos_cutover
+    jpeg = lambda c: _jpeg_data_url(c)  # noqa: E731
+    photos, disc = {"front": jpeg("red")}, jpeg("blue")
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+        both = storage._photo_store()  # writes to R2, reads R2 then Postgres
+        monkeypatch.setattr(photo_store, "BLOBS", both)
+        pg, r2 = storage.PostgresBlobs(), storage.r2_store("photos")
+        (old, old_data), (new, new_data), (pg_junk, d3), (r2_junk, d4) = [_blob(n) for n in range(10, 14)]
+        await pg.put(old, old_data, "image/jpeg")
+        await r2.put(new, new_data, "image/jpeg")
+        await pg.put(pg_junk, d3, "image/jpeg")
+        await r2.put(r2_junk, d4, "image/jpeg")
+        await db.submission_media.insert_one({"id": "car-x", "photos": {"slots": {
+            "a": {"original": {"key": old, "prefix": ""}}, "b": {"original": {"key": new, "prefix": ""}}}}})
+        swept = await photo_store.sweep()
+        kept = (await pg.keys(), await r2.keys())
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": photos, "license_disk_photo": disc}})
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "1")
+        cut = await photos_cutover.main(["--old-servers-drained", "--backup-taken", "--rollback-rehearsed"])
+        moved = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1, "license_disk_photo": 1})
+        manifest = await db.submission_media.find_one({"id": "sub-b"}, {"_id": 0})
+        monkeypatch.setenv("PHOTOS_OFF_RECORD", "0")
+        back_code = await photos_back_on_records.main()
+        back = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0, "photos": 1, "license_disk_photo": 1})
+        return swept, kept, (old, new, pg_junk, r2_junk), cut, moved, manifest, back_code, back
+
+    swept, (pg_keys, r2_keys), keys, cut, moved, manifest, back_code, back = run(monkeypatch, scenario)
+    old, new, pg_junk, r2_junk = keys
+    assert swept == 2 and old in pg_keys and new in r2_keys and pg_junk not in pg_keys and r2_junk not in r2_keys
+    assert cut == 0 and moved == {}  # the cutover moved them off the record...
+    front = manifest["photos"]["slots"]["front"]["original"]["key"]
+    disc_key = manifest["license_disk_photo"]["original"]["key"]
+    assert not fake.objects["photos/" + front][0].startswith(b"fe1:")  # ...into R2: a car photo plain,
+    assert fake.objects["photos/" + disc_key][0].startswith(b"fe1:")  # the disc photo sealed
+    assert back_code == 0 and back == {"photos": photos, "license_disk_photo": disc}  # and back, exactly, from R2
+
+
+def _jpeg_data_url(colour: str) -> str:
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (800, 600), colour).save(out, "JPEG", quality=80)
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
