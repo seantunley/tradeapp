@@ -129,7 +129,7 @@ class KredoClient:
             raise KredoAPIError(f"Kredo auth network error: {e}") from e
 
         if r.is_error:
-            logger.error("kredo_auth_failed status=%s body=%s", r.status_code, r.text[:400])
+            logger.error("kredo_auth_failed status=%s", r.status_code)
             raise KredoAPIError(
                 "Kredo authentication failed",
                 upstream_status=r.status_code,
@@ -198,10 +198,9 @@ class KredoClient:
 
         if r.is_error:
             logger.error(
-                "kredo_call_failed path=%s status=%s body=%s",
+                "kredo_call_failed path=%s status=%s",
                 path,
                 r.status_code,
-                r.text[:400],
             )
             raise KredoAPIError(
                 f"Kredo {path} failed",

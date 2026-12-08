@@ -1,6 +1,7 @@
 """Data governance: every change is audited in the same transaction, failures reach the system log, and
 deleted records go to the trash and come back intact."""
 import asyncio
+import docstore
 import logging
 import os
 import uuid
@@ -19,7 +20,6 @@ def run(monkeypatch, scenario, keep_early=False):
     os.environ.setdefault("ADMIN_PASSWORD", "test-only")
     os.environ.setdefault("DB_NAME", "unused")
     import server
-    import docstore
     import governance
     from routes import governance as gov_routes
     from docstore import AsyncIOMotorClient
@@ -44,6 +44,7 @@ def run(monkeypatch, scenario, keep_early=False):
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
             await client._pool.close()
+            await docstore.close_loop_pools()  # the app's shared clients too
 
     return asyncio.run(go())
 
@@ -75,7 +76,6 @@ def test_changes_are_audited_with_actor_and_redaction(monkeypatch):
 
 def test_a_change_is_not_committed_without_its_audit_entry(monkeypatch):
     async def scenario(db, governance):
-        import docstore
         from bson import ObjectId
         same = ObjectId()
         monkeypatch.setattr(docstore, "AUDIT_HOOK", lambda *a: [{"_id": same}, {"_id": same}])  # second insert fails

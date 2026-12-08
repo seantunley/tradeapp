@@ -24,7 +24,7 @@ export function ListStatus({ g }: { g: Give }) {
       {manualMonitoring() && !g.error ? (
         <View style={s.row}>
           {line("Automatic refresh is off (economy mode).", "give-economy")}
-          <Btn label="Refresh now" kind="ghost" size={13} onPress={g.reload} testID="give-refresh" />
+          <Btn label="Refresh now" kind="link" size={13} onPress={g.reload} testID="give-refresh" />
         </View>
       ) : null}
     </>

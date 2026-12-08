@@ -316,7 +316,7 @@ def _market_analysis_context(sub: dict) -> str:
     if isinstance(os_, dict) and os_.get("status") == "ok":
         ov_bits: list[str] = []
         mk = os_.get("make") or sub.get("make_name") or "vehicle"
-        ov_bits.append(f"OEM VIN datacard (Outvin): make={mk}")
+        ov_bits.append(f"OEM VIN datacard: make={mk}")  # the analysis is shown to dealers: no data-source names
         if os_.get("model"): ov_bits.append(f"model={os_['model']}")
         if os_.get("production_date"): ov_bits.append(f"built={os_['production_date']}")
         if os_.get("engine_code"): ov_bits.append(f"engine_code={os_['engine_code']}")

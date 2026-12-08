@@ -1,4 +1,5 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
+import { vinProblem, vinUnknown } from "@/src/utils/vin";
 import { useMemo } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -109,6 +110,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     }
     return new Promise((resolve) => {
       const done = (uri: string | null) => resolve(uri);
+      // iOS presents nothing (no permission prompt, no camera) while the alert is still closing: the picker never
+      // opened (#334). Each choice waits for the alert to go first.
+      const afterAlert = () => new Promise((r) => setTimeout(r, Platform.OS === "ios" ? 400 : 0));
       Alert.alert(
         "Add photo",
         "Would you like to take a photo or choose one from your library?",
@@ -116,6 +120,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           {
             text: "Take Photo",
             onPress: async () => {
+              await afterAlert();
               const perm = await ImagePicker.requestCameraPermissionsAsync();
               if (!perm.granted) {
                 toast.warning(
@@ -137,14 +142,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           {
             text: "Choose from Library",
             onPress: async () => {
-              const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-              if (!perm.granted) {
-                toast.warning(
-                  "Photo library access needed",
-                  "Enable photo library access in Settings to pick an image.",
-                );
-                return done(null);
-              }
+              await afterAlert();
+              // No photos permission: the system picker shows only what the dealer chooses (#334 review).
               const res = await ImagePicker.launchImageLibraryAsync({
                 base64: true,
                 quality: 0.5,
@@ -202,8 +201,11 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
         return `Registration year cannot be earlier than ${variantYearRange.min} — the first year this variant was built.`;
       }
       if (!mileage || isNaN(parseInt(mileage.replace(/,/g, "")))) return "Enter mileage.";
+      // A VIN typed wrong stops the dealer here; one not yet known (empty or TBC) doesn't (#456).
+      const badVin = vinProblem(vin);
+      if (badVin) return `Check the VIN. ${badVin}`;
       // If no VIN from scan and no manual colour picked → force colour.
-      if ((!vin || vin === "TBC") && !colour) return "Please pick a colour (or scan the license disc).";
+      if (vinUnknown(vin) && !colour) return "Please pick a colour (or scan the license disc).";
       return null;
     }
     if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;

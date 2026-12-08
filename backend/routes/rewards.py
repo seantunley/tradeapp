@@ -35,7 +35,7 @@ import docstore
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import get_current_user, require_admin
-from core.config import logger, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER
+from core.config import logger, rewards_enabled, REWARD_POINT_LABEL, REWARD_POINTS_PER_VOUCHER, REWARD_VOUCHER_VALUE_ZAR, REWARD_VOUCHER_PROVIDER
 from core.db import db
 from core.notifications import send_push
 from core import notify_outbox
@@ -44,7 +44,13 @@ from core.util import now_utc
 from routes.scan_links import base_url
 
 
-router = APIRouter()
+def _rewards_on() -> None:
+    """Every rewards route, dealer and admin: not there while the module is off (core.config.rewards_enabled)."""
+    if not rewards_enabled():
+        raise HTTPException(404, "Not Found")
+
+
+router = APIRouter(dependencies=[Depends(_rewards_on)])
 
 
 class RedeemRequest(BaseModel):
