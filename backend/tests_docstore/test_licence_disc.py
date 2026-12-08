@@ -116,6 +116,27 @@ def test_photo_decode_reads_a_disc_at_any_angle():
     assert missed == []
 
 
+def test_a_tilted_barcode_is_levelled_by_its_own_angle():
+    """#535: the photo's strongest edge directions are the barcode's, so turning back by one reads it at once,
+    before the 4° turns; and the measurement always gives BAR_ANGLES angles, even for a blank photo."""
+    import zxingcpp
+    from PIL import Image
+
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import BAR_ANGLES, _bar_angles, _decode_barcode
+
+    text = "%MVL1CC09%0154%4024T0B4%1%4024048AAAAA%AB12CDGP%Pick-up / Bakkie%FORD%RANGER%White%AAAAAAAAAAAA00001%AA1AAA00001%2027-07-31%"
+    code = Image.fromarray(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.PDF417).to_image(scale=3)).convert("RGB")
+    for tilt in (23, -31, 13):
+        photo = Image.new("RGB", (1600, 1600), (235, 235, 225))
+        tilted = code.rotate(tilt, expand=True, resample=Image.BICUBIC, fillcolor=(235, 235, 225))
+        photo.paste(tilted, ((1600 - tilted.width) // 2, (1600 - tilted.height) // 2))
+        info = {}
+        assert _decode_barcode(jpeg(photo), 60, info) == text, tilt
+        assert info["pass"].startswith("aligned-"), (tilt, info["pass"])
+    assert len(_bar_angles(Image.new("RGB", (400, 300), (200, 200, 200)))) == BAR_ANGLES
+
+
 def png_header(w, h):
     """Only a PNG's header and an empty image-data chunk: enough to know its size, nothing to decode."""
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
