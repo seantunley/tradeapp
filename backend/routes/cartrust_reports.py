@@ -15,6 +15,7 @@ from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VER
                                          needs_ownership, ownership_fields, source_fingerprint)
 
 from core import field_crypto
+from services import cartrust_files
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
@@ -59,6 +60,11 @@ async def kredo_cartrust_status(
         report = (sub.get("reports") or {}).get("kredo_cartrust")
         if not report:
             return {"status": "not_ordered", "report": None}
+        if report.get("status") == "completed":  # the answer carries the report (#283); the app's polling is one view
+            from core import business_events
+            await business_events.viewed("viewed.paid_report", "Opened a paid report: ownership", "submissions",
+                                         submission_id, view={"as": "status"}, reports=[_report_id(report)],
+                                         dealership_id=sub.get("dealership_id"))
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     return {"status": report.get("status", "unknown"),
             "report": report if current.get("role") == "admin" else ownership_report_view(report)}
@@ -108,7 +114,12 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     report = _at(doc, prefix.rstrip(".")) or {}
     stamp = report.get("ownership_derivation") or {}
     known = stamp.get("source") if stamp.get("v") == OWNERSHIP_DERIVATION_VERSION else None
-    out = await derive_bounded(f"{prefix}{doc.get('id')}", lambda: _sources(report), known)
+    try:  # the PDF on the record, or its file in the store (#588); opened in the worker either way
+        pdf = await cartrust_files.value(report, "pdf_b64")
+    except cartrust_files.Unavailable as e:  # not "unreadable": never derived from a store that didn't answer
+        logger.warning("cartrust: the stored PDF of %s couldn't be read just now (%s); derived later", doc.get("id"), e)
+        return None
+    out = await derive_bounded(f"{prefix}{doc.get('id')}", lambda: _sources({**report, "pdf_b64": pdf}), known)
     if out is None:
         return None
     status, summary, source = out
@@ -116,7 +127,7 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
         return {}
     fields = ownership_fields(status, summary, report.get("ownership_status"), source)
     paths = (*version_fields, *(prefix + k for k in (
-        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64")))
+        "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "pdf_key")))
     match = {p: _at(doc, p) for p in paths}
     # The stored callback exactly (sealed, or plain from before #472), compared key by key: a projected read returns
     # its keys in jsonb order and the docstore compares objects in key order, so the whole object never matches.
@@ -231,12 +242,14 @@ VERIFY_SWEEP_S = 7 * 24 * 3600
 _VERIFY_JOBS = (
     ("submissions", {"reports.kredo_cartrust.status": "completed"}, "reports.kredo_cartrust"),
     ("vin_report_orders", {"report_type": "kredo_cartrust", "status": "completed"}, "result_data"))
-_VERIFY_FIELDS = ("pdf_b64", "callback_payload", "certificate_b64", "ownership_derivation")
+# The PDF and certificate on the record, or by key in the store (#588: cartrust_files.resolved reads either).
+_VERIFY_FIELDS = ("pdf_b64", "pdf_key", "callback_payload", "certificate_b64", "certificate_key", "ownership_derivation")
 
 
 def _damage(report: dict) -> Optional[str]:
     """Why a stamped report is damaged, or None: its PDF, callback or certificate can't be opened, or what it holds
-    opened is no longer what its ownership was derived from (the stamp's fingerprint). Runs in a worker thread."""
+    opened is no longer what its ownership was derived from (the stamp's fingerprint). Runs in a worker thread, on the
+    report as cartrust_files.resolved gives it (a document kept by key: its sealed file, b"" when missing or damaged)."""
     content, pdf = _sources(report)
     if pdf == b"":
         return "its PDF can't be opened"
@@ -245,7 +258,8 @@ def _damage(report: dict) -> Optional[str]:
         return "its callback can't be opened"
     if source_fingerprint(content, pdf) != (report.get("ownership_derivation") or {}).get("source"):
         return "its content no longer matches the fingerprint its ownership was derived from"
-    if report.get("certificate_b64") and _decode(report["certificate_b64"], field_crypto.CARTRUST_CERT) == b"":
+    if cartrust_files.stored(report, "certificate_b64") and \
+            _decode(report.get("certificate_b64"), field_crypto.CARTRUST_CERT) in (b"", None):
         return "its certificate can't be opened"
     return None
 
@@ -290,6 +304,12 @@ async def verify_stored_reports(now: Optional[float] = None) -> dict:
                 doc = await db[name].find_one({**query, "id": last, stamp: OWNERSHIP_DERIVATION_VERSION},
                                               {"_id": 0, **{f"{path}.{k}": 1 for k in _VERIFY_FIELDS}})
                 report = _at(doc or {}, path) or {}
+                try:  # each document from the record, or its file from the store (#588)
+                    report = await cartrust_files.resolved(report) if report else report
+                except cartrust_files.Unavailable as e:  # the store didn't answer: not checked this sweep, not damaged
+                    logger.warning("cartrust: the stored report on %s %s couldn't be read just now (%s); checked next "
+                                   "sweep", name, last, e)
+                    continue
                 why = await asyncio.to_thread(_damage, report) if report else None
                 if why:
                     damaged.append((name, last, why))
@@ -334,7 +354,9 @@ REPORT_EMPTY = "This ownership report holds no readable information, so it can't
 def _decode(b64: Any, field: str = field_crypto.CARTRUST_PDF) -> Optional[bytes]:
     """A stored vendor PDF (sealed at rest, #466, or plain from before): None when none is stored; b"" when it is over
     MAX_PDF_B64, corrupt or can't be opened (never decoded unbounded; a report then says its document could not be
-    read)."""
+    read). Bytes are a sealed file from the store (#588, cartrust_files.value): opened under the same kind."""
+    if isinstance(b64, bytes):
+        return cartrust_files.open_file(b64, field)
     if not isinstance(b64, str) or not b64:
         return None
     if b64.startswith(field_crypto.PREFIX + ":"):
@@ -388,10 +410,20 @@ async def _opened_in_slot(b64: Any, field: str) -> Optional[bytes]:
         raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
 
 
+async def _stored(report: dict, name: str):
+    """A supplier document as stored: the record's own value, or its sealed file from the store (#588). 503 when the
+    store can't be read just now."""
+    try:
+        return await cartrust_files.value(report, name)
+    except cartrust_files.Unavailable as e:
+        logger.warning("cartrust: a stored %s couldn't be read just now (%s)", name, e)
+        raise HTTPException(503, REPORT_BUSY, headers={**NO_STORE, "Retry-After": "30"}) from None
+
+
 async def certificate_pdf(report: dict) -> bytes:
     """The supplier's certificate (#471), stored sealed beside the report: admins only (checked by the caller). 404
     when none is stored, or it can't be opened (corrupt, or sealed under a key no longer listed)."""
-    cert = await _opened_in_slot(report.get("certificate_b64"), field_crypto.CARTRUST_CERT)
+    cert = await _opened_in_slot(await _stored(report, "certificate_b64"), field_crypto.CARTRUST_CERT)
     if not cert:
         raise HTTPException(404, "No certificate is stored for this report, or it can't be opened.", headers=NO_STORE)
     return cert
@@ -403,7 +435,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
     returns the vendor's own PDF instead, within the same size limit. 404 when neither is stored; 422 when neither
     holds a fact (fail closed); 503 when the render slots are full or the build runs past RENDER_TIMEOUT_S. Errors are
     generic: the cause is logged."""
-    b64 = report.get("pdf_b64")
+    b64 = await _stored(report, "pdf_b64")  # on the record, or a sealed file from the store (#588)
     if original:
         vendor_pdf = await _opened_in_slot(b64, field_crypto.CARTRUST_PDF)
         if not vendor_pdf:
@@ -411,7 +443,7 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
                                 headers=NO_STORE)
         return vendor_pdf
     ct_raw = payload_content(report.get("callback_payload")).get("cartrust_json")  # stored sealed (#466)
-    if not (isinstance(b64, str) and b64) and not ct_raw:
+    if not (isinstance(b64, (str, bytes)) and b64) and not ct_raw:
         raise HTTPException(404, "This ownership report has no stored data. Please contact TradeAPP.", headers=NO_STORE)
     if not _render_slots.acquire(blocking=False):
         logger.warning("cartrust: ownership report render refused, all %s slots busy", RENDER_SLOTS)
@@ -439,6 +471,12 @@ async def ownership_report_pdf(report: dict, sub: dict, original: bool = False) 
 REPORT_CHANGED = "This report changed while it was being prepared. Please open it again."
 REPORT_KEY = ("status", "ordered_at", "completed_at", "last_callback_at",
               "certificate_signed_at", "certificate_size_bytes")  # a certificate-only update is a new revision (#472)
+
+
+def _report_id(report: dict) -> str:
+    """The ownership report a view saw, for its entry (#372 review): the type and when it was ordered (a report ordered
+    again is another view)."""
+    return f"kredo_cartrust:{report.get('ordered_at') or ''}"
 
 
 def report_key(report: Any) -> tuple:
@@ -539,7 +577,13 @@ async def kredo_cartrust_pdf(
     async def may(fresh: dict) -> bool:
         return bool(again) and await owns(fresh, again)
     await recheck_after_render(current, admin, may, report, ((again or {}).get("reports") or {}).get("kredo_cartrust"))
-    filename = f"{'certificate' if certificate else 'ownership-report'}_{sub.get('reference') or submission_id}.pdf"
+    # Recorded once the document is built and the caller checked again: a failed build is not a view (#372 review).
+    from core import business_events
+    shown = "certificate" if certificate else "original" if original and admin else "pdf"
+    await business_events.viewed("viewed.paid_report", f"Opened a paid report as a PDF: ownership ({shown})", "submissions",
+                                 submission_id, view={"as": shown}, reports=[_report_id(report)],
+                                 dealership_id=sub.get("dealership_id"))
+    filename =f"{'certificate' if certificate else 'ownership-report'}_{sub.get('reference') or submission_id}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

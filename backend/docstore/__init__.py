@@ -532,7 +532,9 @@ def _filter_paths(flt) -> set:
     out: set = set()
     if isinstance(flt, dict):
         for k, v in flt.items():
-            if k.startswith("$"):
+            if k == "$derived":  # the field and the fields it is checked against (#556)
+                out |= {v["field"], *v["depends"]}
+            elif k.startswith("$"):
                 for sub in v if isinstance(v, list) else [v]:
                     out |= _filter_paths(sub)
             else:
@@ -592,12 +594,20 @@ def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None) -> str:
             n = f"${len(args)}::text[]"
             objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
             trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
+    return f"CASE WHEN {_read_whole_sql(tbl, args)} THEN raw ELSE {trimmed}::text END AS raw"
+
+
+def _read_whole_sql(tbl: Optional[str], args: list) -> str:
+    """SQL: is this row one whose `doc` may differ from `raw` (a NUL, a number in exponent form), so it must be read
+    whole? Table `tbl`'s raw_only flags are used only when the statement itself finds them trustworthy (_trusted_sql,
+    #596); otherwise, or with no `tbl`, the check is worked out from `raw`. Projections (_read_col) and `$derived`
+    filters (#556) decide it the same way."""
     whole = f"({_RAW_ONLY})"
     if tbl is not None:
         args.append(tbl)
         trusted = _trusted_sql(f"${len(args)}::text::regclass")
         whole = f"CASE WHEN (SELECT {trusted}) THEN coalesce(raw_only, {_RAW_ONLY}) ELSE {whole} END"
-    return f"CASE WHEN {whole} THEN raw ELSE {trimmed}::text END AS raw"
+    return whole
 
 
 # ----------------------------------------------------------------------------- cursors
@@ -680,6 +690,25 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
+# A field a collection works out from other fields of its document (#556), registered by the app with derive():
+# {collection name: fn(document) -> {field: value}}. This layer sets it on every insert, update and replace. Other
+# writers may not (an older release during a deploy or after a rollback, plain SQL, a replica session), so a stored
+# value is never trusted alone: the app stamps it with a digest of the fields it was worked out from (query.derived_
+# digest), and the `$derived` query operator checks, row by row and in the reading statement itself, that the digest
+# still matches those fields as they are stored now. A value left behind by any other writer simply stops matching.
+# No trigger, nothing the database rewrites: `raw` stays exactly as it was written.
+DERIVED: dict = {}
+
+
+def derive(name: str, fn) -> None:
+    DERIVED[name] = fn
+
+
+def _derived(name: str, doc: dict) -> dict:
+    fn = DERIVED.get(name)
+    return {**doc, **fn(doc)} if fn else doc
+
+
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
 NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
 PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
@@ -733,6 +762,11 @@ class Collection:
         # Deliberately no Mongo-style sub-collections: a driver method this module doesn't
         # implement must fail loudly, not turn into a collection called "users.bulk_write".
         raise _Unsupported(f"docstore: Collection.{item} is not supported")
+
+    def _where(self) -> _Where:
+        """A filter builder that knows this table, for `$derived` (#556): which rows' `doc` may differ from `raw` is
+        decided exactly as _read_col decides it (_read_whole_sql), in the same statement."""
+        return _Where(self._flags_tbl)
 
     async def _conn_pool(self):
         pool = await self._pool.get()
@@ -796,7 +830,7 @@ class Collection:
         return pool
 
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
-        w = _Where()
+        w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, sort, w.args, self._flags_tbl)
         sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
@@ -817,7 +851,7 @@ class Collection:
 
     async def _first_matches(self, flt, need: int, proj=None) -> list[dict]:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
-        w = _Where()
+        w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, None, w.args, self._flags_tbl)
         n = len(w.args)
@@ -846,7 +880,7 @@ class Collection:
         that jsonb drops), returns None and the caller sorts in Python."""
         if any(p.isdigit() or p.startswith("$") for path, _ in spec for p in path.split(".")):
             return None
-        w = _Where()
+        w = self._where()
         where = w.filter(flt)
         base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
@@ -1011,7 +1045,7 @@ class Collection:
                                    "order; see the ERROR logged when the table was prepared. Nothing is passed over: "
                                    "rows written meanwhile are read once it is back.")
             seq_high = int(await c.fetchval(f"SELECT coalesce(max(seq), 0) FROM {self._tbl}"))
-            w = _Where()
+            w = self._where()
             where = w.filter(flt or {})
             low = seq_high if unstamped_after is None else int(unstamped_after)
             conds = [f"({where})" if where else "true",
@@ -1036,7 +1070,7 @@ class Collection:
         return docs[0] if docs else None
 
     async def count_documents(self, filter=None, *, skip=0, limit=0, **_ignored):
-        w = _Where()
+        w = self._where()
         where = w.filter(filter or {})
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
@@ -1143,18 +1177,20 @@ class Collection:
         if "_id" not in document:
             document["_id"] = ObjectId()
         pool = await self._conn_pool()
+        stored = _derived(self.name, document)
         async with _acquire(pool) as conn:
             async with conn.transaction():
-                await self._insert(conn, document)
-                await self._record(conn, "insert", [(None, document)])
+                await self._insert(conn, stored)
+                await self._record(conn, "insert", [(None, stored)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
-        documents = list(documents)
-        for d in documents:
+        given = list(documents)
+        for d in given:
             if "_id" not in d:
                 d["_id"] = ObjectId()
         pool = await self._conn_pool()
+        documents = [_derived(self.name, d) for d in given]  # as stored
         first_err = None
         async with _acquire(pool) as conn:
             rows = []
@@ -1229,7 +1265,7 @@ class Collection:
                 if not rows:
                     if not upsert:
                         return UpdateResult({"n": 0, "nModified": 0}, True), None, None
-                    new = _apply_update(_upsert_seed(filter), update, is_insert=True)
+                    new = _derived(self.name, _apply_update(_upsert_seed(filter), update, is_insert=True))
                     if "_id" not in new:
                         new = {"_id": ObjectId(), **new}
                     await self._insert(conn, new)
@@ -1239,7 +1275,7 @@ class Collection:
                 before = after = None
                 changed = []
                 for key, doc in (rows if many else rows[:1]):
-                    new = _apply_update(doc, update, is_insert=False)
+                    new = _derived(self.name, _apply_update(doc, update, is_insert=False))
                     if "_id" in doc and not _eq(new.get("_id"), doc["_id"]):
                         raise OperationFailure("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
                     if _dump(new) != _dump(doc):

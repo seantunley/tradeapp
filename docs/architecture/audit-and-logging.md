@@ -8,11 +8,21 @@ Tracking issue: #294. Built in six pull requests (#301, #302, #303, #306, #309 a
 
 | Store | Holds | Kept |
 | --- | --- | --- |
-| `audit_events` | Every database change (who, what, before and after, when, from where), every request that changes something, every document handed out, every refusal, and named business events | Indefinitely |
+| `audit_events` | Every database change (who, what, before and after, when, from where), every request that changes something, every document handed out, every refusal, named business events, and views of sensitive records | Indefinitely |
 | `system_logs` | Every warning and error, unhandled exceptions, the web server's own errors, and errors the phone and web app report | 90 days |
 | `audit_seals` | A digest of each audit entry, chained to the one before | Indefinitely |
 | `audit_findings` | What the log scans found, open until acknowledged | Indefinitely (no retention yet) |
 | `trash` | Deleted records, restorable | `TRASH_RETENTION_DAYS` |
+
+### Views of sensitive records (#283)
+
+Reading is recorded for a short list only (owner's decision, 5 December 2026): an admin opening a user's, dealer's or dealership's details (`viewed.user_details`), reading the audit trail or a record's history (`viewed.audit_trail`), reading the system log (`viewed.system_log`), and anyone, dealers included, opening a paid vehicle report's contents or PDF (`viewed.paid_report`). Lists of users, findings, reports and exports are not views (reports and exports have their own events).
+
+- One entry per person per thing per 10 minutes (`VIEW_REPEAT_S`): a refresh, a poll or the next page is the same view. The thing is the record, the question asked (a list's filters: different filters are a new view) and the paid reports the answer carried, by type and order (`details.reports`, for example `lightstone:<order id>`): another report on the same car is another view, and so is a PDF, the original or the certificate after the report itself.
+- A view's key (`details.view_key`) is a SHA-256 digest (first 32 hex characters) of those parts as canonical JSON, so filter text can't make two views collide and no filter value is kept in it. This is pseudonymisation, not anonymisation: the parts are often guessable (a person's id, a short search) and anyone with a guess can hash it and compare. The key only finds a repeat; it is personal data like the rest of the entry.
+- Cost: a repeat on the same server is answered from memory (at most `VIEW_SEEN_MAX` views, oldest dropped), with no database work. A first sighting reads the trail once, so a view another server recorded in the window isn't recorded again. That check is best effort: two servers seeing the same view at the same moment can both record it (a duplicate, never a missed view). A view counts as recorded only once its entry is written, in its own small transaction so a failure is seen. While one request writes it, others for the same view wait: written, they record nothing more; failed, they try themselves. A failed write leaves nothing remembered, so the next request records the view again (its queued copy may also land: a duplicate is possible, a missing view is not).
+- A view is recorded once the content is in hand: after the record is read, and for a PDF after it is built and the caller checked again. A failed build is not a view. The write is best effort: a failed write is logged, counted and retried like any event outside a transaction, and never stops the person seeing the record.
+- **What a view keeps.** Who, when, from where, the record and the reports, as for any event. Of the filters, only those on an allowlist (`VIEW_FILTERS`) whose value has the expected shape are kept as given: record ids (which must hold a letter, so an ID or phone number typed into one is not kept), names such as a collection or event, dates, and the errors-only flag. Typed search text (`q`), unknown filters and values of any other shape are kept only as their length, since they can hold a name, e-mail address or ID number. Summaries name what was opened, never the person's details.
 
 ## How a change reaches the trail
 
@@ -43,7 +53,9 @@ Warnings about requests refused before the app (the origin gate, the size limit,
 Each layer, and what it does not stop:
 
 1. **A database trigger** refuses UPDATE, DELETE and TRUNCATE on the audit table and the seals. It stops a bug, a stray script or an accidental statement. It does not stop a deliberate one by whoever owns the tables: they can drop the trigger. Every verification reads the triggers actually in place (table, events, enabled, function body) and reports a missing or disabled one.
-2. **Maintenance** is the one door, for redaction and retention. The door is a setting the trigger reads, and any database session can set it. So the trigger keeps its own record: every statement it lets through adds a row to `tradeapp_audit_bypass`, a table that cannot be changed at all. `maintenance(db, reason)` writes a signed `audit.maintenance` event with its transaction id and reason. Verification matches the two, and reports a change that was let through unless an event is signed for the same transaction with the same reason. Once a seal key is in use, a plain (unkeyed) signature, which anyone can compute, is accepted only from the sealed history before the key. TRUNCATE is refused even in maintenance.
+2. **Maintenance** is the one door, for redaction and retention. The door is a setting the trigger reads, and any database session can set it. So the trigger keeps its own record: every statement it lets through adds a row to `tradeapp_audit_bypass`, a table that cannot be changed at all. `maintenance(db, reason)` writes a signed `audit.maintenance` event with its transaction id and reason. Verification matches the two, and reports a change that was let through unless an event is signed for the same transaction with the same reason. Once a seal key is in use, a plain (unkeyed) signature, which anyone can compute, is accepted only from the sealed history before the key. TRUNCATE is refused even in maintenance. The two changes go through narrow database functions, `tradeapp_audit_remove` and `tradeapp_audit_redact` (owner's decision on #325, 5 December 2026). Each runs only inside maintenance and checks what it is given: the record of maintenance is never touched; a redaction may change only fields that can hold personal details (`changes`, `document`, `details`, `summary`, `actor_name`, `actor_email`, `ip`, `user_agent`), never what happened, who did it, when or to what. It may only remove values or replace them with the one marker `[REDACTED]`, at any depth, never write new text, add a key or grow an array (not even with null or the marker; the check fails closed) (the app hides a partly masked value whole). The entry is compared as the app reads it, NULs included, so a NUL slipped into who did it is refused. A seal may only be marked removed or rewritten, with exactly `at` (within a day) and this maintenance's own reason, and signed again, never re-chained. Under the separate owner role the functions are owned by it (`SECURITY DEFINER`) and the app's role is granted only EXECUTE (`AUDIT_APP_ROLE`), so it needs no UPDATE or DELETE on the trail. `check_guard` checks each function exactly: one per name (no overload), its arguments and result, its body, `SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, an owner that is the audit table's owner, and that nobody but the owner and the app's role may call it (never PUBLIC). `install_guard` puts a tampered function back: overloads dropped, the owner restored, other callers revoked.
+
+   **The maintenance setting is not authorization.** Any session, the app's role included, can set it and call the functions. The setting and the functions make the door narrow and recorded: a change is limited in what it can be, written to the bypass record, and must match a signed `audit.maintenance` event. Against someone using the app's role on purpose, the proof is the seals signed with `AUDIT_SEAL_KEY` (held outside the database) and the anchor kept outside TradeAPP. Verifying both stays mandatory.
 3. **Seals.** A job seals each entry about a minute after it is written: a digest, chained to the seal before, with a running number, and signed over everything in the seal that can change. A signed checkpoint holds the newest seal. An hourly pass over the whole table seals entries that committed too late for the minute-by-minute pass.
 4. **Verification** runs daily over every seal, on one snapshot of the database (so sealing or maintenance running beside it cannot produce a false result), and reports `failed`, `incomplete` or `ok`. It finds: an altered entry; a missing one; a broken chain; a forged digest or "removed" mark; seals cut from the end; all seals gone; a change with no signed maintenance event; a missing trigger. It is `incomplete`, not `ok`, when entries are overdue for a seal.
 
@@ -54,10 +66,11 @@ Each layer, and what it does not stop:
 **Before production.** These are gates, not optional hardening. Trail health lists whichever are still open, and in production they are one standing finding:
 
 1. `AUDIT_SEAL_KEY` set. Without it, verification in production is `incomplete`, never `ok`.
-2. `AUDIT_GUARD_REQUIRED=true`.
-3. A separate owner role for the audit tables (#325).
+2. A separate owner role for the audit tables (#325).
 
-**What only the deployment can close.** The application's database role owns the audit tables, so it could drop the trigger. Giving the tables a separate owner role, with the application's role granted only INSERT and SELECT on them (and UPDATE/DELETE through maintenance), closes that; trail health shows whether it is open. `AUDIT_GUARD_REQUIRED=true` makes start-up fail if the trigger cannot be installed.
+Production warns and does not refuse to start while a gap is open (owner's decision on #325, 5 December 2026). `AUDIT_GUARD_REQUIRED=true` remains for a deployment that wants start-up to fail if the trigger cannot be installed; it is off by default and not a gap.
+
+**What only the deployment can close.** The application's database role owns the audit tables, so it could drop the trigger. Giving the tables a separate owner role closes that: the owner role installs the triggers and the two maintenance functions (start the server once as the owner, with `AUDIT_APP_ROLE` set to the app's role so it is granted EXECUTE on the functions), and the app's role is granted only INSERT and SELECT on the audit tables. Trail health shows whether it is open.
 
 ## When recording itself fails
 
@@ -107,10 +120,10 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | `AUDIT_SEAL_KEY` | (empty) | The secret that signs the trail's seals: 32+ random characters, kept only in the hosting platform's secrets |
 | `AUDIT_SEAL_KEY_PREVIOUS` | (empty) | The old key while changing it, so existing seals still verify |
 | `AUDIT_GUARD_REQUIRED` | false | `true`: start-up fails if the append-only trigger cannot be installed |
+| `AUDIT_APP_ROLE` | (empty) | Under the separate owner role (#325): the app's database role, granted EXECUTE on the retention and redaction functions when the owner installs them |
 
 ## Not built
 
-- Recording who **viewed** sensitive records (#283, awaiting a decision).
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
 - A separate database owner role for the audit tables (a deployment change; see "What only the deployment can close").

@@ -5,7 +5,13 @@
  */
 import React, { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
-import { Bot, KeyRound, LogIn, RefreshCw, Trash2, Unplug, X } from "lucide-react-native";
+import Bot from "lucide-react-native/icons/bot";
+import KeyRound from "lucide-react-native/icons/key-round";
+import LogIn from "lucide-react-native/icons/log-in";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Trash2 from "lucide-react-native/icons/trash-2";
+import Unplug from "lucide-react-native/icons/unplug";
+import X from "lucide-react-native/icons/x";
 import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { ConfirmDialog } from "./ConfirmDialog";
