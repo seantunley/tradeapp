@@ -695,6 +695,9 @@ def test_with_the_separate_owner_role_of_325_the_database_itself_refuses_a_chang
     assert before is True and after is True              # the test's own (owner) role is reported as able to change rows
 
 
+ID3 = 't3 "quoted" \\u0000 C:\\temp'  # an id with a quote, a backslash and the literal text backslash-u0000
+
+
 def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_the_narrow_functions(monkeypatch):
     """#325, owner's decision (5 December 2026): the app's role holds SELECT and INSERT, and EXECUTE on two functions
     owned by the owner role. Through them it can delete an entry and blank its personal fields, inside maintenance,
@@ -707,10 +710,13 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
         from core import audit_integrity
         await db.things.insert_one({"id": "t1", "tags": ["a"], "about": {"colour": "red"}})
         await db.things.insert_one({"id": "t2"})
+        # #373 third review: an entry full of escapes must still be redacted and removed, and a NUL told from its text
+        await db.things.insert_one({"id": ID3, "note": 'he said "hello" in C:\\temp\\new', "text": "\\u0000 is text",
+                                    "nul": "a\x00b", "soh": "c\x01d", "tab": "x\ty", "accent": "caf\u00e9"})
         await audit_integrity.seal(db, LATER)
-        entries = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2"]}}).to_list(None)}
+        entries = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2", ID3]}}).to_list(None)}
         seals = {s["id"]: s for s in await db.audit_seals.find({}).to_list(None)}
-        e1, e2 = entries["t1"], entries["t2"]
+        e1, e2, e3 = entries["t1"], entries["t2"], entries[ID3]
         schema = f'"{db._schema}"'
         role = f"tradeapp_rt_{_uuid.uuid4().hex[:8]}"
         pool = await db.client._pool.get()
@@ -731,6 +737,10 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
             return audit_integrity._resigned(seals[e1["id"]], {"digest": audit_integrity.digest(entry), "rewritten": mark})
         good_seal = rewritten(redacted, {"at": LATER.isoformat(), "reason": reason})
         rechained = audit_integrity._resigned(seals[e1["id"]], {"chain": "0" * 64, "rewritten": {"at": "x", "reason": "x"}})
+        doc3 = e3["document"]
+        redacted3 = {**e3, "document": {**doc3, "note": "[REDACTED]"}}
+        seal3 = audit_integrity._resigned(seals[e3["id"]], {"digest": audit_integrity.digest(redacted3),
+                                                            "rewritten": {"at": LATER.isoformat(), "reason": reason}})
         import docstore
         raw = docstore.values._dump
 
@@ -792,8 +802,21 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                                             "LANGUAGE sql AS 'SELECT true'"),
                         ("change a function", f"ALTER FUNCTION {schema}.tradeapp_audit_redact(text, text, text) SECURITY INVOKER")):
                     out[label] = await attempt(conn, ddl, door=False)
+                # escapes: a NUL swapped for its text, or the text for a NUL, is a change; quotes and backslashes are not
+                out["a NUL put in place of its text in what it was about"] = await attempt(
+                    conn, rd, e3["id"], raw({**redacted3, "entity_id": ID3.replace("\\u0000", "\x00")}), seal3)
+                out["the text put in place of a NUL in a value"] = await attempt(
+                    conn, rd, e3["id"], raw({**redacted3, "document": {**redacted3["document"], "nul": "a\\u0000b"}}), seal3)
+                out["a NUL put in place of a U+0001 in a value"] = await attempt(
+                    conn, rd, e3["id"], raw({**redacted3, "document": {**redacted3["document"], "soh": "c\x00d"}}), seal3)
+                out["blank a value in an entry full of escapes"] = await attempt(conn, rd, e3["id"], raw(redacted3), seal3)
                 out["blank a value"] = await attempt(conn, rd, e1["id"], raw(redacted), good_seal)
                 out["remove an entry"] = await attempt(conn, rm, [e2["id"]], [removed_seal])
+                await conn.execute("RESET ROLE")
+                now3 = await db.audit_seals.find_one({"id": e3["id"]})  # its seal as the redaction above left it
+                await conn.execute(f'SET ROLE "{role}"')
+                out["remove an entry full of escapes"] = await attempt(
+                    conn, rm, [e3["id"]], [audit_integrity._resigned(now3, {"removed": {"at": LATER.isoformat(), "reason": reason}})])
                 await conn.execute("RESET ROLE")
         finally:
             async with pool.acquire() as admin:
@@ -806,7 +829,7 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                 out["remove maintenance record"] = "done"
             except Exception as e:
                 out["remove maintenance record"] = "refused" if "never removed" in str(e) else f"error: {e}"
-        left = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2"]}}, {"_id": 0}).to_list(None)}
+        left = {e["entity_id"]: e for e in await db.audit_events.find({"entity_id": {"$in": ["t1", "t2", ID3]}}, {"_id": 0}).to_list(None)}
         return out, left, _json.loads(_json.dumps(await db.audit_seals.find_one({"id": e2["id"]}, {"_id": 0}), default=str))
 
     out, left, seal2 = run(monkeypatch, scenario)
@@ -819,6 +842,9 @@ def test_with_the_separate_owner_role_retention_and_redaction_go_only_through_th
                    "another bracketed marker": "refused",
                    **{label: "refused" for label in ("disable the trigger", "drop the trigger", "alter the table",
                                                      "replace a function", "add an overload", "change a function")},
+                   "a NUL put in place of its text in what it was about": "refused",
+                   "the text put in place of a NUL in a value": "refused", "a NUL put in place of a U+0001 in a value": "refused",
+                   "blank a value in an entry full of escapes": "done", "remove an entry full of escapes": "done",
                    "blank a value": "done", "remove an entry": "done", "remove maintenance record": "refused"}
     assert list(left) == ["t1"] and left["t1"]["document"]["about"] == {"colour": "[REDACTED]"}
     assert left["t1"]["collection"] == "things" and left["t1"]["document"]["tags"] == ["a"]
@@ -877,3 +903,41 @@ def test_a_redaction_only_removes_or_marks_values_never_writes_new_ones():
     assert _masked("a long value", "a long… [12 characters]") == "[REDACTED]"   # cut short with a note: hidden whole
     assert _masked("Jane", "[token]") == "[REDACTED]"  # the one marker the trail accepts
     assert _masked(True, 1) == "[REDACTED]" and _masked("x", None) is None and _masked([1], [1, 2]) == "[REDACTED]"
+
+
+def test_the_functions_read_stored_text_losslessly_keeping_every_escape_and_telling_a_nul_from_its_text(monkeypatch):
+    """#373 third review. The functions compare entries as the app reads them. Ordinary escapes (quotes, backslashes,
+    \\uXXXX, tabs) must stay valid; a real NUL, the literal text backslash-u0000 and a real U+0001 must stay distinct;
+    and two texts must compare equal exactly when the app would read the same value from them."""
+    import json as _json
+    from core import audit_integrity
+
+    def coded(v):  # what _parsed should produce: U+0001 doubled, then NUL as U+0001 "0"
+        if isinstance(v, str):
+            return v.replace("\x01", "\x01\x01").replace("\x00", "\x010")
+        if isinstance(v, list):
+            return [coded(x) for x in v]
+        if isinstance(v, dict):
+            return {coded(k): coded(x) for k, x in v.items()}
+        return v
+
+    values = ['he said "hello"', "C:\\temp\\new", "\\u0000", "\\\\u0000", "a\x00b", "\\\x00", "\x01", "\x01\x00",
+              "\x010", "\x00\x01", "caf\u00e9 \U0001f697", "tab\there\nnewline", "\\\"", "", "\\u0001", "0\x00"]
+    docs = [{"v": v} for v in values] + [{"k\x00": 1}, {"k\\u0000": 1}, {"nested": [{"q": '"\\\x00'}]}]
+
+    async def scenario(db, governance):
+        pool = await db.client._pool.get()
+        out = []
+        async with pool.acquire() as c:
+            for d in docs:
+                for text in (_json.dumps(d), _json.dumps(d, ensure_ascii=False).replace("\x01", "\\u0001")):
+                    got = await c.fetchval(f"SELECT ({audit_integrity._parsed('$1::text')})::text", text)
+                    out.append((d, _json.loads(got)))
+        return out
+
+    seen = run(monkeypatch, scenario)
+    assert len(seen) == 2 * len(docs)
+    for d, got in seen:
+        assert got == coded(d), (d, got)            # valid, and exactly the app's value, coded
+    codes = {_json.dumps(got, sort_keys=True) for _, got in seen}
+    assert len(codes) == len(docs)                   # one-to-one: distinct values never compare equal

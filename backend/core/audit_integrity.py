@@ -233,12 +233,19 @@ _NUL_SQL = r"'(?<!\\)((?:\\\\)*)\\u0000'"  # docstore.values._NUL_ESCAPE: jsonb 
 MARKER = "[REDACTED]"
 
 
+_SOH_SQL = r"'(?<!\\)((?:\\\\)*)\\u0001'"  # a real \u0001 escape (an even run of backslashes before it)
+
+
 def _parsed(x: str) -> str:
     """SQL: the stored text `x` read as jsonb, losing nothing. jsonb can't hold a NUL, so docstore's `doc` column drops
     it, and two texts differing only by a NUL would look the same there (a NUL slipped into who did it would pass a
-    comparison of `doc`). Here every escaped backslash is doubled first, then each NUL becomes the text backslash-u0000:
-    one-to-one, so the comparison sees exactly what the app reads from `raw`."""
-    return rf"regexp_replace(replace({x}, '\\', '\\\\'), {_NUL_SQL}, '\1\\\\u0000', 'g')::jsonb"
+    comparison of `doc`). Here only real escapes change, and only two: each U+0001 becomes two U+0001s, then each NUL
+    becomes U+0001 followed by "0". Decoded, that is a prefix code, so it is one-to-one: a real NUL, the literal text
+    backslash-u0000 and a real U+0001 all stay distinct, and the comparison sees exactly what the app reads from `raw`.
+    Every other escape (quotes, backslashes, \\uXXXX) is left as it is, so any valid JSON stays valid. (JSON can
+    carry U+0001 and NUL only as these escapes: a raw control character is invalid and the cast refuses it.)"""
+    return (rf"regexp_replace(regexp_replace({x}, {_SOH_SQL}, '\1\\u0001\\u0001', 'g'), {_NUL_SQL}, "
+            rf"'\1\\u00010', 'g')::jsonb")
 
 
 def _stored_doc(x: str) -> str:
