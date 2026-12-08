@@ -1,3 +1,5 @@
+import { describe, expect, it } from "@jest/globals";
+
 import { carName, modelLabel } from "@/src/utils/carName";
 
 describe("car names (#529)", () => {
@@ -6,6 +8,12 @@ describe("car names (#529)", () => {
     expect(modelLabel("RANGER 2007 -")).toBe("RANGER");
     expect(modelLabel("HILUX 2016 ON")).toBe("HILUX");
     expect(modelLabel("POLO (2018 - )")).toBe("POLO");
+    expect(modelLabel("ACCENT 2000 - ON")).toBe("ACCENT"); // real catalogue forms (#530 review)
+    expect(modelLabel("CIVIC 5Dr 2006 - ON")).toBe("CIVIC 5Dr");
+    expect(modelLabel("BT-50 - 2021 ON")).toBe("BT-50");
+    expect(modelLabel("E CLASS 2002 - ON / CLS")).toBe("E CLASS / CLS");
+    expect(modelLabel("DAILY 1995 - CURRENT")).toBe("DAILY");
+    expect(modelLabel("CL 2000")).toBe("CL 2000"); // a bare number is part of the name
     expect(modelLabel("3 SERIES")).toBe("3 SERIES");
     expect(modelLabel(null)).toBe("");
   });
@@ -18,5 +26,6 @@ describe("car names (#529)", () => {
     expect(carName(2020, "Toyota", "Hilux", "2.8 GD-6 Raider")).toBe("2020 Toyota Hilux 2.8 GD-6 Raider");
     expect(carName(2021, "Ford", "RANGER 2007 - 2022")).toBe("2021 Ford RANGER");
     expect(carName(null, "BMW", "X5", "X50I")).toBe("BMW X5 X50I"); // a different word, not the model repeated
+    expect(carName(2021, "Abarth", "124", "ABARTH 124 1.4T SPIDER")).toBe("2021 Abarth 124 1.4T SPIDER");
   });
 });
