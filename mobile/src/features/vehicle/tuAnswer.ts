@@ -1,0 +1,52 @@
+/**
+ * TransUnion's latest answer for a car against its last good valuation (#553; the owner on PR #571, 8 December 2026).
+ * When the latest lookup (`tu_values_attempt`, for the car's details as they are now) came back without a price, the
+ * car page shows that answer: no current trade or retail value, a note saying so, and the older price still visible
+ * but labelled as being for the previous details, never as this car's current value. Used by the classic page
+ * (useVehicleCore's tuState, TuValuesCard) and the new-look page (useVehicleScreen). Dealer text names only TransUnion.
+ */
+export type TuPrevious = { trade: number | null; retail: number | null; label: string };
+export type TuNoPrice = {
+  kind: "not_in_catalogue" | "catalogued_no_values";
+  resultCode: string | null;
+  mmCode: string | null;
+  at: string;
+  previous: TuPrevious | null;
+  note: string;
+};
+
+const num = (v: unknown): number | null => (typeof v === "number" && !Number.isNaN(v) ? v : null);
+
+/** The latest answer, when it had no price and is newer than the car's last good valuation; otherwise null. */
+export function latestNoPrice(sub: any): TuNoPrice | null {
+  const a = sub?.tu_values_attempt;
+  if (!a?.at || num(a.trade) !== null || num(a.retail) !== null || num(a.list_price) !== null) return null;
+  const valuedAt: string | null = sub?.tu_values_fetched_at ?? null;
+  if (valuedAt && a.at <= valuedAt) return null;
+  const trade = num(sub?.tu_values_trade), retail = num(sub?.tu_values_retail);
+  // The same details priced before and not now, or details since corrected (or a valuation from before this was kept).
+  const same = !!a.key && a.key === sub?.tu_values_valued_key;
+  const previous = trade !== null || retail !== null
+    ? { trade, retail, label: same ? "Earlier TransUnion value" : "Previous details" } : null;
+  const mm = a.mm_code && a.mm_code !== "[]" && a.mm_code !== "0" ? String(a.mm_code) : null;
+  const kind = a.result_code !== "MSG039" && mm ? "catalogued_no_values" : "not_in_catalogue";
+  const these = previous && !same ? "The corrected details" : "These details";
+  const note = kind === "not_in_catalogue"
+    ? `${these} aren't in TransUnion's catalogue.`
+    : `TransUnion recognises ${these.toLowerCase()} but hasn't published trade or retail values yet.`;
+  return { kind, resultCode: a.result_code ?? null, mmCode: mm, at: a.at, previous, note };
+}
+
+/** "Previous details: R 250 000 trade · R 290 000 retail", with the page's own money format. */
+export function previousLine(p: TuPrevious, money: (n: number) => string): string {
+  const parts = [p.trade !== null ? `${money(p.trade)} trade` : null, p.retail !== null ? `${money(p.retail)} retail` : null];
+  return `${p.label}: ${parts.filter(Boolean).join(" · ")}`;
+}
+
+/** The trade and retail values to show as this car's current TransUnion values, and, when the latest answer had no
+ *  price, its note and the older price as a labelled line. */
+export function tuFigures(sub: any, money: (n: number) => string) {
+  const latest = latestNoPrice(sub);
+  if (!latest) return { trade: num(sub?.tu_values_trade), retail: num(sub?.tu_values_retail), note: null, previous: null };
+  return { trade: null, retail: null, note: latest.note, previous: latest.previous ? previousLine(latest.previous, money) : null };
+}
