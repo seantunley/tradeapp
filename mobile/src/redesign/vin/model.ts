@@ -68,8 +68,9 @@ const plain = (v: unknown) => (typeof v === "string" || typeof v === "number") &
 const words = (k: string) => k.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 /** A finished report's lines as the report sheet shows them (prototype `reportSheet`), and notes said under them.
- * Only named fields are shown, never a whole record: the server's dealer view already hides ID numbers, contacts and
- * links (#466), and a line naming a data source is dropped. Every detail is in the PDF. */
+ * Only approved fields per report type are shown, never a whole record or an unknown key; the server's dealer view
+ * allowlists the same (core.cover_view vin_order_view: ID numbers, contacts and links hidden, #466), and a line naming
+ * a data source is dropped as well. Every detail is in the PDF. */
 export function reportLines(o: { report_type?: string; result_data?: any }): { blocks: Lines[]; notes: string[] } {
   const r = linesOf(o);
   const named = (t?: string) => !!t && SOURCE_NAMES.test(t);
@@ -83,7 +84,7 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
     const claims: any[] = Array.isArray(d.claims) ? d.claims : [];
     const rows: [string, string][] = [["Claims on file", String(claims.length)]];
     for (const c of claims.slice(0, 10)) {
-      const what = [Array.isArray(c?.damage_locations) && c.damage_locations.length ? c.damage_locations.join(", ") : "",
+      const what = [Array.isArray(c?.damage_locations) ? c.damage_locations.filter(plain).map((x: string) => words(String(x))).join(", ") : "",
         Number(c?.mileage_at_claim) > 0 ? km(Number(c.mileage_at_claim)).replace(/ /g, " ") : ""].filter(Boolean).join(" · "); // a mileage never splits
       rows.push([c?.accident_date || c?.creation_date ? `Claim · ${dayMonthYear(c.accident_date || c.creation_date)}` : "Claim · undated", what || "Recorded"]);
     }
@@ -117,14 +118,24 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
     if (d.shortened) notes.push("Part of this report could not be shown in full. Contact TradeAPP if you need it.");
     return { blocks, notes };
   }
-  // Factory options and spec reports: the vehicle summary, then how many options were decoded.
-  const summary = d.summary || d.header || d.vehicle;
-  const rows = Object.entries(summary && typeof summary === "object" ? summary : {})
-    .filter(([k, v]) => plain(v) && !SOURCE_NAMES.test(`${k} ${v}`)).slice(0, 8).map(([k, v]) => [words(k), String(v)] as [string, string]);
-  const options = d.options || d.factory_options || d.equipment;
-  if (Array.isArray(options) && options.length) rows.push(["Factory options", `${options.length} decoded`]);
+  // Spec decodes: only the approved fields of the server's allowlist (core.cover_view _spec_view, _VIN_DECODE).
+  const fields = SPEC_FIELDS[o.report_type ?? ""];
+  if (!fields) return { blocks: [], notes: ["Download the PDF for this report's details."] };
+  const rows = fields.filter(([k]) => plain(d[k])).map(([k, label, unit]) => [label, `${d[k]}${unit ?? ""}`] as [string, string]);
   return rows.length ? { blocks: [{ rows }], notes: [] } : { blocks: [], notes: ["No details came back for this report."] };
 }
+
+/** The approved spec lines per report type: [field, label, unit]. Anything else in a result is never shown. */
+const SPEC_FIELDS: Record<string, [string, string, string?][]> = {
+  outvin: [["make", "Make"], ["model", "Model"], ["series", "Series"], ["generation", "Generation"], ["body_type", "Body type"],
+    ["production_date", "Production date"], ["engine_code", "Engine code"], ["power_kw", "Power", " kW"], ["fuel_type", "Fuel"],
+    ["transmission", "Transmission"], ["drive_type", "Drive"], ["colour", "Colour"], ["interior", "Interior"],
+    ["options_total", "Factory options"]],
+  porsche_vin: [["model", "Model"], ["generation", "Generation"], ["model_year", "Model year"], ["market", "Market"],
+    ["factory", "Factory"], ["country", "Country"]],
+  ferrari_vin: [["model", "Model"], ["era", "Era"], ["model_year", "Model year"], ["market", "Market"], ["plant", "Plant"],
+    ["country", "Country"]],
+};
 
 /** The orders a search matches: car (make), VIN or report, any case; an empty search keeps them all. */
 export function matching(orders: Order[], q: string) {

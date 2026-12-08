@@ -4,7 +4,7 @@
  * cards, then the form. Reports are the dealer's own orders; a missing field is said under that field only. A report
  * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { body, heading, TYPE } from "../fonts";
@@ -19,6 +19,8 @@ import { useScopeKey } from "../useScopeKey";
 import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
 import { useVinReports, type VinReports } from "./useVinReports";
 import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
+import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { withoutSource } from "@/src/utils/dataSources";
 import { Sheet } from "../Sheet";
 
@@ -35,51 +37,75 @@ function Pdf({ o, v }: { o: Order; v: VinReports }) {
 }
 
 const GONE = "This report isn't available.";
+type OrderView = Order & { result_data?: unknown };
 
-/** One order read for the sheet (a stored record: never a supplier call), by id; a change of id drops a late answer. */
-function useOrder(id: string | null) {
-  const [got, setGot] = useState<{ id: string; order?: Order & { result_data?: unknown }; error?: string } | null>(null);
+/** One opening of the sheet: the order asked for, a number that is new for every opening (a new order, or the same one
+ * again after a close), and whether it is still open (closing keeps what it showed while it slides away). */
+type Opening = { id: string | null; n: number; open: boolean };
+
+/** The order read for one opening (a stored record: never a supplier call). Nothing from an earlier opening is used. */
+function useOrder(op: Opening) {
+  const [got, setGot] = useState<{ n: number; order?: OrderView; error?: string } | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (!id) return;
+    if (!op.open || !op.id) return;
     const c = new AbortController();
-    apiFetch(`/api/vin-reports/${encodeURIComponent(id)}`, { signal: c.signal })
-      .then((r: any) => !c.signal.aborted && setGot(r?.order ? { id, order: r.order } : { id, error: GONE }))
-      .catch((e: any) => !c.signal.aborted && setGot({ id, error: e?.status === 403 || e?.status === 404 ? GONE : "Couldn't open this report." }));
+    const n = op.n;
+    apiFetch(`/api/vin-reports/${encodeURIComponent(op.id)}`, { signal: c.signal })
+      .then((r: any) => !c.signal.aborted && setGot(r?.order ? { n, order: r.order } : { n, error: GONE }))
+      .catch((e: any) => !c.signal.aborted && setGot({ n, error: e?.status === 403 || e?.status === 404 ? GONE : "Couldn't open this report." }));
     return () => c.abort();
-  }, [id, tries]);
-  const now = got?.id === id ? got : null;
-  return { order: now?.order ?? null, error: now?.error ?? null, retry: () => { setGot(null); setTries((n) => n + 1); } };
+  }, [op.open, op.id, op.n, tries]);
+  const now = got?.n === op.n ? got : null;
+  return { order: now?.order ?? null, error: now?.error ?? null, retry: () => { setGot(null); setTries((t) => t + 1); } };
 }
 
 /** The report sheet (prototype `reportSheet`): the report's name, the car and VIN, its lines on hairlines, then the PDF
- * and Close (desktop: Close, then the PDF, on the right). A processing or failed order says so instead. */
+ * and Close (desktop: Close, then the PDF, on the right). A processing or failed order says so instead. Each opening
+ * starts empty and reads the order again; a refused or missing order shows nothing of it, not even the list's row. */
 function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
   const desk = useDesk();
-  const { order, error, retry } = useOrder(id);
-  const [busy, setBusy] = useState(false);
-  const known = order ?? v.orders.find((o) => o.id === id) ?? null;
-  const ready = order?.status === "completed";
-  const lines = ready ? reportLines(order) : null;
-  const pdf = async () => {
-    if (!order || busy) return;
-    setBusy(true);
-    try { await v.download(order); } finally { setBusy(false); }
+  const [op, setOp] = useState<Opening>({ id: null, n: 0, open: false });
+  // Adjusted while rendering, so no frame ever shows an earlier opening's report or its Download.
+  if (id && (!op.open || op.id !== id)) setOp({ id, n: op.n + 1, open: true });
+  else if (!id && op.open) setOp({ ...op, open: false });
+  const { order, error, retry } = useOrder(op);
+  const [busyN, setBusyN] = useState(-1);
+  const flight = useRef<AbortController | null>(null);
+  // A close, a new opening or leaving the screen drops a PDF still on its way (nothing is saved or shared late).
+  useEffect(() => () => { flight.current?.abort(); flight.current = null; }, [op.open, op.n]);
+  const known = order ?? (error ? null : v.orders.find((o) => o.id === op.id) ?? null);
+  const ready = op.open && order?.status === "completed";
+  const lines = order?.status === "completed" ? reportLines(order) : null;
+  const busy = busyN === op.n;
+  const pdf = () => {
+    if (!order || !ready || flight.current) return; // one at a time
+    const mine = op.n;
+    const ctrl = new AbortController();
+    flight.current = ctrl;
+    setBusyN(mine);
+    openVinReportPdf(order, "download", { signal: ctrl.signal })
+      .catch((e) => { if (!ctrl.signal.aborted) toast.error("Couldn't open the report PDF", e); })
+      .finally(() => {
+        if (flight.current === ctrl) flight.current = null;
+        setBusyN((b) => (b === mine ? -1 : b));
+      });
   };
   const btn = desk ? { minWidth: 140 } : null;
   const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
   const get = ready ? <Btn key="pdf" kind="primary" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
   return (
-    <Sheet open={!!id} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" actions={desk ? <>{close}{get}</> : <>{get}{close}</>}>
+    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet"
+      actions={op.open ? (desk ? <>{close}{get}</> : <>{get}{close}</>) : undefined}>
       <View style={{ gap: 12 }}>
-        {known ? <Text style={[TYPE.textMd, { color: C.sand }]}>{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
+        {known ? <Text style={[TYPE.textMd, { color: C.sand }]} testID="vin-sheet-car">{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
         {error ? (
           <View style={s.inline}>
             <Text role="alert" style={[TYPE.textSm, { color: C.sand, flexShrink: 1 }]} testID="vin-sheet-error">{error}</Text>
             {error === GONE ? null : <Btn small label="Retry" onPress={retry} testID="vin-sheet-retry" />}
           </View>
         ) : !order ? (
-          <Text style={sand}>Opening the report…</Text>
+          <Text style={sand} testID="vin-sheet-loading">Opening the report…</Text>
         ) : lines ? (
           <>
             {lines.blocks.map((b, i) => (

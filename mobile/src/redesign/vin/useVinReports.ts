@@ -16,7 +16,6 @@ import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { typedVin } from "@/src/utils/vin";
-import { openVinReportPdf } from "@/src/utils/vinReportPdf";
 import { useScopedLoad } from "../useScopedLoad";
 import { CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
 import { findAttempt, sendAttempt, type Attempt, type Outcome } from "./order";
@@ -142,7 +141,7 @@ export function useVinReports() {
     gap: gap && gap.form === formKey ? gap : null,
     canOrder: !busy && !unsure && ready && reports.some((r) => r.id === pick),
     unsure: !!unsure, checkAgain: () => unsure && lookUp(unsure), tryAgain: () => unsure && send(unsure),
-    order, download: (o: Order) => openVinReportPdf(o, "download").catch((e) => toast.error("Couldn't open the report PDF", e)),
+    order,
     scan: () => router.push({ pathname: "/(app)/scan", params: { returnPath: "vinReports" } } as never),
     openId: (typeof orderId === "string" && orderId) || null,
     open: (id: string) => router.setParams({ orderId: id } as never),

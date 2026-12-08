@@ -11,7 +11,7 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 
 export type PdfOpen = "opened" | "blocked" | "cancelled" | "stale";
 
-const FAILURES: Record<number, string> = {
+export const FAILURES: Record<number, string> = {
   401: "Your session has ended. Sign in again and retry.",
   403: "You can't open this report.",
   404: "This report isn't stored, or can't be opened.",
