@@ -1,4 +1,4 @@
-/** #510 review: the classic VIN report order screen (redesign flag off) orders as safely as the redesign. One press is
+/** #510 review: the classic VIN report order screen (admins only since #623) orders as safely as the redesign. One press is
  *  one attempt (key + payload); a lost answer that can't be found stays unsure, blocks a fresh order, and Try again
  *  resends the same key and payload; two confirms send one order; an expired order is a failure; a refusal or a
  *  failed order shows the server's words. Rendered on the real screen. */
@@ -28,11 +28,10 @@ const mockReplace = jest.fn();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init as never) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/utils/vehicle-detail", () => ({ confirmAsync: (...a: unknown[]) => mockConfirm(...a) }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer" } }) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "admin" } }) })); // classic is admin-only (#623)
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/features/scan/discScan", () => ({ takeScan: () => Promise.resolve(null), takeScannedDisc: () => Promise.resolve(null) }));
 jest.mock("@/src/utils/vinReportPdf", () => ({ openVinReportPdf: jest.fn() }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), REDESIGN: false }));
 jest.mock("@/src/components/ScreenBackButton", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/src/components/PopupModal", () => ({ PopupModal: ({ visible, children }: any) => (visible ? children : null) }));
 jest.mock("expo-router", () => {
