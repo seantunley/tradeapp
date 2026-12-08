@@ -57,3 +57,42 @@ def test_upload_then_submit_by_reference(monkeypatch):
     assert b"secret" not in raw and not dict(Image.open(io.BytesIO(raw)).getexif())  # re-encoded without metadata
     assert {d["slot"]: (d["w"], d["h"]) for d in media["photo_details"]} == {"front": (1000, 750), "rear": (750, 1000)}
     assert left == 0  # used uploads are gone; the manifest names their bytes
+
+
+def test_an_upload_is_used_once_and_never_after_it_expires(monkeypatch):
+    """#570 review: an upload is claimed inside the write's transaction, under the sweep lock. Two submissions using
+    the same upload at once: one saves, the other is refused whole. One whose upload expired or was swept after it
+    was checked is refused too, never saved with missing bytes. A body over the limit is refused as it streams."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        a = auth(tokens["a"])
+        up = lambda: api.post("/api/photo-uploads", headers={**a, "Content-Type": "image/jpeg"}, content=_jpeg())  # noqa: E731
+
+        async def checked():
+            media = {"photos": {"front": (await up()).json()["ref"]}}
+            return media, await photo_store.uploaded(media, "ua", "DA")
+
+        media, ups = await checked()
+        twice = await asyncio.gather(photo_store.put("car-1", await photo_store.prepare(media, ups)),
+                                     photo_store.put("car-2", await photo_store.prepare(media, ups)), return_exceptions=True)
+        stored = [await db.submission_media.count_documents({"id": c}) for c in ("car-1", "car-2")]
+        media, ups = await checked()
+        await db.photo_uploads.delete_many({})  # expired by its TTL, and its bytes swept, after it was checked
+        await photo_store.sweep()
+        swept = await asyncio.gather(photo_store.put("car-3", await photo_store.prepare(media, ups)), return_exceptions=True)
+        media, ups = await checked()
+        await db.photo_uploads.update_many({}, {"$set": {"created_at": datetime.now(timezone.utc) - timedelta(days=2)}})
+        old = await asyncio.gather(photo_store.put("car-4", await photo_store.prepare(media, ups)), return_exceptions=True)
+        big = await api.post("/api/photo-uploads", headers={**a, "Content-Type": "image/jpeg"},
+                             content=b"\xff" * (photo_store.UPLOAD_MAX_BYTES + 1))
+        left = [await db.submission_media.count_documents({"id": c}) for c in ("car-3", "car-4")]
+        return twice, stored, swept, old, big.status_code, left
+
+    twice, stored, swept, old, big, left = run(monkeypatch, scenario)
+    from core.photo_store import UploadRefused
+    assert sorted(type(r).__name__ for r in twice) == ["NoneType", "UploadRefused"] and sorted(stored) == [0, 1]
+    assert isinstance(swept[0], UploadRefused) and isinstance(old[0], UploadRefused) and left == [0, 0]
+    assert big == 413

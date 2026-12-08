@@ -96,6 +96,8 @@ async def create_submission(
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
+    except photo_store.UploadRefused as e:  # an upload used or expired since it was checked: nothing was saved
+        raise HTTPException(400, str(e)) from None
     doc.pop("_id", None)
     notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
@@ -124,7 +126,25 @@ async def upload_photo(request: Request, current: dict = Depends(get_current_use
         raise HTTPException(403, "Only dealers can add vehicle photos")
     if current.get("active") is False:
         raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
-    return await photo_store.accept_upload(await request.body(), current["id"], await _get_user_dealership_id(current))
+    return await photo_store.accept_upload(await _body_within(request, photo_store.UPLOAD_MAX_BYTES), current["id"],
+                                           await _get_user_dealership_id(current))
+
+
+async def _body_within(request: Request, limit: int) -> bytes:
+    """The request body, refused (413) as soon as it passes `limit` bytes: a declared length over it is refused before
+    anything is read, and a body without one is read in chunks and dropped the moment it is too long (#570 review)."""
+    too_large = HTTPException(413, "That photo is too large. Please use a smaller one.")
+    try:
+        if int(request.headers.get("content-length") or 0) > limit:
+            raise too_large
+    except ValueError:
+        raise HTTPException(400, "Invalid Content-Length") from None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise too_large
+    return bytes(body)
 
 
 async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
@@ -256,9 +276,12 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
     media = await _media(doc, current)
-    async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
-        await db.submissions.insert_one(doc)
-        await photo_store.put(new_id, media)
+    try:
+        async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
+            await db.submissions.insert_one(doc)
+            await photo_store.put(new_id, media)
+    except photo_store.UploadRefused as e:  # used or expired since it was checked: nothing saved; the claim is released
+        raise HTTPException(400, str(e)) from None
 
     # Backfill `original_ref` on the retracted record so subsequent
     # -vN lookups (see `next_version_reference`) can find the whole

@@ -112,7 +112,8 @@ def _prepare(media: dict, uploads=None) -> dict:
                            if isinstance(value, dict) else {"text": value})
         else:
             sets[field] = None if value is None else _entry(value, blobs, uploads)
-    return {"set": sets, "blobs": blobs, "uploads": sorted(u["id"] for u in (uploads or {}).values())}
+    claims = [{k: u.get(k) for k in ("id", "user_id", "dealership_id")} for u in (uploads or {}).values()]
+    return {"set": sets, "blobs": blobs, "uploads": sorted(claims, key=lambda c: c["id"])}
 
 
 def _entries(doc: dict) -> list:
@@ -161,11 +162,30 @@ async def put(sub_id: str, prepared: dict) -> None:
     from core.util import now_utc
     async with docstore.transaction(db):  # the caller's, as a savepoint, when it has one
         await docstore.lock(SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
+        await _claim_uploads(prepared.get("uploads") or [])
         for key, (data, typ) in prepared["blobs"].items():
             await BLOBS.put(key, data, typ)
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
-        if prepared.get("uploads"):  # used: the manifest names their bytes now
-            await db[UPLOADS].delete_many({"id": {"$in": prepared["uploads"]}})
+
+
+async def _claim_uploads(claims: list) -> None:
+    """Use each upload once (#570 review): inside put's transaction and under the sweep lock, each must still exist,
+    be the same user's for the same dealership and be within UPLOAD_HOURS; it is then deleted (the manifest names its
+    bytes now). A second submission using it, or one whose upload expired or was swept since `uploaded` checked it,
+    is refused here and rolled back whole."""
+    from datetime import datetime, timedelta, timezone
+    if not claims:
+        return
+    rows = {r["id"]: r for r in await db[UPLOADS].find_locked({"id": {"$in": [c["id"] for c in claims]}})}
+    oldest = datetime.now(timezone.utc) - timedelta(hours=UPLOAD_HOURS)
+    for c in claims:
+        r = rows.get(c["id"]) or {}
+        at = r.get("created_at")
+        at = at.replace(tzinfo=timezone.utc) if isinstance(at, datetime) and at.tzinfo is None else at
+        if (r.get("user_id"), r.get("dealership_id")) != (c["user_id"], c["dealership_id"]) \
+                or not isinstance(at, datetime) or at < oldest:
+            raise UploadRefused("A photo didn't finish uploading. Please add it again.")
+    await db[UPLOADS].delete_many({"id": {"$in": sorted(rows)}})
 
 
 async def save(sub_id: str, **media) -> None:

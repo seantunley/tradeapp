@@ -1,17 +1,23 @@
 /** #565: photos upload in the background as their own bytes, a few at once, each retried; Submit names an uploaded
- *  photo by reference and sends any other as it is. */
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+ *  photo by reference and sends any other as it is. #570 review: every upload belongs to the session it began in. */
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
-type Call = { body: any; headers: any; resolve: (v: unknown) => void; reject: (e: unknown) => void };
+type Call = { body: any; headers: any; generation?: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockCalls: Call[] = [];
 jest.mock("@/src/api", () => ({
-  apiFetch: (_path: string, init: any) =>
-    new Promise((resolve, reject) => { mockCalls.push({ body: init.body, headers: init.headers, resolve, reject }); }),
+  // As apiFetch: a request asked for under an older session generation is never sent.
+  apiFetch: (_path: string, init: any) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { authGeneration: now } = require("@/src/context/authGeneration");
+    if (init.generation !== undefined && init.generation !== now()) return Promise.reject(Object.assign(new Error("changed"), { cancelled: true }));
+    return new Promise((resolve, reject) => { mockCalls.push({ body: init.body, headers: init.headers, generation: init.generation, resolve, reject }); });
+  },
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const up = require("@/src/utils/photoUploads");
-const flush = () => new Promise((r) => setTimeout(r, 0));
+const flush = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
 const photo = (n: number) => `data:image/jpeg;base64,${btoa(`photo-${n}`)}`;
 
 beforeEach(() => {
@@ -19,6 +25,7 @@ beforeEach(() => {
   up._resetUploads();
   (global as any).fetch = async (u: string) => ({ blob: async () => ({ type: "image/jpeg", from: u }) });
 });
+afterEach(() => jest.useRealTimers());
 
 describe("background photo uploads", () => {
   it("sends the bytes, three at a time, and Submit names the uploaded ones by reference", async () => {
@@ -28,8 +35,8 @@ describe("background photo uploads", () => {
     expect(mockCalls).toHaveLength(3);
     expect(mockCalls[0].headers["Content-Type"]).toBe("image/jpeg");
     expect(mockCalls[0].body.from).toBe(photo(1)); // a Blob of the photo, not base64 JSON
+    expect(mockCalls[0].generation).toBe(authGeneration()); // sent with its own session or not at all
     mockCalls[0].resolve({ ref: "upload:a" });
-    await flush();
     await flush();
     expect(mockCalls).toHaveLength(4); // the fourth starts when one finishes
     const sent = await up.withUploadRefs({ front: photo(1), rear: photo(2), left: "" });
@@ -42,9 +49,37 @@ describe("background photo uploads", () => {
     await flush();
     mockCalls[0].reject(Object.assign(new Error("not a photo"), { status: 422 }));
     await flush();
-    await flush();
     expect(mockCalls).toHaveLength(1);
     expect(up.uploadStatus(photo(5))).toBe("failed");
     expect(await up.withUploadRefs({ front: photo(5) }, 100)).toEqual({ front: photo(5) });
+  });
+
+  it("an account or dealership switch drops queued work, and an older session's upload is never named", async () => {
+    [1, 2, 3, 4].forEach((n) => up.uploadInBackground(photo(n)));
+    await flush();
+    expect(mockCalls).toHaveLength(3);
+    bumpAuthGeneration(); // signed in as someone else, or switched dealership
+    mockCalls[0].resolve({ ref: "upload:old" }); // answered after the switch
+    await flush();
+    expect(mockCalls).toHaveLength(3); // the queued fourth was dropped, not sent with the new session
+    expect(await up.withUploadRefs({ front: photo(1) })).toEqual({ front: photo(1) }); // not the old account's upload
+    up.uploadInBackground(photo(1)); // the same photo in the new session goes up again, as the new account
+    await flush();
+    expect(mockCalls).toHaveLength(4);
+    expect(mockCalls[3].generation).toBe(authGeneration());
+  });
+
+  it("a retry waiting out a busy server isn't sent once the session has changed", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(9));
+    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockCalls).toHaveLength(1);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 503 }));
+    await jest.advanceTimersByTimeAsync(0);
+    bumpAuthGeneration();
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(mockCalls).toHaveLength(1);
+    expect(up.uploadStatus(photo(9))).toBeUndefined(); // nothing of it in the new session
   });
 });

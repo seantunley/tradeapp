@@ -2,19 +2,25 @@
  * #565: each vehicle photo goes up as soon as the dealer takes or picks it, in the background, as the image's own bytes
  * (not base64 inside the submission's JSON). A few go at once; each is retried on its own. Submit then names an
  * uploaded photo by its short `upload:<id>` reference, so it doesn't wait for photos; a photo still uploading (or
- * that couldn't be uploaded) is sent as before, so nothing is lost. Keyed by the photo itself (its data URL), so a
- * replaced photo simply has no reference yet.
+ * that couldn't be uploaded) is sent as before, so nothing is lost.
+ *
+ * Every upload belongs to the session it was started in (#570 review): the session generation (a sign-in, sign-out,
+ * account switch or group manager's dealership switch moves it on, src/context/authGeneration.ts). Work queued or
+ * retrying under an older one is dropped before it is sent, a request is sent with its own session or not at all
+ * (apiFetch's `generation`), and only uploads made in the current session are ever named on a submit.
  */
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 
 const AT_ONCE = 3;
 const TRIES = 3;
 const KEEP = 60; // photos remembered at most (a session's worth); the oldest are forgotten first
 
 type State = { status: "waiting" | "uploading" | "done" | "failed"; ref?: string; done: Promise<string | null> };
-const photos = new Map<string, State>();
+const photos = new Map<string, State>(); // by `${session generation}|${data URL}`
 const queue: (() => void)[] = [];
 let running = 0;
+const keyOf = (dataUrl: string, generation = authGeneration()) => `${generation}|${dataUrl}`;
 
 function next() {
   while (running < AT_ONCE && queue.length) {
@@ -23,25 +29,29 @@ function next() {
   }
 }
 
-async function send(dataUrl: string): Promise<string> {
+async function send(dataUrl: string, generation: number): Promise<string> {
   const blob = await (await fetch(dataUrl)).blob();
-  const r = await apiFetch("/api/photo-uploads", { method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" } });
+  const r = await apiFetch("/api/photo-uploads", {
+    method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" }, generation,
+  });
   if (typeof r?.ref !== "string") throw new Error("upload answered without a reference");
   return r.ref;
 }
 
-/** Start uploading a photo (a `data:image/...` URL) if it isn't already. */
+/** Start uploading a photo (a `data:image/...` URL) for the current session, if it isn't already. */
 export function uploadInBackground(dataUrl: string): void {
-  if (!dataUrl?.startsWith("data:image/") || photos.has(dataUrl)) return;
+  const generation = authGeneration();
+  const key = keyOf(dataUrl, generation);
+  if (!dataUrl?.startsWith("data:image/") || photos.has(key)) return;
   let settle!: (ref: string | null) => void;
   const state: State = { status: "waiting", done: new Promise((r) => (settle = r)) };
-  photos.set(dataUrl, state);
+  photos.set(key, state);
   while (photos.size > KEEP) photos.delete(photos.keys().next().value as string);
   queue.push(async () => {
     state.status = "uploading";
-    for (let i = 0; i < TRIES; i += 1) {
+    for (let i = 0; i < TRIES && authGeneration() === generation; i += 1) {
       try {
-        state.ref = await send(dataUrl);
+        state.ref = await send(dataUrl, generation);
         state.status = "done";
         break;
       } catch (e: any) {
@@ -57,17 +67,19 @@ export function uploadInBackground(dataUrl: string): void {
   next();
 }
 
-/** "waiting", "uploading", "done" or "failed" for a photo; undefined if never started. */
+/** "waiting", "uploading", "done" or "failed" for a photo in this session; undefined if never started in it. */
 export function uploadStatus(dataUrl: string): State["status"] | undefined {
-  return photos.get(dataUrl)?.status;
+  return photos.get(keyOf(dataUrl))?.status;
 }
 
-/** The photos to submit: each uploaded one by its reference, every other as it is. Waits up to `waitMs` for photos
- *  still uploading (a short wait beats sending megabytes again). */
+/** The photos to submit: each one uploaded in this session by its reference, every other as it is. Waits up to
+ *  `waitMs` for photos still uploading (a short wait beats sending megabytes again). */
 export async function withUploadRefs(slots: Record<string, string>, waitMs = 0): Promise<Record<string, string>> {
-  const pending = Object.values(slots).map((v) => photos.get(v)?.done).filter(Boolean) as Promise<string | null>[];
+  const generation = authGeneration();
+  const pending = Object.values(slots).map((v) => photos.get(keyOf(v, generation))?.done).filter(Boolean) as Promise<string | null>[];
   if (waitMs > 0 && pending.length) await Promise.race([Promise.all(pending), new Promise((r) => setTimeout(r, waitMs))]);
-  return Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, photos.get(v)?.ref ?? v]));
+  if (authGeneration() !== generation) return { ...slots }; // the session changed while waiting: nothing of the old one
+  return Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, photos.get(keyOf(v, generation))?.ref ?? v]));
 }
 
 /** For tests. */
