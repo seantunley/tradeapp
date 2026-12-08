@@ -16,7 +16,7 @@ function vm(photos: Record<string, string>, pickPhoto = jest.fn()) {
   return { unseen: true, photos, pickPhoto } as any;
 }
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => { jest.restoreAllMocks(); });
 /** A computer: a fine pointer, no touch screen. */
 const desktopWeb = () => jest.spyOn(photos, "isTouchScreen").mockReturnValue(false);
 
