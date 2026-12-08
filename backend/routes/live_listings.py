@@ -63,4 +63,21 @@ async def get_live_listings(
                 logger.exception("Live listings: the search for re-checking was not saved")
     return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
                                       dealership_id=current.get("dealership_id"), submission_id=submission_id,
-                                      car_model=model_name)
+                                      car_model=model_name, drive_code=await _catalogue_drive(model_name, derivative))
+
+
+async def _catalogue_drive(model_name: str, derivative: str) -> Optional[str]:
+    """The car's drive ("4x2" or "4x4") from the catalogue (vehicle_specs, by its model and derivative as the app sends
+    them), so a 4x4 and a 4x2 are never matched as one car. None when the catalogue doesn't know it or its rows
+    disagree: the words of the derivative are read instead, as before."""
+    if not (model_name and derivative):
+        return None
+    try:
+        # ponytail: unindexed lookup per request, like the submission's mm_code lookup; cache it if it shows in latency.
+        rows = await db.vehicle_specs.find({"model": model_name, "derivative": derivative},
+                                           {"_id": 0, "drive": 1}).to_list(100)
+    except Exception:
+        logger.exception("Live listings: the catalogue drive could not be read")
+        return None
+    drives = {live_listings.catalogue_drive(r.get("drive")) for r in rows}
+    return next(iter(drives)) if len(drives) == 1 else None
