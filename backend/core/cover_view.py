@@ -482,7 +482,20 @@ def service_history_view(result: Any) -> Optional[dict]:
     return out
 
 
-_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view}
+def _spec_view(result: Any) -> Optional[dict]:
+    """An OEM spec decode for a dealer (#623 review): the car's factory details and the option count only. Never who
+    supplied it (provider, source), the option list (it is in TradeAPP's PDF), the raw record or request counts."""
+    out = _OPTIONS(result)
+    if out is None:
+        return None
+    for k in ("provider", "source", "options", "option_counts", "headunit", "status", "vin"):
+        out.pop(k, None)
+    return out
+
+
+# Every report type a dealer may order has an allowlisted result (#623 review); a type not listed here gets none.
+_RESULT_VIEWS = {"kredo_cartrust": ownership_report_view, "kredo_service_history": service_history_view,
+                 "vin_history": _CLAIMS, "outvin": _spec_view, "porsche_vin": _VIN_DECODE, "ferrari_vin": _VIN_DECODE}
 
 
 # Why a VIN report failed, as a dealer reads it (#509). The stored reason picks the message; a supplier's own words
@@ -508,17 +521,15 @@ def failed_message(row: Any) -> Optional[str]:
 
 
 def vin_order_view(row: Any) -> Any:
-    """A VIN report order as a dealer may see it. Ownership report and Service History orders are cut to
-    _VIN_ORDER with an allowlisted result; other report types are returned as they are (their result is what the
-    app shows). A failed order's error is always the plain message (#509), never the stored text."""
+    """A VIN report order as a dealer may see it: every order is cut to _VIN_ORDER, and its result goes through its
+    report type's allowlist (none for a type without one, #623 review). A failed order's error is always the plain
+    message (#509), never the stored text."""
     if not isinstance(row, dict):
         return row
     view = _RESULT_VIEWS.get(row.get("report_type"))
     failed = failed_message(row)
-    if view is None:
-        return {**row, "error": failed} if failed else row
     out = _VIN_ORDER(row) or {}
-    out["result_data"] = view(row.get("result_data"))
+    out["result_data"] = view(row.get("result_data")) if view else None
     if failed:
         out["error"] = failed
     return out
