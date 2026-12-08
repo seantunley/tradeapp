@@ -90,6 +90,32 @@ def test_photo_decode_reads_a_small_crooked_blurred_noisy_disc():
     assert _decode_barcode(buf.getvalue()) == text
 
 
+def test_photo_decode_reads_a_disc_at_any_angle():
+    """#525: people photograph discs at any angle, and one real disc has its PDF-417 printed 10° off its text. The
+    plain read takes only about 4° of tilt; turned every 4° (and zxing's own quarter turns), every tilt reads."""
+    import io
+
+    import zxingcpp
+    from PIL import Image
+
+    parse("")  # the app's environment, as above
+    from routes.licence_disc import _decode_barcode
+
+    text = "%MVL1CC09%0154%4024T0B4%1%4024048AAAAA%AB12CDGP%Pick-up / Bakkie%FORD%RANGER%White%AAAAAAAAAAAA00001%AA1AAA00001%2027-07-31%"
+    code = Image.fromarray(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.PDF417).to_image(scale=3)).convert("RGB")
+    missed = []
+    for tilt in (-11, 6, 17, -23, 30, -42, 100, 200, 313):
+        photo = Image.new("RGB", (1600, 1600), (235, 235, 225))
+        tilted = code.rotate(tilt, expand=True, resample=Image.BICUBIC, fillcolor=(235, 235, 225))
+        photo.paste(tilted, ((1600 - tilted.width) // 2, (1600 - tilted.height) // 2))
+        shot = jpeg(photo)
+        if tilt == -11:
+            assert zxingcpp.read_barcodes(Image.open(io.BytesIO(shot))) == []  # the plain read misses it
+        if _decode_barcode(shot, 60) != text:
+            missed.append(tilt)
+    assert missed == []
+
+
 def png_header(w, h):
     """Only a PNG's header and an empty image-data chunk: enough to know its size, nothing to decode."""
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
