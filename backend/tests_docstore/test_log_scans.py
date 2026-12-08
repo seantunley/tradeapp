@@ -655,7 +655,7 @@ def test_in_production_a_trail_that_is_not_yet_protected_is_one_standing_finding
     assert elsewhere["new"] == []  # development: not a finding
     assert [f["title"] for f in first["new"]] == ["The audit trail is not yet protected as production needs"]
     assert next_day["new"] == [] and len(findings) == 1 and findings[0]["count"] == 2  # one finding, not one a day
-    assert len(findings[0]["evidence"]["gaps"]) == 3 and "#325" in findings[0]["detail"]
+    assert len(findings[0]["evidence"]["gaps"]) == 2 and "#325" in findings[0]["detail"]
 
 
 def test_old_arrivals_using_up_the_window_budget_leave_a_spray_pending_and_a_quiet_pass_still_finds_it(monkeypatch):

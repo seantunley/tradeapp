@@ -84,7 +84,7 @@ NOT_AUDITED = {
 }
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
-                  "last_active_at", "reward_redeem_lease"}
+                  "last_active_at", "reward_redeem_lease", "list_until"}  # list_until: worked out from the car (#556)
 # Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
 # metadata (who, when, which version, size) is still recorded on insert and delete.
 AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}

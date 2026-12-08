@@ -1,7 +1,11 @@
 import { carName } from "@/src/utils/carName";
 import { Image, Platform, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { GitCompare, History, MessageCircle, Trash2, User } from "lucide-react-native";
+import GitCompare from "lucide-react-native/icons/git-compare";
+import History from "lucide-react-native/icons/history";
+import MessageCircle from "lucide-react-native/icons/message-circle";
+import Trash2 from "lucide-react-native/icons/trash-2";
+import User from "lucide-react-native/icons/user";
 import { buildDealerMessage, buildWhatsappUrl } from "@/src/utils/whatsapp";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, Button, ICON_STROKE, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";

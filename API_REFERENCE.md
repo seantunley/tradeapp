@@ -38,7 +38,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/audit` | admin | `errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286). |
+| GET | `/api/admin/audit` | admin | `errors_only`: entries the trail could not build in full (they carry `error`), so a hole can be listed (#286). Reading it is itself recorded (#283), once per se |
 | GET | `/api/admin/audit/events` | admin | The named business events (#282), grouped, for the audit screen's filter. |
 | GET | `/api/admin/audit/export.csv` | admin |  |
 | GET | `/api/admin/audit/integrity` | admin | Is the trail append-only at the database (read from the triggers actually there), is sealing running, are seals signed with a key, and what did the last verific |
