@@ -20,6 +20,19 @@ concurrency:
 
 jobs:
   backend:
+    # The one stable "backend" check (#666 review): green only when every shard succeeded; a failed, cancelled or
+    # skipped shard fails it.
+    needs: backend-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "shards: ${{ needs.backend-shards.result }}"
+          test "${{ needs.backend-shards.result }}" = success
+
+  backend-shards:
+    name: backend shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
@@ -86,21 +99,30 @@ jobs:
         # schema setup), so they run after the rest, one at a time. Both parts always run; either failing fails the step.
         # Every test_ai_* file is serial (#660): they all share the AI provider settings, and test_ai_hardening failed
         # 21 tests when it ran beside another of them. A new test_ai_* file is serial without anyone remembering to list it.
-        # This runner's share (#665): every 4th test file in name order, from this shard, so each file runs on exactly
-        # one runner; serial files stay serial here (each runner has its own database). A shard with no files of a kind
-        # skips that run (pytest given no files would run them all).
+        # This runner's share (#665): the test files pytest itself collects from tests_docstore (its own discovery:
+        # recursive, its naming rules, conftest), in name order; every 4th from this shard, so each file runs on exactly
+        # one runner. Serial files stay serial here (each runner has its own database). Fails closed: a collection
+        # error, no files at all, or a shard with nothing to run fails the step (#666 review).
         run: |
+          set -euo pipefail
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
             test_ops_alerts_hardening.py"
-          for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }; done
+          serial_paths=""
+          for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }
+            serial_paths="$serial_paths tests_docstore/$f"; done
+          .venv/bin/python -m pytest -q --collect-only tests_docstore > collected.txt || { cat collected.txt; exit 1; }
+          files=$(grep -E '^tests_docstore/[^ ]*::' collected.txt | cut -d: -f1 | LC_ALL=C sort -u)
+          total=$(printf '%s\n' "$files" | grep -c . || true)
+          test "$total" -gt 0 || { echo "pytest collected no test files"; exit 1; }
           par=""; serial=""; i=0
-          for f in $(cd tests_docstore && ls test_*.py | LC_ALL=C sort); do
+          for f in $files; do
             if [ $((i % 4)) -eq ${{ matrix.shard }} ]; then
-              case " $(echo $SERIAL) " in *" $f "*) serial="$serial tests_docstore/$f";; *) par="$par tests_docstore/$f";; esac
+              case "$serial_paths " in *" $f "*) serial="$serial $f";; *) par="$par $f";; esac
             fi
             i=$((i + 1))
           done
-          echo "shard ${{ matrix.shard }} of 4, $i files in all:$par |$serial"
+          echo "shard ${{ matrix.shard }} of 4, $total files collected in all ($(grep -cE '^tests_docstore/[^ ]*::' collected.txt) tests):$par |$serial"
+          test -n "$par$serial" || { echo "shard ${{ matrix.shard }} has no files"; exit 1; }
           rc=0
           if [ -n "$par" ]; then
             .venv/bin/python -m pytest -q -n 4 --dist loadfile -o faulthandler_timeout=300 --durations=10 $par || rc=1
