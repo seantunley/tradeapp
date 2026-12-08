@@ -60,6 +60,10 @@ router = APIRouter()
 # id) and remove it in the task's own done-callback.
 _IN_FLIGHT_MARKET_VALUES: dict[str, "asyncio.Task[dict]"] = {}
 
+# After the 1st, 2nd and 3rd failed market-values fetch in a row, opening the car calls Kredo again only once this
+# long has passed (5 min, 1 h, 24 h); after the 4th, only the dealer's Refresh does (#551).
+MV_RETRY_AFTER_S = (300, 3600, 86400)
+
 
 def _select_kredo_model_by_year(candidates: list[str], year: int) -> Optional[str]:
     """Kredo's model list bakes production year ranges into the name, e.g.
@@ -264,7 +268,7 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
 
     Called from every GET /submissions/{id}. If we've already got a
     successful cached fetch, returns immediately. If the last attempt
-    errored recently we back off for 60s so we don't spam Kredo. If
+    errored we back off (MV_RETRY_AFTER_S) so an open doesn't pay Kredo again. If
     the value hasn't been fetched yet we set a `loading` placeholder,
     kick off the real fetch as a background task, and return the
     placeholder so the caller can respond fast — the frontend will
@@ -306,23 +310,29 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
         if sub["id"] in _IN_FLIGHT_MARKET_VALUES or (age is not None and age < 90):
             return existing
 
-    # Kredo can't identify this vehicle: retrying won't change that, so only a manual refresh tries again.
-    if existing.get("unresolvable") and not background:
-        return existing
-    # Back off on recent failure (60s).
-    if existing.get("status") == "error" and age is not None and age < 60:
-        return existing
+    failures = int(existing.get("failures") or (1 if existing.get("status") == "error" else 0))
+    if existing.get("status") == "error" and not background:
+        # Each Kredo call is paid, so opening a car never re-calls it straight after a failure (#551). Kredo can't
+        # identify this vehicle: only a manual refresh tries again. Otherwise the wait grows with each failure in a row
+        # (MV_RETRY_AFTER_S), and past the last step only the dealer's Refresh tries again.
+        if existing.get("unresolvable") or failures > len(MV_RETRY_AFTER_S):
+            return existing
+        if age is None or age < MV_RETRY_AFTER_S[failures - 1]:
+            return existing
 
-    # Set a loading placeholder immediately.
-    placeholder = {
-        "status": "loading",
-        "fetched_at": now_utc(),
-    }
-    await db.submissions.update_one({"id": sub["id"]}, {"$set": {"market_values": placeholder}})
+    # Claim the fetch with a loading placeholder, only if the record is still as read: of two opens at once, one
+    # calls Kredo and the other rides on it. The failure count carries over so the back-off keeps growing.
+    placeholder = {"status": "loading", "fetched_at": now_utc(), **({"failures": failures} if failures else {})}
+    prev_at = existing.get("fetched_at")
+    claim = await db.submissions.update_one(
+        {"id": sub["id"], "market_values.fetched_at": prev_at if prev_at else {"$exists": False}},
+        {"$set": {"market_values": placeholder}})
+    if not claim.matched_count:
+        return {"status": "loading", "fetched_at": placeholder["fetched_at"]}
     sub["market_values"] = placeholder
 
     # Kick off the real Kredo fetch as a background task so the caller
-    # returns fast. The frontend polls GET /submissions/{id} until the
+    # returns fast. The frontend polls GET /submissions/{id}/market-values until the
     # status transitions out of "loading". CRITICAL: we retain a
     # strong reference to the task in `_IN_FLIGHT_MARKET_VALUES` so
     # Python's asyncio doesn't garbage-collect it mid-flight (a
@@ -419,6 +429,8 @@ async def _run_market_values_fetch(sub_id: str) -> dict:
     # sees. We only ever stamp on `status == "ok"` so an error path
     # cannot wipe a previously-good cache. Smart PDF cache ETag will
     # flip on first write, triggering a one-shot regenerate per sub.
+    if mv.get("status") == "error":  # failures in a row, for the back-off in _ensure_market_values (#551)
+        mv["failures"] = int((sub.get("market_values") or {}).get("failures") or 0) + 1
     update_set: dict = {"market_values": mv}
     if mv.get("status") == "ok":
         update_set.update({

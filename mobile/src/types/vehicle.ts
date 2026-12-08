@@ -230,6 +230,8 @@ export type Submission = {
   tu_values_retail?: number | null;
   tu_values_list_price?: number | null;
   tu_values_fetched_at?: string | null;
+  tu_values_last_attempt_at?: string | null;
+  tu_values_result_code?: string | null;
 };
 
 /** Photo slot ordering matches the submit flow. Feb 2027: added

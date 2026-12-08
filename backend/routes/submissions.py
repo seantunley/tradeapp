@@ -635,3 +635,15 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     if await _agent_view(current, sub):
         media = _sanitise_sub_for_pricing_agent(media, current.get("id"))
     return {"media": media}
+
+
+@router.get("/submissions/{sub_id}/market-values")
+async def get_submission_market_values(sub_id: str, current: dict = Depends(get_current_user)):
+    """Only the car's market values, for the "Fetching" card's poll (#551): a few hundred bytes instead of the whole
+    record every 3 s. get_submission's access check and cover-agent allowlist; it never calls the supplier."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                            "market_values": 1})
+    view = {"market_values": sub.get("market_values")}
+    if await _agent_view(current, sub):
+        view = _sanitise_sub_for_pricing_agent(view, current.get("id"))
+    return {"market_values": view.get("market_values")}

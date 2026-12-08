@@ -1,13 +1,14 @@
 """TransUnion market values for a submission: fetching, refreshing and the raw Kredo lookup."""
 from __future__ import annotations
 
+import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from routes.kredo import _ensure_market_values
+from routes.kredo import MV_RETRY_AFTER_S, _ensure_market_values
 from services.kredo_client import get_kredo_client, KredoAPIError
 
 from core.auth import get_current_user
@@ -23,6 +24,10 @@ from services.kredo_support import log_supplier_failure
 router = APIRouter()
 
 TU_DOWN = "TransUnion values are unavailable right now. Try again in a moment."
+# A car's TransUnion lookup is paid per call (#553). An answer for the same inputs under 10 minutes old is reused, even
+# on Refresh. A lookup claim older than 90 s (longer than the supplier's 60 s timeout) was left by a crash.
+TU_REUSE_S = 600
+TU_CLAIM_S = 90
 
 
 @router.post("/submissions/{sub_id}/market-values/refresh")
@@ -62,6 +67,8 @@ class TUValuesRequest(BaseModel):
     guide_year: Optional[int] = None
     guide_month: Optional[int] = None
     condition: Optional[str] = None  # "G" | "F" | "P"; defaults to "G"
+    # The car page's own lookup on opening (not a dealer's Refresh): never repeats an answer already stored (#553).
+    auto: bool = False
 
 
 def _parse_tu_price(raw: Any) -> Optional[float]:
@@ -149,14 +156,89 @@ async def fetch_tu_values(
     payload: TUValuesRequest, current: dict = Depends(get_current_user)
 ):
     """A pre-submit lookup (#331) runs one at a time per person, dealership and car, so two identical requests
-    (two tabs, a double tap) can't both pay: the second finds the first's quote (services/tu_valuation)."""
+    (two tabs, a double tap) can't both pay: the second finds the first's quote (services/tu_valuation). A car's
+    lookup is claimed on its record (_tu_answer_or_claim), across servers, and the claim is let go here (#553)."""
     if payload.submission_id:
-        return await _fetch_tu_values(payload, current)
+        token = uuid.uuid4().hex
+        try:
+            return await _fetch_tu_values(payload, current, token)
+        finally:  # only this request's claim, if it took one
+            await db.submissions.update_one({"id": payload.submission_id, "tu_values_claim.by": token},
+                                            {"$unset": {"tu_values_claim": ""}})
     async with tu_valuation.lookup_lock(current.get("id"), current.get("dealership_id"), payload):
         return await _fetch_tu_values(payload, current)
 
 
-async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
+def _age_s(iso: Optional[str]) -> float:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def _stored_tu_reply(sub: dict) -> dict:
+    """The car's stored TransUnion answer, in the lookup's reply shape: reused, not paid for again."""
+    return {"trade": sub.get("tu_values_trade"), "retail": sub.get("tu_values_retail"),
+            "list_price": sub.get("tu_values_list_price"), "mm_code": sub.get("tu_values_mm_code"),
+            "result_code": sub.get("tu_values_result_code"),
+            "result_description": sub.get("tu_values_result_description"),
+            "make": None, "model": None, "derivative": None, "year": None, "raw": None, "source": "kredo-tu-values",
+            "fetched_at": sub.get("tu_values_fetched_at"),
+            "last_attempt_at": sub.get("tu_values_last_attempt_at") or sub.get("tu_values_fetched_at"),
+            "quote_id": None, "dealership_id": None, "reused": True}
+
+
+def _stored_tu_answer(sub: dict, key: str, auto: bool, waiting_since: Optional[str]) -> Optional[dict]:
+    """The stored answer to reuse instead of a paid lookup, or None to look up. Raises TU_DOWN for a failure that
+    must not be retried yet."""
+    answered = sub.get("tu_values_last_attempt_at") or sub.get("tu_values_fetched_at")
+    # TransUnion already answered (a price, or none such as "not in the catalogue"): opening the car never asks
+    # again; a Refresh asks again only for other inputs or after TU_REUSE_S.
+    if answered and (auto or (sub.get("tu_values_key") == key and _age_s(answered) < TU_REUSE_S)):
+        return _stored_tu_reply(sub)
+    failure = sub.get("tu_values_failure") or {}
+    if waiting_since and (failure.get("at") or "") >= waiting_since:  # the lookup it waited for failed: not paid twice
+        raise HTTPException(502, TU_DOWN)
+    if auto and failure.get("key") == key:
+        # After a failure, opening the car asks again only after a wait that grows with each failure in a row; past
+        # the last step only a Refresh does.
+        n = int(failure.get("count") or 1)
+        if n > len(MV_RETRY_AFTER_S) or _age_s(failure.get("at")) < MV_RETRY_AFTER_S[n - 1]:
+            raise HTTPException(502, TU_DOWN)
+    return None
+
+
+async def _tu_answer_or_claim(sub: dict, key: str, auto: bool, token: str) -> Optional[dict]:
+    """A stored answer, or None once this request holds the car's lookup claim (an update with a condition, as in
+    routes/cartrust.py): of two opens at once one pays and the other waits for its answer."""
+    waiting_since = None  # set once another request holds the claim
+    for _ in range(TU_CLAIM_S):
+        stored = _stored_tu_answer(sub, key, auto, waiting_since)
+        if stored:
+            return stored
+        stale = (datetime.now(timezone.utc) - timedelta(seconds=TU_CLAIM_S)).isoformat()
+        claim = await db.submissions.update_one(
+            {"id": sub["id"], "$or": [{"tu_values_claim": {"$exists": False}}, {"tu_values_claim.at": {"$lt": stale}}]},
+            {"$set": {"tu_values_claim": {"by": token, "at": now_utc()}}})
+        if claim.matched_count:
+            return None
+        waiting_since = waiting_since or now_utc()
+        await asyncio.sleep(1)
+        sub = await db.submissions.find_one({"id": sub["id"]}, {"_id": 0}) or sub
+    raise HTTPException(503, "TransUnion values are still being looked up. Try again in a moment.")
+
+
+async def _tu_failed(sub: Optional[dict], key: str) -> HTTPException:
+    """Record a failed lookup on the car (for the back-off above) and return the plain error to raise."""
+    if sub is not None:
+        prev = sub.get("tu_values_failure") or {}
+        count = int(prev.get("count") or 0) + 1 if prev.get("key") == key else 1
+        await db.submissions.update_one({"id": sub["id"]},
+                                        {"$set": {"tu_values_failure": {"at": now_utc(), "key": key, "count": count}}})
+    return HTTPException(status_code=502, detail=TU_DOWN)
+
+
+async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token: Optional[str] = None):
     """Fetch TransUnion trade + retail values via Kredo's TU Values
     passthrough. Preferred form:
         { "submission_id": "<uuid>" }
@@ -255,6 +337,12 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
                                                    "result_description", "make", "model", "derivative", "year")},
                     "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
                     "quote_id": reused["id"], "dealership_id": reused.get("dealership_id"), "reused": True}
+    # The inputs of this lookup: a car's stored answer is reused only for the same ones (#553).
+    key = "|".join(map(str, (vin, reg, mileage, manufacture_year, condition, payload.guide_year, payload.guide_month)))
+    if sub is not None:
+        stored = await _tu_answer_or_claim(sub, key, payload.auto, claim_token)
+        if stored:
+            return stored
     await tu_valuation.charge_lookup(current.get("id"))  # every fresh (paid) lookup, the detail refresh too
 
     kredo = get_kredo_client()
@@ -271,15 +359,15 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
     # Dealers call this: the reply never carries the supplier's text, and the log keeps only bounded metadata (#511).
     except KredoAPIError as e:
         log_supplier_failure("tu_values", e.upstream_status, payload.submission_id)
-        raise HTTPException(status_code=502, detail=TU_DOWN)
+        raise await _tu_failed(sub, key) from None
     except Exception:
         log_supplier_failure("tu_values_unexpected", 0, payload.submission_id)
-        raise HTTPException(status_code=502, detail=TU_DOWN)
+        raise await _tu_failed(sub, key) from None
 
     upstream_code = envelope.get("code")
     if upstream_code not in (0, "0"):
         log_supplier_failure("tu_values_refused", upstream_code, payload.submission_id)
-        raise HTTPException(status_code=502, detail=TU_DOWN)
+        raise await _tu_failed(sub, key)
 
     data = envelope.get("data") or {}
     vv = ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
@@ -359,6 +447,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
             "tu_values_result_code": result_code,
             "tu_values_result_description": result_description,
             "tu_values_last_attempt_at": fetched_at,
+            "tu_values_key": key,  # an answer, priced or not, is reused rather than paid for again (#553)
         }
         if any(v is not None for v in (trade, retail, list_price)):
             # Only a lookup that returned values replaces the stored ones; an empty or failed refresh no
@@ -371,7 +460,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
                 "tu_values_raw": data,
                 "tu_values_fetched_at": fetched_at,
             })
-        await db.submissions.update_one({"id": payload.submission_id}, {"$set": attempt})
+        await db.submissions.update_one({"id": payload.submission_id},
+                                        {"$set": attempt, "$unset": {"tu_values_failure": ""}})
 
     # ─── Catalogue enrichment (direct-form "Values Guide" lookups) ────
     # Kredo's VehicleValue envelope only returns financial figures +
@@ -474,6 +564,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict):
         "raw": data,
         "source": "kredo-tu-values",
         "fetched_at": fetched_at,
+        "last_attempt_at": fetched_at,
         "quote_id": quote_id,
         "dealership_id": current.get("dealership_id") if quote_id else None,  # the quote's dealership (#331)
     }
