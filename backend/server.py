@@ -261,6 +261,8 @@ from routes.scan_links import router as scan_links_router  # noqa: E402  (#211 s
 api_router.include_router(scan_links_router)
 from routes.access_requests import router as access_requests_router  # noqa: E402  (#211 step 8)
 api_router.include_router(access_requests_router)
+from routes.onboarding import router as onboarding_router  # noqa: E402
+api_router.include_router(onboarding_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
 from routes.client_errors import router as client_errors_router  # noqa: E402  (#290)
