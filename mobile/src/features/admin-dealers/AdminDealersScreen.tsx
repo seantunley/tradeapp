@@ -1,65 +1,145 @@
-import { View } from "react-native";
-import Archive from "lucide-react-native/icons/archive";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, View } from "react-native";
 import Plus from "lucide-react-native/icons/plus";
+import { useAuth } from "@/src/context/AuthContext";
+import { apiFetch } from "@/src/api";
 import { useDealers } from "@/src/features/dealers/useDealers";
 import { DealersBody } from "@/src/features/dealers/sections/DealersBody";
-import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
+import { DealerGroupsModal } from "@/src/features/dealers/sections/DealerGroupsModal";
+import { AdminPage, Badge, Button, PageHeader, useAdminUi } from "@/src/features/admin-shell/ui";
+import { useFocusEffect } from "expo-router";
 
-/** Dealers inside the admin cockpit: the shared page header instead of the app screen's back arrow and logo. */
-export default function AdminDealersScreen() {
-  const view = useDealers();
-  const { dealers, archivedCount, activeCount, suspendedCount, showArchived, setShowArchived, setLoading } = view;
-  const registered = dealers.length - archivedCount;
-  const summary = [
-    `${registered} ${registered === 1 ? "dealer" : "dealers"}`,
-    `${activeCount} active`,
-    suspendedCount ? `${suspendedCount} suspended` : null,
-    showArchived && archivedCount ? `${archivedCount} archived` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const newDealership = () => {
+export const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"];
+export type Group = { id: string; name: string; dealership_ids: string[] };
+export type Dealership = { id: string; name: string; province?: string; active?: boolean; archived_at?: string;
+  users: number; active_users: number; archived_users: number; groups: { id: string; name: string }[] };
+type Application = { id: string; dealership: string; first_name: string; surname: string; email: string; mobile: string; province: string; status: string; created_at: string };
+type Tab = "applications" | "active" | "archived" | "hierarchy";
+type Row = Dealership | Application | Group;
+const labels: Record<Tab, string> = { applications: "Applications", active: "Active", archived: "Archived", hierarchy: "Groups & hierarchy" };
+
+function LegacyManagement({ dealershipId, archived, close }: { dealershipId?: string; archived: boolean; close: () => void }) {
+  const view = useDealers(dealershipId, archived);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const create = () => {
     view.setNewDealershipError(null);
-    view.setNewDealershipForm({
-      name: "",
-      address: "",
-      company_reg_no: "",
-      vat_no: "",
-      accounts_contact_name: "",
-      accounts_contact_phone: "",
-      accounts_contact_email: "",
-    });
+    view.setNewDealershipForm({ name: "", address: "", company_reg_no: "", vat_no: "", accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "" });
     view.setCreatingDealership(true);
   };
-  return (
-    <AdminPage testID="admin-dealers">
-      <PageHeader
-        title="Dealers"
-        description={summary + ". Open a dealer to see its users, invite someone or switch it off."}
-        actions={
-          <>
-            <Button
-              testID="dealers-toggle-archived"
-              icon={Archive}
-              label={showArchived ? "Hide archived" : "Show archived"}
-              onPress={() => {
-                setLoading(true);
-                setShowArchived((v) => !v);
-              }}
-            />
-            <Button
-              testID="dealers-new-dealership-btn"
-              icon={Plus}
-              label="New dealer"
-              variant="primary"
-              onPress={newDealership}
-            />
-          </>
+  return <AdminPage><PageHeader title={dealershipId ? "Dealership management" : "Dealer management tools"} description="Manage existing accounts and dealership details."
+    actions={<><Button label="Back to directory" onPress={close} /><Button label={view.showArchived ? "Hide archived" : "Show archived"} testID="dealers-toggle-archived" onPress={() => { view.setLoading(true); view.setShowArchived(v => !v); }} />
+      {!dealershipId && <><Button label="Dealer groups" testID="dealers-groups-btn" onPress={() => setGroupsOpen(true)} /><Button label="New dealer" testID="dealers-new-dealership-btn" icon={Plus} variant="primary" onPress={create} /></>}</>} />
+    <View style={{ flex: 1 }}><DealersBody view={view} /></View>
+    {!dealershipId && <DealerGroupsModal visible={groupsOpen} onClose={() => setGroupsOpen(false)} dealerships={view.allDealerships} dealers={view.dealers.filter(d => !d.archived_at)} />}
+  </AdminPage>;
+}
+
+/** Page-level directory reads are bounded; legacy write modals only mount for administrators. */
+export default function AdminDealersScreen({ onExit }: { onExit?: () => void } = {}) {
+  const { user, logout } = useAuth();
+  const { c } = useAdminUi();
+  const admin = user?.role === "admin";
+  const regional = (user?.role as string | undefined) === "regional_manager";
+  const [tab, setTab] = useState<Tab>("active");
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [province, setProvince] = useState("");
+  const [group, setGroup] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "suspended">("all");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [next, setNext] = useState<string | number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [manage, setManage] = useState<{ id?: string; archived: boolean } | null>(null);
+  const [reload, setReload] = useState(0);
+  const request = useRef(0);
+  const inFlight = useRef(false);
+  useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(timer); }, [query]);
+  const load = useCallback(async (cursor: string | number | null = null) => {
+    if (!admin && !regional) return;
+    if (cursor !== null && inFlight.current) return;
+    const generation = ++request.current;
+    inFlight.current = true; setLoading(true); setError("");
+    if (cursor === null) { setRows([]); setNext(null); }
+    try {
+      const params = new URLSearchParams({ limit: "50" });
+      let path = "/api/admin/dealer-directory";
+      if (tab === "hierarchy") { path += "/hierarchy"; if (cursor !== null) params.set("offset", String(cursor)); }
+      else {
+        if (search) params.set("q", search);
+        if (province) params.set("province", province);
+        if (cursor !== null) params.set("after", String(cursor));
+        if (tab === "applications") path += "/applications";
+        else {
+          params.set("status", tab === "archived" ? "archived" : status === "all" ? "current" : status);
+          if (group) params.set("group_id", group);
         }
-      />
-      <View style={{ flex: 1, marginHorizontal: -16 }}>
-        <DealersBody view={view} />
+      }
+      const res = await apiFetch(path + "?" + params.toString());
+      if (generation !== request.current) return;
+      const page: Row[] = res.dealerships ?? res.applications ?? res.groups ?? [];
+      setRows(old => cursor === null ? page : [...old, ...page.filter(x => !old.some(y => y.id === x.id))]);
+      setNext(res.next_after ?? res.next_offset ?? null);
+    } catch (e: any) { if (generation === request.current) setError(e?.message || "Could not load dealer directory"); }
+    finally { if (generation === request.current) { inFlight.current = false; setLoading(false); } }
+  }, [admin, regional, tab, search, province, group, status]);
+  useFocusEffect(useCallback(() => {
+    if (manage) return;
+    void load();
+    return () => { request.current++; inFlight.current = false; };
+  }, [load, reload, manage, user?.id]));
+  useEffect(() => {
+    if (!admin && !regional) return;
+    let alive = true;
+    apiFetch("/api/admin/dealer-directory/hierarchy?limit=100").then((r: any) => { if (alive) setGroups(r.groups || []); }).catch(() => { if (alive) setGroups([]); });
+    return () => { alive = false; };
+  }, [admin, regional, user?.id, reload]);
+  const closeManagement = () => { setManage(null); setReload(n => n + 1); };
+  if (!admin && !regional) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
+  if (admin && manage) return <LegacyManagement key={manage.id || "all"} dealershipId={manage.id} archived={manage.archived} close={closeManagement} />;
+  const chips = (items: { id: string; name: string }[], value: string, change: (v: string) => void) =>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 3 }}>{items.map(item =>
+      <Button key={item.id} label={item.name} size="small" variant={value === item.id ? "primary" : "secondary"} onPress={() => change(item.id)} />)}</ScrollView>;
+  const row = ({ item }: { item: Row }) => <View style={{ borderBottomWidth: 1, borderColor: c.border, paddingVertical: 14, gap: 8 }}>
+    {"dealership" in item ? <>
+      <Text style={{ fontWeight: "600", color: c.text, fontSize: 16 }}>{item.dealership}</Text>
+      <Text style={{ color: c.textSecondary }}>{item.first_name} {item.surname} · {item.province}</Text>
+      <Text selectable style={{ color: c.textSecondary }}>{item.email} · {item.mobile}</Text>
+      <Badge label={item.status === "new" ? "New application" : item.status} tone="warn" />
+    </> : "dealership_ids" in item ? <>
+      <Text style={{ fontWeight: "600", color: c.text, fontSize: 16 }}>{item.name}</Text>
+      <Text style={{ color: c.textSecondary }}>{item.dealership_ids.length} dealerships {regional ? "in your scope" : ""}</Text>
+      <Button size="small" label="View dealerships" onPress={() => { setGroup(item.id); setTab("active"); }} />
+    </> : <>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <Text style={{ flex: 1, color: c.text, fontSize: 16, fontWeight: "600" }}>{item.name}</Text>
+        <Badge label={item.archived_at ? "Archived" : item.active === false ? "Suspended" : "Active"} tone={item.archived_at ? "neutral" : item.active === false ? "warn" : "ok"} />
       </View>
-    </AdminPage>
-  );
+      <Text style={{ color: c.textSecondary }}>{item.province || "Region not set"} · {item.active_users} active / {item.users} users · {item.archived_users} archived</Text>
+      <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>{item.groups.length ? item.groups.map(g => <Badge key={g.id} label={g.name} />) : <Badge label="Independent" />}</View>
+      {admin && <Button label="Manage dealership" size="small" onPress={() => setManage({ id: item.id, archived: tab === "archived" })} />}
+    </>}
+  </View>;
+  const visibleTabs: Tab[] = admin ? ["applications", "active", "archived", "hierarchy"] : ["active", "hierarchy"];
+  return <AdminPage testID="admin-dealers"><PageHeader title={regional ? "Regional dealer directory" : "Dealer management"} description={regional ? "Read-only · All assigned dealerships" : "Applications, dealership accounts and network hierarchy."} actions={<>
+    {onExit && <Button label="Back" onPress={onExit} />}
+    {regional && <Button label="Sign out" onPress={() => { void logout(); }} />}
+    {admin && <Button label="Management tools" variant="primary" onPress={() => setManage({ archived: tab === "archived" })} />}
+  </>} />
+    {regional && <Badge label="Regional Manager · Read-only" tone="info" />}
+    <View style={{ marginBottom: 12 }}>{chips(visibleTabs.map(t => ({ id: t, name: labels[t] })), tab, v => { setTab(v as Tab); setQuery(""); setGroup(""); setProvince(""); setStatus("all"); })}</View>
+    {tab !== "hierarchy" && <View style={{ gap: 6, marginBottom: 12 }}>
+      <TextInput accessibilityLabel="Search dealer directory" placeholder={tab === "applications" ? "Search applications" : "Search dealership name"} placeholderTextColor={c.textDisabled}
+        value={query} onChangeText={setQuery} maxLength={120} style={{ borderWidth: 1, borderColor: c.border, color: c.text, padding: 12, borderRadius: 8 }} />
+      {chips([{ id: "", name: "All regions" }, ...PROVINCES.map(p => ({ id: p, name: p }))], province, setProvince)}
+      {tab !== "applications" && chips([{ id: "", name: "All groups" }, ...groups.map(g => ({ id: g.id, name: g.name }))], group, setGroup)}
+      {tab === "active" && admin && chips([{ id: "all", name: "All current" }, { id: "active", name: "Active" }, { id: "suspended", name: "Suspended" }], status, v => setStatus(v as typeof status))}
+    </View>}
+    {tab === "applications" && <Text style={{ color: c.textSecondary, marginBottom: 8 }}>Pending applications only. Verification and activation remain separate from this directory.</Text>}
+    {error ? <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text><Button label="Retry" onPress={() => { void load(); }} /></View> : null}
+    <FlatList data={rows} keyExtractor={r => r.id} renderItem={row} refreshing={loading && rows.length > 0} onRefresh={() => { void load(); }}
+      ListEmptyComponent={loading ? <ActivityIndicator color={c.primary} /> : <Text style={{ color: c.textSecondary, padding: 20 }}>{error ? "Directory unavailable" : "No matching records"}</Text>}
+      ListFooterComponent={next !== null ? <Button label="Load more" loading={loading} onPress={() => { void load(next); }} /> : null} />
+  </AdminPage>;
 }

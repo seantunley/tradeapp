@@ -92,7 +92,7 @@ async def _scope_query(current: dict) -> dict:
 @router.get("/admin/dealer-directory")
 async def dealer_directory(response: Response, q: str = Query("", max_length=120),
                            province: str = Query("", max_length=40), group_id: str = Query("", max_length=100),
-                           status: Literal["all", "active", "suspended", "archived"] = "all",
+                           status: Literal["all", "current", "active", "suspended", "archived"] = "all",
                            after: str = Query("", max_length=100), limit: int = Query(50, ge=1, le=100),
                            current: dict = Depends(require_directory_reader)):
     """Read a bounded page of dealerships and counts in the caller's scope."""
@@ -105,7 +105,9 @@ async def dealer_directory(response: Response, q: str = Query("", max_length=120
         clauses.append({"id": {"$in": (group or {}).get("dealership_ids", [])}})
     if q.strip():
         clauses.append({"name": {"$regex": re.escape(q.strip()), "$options": "i"}})
-    if status == "active":
+    if status == "current":
+        clauses.append({"archived_at": None})
+    elif status == "active":
         clauses.append({"active": {"$ne": False}, "archived_at": None})
     elif status == "suspended":
         clauses.append({"active": False, "archived_at": None})
@@ -149,3 +151,23 @@ async def dealer_hierarchy(response: Response, offset: int = Query(0, ge=0, le=1
         if scope is not None:
             g["dealership_ids"] = [i for i in g.get("dealership_ids", []) if i in scope]
     return {"groups": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
+
+
+@router.get("/admin/dealer-directory/applications")
+async def dealer_applications(response: Response, q: str = Query("", max_length=120),
+                              province: str = Query("", max_length=40), after: str = Query("", max_length=100),
+                              limit: int = Query(50, ge=1, le=100), current: dict = Depends(require_admin)):
+    """Read pending dealer applications, excluding drafts and internal data."""
+    response.headers["Cache-Control"] = "private, no-store"
+    clauses = [{"status": {"$in": ["new", "pending", "under_review"]}}]
+    if province:
+        clauses.append({"province": province})
+    if q.strip():
+        search = {"$regex": re.escape(q.strip()), "$options": "i"}
+        clauses.append({"$or": [{f: search} for f in ("dealership", "first_name", "surname", "email")]})
+    if after:
+        clauses.append({"id": {"$gt": after}})
+    fields = {"_id": 0, "id": 1, "dealership": 1, "first_name": 1, "surname": 1, "email": 1,
+              "mobile": 1, "province": 1, "role": 1, "status": 1, "created_at": 1}
+    rows = await db.access_requests.find({"$and": clauses}, fields).sort("id", 1).limit(limit + 1).to_list(limit + 1)
+    return {"applications": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}

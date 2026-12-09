@@ -25,6 +25,7 @@ QUERY_INDEXES = {
     "users": ["created_at", "id"],
     "dealerships": ["name", "created_at", "id"],
     "dealer_groups": ["id"],
+    "access_requests": ["id"],
     "cover_offers": ["created_at"],
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
