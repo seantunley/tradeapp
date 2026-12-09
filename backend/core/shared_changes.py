@@ -60,7 +60,8 @@ class Replica:
             return None
         try:
             return await asyncio.wait_for(durable.profile_fence(db, uid), QUERY_TIMEOUT)
-        except Exception:
+        except Exception:  # silent-ok: fail closed; record hint failure without exposing auth details
+            self.health["failed"] += 1
             # Only disable the hint. The normal canonical authentication still runs.
             return None
 
@@ -119,7 +120,7 @@ class Replica:
                 self.health["batches"] += 1
                 try:
                     values = await asyncio.wait_for(durable.read_versions(db, keys), QUERY_TIMEOUT)
-                except Exception:
+                except Exception:  # silent-ok: bounded health counter; never disclose query or identity
                     self.health["failed"] += 1
                     values = None
                 for wanted, f in accepted:
