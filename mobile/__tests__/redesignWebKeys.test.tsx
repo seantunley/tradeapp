@@ -22,7 +22,7 @@ jest.mock("@/src/hooks/usePrefersReducedMotion", () => ({ usePrefersReducedMotio
 jest.mock("@/src/redesign/Layer", () => jest.requireActual("@/src/redesign/Layer.web"));
 
 /* eslint-disable import/first */
-import { Pressable, Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { DTable, type Col } from "@/src/redesign/Table";
 import { Sheet } from "@/src/redesign/Sheet";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
@@ -213,9 +213,9 @@ describe("Sheet focus", () => {
 
     await press(title(dialog), "Tab", "keydown", true); // Shift+Tab from the title goes to the last button
     expect(document.activeElement).toBe(byId("dlg-cancel"));
-    await press(byId("dlg-cancel"), "Tab"); // Tab from the last wraps to the first
-    expect(document.activeElement).toBe(byId("dlg-del"));
-    await press(byId("dlg-del"), "Tab", "keydown", true); // Shift+Tab from the first wraps to the last
+    await press(byId("dlg-cancel"), "Tab"); // Tab from the last wraps to the first: the Close mark in the header (never the destructive button)
+    expect(document.activeElement).toBe(byId("dlg-x"));
+    await press(byId("dlg-x"), "Tab", "keydown", true); // Shift+Tab from the first wraps to the last
     expect(document.activeElement).toBe(byId("dlg-cancel"));
 
     await act(() => { opener.focus(); }); // a click or script tries to take the focus out
@@ -228,6 +228,35 @@ describe("Sheet focus", () => {
     await frames();
     expect(byId("dlg")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("a long dialog keeps its Close mark and its buttons in view: only the content between them scrolls (owner: the Close was at the very end)", async () => {
+    const onClose = jest.fn();
+    await show(
+      <Sheet open onClose={onClose} title="AutoTrader" testID="dlg" actions={actions("dlg")}>
+        <View testID="dlg-long">{Array.from({ length: 80 }, (_, i) => <Text key={i}>advert {i}</Text>)}</View>
+      </Sheet>,
+    );
+    await frames();
+    const long = byId("dlg-long"), x = byId("dlg-x"), foot = byId("dlg-actions"), head = title(byId("dlg"));
+    // the scrolling part is the highest ancestor of the content that does not also hold the title
+    let scroller: HTMLElement = long;
+    while (scroller.parentElement && !scroller.parentElement.contains(head)) scroller = scroller.parentElement;
+    expect(scroller.contains(x)).toBe(false);            // the Close mark is not inside the scrolling part
+    expect(scroller.contains(foot)).toBe(false);         // nor are the buttons
+    expect(scroller.contains(head)).toBe(false);         // nor the title
+    expect(x.getAttribute("aria-label")).toBe("Close AutoTrader");
+    await act(() => { x.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);             // the Close mark closes it, like Esc and the veil
+  });
+
+  it("a dialog that must not close mid-save also refuses from the Close mark", async () => {
+    const guarded = jest.fn(() => null);                  // Sheet callers pass a no-op while ordering (OrderReportSheet)
+    await show(<Sheet open onClose={guarded} title="Order report" testID="dlg" actions={actions("dlg")} />);
+    await frames();
+    await act(() => { byId("dlg-x").click(); });
+    expect(guarded).toHaveBeenCalledTimes(1);             // it asked its owner, who said no: the dialog is still open
+    expect(byId("dlg")).toBeTruthy();
   });
 
   it("a dialog opened from a dialog keeps the focus; Esc closes only it; the focus goes back into the first", async () => {
