@@ -278,3 +278,52 @@ At the last individual check, #731–#740 (excluding unrelated numbers), #743 an
 Require passing integrated tests, independent review, explicit tests with flags enabled, auth and dealership isolation, permission removal, loss/reconnect, slow and failed requests, and comparable desktop/PWA plus supported native measurements. Use fixed development fixtures; record release, connection, device, sample counts, P50/P95/P99, requests and bytes. Target warm navigation <100 ms, Home core <800 ms, vehicle core <500 ms, feedback <100 ms, no routine warm spinner. These targets are unmeasured; section 8 and the 13:26 sample are the only recorded baseline evidence here.
 
 Deploy compatible backend first, then tested frontend build. Roll back independently by disabling API flags and rebuilding the frontend with flags off; preserve old endpoints. Retain previous release commit and edge deployment identifiers. No DNS, Cloudflare placement, account, region, R2 policy, database topology, or billing changes are required by this programme. No merges/deployments or new live measurements are claimed at this checkpoint. The specification remains incomplete until code gaps and acceptance evidence are closed.
+
+### Subsequent candidate implementation — 9 December 2026, after the initial checkpoint
+
+All rows are **candidate changes**, not deployed settings or independent review approvals. #753 is unchanged; stacked work must be reconciled once, not merged twice. Prior paragraphs and diagrams above describe the earlier checkpoint.
+
+| PR | Exact candidate head | Scope | Latest observed verification |
+| --- | --- | --- | --- |
+| [#763](https://github.com/seantunley/tradeapp/pull/763) | `c2b6a2309fcb07f3db16110e92ba7b185b0c000f` | Cold primary/reconciliation | passed at inspected head |
+| [#764](https://github.com/seantunley/tradeapp/pull/764) | `643e43d1588fa912b6c7dd93f96f89eb278fe679` | Authenticated Home startup | passed at inspected head |
+| [#765](https://github.com/seantunley/tradeapp/pull/765) | `67870b581b58a6c5c1954ca1cf26a88ceb11ee6d` | Transactional change versions | passed at inspected head |
+| [#767](https://github.com/seantunley/tradeapp/pull/767) | `9ef6dd425607823c90f44c73e6408b48e9d637e2` | Byte cap and expiry | passed at inspected head |
+| [#768](https://github.com/seantunley/tradeapp/pull/768) | `c86b1bcd4deff04cc1687f676804899618c0fb37` | Cross-replica transport | passed at inspected head |
+| [#769](https://github.com/seantunley/tradeapp/pull/769) | `ed3b2c565aa865fe1c32776f2034af111a67e997` | Reconnect/reauthorization | passed at inspected head |
+| [#770](https://github.com/seantunley/tradeapp/pull/770) | `34b1e2c8867c70d78ecac2210f0a17d2f7ada767` | Navigation/startup timings | passed at inspected head |
+| [#771](https://github.com/seantunley/tradeapp/pull/771) | `7ff6cd03624a00b7c50b8d9f2ad65b8e07748758` | Saved-search race protection | CI 48343348984 + container 48343349008 passed |
+| [#772](https://github.com/seantunley/tradeapp/pull/772) | `af77306078977ed488fc0a62f5cc94ac95442513` | Home SQL offer aggregates | CI 48343732871 + container 48343732570 passed |
+| [#773](https://github.com/seantunley/tradeapp/pull/773) | `ef15da69674dcb8660ff147632ba4ff2409f4555` | Owner/admin display-only preview | CI 48345836312 failed log-report regression; mobile and API reference corrections included |
+| [#774](https://github.com/seantunley/tradeapp/pull/774) | `d1a7f654f2325379831e98b1ab4b05e26649356e` | Targeted mutation invalidation and warm feed | New typed-loader fix; exact-head CI not yet confirmed |
+| [#775](https://github.com/seantunley/tradeapp/pull/775) | `6f7f3125cbad8e115ea0f56321502ff234887808` | Bounded gallery and single-slot original | CI 48346447288 / container 48346447135 in progress |
+
+- #763/#767/#769: cold primary reads precede change checks; reconcile conservatively. Eight-entry, 15-second fresh, 120-second maximum-age store, candidate 8 MiB per entry and 24 MiB total serialized estimate (not JS heap); record disappearance evicts. Authorization refresh is independent of transport success. Reconcile concurrent changes in the combined branch before approval.
+- #764/#773: restore acting dealership/effective scope before essential Home prefetch; skip unrelated deep links. Narrow owner/admin preview contains only identity, and never invokes a vendor, loads reports, grants or financial actions. Full authorized detail remains authoritative; shared one-slot scheduler with cover intent. #773 still has a CI blocker and needs enabled-path group/revocation and admin-cockpit coverage.
+- #772: SQL grouped count/open count/max open amount for authorized submission IDs; legacy representations use prior exact projection; Home history sanitizes display fields. Query plans, raw-only/deleted-record parity and bounds remain review/acceptance gates. No latency claim.
+- #765/#768: opt-in durable version tokens in the same PostgreSQL transaction as writes; hashed audience shards and profile fences. Shared transport uses bounded batches per API replica, no connection per waiting browser. 50 ms batch window, max 100 waiters, 100k keys, 90-second profile. Legacy/local fallback stays available. Independent replica objects sharing test DB are not proof of actual multi-process or proxy behavior; review every mutation, cookie auth and revocation. No new service or region.
+- #774: local saved-car writes target Waiting; known record mutations invalidate affected list projections and matching previews. Opaque remote versions remain conservative. A warm Feed requires all three authorized ordinary snapshots; visit writes remain separate. Saved overlays fence generation and read-start. Verify stale/cancel race and enabled paths in combined tests.
+- #775: retain existing 480px thumbnail and configurable 1000px display variants; private content-addressed encrypted storage. Gallery only mounts selected/adjacent images. Explicit owner/admin one-slot original read, capped at 8 MiB source bytes, no-store, no grant or shared original cache; external legacy URLs remain display-only, recon originals remain in authorized edit workflow. Device visual inspection and security review required. No image quality or R2/Worker settings changed.
+- #770: bounded, opaque navigation intent and startup/usable-content/frame approximation. #771: scoped saved-search controller and confirmed writes. No browser/native comparative measurements yet. Optional/background/image phases and request correlation remain implementation/review work.
+
+```mermaid
+flowchart LR
+  U[Scoped authenticated UI] --> P[Primary authorized Home or detail]
+  U --> I[Idle or deliberate row intent]
+  I --> B[Single speculative slot]
+  B --> S[Bounded scope memory]
+  S --> V[Read-only preview]
+  P --> A[Railway API authorization]
+  A --> N[(Neon PostgreSQL)]
+  W[Authorized write] --> T[Transaction: row and audience versions]
+  T --> N
+  N --> C[Bounded per-replica change batch]
+  C --> R[Invalidate and reauthorize]
+  R --> S
+  A --> M[Private display variants]
+  M --> G[Selected or adjacent gallery image]
+  G --> O[Explicit owner original request]
+  O --> A
+```
+
+**Release gate:** independent code/security review and exact-head CI for each real dependency stack, then a single reviewed #753 integration; no merge to main, production rollout, flag changes or new live benchmarks authorized by this record. Remaining scope-local scroll, optional/image telemetry, exact SQL parity, integration and acceptance must not be marked complete based only on these candidate PRs.
