@@ -59,7 +59,7 @@ review or an externally required workflow is indispensable.
 | [render.mjs](../.github/documentation-tools/render.mjs) | Pinned Mermaid/Chromium rendering, blocked network, size/edge/time limits, location-only errors |
 | [check_drift.py](../scripts/documentation/check_drift.py) | Typed safe provider fields, freshness and stable comparison fingerprints; no network or mutations |
 
-Use **Python 3.12.10** and Node 22. The committed AST fingerprint representation matches Python 3.12, not Python 3.13; CI pins the interpreter and reports individual mismatched paths without exposing source. Scripts evaluate committed Git objects, not unstaged
+Use **Python 3.12.10** and Node 22. The committed AST fingerprint representation matches Python 3.12, not Python 3.13; CI pins Ubuntu 24.04 and the interpreter (the Ubuntu 26.04 latest image does not supply this Python build) and reports individual mismatched paths without exposing source. Scripts evaluate committed Git objects, not unstaged
 worktree contents. Commit the source first, generate the static inventory for that SHA,
 then commit documentation/inventory changes. Git operations have 60-second timeouts;
 text blobs are capped at 8 MB and symbolic links/submodules are refused. Arbitrary
