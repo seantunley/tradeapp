@@ -102,6 +102,11 @@ def _op_match(values: list, op: str, arg: Any, spec: dict) -> bool:
     if op == "$ne":
         return not _eq_match(values, arg)
     if op == "$in":
+        # Large homogeneous ID lists are common in the second stage of Home.
+        # Avoid repeating array expansion and BSON comparisons for every ID.
+        if isinstance(arg, (list, tuple)) and len(arg) >= 32 and all(type(a) is str for a in arg):
+            wanted = set(arg)
+            return any(type(v) is str and v in wanted for v in _expand(values))
         return any(_eq_match(values, a) for a in arg)
     if op == "$nin":
         return not any(_eq_match(values, a) for a in arg)
@@ -298,6 +303,13 @@ class _Where:
             elif op == "$in" and isinstance(arg, (list, tuple)) and arg and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
                 if key == "_id":
                     c = f"_id = ANY({self.arg([_key(a) for a in arg])}::text[])"
+                elif plain_field(key) and len(arg) >= 32 and all(type(a) is str for a in arg):
+                    # One array parameter instead of thousands of containment ORs.
+                    # Preserve string/array matching, and recheck legacy/raw rows.
+                    ids = self.arg(list(dict.fromkeys(arg))) + "::text[]"
+                    c = (f"(({string_key(key)} = ANY({ids}) AND jsonb_typeof(doc -> '{key}') = 'string') OR "
+                         f"(jsonb_typeof(doc -> '{key}') = 'array' AND (doc -> '{key}') ?| {ids}))")
+                    self.exact = False
                 else:
                     subs = [self.field_eq(key, a) for a in arg]
                     c = None if any(s is None for s in subs) else "(" + " OR ".join(subs) + ")"
