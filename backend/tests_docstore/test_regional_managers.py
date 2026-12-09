@@ -5,6 +5,8 @@ from test_api_core import auth, pytestmark, run  # noqa: F401
 def test_regional_scope_and_default_deny(monkeypatch):
     async def scenario(api, tokens, db):
         import server
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
         from core.tenancy import dealership_scope, owns, visible_dealerships
         await db.dealerships.insert_many([{"id": "DC", "name": "C Motors", "province": "Western Cape"},
                                           {"id": "DD", "name": "D Motors", "active": False, "province": "Western Cape"},
@@ -18,7 +20,7 @@ def test_regional_scope_and_default_deny(monkeypatch):
         assert (await api.get("/api/auth/me", headers=auth(tokens["a"]))).status_code == 401
         fresh = await db.users.find_one({"id": "ua"})
         from core.auth import _epoch
-        token = server.sign_token("ua", fresh["email"], "regional_manager", amr=("pwd", "otp"), session_gen=_epoch(fresh))
+        token = server.sign_token("ua", fresh["email"], "regional_manager", amr=("pwd", "otp"), epoch=_epoch(fresh))
         headers = auth(token)
         me = await api.get("/api/auth/me", headers=headers)
         assert me.status_code == 200, me.text

@@ -54,7 +54,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 ## admin/dealer-directory
 
 | Method | Path | Access | Summary |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope. |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
 
@@ -145,7 +145,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 ## admin/regional-managers
 
 | Method | Path | Access | Summary |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | GET | `/api/admin/regional-managers` | admin | List regional assignments (admin only). |
 
 ## admin/report-orders
@@ -227,8 +227,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PUT | `/api/admin/users/{user_id}/dealer-group` | admin | Make a dealer user a group manager (or stop them being one). Takes effect on their next request. |
 | DELETE | `/api/admin/users/{user_id}/mfa` | admin (checked in the handler) | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
-| PUT | `/api/admin/users/{user_id}/regional-scope` | admin | Assign or replace regional scope; an empty assignment revokes all reach without granting dealer writes. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
+| PUT | `/api/admin/users/{user_id}/regional-scope` | admin | Assign or replace regional scope; an empty assignment revokes all reach without granting dealer writes. |
 | PUT | `/api/admin/users/{user_id}/security-operator` | admin |  |
 
 ## admin/vehicle-specs

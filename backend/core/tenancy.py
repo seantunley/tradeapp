@@ -86,7 +86,6 @@ REGIONAL_REQUESTS = frozenset({
     ("DELETE", "/api/auth/mfa/totp"),
     ("POST", "/api/auth/passkeys/register/options"), ("POST", "/api/auth/passkeys/register/verify"),
     ("GET", "/api/admin/dealer-directory"), ("GET", "/api/admin/dealer-directory/hierarchy"),
-    ("GET", "/api/admin/dealer-directory/analytics"),
 })
 
 
