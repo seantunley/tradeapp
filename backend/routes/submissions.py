@@ -400,7 +400,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     return await _read_my_submissions(current)
 
 
-async def _read_my_submissions(current: dict, home_core: bool = False):
+async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Optional[datetime] = None):
     # Fetch full docs so we can pluck just the front photo for the list card,
     # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -420,8 +420,17 @@ async def _read_my_submissions(current: dict, home_core: bool = False):
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
     # decides (a car whose list_until can't be used is judged by its dates), then the cars it shows are read in full;
     # the recon items only for the total's fallback.
-    dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
-    shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+    # The existing narrow active-membership scan is already necessary to choose the cards.
+    # Reuse it for monthly counts before the display cap, without fetching full deals or a
+    # second history scan. Unrecognized legacy timestamps make the relevant count unknown.
+    at = as_of or datetime.now(timezone.utc)
+    membership_fields = ({**_BUCKET_FIELDS, **dict.fromkeys(
+        ("deal.done", "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)}
+        if home_core else _BUCKET_FIELDS)
+    dates = await db.submissions.find({"$and": [query, listed_now(as_of=at)]}, membership_fields).to_list(None)
+    active = [d for d in dates if d.get("id") and compute_bucket(d, as_of=at) not in ("archived", "retracted")]
+    shown = [d["id"] for d in active]
+    month_summary = _active_home_month(active, at) if home_core else None
     projection = _HOME_FIELDS if home_core else {**_LIST_FIELDS, "reconditioning_items": 1}
     cursor = db.submissions.find({"$and": [query, {"id": {"$in": shown}}]}, projection).sort("created_at", -1)
     if home_core:
@@ -437,7 +446,7 @@ async def _read_my_submissions(current: dict, home_core: bool = False):
     visible = []
     for s in subs:
         without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
-        bucket = compute_bucket(s)
+        bucket = compute_bucket(s, as_of=at)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)
         if home_core:
@@ -484,7 +493,48 @@ async def _read_my_submissions(current: dict, home_core: bool = False):
         await enrich_home_cover_summary(visible)
     else:
         await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
+    result = {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
+    if home_core:
+        result["month_summary"] = month_summary
+    return result
+
+
+def _active_home_month(rows: list, as_of: datetime) -> dict:
+    """Count the same active membership as the historical Home, not all archived history.
+    Canonical ISO dates and epoch milliseconds follow the app's SAST parser. Unsupported
+    legacy date forms are explicitly unknown rather than silently counted as zero.
+    """
+    sast = timezone(timedelta(hours=2))
+    month = as_of.astimezone(sast).strftime("%Y-%m")
+    iso = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$")
+
+    def belongs(value):
+        if value is None or value == "":
+            return False  # same missing-date semantics as the original Home
+        try:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                parsed = datetime.fromtimestamp(value / 1000, timezone.utc)
+            elif isinstance(value, str) and iso.fullmatch(value.strip()):
+                parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+            else:
+                return None
+            return parsed <= as_of and parsed.astimezone(sast).strftime("%Y-%m") == month
+        except (ValueError, OverflowError, OSError):
+            return None
+
+    submitted, done = 0, 0
+    for row in rows:
+        made = belongs(row.get("created_at"))
+        submitted = None if made is None or submitted is None else submitted + int(made)
+        deal = row.get("deal")
+        if isinstance(deal, dict) and deal.get("done") is True:
+            stamp = next((deal[k] for k in ("sold_at", "purchased_at", "updated_at")
+                          if deal.get(k) is not None), None)
+            completed = belongs(stamp)
+            done = None if completed is None or done is None else done + int(completed)
+    return {"month": month, "as_of": as_of.isoformat(), "submitted": submitted, "done": done}
 
 
 @router.get("/dashboard/home")
@@ -492,15 +542,16 @@ async def dashboard_home(response: Response, current: dict = Depends(get_current
     """Read the authorized Home core lists without waiting for cover history or detailed offers."""
     from routes.cover import _read_cover_submissions, require_pricing_agent
     response.headers["Cache-Control"] = "private, no-store"
+    as_of = datetime.now(timezone.utc)
     if is_cover_agent(current):
         agent = await require_pricing_agent(current)
         mine, queue = await asyncio.gather(
-            _read_my_submissions(current, home_core=True),
+            _read_my_submissions(current, home_core=True, as_of=as_of),
             _read_cover_submissions(agent, home_core=True),
         )
     else:
-        mine, queue = await _read_my_submissions(current, home_core=True), None
-    return {"as_of": datetime.now(timezone.utc).isoformat(), "mine": mine, "queue": queue,
+        mine, queue = await _read_my_submissions(current, home_core=True, as_of=as_of), None
+    return {"as_of": as_of.isoformat(), "mine": mine, "queue": queue,
             "coverage": {"submissions_truncated": mine["truncated"],
                          "queue_truncated": queue["truncated"] if queue is not None else None,
                          "cover_details_pending": True, "history_complete": False}}

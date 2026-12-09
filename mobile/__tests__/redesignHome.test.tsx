@@ -5,7 +5,7 @@ import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { sastMonth, sastMonthStart } from "@/src/utils/sast";
-import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
+import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, homeMonth, sinceList, todo } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -301,4 +301,16 @@ describe("Home screen", () => {
     await view.rerender(<HomeRedesign />);
     expect(screen.getByText("Metro Group · All dealerships")).toBeTruthy();
   });
+});
+
+it("monthly summaries distinguish exact totals, truncated legacy data, unknown counts and SAST rollover", () => {
+  const at = Date.parse("2026-12-31T21:59:59Z");
+  const data = { mine: [{ created_at: "2026-12-01" }], given: [{ my_cover: { created_at: "2026-12-01" } }],
+    givenCut: false, mineCut: true, at, mineR: { submissions: [], truncated: true } };
+  expect(homeMonth(data, new Date(at))).toEqual({ submitted: "1+", done: "0+", given: "1" });
+  const exact = { ...data, givenCount: 0, mineR: { ...data.mineR,
+    month_summary: { month: "2026-12", as_of: new Date(at).toISOString(), submitted: 1250, done: 0 } } };
+  expect(homeMonth(exact, new Date(at))).toEqual({ submitted: "1250", done: "0", given: "0" });
+  expect(homeMonth({ ...exact, givenCount: null }, new Date(at)).given).toBe("–");
+  expect(homeMonth(exact, new Date(at + 1000))).toEqual({ submitted: "–", done: "–", given: "–" });
 });

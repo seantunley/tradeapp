@@ -49,3 +49,43 @@ def test_dashboard_agent_sees_only_allowed_queue_fields(monkeypatch):
     rows = response.json()["queue"]["submissions"]
     assert [r["id"] for r in rows] == ["sub-b"]
     assert not {"price", "dealer_email", "deal", "dealer_offer_zar", "market_values"} & rows[0].keys()
+
+def test_month_summary_preserves_active_membership_and_is_independent_of_display_cap(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from routes import submissions
+    from core.config import ARCHIVE_AFTER_DAYS
+
+    monkeypatch.setattr(submissions, "MY_CAP", 1)
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        start = now.astimezone(timezone(timedelta(hours=2))).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        now_iso = now.isoformat()
+        await db.submissions.delete_many({})
+        def row(id, stamp, **extra):
+            return {"id": id, "dealer_id": "ub", "dealership_id": "DB",
+                    "status": "pending", "created_at": stamp, **extra}
+        await db.submissions.insert_many([
+            row("new", now_iso, deal={"done": True, "sold_at": start.isoformat(), "sale_price_zar": 99999}),
+            row("boundary", start.isoformat(), deal={"done": True, "sold_at": (start - timedelta(seconds=1)).isoformat()}),
+            row("prior", (start - timedelta(seconds=1)).isoformat(), deal={"done": True, "purchased_at": now_iso}),
+            row("retracted", now_iso, retracted=True),
+            row("archived", (now - timedelta(days=ARCHIVE_AFTER_DAYS + 1)).isoformat(), status="priced",
+                deal={"done": True, "sold_at": now_iso}),
+            row("foreign", now_iso, dealership_id="DA", dealer_id="ua", deal={"done": True, "sold_at": now_iso}),
+            row("future", (now + timedelta(days=2)).isoformat()),
+            row("legacy-owner", now_iso, dealership_id="", deal={"done": False}),
+        ])
+        reply = await api.get("/api/dashboard/home", headers=auth(tokens["b"]))
+        assert reply.status_code == 200
+        mine = reply.json()["mine"]
+        assert mine["truncated"] and len(mine["submissions"]) == 1
+        assert mine["month_summary"]["submitted"] == 3
+        assert mine["month_summary"]["done"] == 2
+        assert mine["month_summary"]["month"] == start.strftime("%Y-%m")
+        assert reply.json()["as_of"] == mine["month_summary"]["as_of"]
+        await db.submissions.update_one({"id": "new"}, {"$set": {"deal.sold_at": "unreadable legacy date"}})
+        reply = await api.get("/api/dashboard/home", headers=auth(tokens["b"]))
+        assert reply.json()["mine"]["month_summary"]["submitted"] == 3
+        assert reply.json()["mine"]["month_summary"]["done"] is None
+    run(monkeypatch, scenario)

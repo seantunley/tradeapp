@@ -126,3 +126,23 @@ export function month(mine: Row[], given: Row[] | null, now = new Date()) {
     given: given ? given.filter((s) => same(s.my_cover?.created_at)).length : null,
   };
 }
+
+/** Render server-exact monthly totals independently of the card cap. Older servers'
+ * bounded lists can only establish lower bounds. A stale month or explicitly unknown
+ * aggregate is never replaced by the six recent activity rows.
+ */
+export function homeMonth(data: { mine: Row[]; given: Row[] | null; givenCount?: number | null; givenCut: boolean;
+    mineCut: boolean; at: number; mineR: import("../useSessionLists").ListReply }, now: Date) {
+  const unknown = { submitted: "–", done: "–", given: "–" };
+  if (sastMonth(new Date(data.at)) !== sastMonth(now)) return unknown;
+  const totals = month(data.mine, data.given, new Date(data.at));
+  const summary = Array.isArray(data.mineR) ? undefined : data.mineR.month_summary;
+  const format = (value: number | null, cut = false) => value == null ? "–" : String(value) + (cut ? "+" : "");
+  const summaryDate = summary ? parseTime(summary.as_of) : null;
+  const current = summaryDate && sastMonth(summaryDate) === sastMonth(now);
+  return {
+    submitted: summary ? (current ? format(summary.submitted) : "–") : format(totals.submitted, data.mineCut),
+    done: summary ? (current ? format(summary.done) : "–") : format(totals.done, data.mineCut),
+    given: data.givenCount === undefined ? format(totals.given, data.givenCut) : format(data.givenCount),
+  };
+}

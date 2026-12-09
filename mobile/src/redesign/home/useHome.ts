@@ -3,7 +3,7 @@
  * the server says something changed (#332). A failed or unfinished load is never shown as a reassuring zero, and a
  * list cut at the server's limit is counted as "at least" (N+).
  */
-import { sastMonth, sastMonthStart } from "@/src/utils/sast";
+import { parseTime, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
@@ -66,6 +66,7 @@ export const COVER_READS = 12;
 const GIVEN_PAGES = 5;
 // Compact history is independently optional; legacy fallback is only for an older server or explicit legacy-date coverage.
 export async function homeGivenHistory(signal: AbortSignal, now: Date) {
+  let legacyIncomplete = false;
   try {
     const r: any = await apiFetch('/api/cover/home-history', { signal });
     if (r?.complete === true && Number.isSafeInteger(r.count) && r.count >= 0 && Array.isArray(r.recent)) {
@@ -74,12 +75,13 @@ export async function homeGivenHistory(signal: AbortSignal, now: Date) {
         return { rows: r.recent as Row[], cut: false, count: r.count as number };
       }
     }
-    if (r?.complete !== false) throw new Error('Invalid or outdated Home history');
+    if (r?.complete !== false || r?.legacy !== true) throw new Error('Invalid or outdated Home history');
+    legacyIncomplete = true;
   } catch (e: any) {
     if (signal.aborted || (e?.status !== 404 && e?.status !== 405)) throw e;
   }
   const legacy = await givenThisMonth(signal, now);
-  return { ...legacy, count: null };
+  return { ...legacy, count: legacyIncomplete ? null : undefined };
 }
 export async function givenThisMonth(signal: AbortSignal, now: Date) {
   const start = sastMonthStart(sastMonth(now)).getTime(); // 00:00 SAST on the 1st (#671)
@@ -87,13 +89,14 @@ export async function givenThisMonth(signal: AbortSignal, now: Date) {
   const seen = new Set<string>();
   for (let p = 0; p < GIVEN_PAGES; p++) {
     const r: any = await apiFetch(`/api/cover/mine?all=1&page=${p}&limit=200`, { signal });
+    if (!Array.isArray(r?.submissions) || typeof r.has_more !== "boolean") throw new Error("Invalid cover history page");
     const page = list(r);
     for (const s of page) {
       const k = String(s.my_cover?.id ?? s.id);
       if (!seen.has(k)) { seen.add(k); rows.push(s); }
     }
     if (!r?.has_more) return { rows, cut: false };
-    const oldest = Date.parse(page[page.length - 1]?.my_cover?.created_at ?? "");
+    const oldest = parseTime(page[page.length - 1]?.my_cover?.created_at)?.getTime() ?? NaN;
     if (page.length && oldest < start) return { rows, cut: false }; // this page reached back before the month
   }
   return { rows, cut: true };
@@ -143,7 +146,7 @@ export function useHome() {
     const at = Date.now();
     const loadGiven = () => {
       const end = agent ? startPhase("cover_home_history", "optional") : undefined;
-      return (agent ? (coreOn ? homeGivenHistory(signal, new Date(at)) : givenThisMonth(signal, new Date(at)).then(value => ({ ...value, count: null }))) : Promise.resolve(null))
+      return (agent ? (coreOn ? homeGivenHistory(signal, new Date(at)) : givenThisMonth(signal, new Date(at)).then(value => ({ ...value, count: undefined }))) : Promise.resolve(null))
         .then((value) => { end?.(signal.aborted ? "cancelled" : value?.cut ? "failed" : "ok"); return { value, error: null as unknown }; },
           (error: unknown) => { end?.(phaseOutcome(error, signal)); return { value: null, error }; });
     };
@@ -171,7 +174,7 @@ export function useHome() {
       return covers;
     }, (error) => { finishCovers?.(phaseOutcome(error, signal)); throw error; });
     const [covers, givenResult] = await Promise.all([coverPromise, givenPromise]);
-    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, givenCount: givenResult.value?.count ?? null, covers,
+    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, givenCount: givenResult.value?.count, covers,
       unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
   }, { performanceTarget: "home", watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, projections: HOME_PROJECTIONS, skipUnchanged: !mineResource.enabled && !coreOn });
 

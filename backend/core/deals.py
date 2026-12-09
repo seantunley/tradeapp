@@ -61,7 +61,7 @@ def open_for_cover(sub: dict) -> bool:
     return until is not None and datetime.now(timezone.utc) < datetime.fromisoformat(until)
 
 
-def compute_bucket(sub: dict) -> str:
+def compute_bucket(sub: dict, *, as_of: Optional[datetime] = None) -> str:
     """Return 'incoming', 'priced', 'archived' or 'retracted' based on
     status + created_at age.
 
@@ -82,7 +82,7 @@ def compute_bucket(sub: dict) -> str:
     if status not in ("priced", "declined"):
         return "incoming"
     until = archives_at(sub)
-    return "archived" if until is not None and datetime.now(timezone.utc) > until else "priced"
+    return "archived" if until is not None and (as_of or datetime.now(timezone.utc)) > until else "priced"
 
 
 def archives_at(sub: dict) -> Optional[datetime]:
@@ -158,10 +158,10 @@ def _unknown() -> list:
     return [_fresh(False), {LIST_UNTIL: {"$lt": LIST_RULE}}, {LIST_UNTIL: {"$gte": _RULE_END}}]
 
 
-def listed_now() -> dict:
+def listed_now(*, as_of: Optional[datetime] = None) -> dict:
     """The filter for cars that may be listed now: a value that is fresh, of this rule and from now on, or an unknown
     one (judged by dates). Every clause narrows in SQL."""
-    return {"$or": [{**_fresh(True), LIST_UNTIL: {"$gte": LIST_RULE + iso_us(datetime.now(timezone.utc)),
+    return {"$or": [{**_fresh(True), LIST_UNTIL: {"$gte": LIST_RULE + iso_us(as_of or datetime.now(timezone.utc)),
                                                   "$lt": _RULE_END}},
                     *_unknown()]}
 

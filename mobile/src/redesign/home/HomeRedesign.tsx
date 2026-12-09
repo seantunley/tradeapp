@@ -19,7 +19,7 @@ import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
-import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
+import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, homeMonth, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
 import { NO_AGENT, useHome, type Home } from "./useHome";
@@ -174,17 +174,18 @@ function ToDo({ h, scope }: { h: Home; scope: string }) {
 
 function RailPanels({ h }: { h: Home }) {
   const router = useRouter();
-  const m = h.data ? month(h.data.mine, h.data.given, new Date(h.now)) : null;
+  const now = useNow();
+  const m = h.data ? homeMonth(h.data, new Date(now)) : null;
   const acts = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now) : [];
-  const n = (v: number | null | undefined) => (v == null ? "–" : String(v));
+
   return (
     <Rail>
       <Panel title="This month" testID="home-month">
         <Rows>
-          <Row label="Cars submitted" value={n(m?.submitted)} />
-          <Row label="Deals done" value={n(m?.done)} />
-          {h.agent ? <Row label="Covers given" value={`${n(h.data?.givenCount ?? m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
-          {h.agent && h.data?.givenFailed ? <Text style={sand}>Cover count unavailable.</Text> : null}
+          <Row label="Cars submitted" value={m?.submitted ?? "–"} />
+          <Row label="Deals done" value={m?.done ?? "–"} />
+          {h.agent ? <Row label="Covers given" value={m?.given ?? "–"} /> : null}
+          {h.agent && (h.data?.givenFailed || h.data?.givenCount === null) ? <Text style={sand}>Cover count unavailable.</Text> : null}
         </Rows>
       </Panel>
       <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => measureNavigation("/history", () => router.push("/history" as never))} />} testID="home-activity">

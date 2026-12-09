@@ -73,7 +73,8 @@ export function useSessionOwnerPreview(id: string | null) {
   const parse = useCallback((value: any) => parseOwnerPreview(value, id ?? ""), [id]);
   return useResource(ownerPreviewPath(id ?? ""), parse, !!id && previewEnabled());
 }
-export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
+export type MonthSummary = { month: string; as_of: string; submitted: number | null; done: number | null };
+export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean; month_summary?: MonthSummary } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
 subscribeListInvalidation((mode, hint) => mode === "clear" ? store.clear() : store.markStale((key) => resourceAffected(key, hint)));
@@ -105,6 +106,11 @@ export function parseHomeCore(value: any): CoreReply {
     throw new Error("Invalid Home core response");
   }
   const mine = parseList(value.mine);
+  const summary = !Array.isArray(mine) ? mine.month_summary : undefined;
+  if (summary !== undefined && (!summary || !/^\\d{4}-\\d{2}$/.test(summary.month) || summary.as_of !== value.as_of ||
+      ![summary.submitted, summary.done].every((v) => v === null || (Number.isSafeInteger(v) && v >= 0)))) {
+    throw new Error("Invalid Home month summary");
+  }
   const queue = value.queue === null ? null : parseList(value.queue);
   if (cutOf(mine) !== value.coverage.submissions_truncated ||
       (queue === null ? value.coverage.queue_truncated !== null : cutOf(queue) !== value.coverage.queue_truncated)) {
