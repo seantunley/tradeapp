@@ -49,6 +49,9 @@ export function changed(seen: Seen, version: unknown): boolean {
 }
 
 const subscribers = new Set<() => void>();
+// Refresh before the shared store hard expiry, even without a server version change.
+const refreshDue = new Map<() => void, number>();
+const FULL_REFRESH_MS = 90_000;
 let seen: Seen = fresh();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
@@ -76,10 +79,16 @@ async function tick() {
       const mine = visit;
       try {
         const version = await readChangeVersion(g);
-        if (g === authGeneration() && mine === visit && subscribers.size && changed(seen, version)) {
+        if (g === authGeneration() && mine === visit && subscribers.size) {
+          const didChange = changed(seen, version);
+          if (didChange) {
           // A vanished session signal may mean permissions were revoked. Discard held shared data before reauthorization.
           invalidateListReads(version === null ? "clear" : "stale", g);
-          subscribers.forEach((fn) => fn());
+            subscribers.forEach((fn) => fn());
+          } else {
+            const now = Date.now();
+            refreshDue.forEach((due, fn) => { if (due <= now) fn(); });
+          }
         }
       } catch {
         // offline or signed out: the next tick tries again; the screens report their own load errors
@@ -94,6 +103,7 @@ async function tick() {
 /** For tests: forget the shared state. */
 export function resetChangeWatch() {
   subscribers.clear();
+  refreshDue.clear();
   if (timer) clearTimeout(timer);
   timer = undefined;
   seen = fresh();
@@ -107,13 +117,18 @@ export function useChangeWatch(onChange: () => void, on = true, localWrites = fa
   useEffect(() => { latest.current = onChange; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
-    const fn = () => latest.current();
+    const fn = () => {
+      if (localWrites) refreshDue.set(fn, Date.now() + FULL_REFRESH_MS);
+      latest.current();
+    };
+    if (localWrites) refreshDue.set(fn, Date.now() + FULL_REFRESH_MS);
     subscribers.add(fn);
     const unsub = localWrites ? subscribeLocalListRefresh(fn) : undefined;
     schedule();
     return () => {
       unsub?.();
       subscribers.delete(fn);
+      refreshDue.delete(fn);
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
         if (timer) clearTimeout(timer);
         timer = undefined;
