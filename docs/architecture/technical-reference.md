@@ -6,6 +6,10 @@ This index is the entry point for maintainers. Diagrams are Mermaid text rendere
 
 ## Technical library
 
+- [Full configuration register](configuration-register.md)
+- [Verified hosting snapshot — 2026-12-09](hosting-configuration-2026-12-09.md)
+- [Database collection register](database-collection-register.md)
+
 - [Database structure and persistence](database-architecture.md)
 - [Security and data protection](security-architecture.md)
 - [Application workflows and business lifecycle](workflow-architecture.md)
