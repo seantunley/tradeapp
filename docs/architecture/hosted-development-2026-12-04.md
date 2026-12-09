@@ -385,3 +385,27 @@ P99 sample size is insufficient for every journey. Correctness gates passed on t
 - #786 (`2c6a5a7c264ca1e13053c4317e39a8c4406d817d`) is a separate draft candidate addressing large string-ID membership SQL expansion: bounded typed array parameter, legacy/raw Python recheck, unchanged mixed/dotted/NUL-bearing SQL fallback. Equality parity tests include scalar, array, nested array, numeric/string, Unicode, null, missing, NUL and object cases. Must pass checks and repeat matched SQL and browser evidence before being integrated/accepted. The existing large query shape is a plausible contributor, not proof of the sole cause.
 
 **Rollout remains blocked.** Independent code/security review, exact integrated checks, post-fix matched evidence, and actual PWA/native/hosted verification remain necessary. The wide admin cockpit progressive-detail follow-up #698 is not included by this mounted-detail change. All experimental flags stay disabled; no main merge, deployment, secret, infrastructure, or live-data change has been made.
+
+### 9 December code-completion follow-up
+
+#785 corrected plan capture and #786 bounded typed membership passed independent CI/container and were integrated. Exact combined head `74c3f02aa6cb27993d7c8dbc105fe6ed83c802d2` passed CI 48371742079, container 48371741969 and [matched browser/SQL evidence 48371742130](https://github.com/seantunley/tradeapp/actions/runs/48371742130). Disposable 10,000-vehicle/20,000-cover dataset: slowest submissions/my SELECT reduced from 5903.768 ms to 26.267 ms, cover/submissions from 4758.398 ms to 137.434 ms. Submissions/my still transferred 878,088 bytes. Dashboard/home captured 11 queries, slowest 31.138 ms, 608,159 bytes. Cover/home-history captured four queries (13.889, 29210.942, 53.403, 39.143 ms), 1038 bytes; the correlated legacy ambiguity check is a newly measured bottleneck, not an acceptable outcome. These are SQL execution measurements, not API or hosted latency.
+
+Matched browser P50 baseline/candidate ms: cold Home 2812/2950.9; Home→Submissions 663.9/1031.7; Submissions→Home 636.5/1005.2; detail 297.5/281.6; filter 281.5/282.1. Warm P95 respectively 901/2076.5, 811.4/1105.5, 405.2/1481.2, 361/700.8. Cold P95 and all P99 insufficient; 85 journeys passed each arm, not performance targets. No hosted measurement.
+
+- #787 supersedes the older wide-admin detail patch #698: primary authorized core first, vendor-free revalidation, optional media/VIN/covers fenced by session/selection and grant, scope-keyed remount and 90/120s lease. #788 supersedes #699: visible single-flight admin refresh, guarded browser APIs and generation-fenced counts. Both passed independent CI/container and were integrated.
+- #789 introduces opt-in compact Submissions board projection and matching idle read, preserves scope and search, removes unused duplicate local state, uses existing exact legacy fallback only for unsupported route, and SQL aggregates canonical cover summaries. Existing flags remain unchanged; CI/container passed and integrated. Backend must be compatible before enabling client flags.
+- #791 replaces the 29s history ambiguity query with a single scoped typed scalar/array candidate pass and typed equijoin; keeps duplicate/legacy fallback and deleted-car exclusion. Initial backend failure was the recurring unrelated weekly ownership-PDF test; requested failed-job rerun without weakening it. Do not claim a speed gain until measured.
+- #792 guards speculative cover preview fields, nested arrays and byte bounds, strips wrapper metadata, evicts on denial and preserves compact board coverage. Independent checks required before inclusion.
+
+Exact inspected state (not deployed):
+
+| PR | Head | Checks |
+| --- | --- | --- |
+| [#753](https://github.com/seantunley/tradeapp/pull/753) | `662a14c064de973d8cc16c3194e4b064cc8729f7` | Container validation 48374633141: in_progress; Performance acceptance evidence 48374633061: in_progress; CI 48374633380: in_progress |
+| [#787](https://github.com/seantunley/tradeapp/pull/787) | `3c4b5028892a4845235e8119cf0368b1d839fd2c` | CI 48372047890: success; Container validation 48372047932: success |
+| [#788](https://github.com/seantunley/tradeapp/pull/788) | `a44f88372934967bccc0e64e98d5da64640b1e75` | CI 48373717311: success; Container validation 48373717265: success |
+| [#789](https://github.com/seantunley/tradeapp/pull/789) | `8e45d00ff087914ad1a5cf29021e1f4c1501372b` | CI 48373057947: success; Container validation 48373057982: success; Performance acceptance evidence 48373057886: skipped |
+| [#791](https://github.com/seantunley/tradeapp/pull/791) | `6bb72f2214f819cd26fca5eeaa7098c5f41d73c6` | CI 48374075378: in_progress; Container validation 48374075328: success |
+| [#792](https://github.com/seantunley/tradeapp/pull/792) | `2d7a1190754b7e8f5ca1f36fb027f31756e0534f` | Container validation 48374473411: in_progress; CI 48374473433: in_progress |
+
+**Release blocked:** exact final integrated checks, independent code/security review, matched post-fix browser/SQL evidence and hosted/PWA/native validation. No main merge, deployed flag, infrastructure, credentials or live data changes. Roll back via previous compatible release or flags-off client; preserve transactional version schema while any compatible reader depends on it.
