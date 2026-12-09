@@ -18,7 +18,7 @@ from core.db import db
 from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
-from core.value_estimate import GUIDE_INPUTS, guide_current
+from core.value_estimate import GUIDE_INPUTS, guide_stale
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from services import tu_valuation
 from services.kredo_support import log_supplier_failure
@@ -50,7 +50,7 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
     existing = sub.get("market_values") or {}
-    if isinstance(existing, dict) and existing.get("status") == "ok" and guide_current(sub, existing):
+    if isinstance(existing, dict) and existing.get("status") == "ok" and not guide_stale(sub, existing):
         return {"market_values": existing, "locked": True}
     # Through the same compare-and-set claim as opening the car (#704 review): a fetch already running is ridden on, not
     # paid for twice, and of a Refresh and an open at once only one calls the supplier. A manual Refresh skips the

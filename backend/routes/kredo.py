@@ -45,7 +45,7 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.util import now_utc
-from core.value_estimate import guide_current, guide_inputs
+from core.value_estimate import guide_inputs, guide_stale
 from services.kredo_support import _kredo_502
 
 
@@ -285,10 +285,10 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
     can render them, and the endpoint the caller was serving stays fast.
     """
     existing = sub.get("market_values") or {}
-    # Already have a good snapshot for the car's details as they are now. One priced for details since corrected
-    # (make, model, derivative, year or mileage) is fetched again: it is the car's estimate when TransUnion has no
-    # value (#704), so it must be for this car (core.value_estimate.guide_current).
-    if isinstance(existing, dict) and existing.get("status") == "ok" and guide_current(sub, existing):
+    # Already have a good snapshot. One priced (since #704) for details since corrected (make, model, derivative, year,
+    # mileage or M&M code) is fetched again: it is the car's estimate when TransUnion has no value, so it must be for
+    # this car. A snapshot from before #704 stays locked as it always was (core.value_estimate.guide_stale).
+    if isinstance(existing, dict) and existing.get("status") == "ok" and not guide_stale(sub, existing):
         return existing
 
     # If a fetch is currently in-flight (loading placeholder recently set),

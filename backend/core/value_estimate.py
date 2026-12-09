@@ -51,6 +51,13 @@ def guide_inputs(sub: dict) -> dict:
             "mm_code": _code(sub.get("mm_code"))}
 
 
+def guide_stale(sub: dict, mv: Any) -> bool:
+    """Fetch the guide again: it was priced (since #704) for details the car no longer has. A guide from before #704
+    keeps no inputs and is never re-fetched for that alone: it stays locked as it always was (opening a car never pays
+    the supplier, or rewrites the record, for it); it is only kept out of the estimate unless guide_current allows it."""
+    return isinstance(mv, dict) and isinstance(mv.get("inputs"), dict) and mv["inputs"] != guide_inputs(sub)
+
+
 def guide_verified(sub: dict, mv: Any) -> bool:
     """The guide priced this car, not a near match: its M&M code (from the catalogue row of the derivative it resolved)
     is the car's own. The resolver can fall back to a close derivative name; a close match with another code, or a

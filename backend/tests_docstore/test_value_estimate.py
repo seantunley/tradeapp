@@ -96,6 +96,15 @@ def test_a_guide_from_before_inputs_were_kept_needs_the_cars_mm_code_year_and_mi
     assert not guide_current(bare, bare["market_values"]) and estimate(bare) is None
 
 
+def test_only_a_guide_priced_for_older_details_is_fetched_again():
+    from core.value_estimate import guide_stale
+    assert not guide_stale(car(), car()["market_values"])
+    assert guide_stale(car(mileage=40000), car()["market_values"])
+    # a guide from before #704 stays locked as it always was, whatever the car: no re-fetch, no record rewrite
+    legacy = {**CAR, "mileage": 99999, "market_values": dict(GUIDE)}
+    assert not guide_stale(legacy, legacy["market_values"]) and estimate(legacy) is None
+
+
 def test_no_estimate_without_a_good_guide_or_a_real_price():
     for mv in ({**GUIDE, "status": "error"}, {**GUIDE, "status": "loading"}, None,
                {**GUIDE, "trade_price_zar": 0, "retail_price_zar": None},
