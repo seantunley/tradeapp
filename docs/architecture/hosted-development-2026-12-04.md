@@ -164,11 +164,12 @@ Retain South African edge ingress, European frontend/API/database architecture a
 | Home cover request batching and coalescing overlapping change checks | PR #690; proposed, not deployed |
 | Bounded submission cursor reads and opt-in server pagination | PR #693; proposed, frontend paging remains |
 | Vendor calls on detail | Kredo market-values fetch already runs asynchronously; preserve claims/backoff and investigate remaining blocking work |
-| DB query plans/indexes | Inspect actual SQL and bounded cursors, measure EXPLAIN before new indexes |
-| Private photo revalidation | Proposed narrow exception with browser-only private,no-cache and per-request auth, no edge cache; Cloudflare disconnected for now |
-| Progressive detail loading | Proposed; preserve media and authorization scope |
-| Startup and dashboard refresh | Proposed; preserve session revocation and five-second live changes |
-| Bundle/render optimisation | Profile before claiming improvement |
+| DB query plans/indexes | PR #695: bounded cover reads and actual date-sort indexes; EXPLAIN and production-size profiling outstanding |
+| Private photo revalidation | PR #697 (draft, stacked on #689); browser-only revalidation, no shared cache; not deployed |
+| Progressive detail loading | PR #698 (draft): admin core record independent of media/VIN; dealer already progressive |
+| Startup config coalescing | PR #696; overlapping native update/feature discovery only |
+| Dashboard refresh | PR #699; visibility-aware, single-flight findings polling |
+| List rendering | PR #700; memoised derived lists and single-pass counts; bundle profiling/virtualisation outstanding |
 | Compression, actual cache hits, bypass tests, R2 inventory, restore drill | Outstanding |
 
 Each optimisation is independently reviewed and tested, with no automatic Cloudflare deployment or DNS/billing change. Update this table when a PR merges, is actually deployed and has measured evidence.
