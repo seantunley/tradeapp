@@ -122,3 +122,21 @@ def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_cov
     assert rows["sub-b"]["open_cover_count"] == 0 and rows["sub-c"]["open_cover_count"] == 2
     assert [(s["id"], s["open_cover_count"]) for s in given] == [("sub-c", 3)]  # the agent's own cover counts too
     assert "123457" not in json.dumps(waiting + given) and "uz" not in json.dumps(waiting + given)
+
+
+def test_cover_list_keeps_active_first_and_counts_beyond_the_page(monkeypatch):
+    async def scenario(api, tokens, db):
+        rows = [{"id": f"active-{n}", "submission_id": "sub-b", "agent_user_id": f"agent-{n}",
+                 "price_zar": n + 100, "status": "active", "created_at": RECENT} for n in range(105)]
+        rows.append({"id": "closed-high", "submission_id": "sub-b", "agent_user_id": "closed-agent",
+                     "price_zar": 999999, "status": "closed", "created_at": RECENT})
+        await db.cover_offers.insert_many(rows)
+        return await api.get("/api/submissions/sub-b/covers", headers=auth(tokens["b"]))
+
+    response = run(monkeypatch, scenario)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["counts"] == {"open": 105, "all": 106}
+    assert len(body["covers"]) == 100
+    assert all(row["status"] == "active" for row in body["covers"])
+    assert [row["price_zar"] for row in body["covers"]] == list(range(204, 104, -1))
