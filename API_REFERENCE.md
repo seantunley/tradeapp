@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-260 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+262 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -265,7 +265,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/passkeys/register/verify` | signed in |  |
 | DELETE | `/api/auth/passkeys/{passkey_id}` | signed in, recent step-up | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
 | POST | `/api/auth/register` | no session | Public self-registration is closed: always refused (403). |
+| POST | `/api/auth/renew` | signed in | A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never be signed out; an idle one is). The same methods, th |
 | POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
+| GET | `/api/auth/session` | signed in | When this session ends (it slides: the app renews it while the person is working). |
 | POST | `/api/auth/step-up` | signed in | Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token. |
 
 ## changes

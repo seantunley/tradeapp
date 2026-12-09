@@ -104,10 +104,30 @@ export class SessionChanged extends Error {
   }
 }
 
+let inFlight = 0;
+/** How many API requests are on their way right now. The session keeper never ends a session under one (#714): a write
+ *  that is still being answered must finish, not be cut off by a timer. */
+export const requestsInFlight = () => inFlight;
+
+/** A fresh session token for the SAME session (POST /api/auth/renew): stored, but unlike keepSession it does not move
+ *  the auth generation, so nothing the person has open (a confirmation, a form) goes stale because of a quiet renewal. */
+export async function renewSession(token?: string | null) {
+  if (token) await storage.secureSet(TOKEN_KEY, token);
+}
+
+export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
+  inFlight += 1;
+  try {
+    return await apiFetchInner(path, options);
+  } finally {
+    inFlight -= 1;
+  }
+}
+
 /** `generation`: the session generation (src/context/authGeneration.ts) the action was decided under, e.g. when a
  * confirmation opened; the request is refused if the session has changed since. Without it, the generation at the
  * call is used. Either way the request goes out with the session and dealership it was asked for, or not at all. */
-export async function apiFetch(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
+async function apiFetchInner(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
   const asked = generation ?? authGeneration();
   const writing = (options.method || "GET").toUpperCase() !== "GET";
   const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;

@@ -559,6 +559,36 @@ async def _own_pictures(user: dict) -> dict:
     return {f: pics[f] for f in user_photos.FIELDS if pics.get(f)}  # only those set: no keys, not nulls (#548)
 
 
+def _session_view(user: dict, exp) -> dict:
+    """What the app needs to keep a session alive for someone who is working: when it ends, the server's clock (so a
+    wrong clock on the device doesn't matter), how long it is idle-valid, and how long before the end to ask."""
+    import time
+    from core.config import SESSION_WARN_SECONDS
+    return {"expires_at": exp, "server_time": time.time(), "idle_seconds": mfa.session_seconds(user),
+            "warn_seconds": SESSION_WARN_SECONDS}
+
+
+@router.get("/auth/session")
+async def session_info(session: tuple = Depends(current_session)):
+    """When this session ends (it slides: the app renews it while the person is working)."""
+    user, claims = session
+    return _session_view(user, claims.get("exp"))
+
+
+@router.post("/auth/renew")
+async def renew_session(session: tuple = Depends(current_session)):
+    """A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never
+    be signed out; an idle one is). The same methods, the same step-up time (a renewal doesn't make a session look
+    freshly confirmed), the same password and session generation: a sign-out, a password change or a suspension since
+    ends it like any other token (401), so renewing never revives a session that was ended. In cookie mode the token
+    moves into the cookie as for any /auth answer."""
+    user, claims = session
+    token, user = await mfa.issue_token(user["id"], epoch_was=claims["sv"], pwv=claims.get("pwv"),
+                                        amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
+                                        refused=mfa.SIGNED_OUT)
+    return {"token": token, **_session_view(user, jwt_keys.decode(token).get("exp"))}
+
+
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
     current["active"] = current.get("active", True)

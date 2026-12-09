@@ -13,6 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { rootRedirect } from "@/src/navigation/returnTo";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
@@ -275,9 +276,11 @@ export default function RootLayout() {
           <ThemeProvider>
             <ThemedStatusBar />
             <AuthProvider>
-              <ErrorBoundary goHome={() => router.replace("/")} restart={restartApp}>
-                <RootNavigation />
-              </ErrorBoundary>
+              <SessionKeeper>
+                <ErrorBoundary goHome={() => router.replace("/")} restart={restartApp}>
+                  <RootNavigation />
+                </ErrorBoundary>
+              </SessionKeeper>
               <PwaBanners />
               <DialogHost />
             </AuthProvider>

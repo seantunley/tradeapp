@@ -38,7 +38,7 @@ from fastapi import HTTPException
 from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account_refusal, end_sessions, home_dealership,
                        password_version, role_requires_mfa, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
-from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, logger
+from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -194,8 +194,14 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
             raise HTTPException(401, refused)
         token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
                            pwv=password_version(user.get("password_hash")), epoch=epoch_was,
-                           ttl=ADMIN_SESSION_SECONDS if role_requires_mfa(user) else None)  # SEC-05: shorter for admins (test switch too)
+                           ttl=session_seconds(user))  # the idle window: shorter for admins (SEC-05, test switch too)
     return token, user
+
+
+def session_seconds(user: dict) -> int:
+    """How long a session token lasts, which is how long its owner may sit idle: the app renews it while they work
+    (routes/auth.py POST /auth/renew). Admin, manager and group-manager (the roles that need a second factor): shorter."""
+    return ADMIN_SESSION_SECONDS if role_requires_mfa(user) else SESSION_IDLE_SECONDS
 
 
 # ----------------------------------------------------------------------------- TOTP secrets at rest

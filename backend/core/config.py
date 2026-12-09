@@ -116,8 +116,14 @@ if IS_PRODUCTION:
     if len({hashlib.sha256(k.encode()).hexdigest()[:8] for k in _signing}) != len(_signing):  # core.jwt_keys.kid
         raise RuntimeError("In production JWT_SECRET and JWT_PREVIOUS_SECRETS must all be different keys (two share a "
                            "key id).")
-# Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
-ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
+# Sessions slide (owner, 9 Dec 2026): a token lasts the IDLE window, and the app renews it (POST /auth/renew) while the
+# person is working, so someone busy is never signed out, and someone idle is, after a warning (the app asks "Stay signed
+# in?" SESSION_WARN_SECONDS before). Before, a token was fixed at 12 hours (admins) or 7 days (dealers) from sign-in,
+# however busy they were, and ended mid-work. Dealers: 1 hour idle. Admin, manager and group-manager (SEC-05, they can
+# change every dealer's data): 30 minutes. Never longer than JWT_EXPIRES_IN, which remains the ceiling of any token.
+SESSION_IDLE_SECONDS = min(int(os.environ.get("SESSION_IDLE_SECONDS", "3600")), JWT_EXPIRES_IN)
+ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "1800")), JWT_EXPIRES_IN)
+SESSION_WARN_SECONDS = 300
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
 # Where dealer access requests and Support feedback are emailed (#211; today's address, owner's decision).
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "dave@fourbuy.co.za")

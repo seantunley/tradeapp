@@ -47,6 +47,9 @@ type AuthContextType = {
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
+  /** The session ended without the person choosing it (idle, after the warning): back to the sign-in screen with the
+   *  reason. The same ending as a 401 mid-use. */
+  expireSession: (reason: string) => void;
   refreshUser: () => Promise<void>;
 };
 
@@ -217,9 +220,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // One stable object, so screens that read the session re-render only when it changes, not every time this
   // provider's parent renders.
+  const expireSession = useCallback((reason: string) => {
+    void endSession();
+    setNotice(reason);
+    setUser(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser],
+    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser }),
+    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser],
   );
 
   return (
