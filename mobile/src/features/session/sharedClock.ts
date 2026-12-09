@@ -16,7 +16,9 @@ export function readShared(): Shared | null {
   if (!usable()) return null;
   try {
     const v = JSON.parse(localStorage.getItem(SHARED_KEY) || "null");
-    return v && typeof v.uid === "string" && [v.expiresAt, v.lastRenew, v.lastActivity].every(Number.isFinite) ? (v as Shared) : null;
+    const ok = v && typeof v.uid === "string" && (v.family === null || typeof v.family === "string")
+      && [v.expiresAt, v.lastRenew, v.lastActivity].every(Number.isFinite);
+    return ok ? (v as Shared) : null;
   } catch {
     return null;
   }

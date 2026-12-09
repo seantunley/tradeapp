@@ -214,8 +214,8 @@ describe("app error reports", () => {
     });
     jest.resetModules();
     jest.doMock("react-native", () => ({ Platform: { OS: "ios", select: (o: any) => o.ios ?? o.default } }));
-    jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async () => token, secureSet: async (_k: string, v: string) => { token = v; return true; },
-      secureRemove: async () => { token = ""; return true; } } }));
+    jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async (k: string) => (k === "app.auth.token" ? token : ""), secureSet: async (k: string, v: string) => { if (k === "app.auth.token") token = v; return true; },
+      secureRemove: async (k: string) => { if (k === "app.auth.token") token = ""; return true; } } }));
     jest.doMock("expo-file-system/legacy", () => ({}));
     jest.doMock("expo-sharing", () => ({}));
     (globalThis as any).fetch = fetchMock;
@@ -306,8 +306,8 @@ describe("app error reports", () => {
     });
     jest.resetModules();
     jest.doMock("react-native", () => ({ Platform: { OS: "ios", select: (o: any) => o.ios ?? o.default } }));
-    jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async () => token, secureSet: async (_k: string, v: string) => { token = v; return true; },
-      secureRemove: async () => { token = ""; return true; } } }));
+    jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async (k: string) => (k === "app.auth.token" ? token : ""), secureSet: async (k: string, v: string) => { if (k === "app.auth.token") token = v; return true; },
+      secureRemove: async (k: string) => { if (k === "app.auth.token") token = ""; return true; } } }));
     jest.doMock("expo-file-system/legacy", () => ({}));
     jest.doMock("expo-sharing", () => ({}));
     (globalThis as any).fetch = fetchMock;

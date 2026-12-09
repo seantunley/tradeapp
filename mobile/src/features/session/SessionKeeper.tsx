@@ -23,8 +23,8 @@ import { TYPE } from "@/src/redesign/fonts";
 import { C } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
 import { lastActivityAt, markActivity } from "./activity";
-import { clockFrom, formatLeft, IDLE_NOTICE, merge, nextStep, type SessionClock, type SessionInfo } from "./keeperRules";
-import { clearShared, readShared, SHARED_KEY, writeShared } from "./sharedClock";
+import { clockFrom, formatLeft, IDLE_NOTICE, merge, nextStep, SIGNED_OUT_ELSEWHERE, type SessionClock, type SessionInfo } from "./keeperRules";
+import { readShared, SHARED_KEY, writeShared } from "./sharedClock";
 
 const LOOK_EVERY_MS = 10_000;
 /** A renewal that did not take is tried again no sooner than this (the pressed "Stay signed in" is never held back). */
@@ -36,6 +36,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   const clock = useRef<SessionClock | null>(null);
   const lastRenew = useRef(0);
   const lastTry = useRef(0);
+  const family = useRef<string | null>(null); // the server's id for this sign-in: what the tabs' shared clock is keyed on
   // The generation each call was made under, so a new sign-in is never held off by an old call still on its way.
   const renewing = useRef<number | null>(null);
   const learning = useRef<number | null>(null);
@@ -49,10 +50,17 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   /** Takes the server's answer, unless the person has signed out, in again or switched since it was asked for. */
   const adopt = useCallback((info: SessionInfo, gen: number, renewedAt?: number): boolean => {
     if (gen !== authGeneration()) return false;
+    if (info.user_id && uid && info.user_id !== uid) {
+      // The sign-in the browser's tabs share now belongs to someone else (they signed in in another tab): this tab's
+      // screen is the old person's and must not keep acting under the new one's token. Start again as the new person.
+      if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
+      return false;
+    }
     clock.current = clockFrom(info, Date.now());
+    family.current = info.family ?? null;
     if (renewedAt != null) lastRenew.current = renewedAt;
     return true;
-  }, []);
+  }, [uid]);
 
   const learn = useCallback(async () => {
     const gen = authGeneration();
@@ -74,9 +82,16 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     renewing.current = gen;
     const sent = Date.now();
     lastTry.current = sent;
-    try {
+    const once = async () => {
       const data = await apiFetch("/api/auth/renew", { method: "POST", generation: gen });
       if ((await renewSession(data?.token, gen)) && adopt(data, gen, sent)) setWarn(null); // renewed: the question closes
+    };
+    try {
+      // One renewal at a time across the browser's tabs: a tab that finds another one already renewing leaves it to that one
+      // (it reads the result from the shared clock at its next look).
+      const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? (navigator as any).locks : undefined;
+      if (locks?.request) await locks.request("tradeapp-renew", { ifAvailable: true }, async (lock: unknown) => { if (lock) await once(); });
+      else await once();
     } catch {
       /* a refusal (401) has already ended the session through apiFetch; any other failure is tried again at the next look */
     } finally {
@@ -87,7 +102,8 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   const look = useCallback(() => {
     // the other tabs of this browser: whoever renewed or worked last speaks for all of them
     if (clock.current && uid) {
-      const m = merge({ uid, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared());
+      const m = merge({ uid, family: family.current, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared());
+      if (m.relearn) { clock.current = null; void learn(); return; } // another sign-in of this person now holds the shared token
       clock.current = m.clock;
       lastRenew.current = m.lastRenew;
       markActivity(m.lastActivity);
@@ -100,11 +116,10 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     else if (step === "end") {
       setWarn(null);
       clock.current = null;
-      clearShared();
-      expireSession(IDLE_NOTICE);
+      expireSession(IDLE_NOTICE); // (endSession clears the tabs' shared clock)
     } else if (step === "warn") setWarn({ until: c.expiresAt, uid });
     else setWarn(null);
-    if (clock.current && uid) writeShared({ uid, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: lastActivityAt() });
+    if (clock.current && uid) writeShared({ uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: lastActivityAt() });
     setNow(t);
   }, [renew, learn, expireSession, uid]);
 
@@ -132,7 +147,13 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     if (Platform.OS === "web" && typeof document !== "undefined") {
       for (const e of WEB_ACTIVITY) document.addEventListener(e, mark, true);
       const back = () => { if (document.visibilityState === "visible") look(); };
-      const shared = (e: StorageEvent) => { if (e.key === SHARED_KEY) look(); };
+      // another tab's change to the shared clock: look at once. Its removal is a sign-out in that tab (the token is gone for
+      // every tab), so this one follows rather than keep showing the person a session that no longer exists.
+      const shared = (e: StorageEvent) => {
+        if (e.key !== SHARED_KEY && e.key !== null) return;
+        if (e.newValue === null) expireSession(SIGNED_OUT_ELSEWHERE);
+        else look();
+      };
       document.addEventListener("visibilitychange", back);
       window.addEventListener("focus", look);
       window.addEventListener("storage", shared);
@@ -152,7 +173,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     const app = AppState.addEventListener("change", (s) => { if (s === "active") look(); });
     subs.push(() => app.remove());
     return () => { clearInterval(timer); subs.forEach((f) => f()); };
-  }, [signedIn, look]);
+  }, [signedIn, look, expireSession]);
 
   // the warning's countdown
   useEffect(() => {

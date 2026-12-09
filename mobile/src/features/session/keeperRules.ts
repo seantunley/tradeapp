@@ -18,7 +18,9 @@ export type SessionClock = { expiresAt: number; idleMs: number; warnMs: number }
 
 /** What the server says (GET /auth/session, POST /auth/renew): seconds, and its own clock so a wrong device clock
  *  never matters. */
-export type SessionInfo = { expires_at: number; server_time: number; idle_seconds: number; warn_seconds: number };
+export type SessionInfo = { expires_at: number; server_time: number; idle_seconds: number; warn_seconds: number;
+  /** The sign-in this answer is about (null for a token from before families) and whose it is. */
+  family?: string | null; user_id?: string };
 
 export function clockFrom(info: SessionInfo, now: number): SessionClock {
   return { expiresAt: now + (info.expires_at - info.server_time) * 1000, idleMs: info.idle_seconds * 1000, warnMs: info.warn_seconds * 1000 };
@@ -52,14 +54,22 @@ export function formatLeft(ms: number): string {
 }
 
 export const IDLE_NOTICE = "You were signed out because you were away for a while. Please sign in again.";
+export const SIGNED_OUT_ELSEWHERE = "You were signed out in another window. Please sign in again.";
 
 /** What one browser's tabs share (localStorage): the session's end and the last work, so a person working in one tab is not
- *  warned or signed out by another that sat quiet (the tabs share one sign-in). */
-export type Shared = { uid: string; expiresAt: number; lastRenew: number; lastActivity: number };
+ *  warned or signed out by another that sat quiet (the tabs share one sign-in). It belongs to ONE sign-in (`family`, the
+ *  server's id for it): another sign-in of the same person never lends its end to this one. */
+export type Shared = { uid: string; family: string | null; expiresAt: number; lastRenew: number; lastActivity: number };
 
-/** The tab's own view brought up to date with what another tab renewed or did: the latest of each, for the same person. */
-export function merge(own: { uid: string; clock: SessionClock | null; lastRenew: number; lastActivity: number }, shared: Shared | null) {
-  if (!shared || shared.uid !== own.uid) return own;
+export type TabView = { uid: string; family: string | null; clock: SessionClock | null; lastRenew: number; lastActivity: number };
+
+/** The tab's own view brought up to date with what another tab of the SAME sign-in renewed or did: the latest of each.
+ *  `relearn`: another tab of the same person is on a different sign-in (they signed in again there): the token the tabs
+ *  share is that one's, so this tab asks the server about it instead of trusting its own clock. Another person's record is
+ *  never used. */
+export function merge(own: TabView, shared: Shared | null): TabView & { relearn: boolean } {
+  if (!shared || shared.uid !== own.uid || !own.family) return { ...own, relearn: false };
+  if (shared.family !== own.family) return { ...own, relearn: !!shared.family };
   const clock = own.clock && shared.expiresAt > own.clock.expiresAt ? { ...own.clock, expiresAt: shared.expiresAt } : own.clock;
-  return { uid: own.uid, clock, lastRenew: Math.max(own.lastRenew, shared.lastRenew), lastActivity: Math.max(own.lastActivity, shared.lastActivity) };
+  return { ...own, clock, lastRenew: Math.max(own.lastRenew, shared.lastRenew), lastActivity: Math.max(own.lastActivity, shared.lastActivity), relearn: false };
 }

@@ -65,8 +65,8 @@ describe("the clock from the server", () => {
 });
 
 describe("tabs of one browser share one clock", () => {
-  const own = { uid: "u1", clock: at(10 * MIN), lastRenew: 1000, lastActivity: 2000 };
-  const shared = (over: Partial<Shared> = {}): Shared => ({ uid: "u1", expiresAt: 40 * MIN, lastRenew: 5000, lastActivity: 6000, ...over });
+  const own = { uid: "u1", family: "F1", clock: at(10 * MIN), lastRenew: 1000, lastActivity: 2000 };
+  const shared = (over: Partial<Shared> = {}): Shared => ({ uid: "u1", family: "F1", expiresAt: 40 * MIN, lastRenew: 5000, lastActivity: 6000, ...over });
 
   it("takes the later end and the later renewal and work another tab reported", () => {
     const m = merge(own, shared());
@@ -83,15 +83,25 @@ describe("tabs of one browser share one clock", () => {
   });
 
   it("ignores another person's clock and an empty one", () => {
-    expect(merge(own, shared({ uid: "u2" }))).toEqual(own);
-    expect(merge(own, null)).toEqual(own);
+    expect(merge(own, shared({ uid: "u2" }))).toEqual({ ...own, relearn: false });
+    expect(merge(own, null)).toEqual({ ...own, relearn: false });
+  });
+
+  it("another sign-in of the same person never lends its end to this one; this tab asks the server instead", () => {
+    const m = merge(own, shared({ family: "F2", expiresAt: 90 * MIN }));
+    expect(m.clock?.expiresAt).toBe(10 * MIN);                      // not taken
+    expect(m.lastRenew).toBe(1000);
+    expect(m.relearn).toBe(true);                                   // the shared token is that other sign-in's
+    expect(merge(own, shared({ family: null })).relearn).toBe(false); // a record with no sign-in named: nothing to learn from
+    expect(merge({ ...own, family: null }, shared()).relearn).toBe(false); // this tab doesn't know its own yet: no merge
+    expect(merge({ ...own, family: null }, shared()).clock?.expiresAt).toBe(10 * MIN);
   });
 
   it("a quiet tab that sees the other tab's renewal is no longer due a warning", () => {
     const quiet = at(4 * MIN);                                                        // would warn now
     expect(nextStep(quiet, 0, -50 * MIN, -50 * MIN, false)).toBe("warn");
-    const m = merge({ uid: "u1", clock: quiet, lastRenew: -50 * MIN, lastActivity: -50 * MIN },
-      { uid: "u1", expiresAt: 60 * MIN, lastRenew: -1000, lastActivity: -1000 });
+    const m = merge({ uid: "u1", family: "F1", clock: quiet, lastRenew: -50 * MIN, lastActivity: -50 * MIN },
+      { uid: "u1", family: "F1", expiresAt: 60 * MIN, lastRenew: -1000, lastActivity: -1000 });
     expect(nextStep(m.clock!, 0, m.lastActivity, m.lastRenew, false)).toBe("none");
   });
 });

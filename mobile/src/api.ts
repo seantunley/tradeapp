@@ -5,6 +5,7 @@ import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import { markActivity } from "@/src/features/session/activity";
+import { clearShared } from "@/src/features/session/sharedClock";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -20,6 +21,7 @@ export const COOKIE_SESSION = Platform.OS === "web" && process.env.EXPO_PUBLIC_W
  *  a bearer token if one is stored (always on phones; on the web only if the server still answers with tokens). */
 export async function withSession(init: RequestInit = {}): Promise<RequestInit> {
   const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };
+  await credentials;  // a sign-in, renewal or sign-out already under way has committed: never read the token before it
   const token = await storage.secureGet<string>(TOKEN_KEY, "");
   if (token) headers["Authorization"] = `Bearer ${token}`;
   if (!COOKIE_SESSION) return { ...init, headers };
@@ -43,12 +45,66 @@ export async function keepSession(token?: string | null) {
   if (token) await underCredentialLock(() => storage.secureSet(TOKEN_KEY, token));
 }
 
-/** Ends this device's session: forgets the token, and in cookie mode asks the server to expire the cookie. */
+const PENDING_LOGOUT_KEY = "app.auth.pendingLogout";
+
+/** A sign-in change goes to the server one at a time, in this tab (the lock) and across the browser's tabs (Web Locks), so
+ *  a late answer, above all a Set-Cookie, can never land after a newer sign-in's and put the old session back (review of
+ *  PR #717). Sign-in, second-factor, step-up, renew and logout; not reads, not download grants. */
+const changesCredentials = (path: string, method: string) =>
+  method !== "GET" && path.startsWith("/api/auth/") && !path.startsWith("/api/auth/download-grant");
+function acrossTabs<T>(step: () => Promise<T>): Promise<T> {
+  const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? (navigator as any).locks : undefined;
+  return locks?.request ? locks.request("tradeapp-credentials", step) : step();
+}
+// A separate queue from the storage lock above, which every request waits on: a sign-in request on a bad connection must
+// hold up the OTHER sign-in changes, never every read. And a request that never answers lets go after this long.
+const AUTH_REQUEST_MAX_MS = 20_000;
+let authRequests: Promise<unknown> = Promise.resolve();
+function oneAuthRequestAtATime<T>(send: () => Promise<T>): Promise<T> {
+  const bounded = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("No answer from the server.")), AUTH_REQUEST_MAX_MS); });
+    return Promise.race([send(), silence]).finally(() => clearTimeout(timer));
+  };
+  const run = authRequests.then(() => acrossTabs(bounded), () => acrossTabs(bounded));
+  authRequests = run.catch(() => undefined);
+  return run;
+}
+
+/** Ends this device's session: the server is told FIRST on paper (the token is kept as a pending sign-out until the server
+ *  has revoked it, and sent again later if this try fails), then the token is forgotten and the family revoked, for a phone
+ *  and the browser alike: a copy of the token can no longer authorize or renew. In cookie mode the answer also expires
+ *  the cookie. Never held up by the network: the person is signed out here at once. */
 export async function endSession() {
   bumpAuthGeneration();
+  const init = await withSession({ method: "POST" });  // the token, read before it is removed (after any change in progress)
+  const sent = (init.headers as Record<string, string>)?.["Authorization"]?.slice(7);
+  if (sent) await storage.secureSet(PENDING_LOGOUT_KEY, sent);  // durable before anything is forgotten
   await underCredentialLock(() => storage.secureRemove(TOKEN_KEY));
-  if (COOKIE_SESSION) {
-    await fetch(`${BASE_URL}/api/auth/logout`, await withSession({ method: "POST" })).catch(() => undefined);
+  clearShared();  // the tabs of this browser share one clock: it ends with the sign-in
+  if (!sent && !COOKIE_SESSION) return;
+  void oneAuthRequestAtATime(() => fetch(`${BASE_URL}/api/auth/logout`, init))
+    .then(async (res: Response) => {
+      if ((res.ok || res.status === 401) && sent) await storage.secureRemove(PENDING_LOGOUT_KEY); // revoked, or already dead
+    })
+    .catch(() => undefined);  // kept: sent again by retryPendingLogout when the server next answers
+}
+
+let retryingLogout = false;
+/** A sign-out the server did not confirm (offline, a database error) is sent again once it answers, so a copy of that token
+ *  does not stay renewable. The kept token is only ever used for this. */
+async function retryPendingLogout() {
+  if (retryingLogout) return;
+  retryingLogout = true;
+  try {
+    const token = await storage.secureGet<string>(PENDING_LOGOUT_KEY, "");
+    if (!token) return;
+    const res = await fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "omit" });
+    if (res.ok || res.status === 401) await storage.secureRemove(PENDING_LOGOUT_KEY);
+  } catch {
+    /* still not confirmed: tried again at the next answer */
+  } finally {
+    retryingLogout = false;
   }
 }
 
@@ -182,7 +238,9 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   const action = `${(options.method || "GET").toUpperCase()} ${path.split("?")[0]}`;
   let res: Response;
   try {
-    res = await fetch(`${BASE_URL}${path}`, init);
+    res = changesCredentials(path, (options.method || "GET").toUpperCase())
+      ? await oneAuthRequestAtATime(() => fetch(`${BASE_URL}${path}`, init))
+      : await fetch(`${BASE_URL}${path}`, init);
   } catch (e: any) {
     // the report belongs to the session the request was sent with, even if someone else has signed in since
     if (e?.name !== "AbortError") reportError("request", e, { action, status: 0, session: asked });
@@ -198,7 +256,11 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   if (!res.ok) {
     // Only the session this request was sent under can be ended by its 401: a late 401 from an old session must
     // never sign out whoever is signed in now.
-    if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login")) {
+    // A 401 for a token that has been renewed since it was sent (it ran out while the answer was on its way) says nothing
+    // about the session now: the renewed one is fine, so it is not signed out (review of PR #717).
+    const sentToken = (headers["Authorization"] || "").slice(7);
+    const staleToken = res.status === 401 && !!sentToken && sentToken !== (await storage.secureGet<string>(TOKEN_KEY, ""));
+    if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login") && !staleToken) {
       onUnauthorized?.(data?.detail);
     }
     if (res.status >= 500) {
@@ -213,6 +275,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     throw err;
   }
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
+  void retryPendingLogout(); // and any sign-out it hadn't confirmed
   return data;
 }
 

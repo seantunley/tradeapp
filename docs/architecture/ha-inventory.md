@@ -192,10 +192,21 @@ starts.
   `ADMIN_SESSION_SECONDS` (default 1800, admins and managers; `backend/core/mfa.py` `session_seconds`). The app renews it
   with `POST /api/auth/renew` while the person is working and asks "Stay signed in?" `SESSION_WARN_SECONDS` (default 300)
   before the end, so a busy person is never signed out and an idle one is. The family lives in the `session_families`
-  table (`backend/core/session_family.py`): a renewal must present the family's current token (or its predecessor for 120 s,
-  for a second tab), an older one is a replay and revokes the family, and a sign-out revokes it. Tokens from before this
-  still last `JWT_EXPIRES_IN` (default 604800 s, 7 days) until their first renewal, and report the idle window as their end
+  table (`backend/core/session_family.py`). Every request is checked against it (one primary-key read, cached 5 s per
+  server; a sign-out is immediate on the server that handled it and within 5 s on another): a revoked family authorizes
+  nothing, not even an unexpired token, and a download or photo grant also ends at the family's idle deadline. A renewal
+  must present the family's current token; the previous one within 120 s (a second tab) gets the same current token
+  again, anything older is a replay and revokes the family; a family past its own deadline does not renew; rotating is
+  limited to once per 2 s. A sign-out revokes the family on the server for the web and the phone alike; if the server cannot
+  write it, it answers 500 and the app keeps the token as a pending sign-out and sends it again at its next successful
+  request. A token from before families can be exchanged ONCE for a family (the family's id is derived from the token's own
+  `sid`, so a second exchange, even after a sign-out, is refused); a token with no `sid` is refused. Roll-out: nothing to
+  migrate (the table is created on first use); everyone's current session carries on until its first renewal and then follows
+  these rules. An old `ADMIN_SESSION_SECONDS` left set (it used to be 12 hours, fixed) now means that long IDLE: unset it
   (`backend/core/auth.py`, `backend/core/config.py`, `backend/routes/auth.py`).
+- Cookie transport (`EXPO_PUBLIC_WEB_SESSION_COOKIE`, off today): renewals and sign-ins are sent one at a time in a tab and
+  across tabs (Web Locks), so a late answer cannot put an older cookie back; the server-side Set-Cookie ordering itself is
+  unchanged. The edge rate limit for `/api/auth/renew` is a Cloudflare rule not yet written.
 - Every request re-reads the user from the database and refuses deleted accounts (`backend/core/auth.py:51-72`). Role
   and permission checks therefore use authoritative data (`backend/core/auth.py:102-115`).
 - Download grants are five-minute JWTs bound to one path. Session tokens are refused in URLs
