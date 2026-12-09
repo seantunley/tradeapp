@@ -1,4 +1,4 @@
-from test_api_core import auth, run
+from test_api_core import auth, run, pytestmark  # noqa: F401
 
 def test_preview_is_scoped_and_contains_only_read_only_fields(monkeypatch):
     async def scenario(api, tokens, db):
@@ -12,11 +12,19 @@ def test_preview_is_scoped_and_contains_only_read_only_fields(monkeypatch):
         expired = await api.get(path, headers=auth(tokens["a"]))
         await db.cover_offers.insert_one({"id": "offer", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000})
         prior = await api.get(path, headers=auth(tokens["a"]))
-        return allowed, owner, expired, prior
-    allowed, owner, expired, prior = run(monkeypatch, scenario)
+        missing = await api.get("/api/cover/submissions/missing/preview", headers=auth(tokens["a"]))
+        return allowed, owner, expired, prior, missing
+    allowed, owner, expired, prior, missing = run(monkeypatch, scenario)
     assert allowed.status_code == prior.status_code == 200
-    assert owner.status_code == expired.status_code == 404
+    assert owner.status_code == expired.status_code == missing.status_code == 404
+    assert owner.json() == expired.json() == missing.json()
     row = allowed.json()["submission"]
     assert row["id"] == "sub-b"
     assert not {"vin", "price", "photos", "report_orders", "dealer_email", "can_place_cover", "deal"} & row.keys()
     assert "no-store" in allowed.headers["cache-control"]
+
+
+def test_preview_requires_cover_agent_permission(monkeypatch):
+    async def scenario(api, tokens, db):
+        return await api.get("/api/cover/submissions/sub-b/preview", headers=auth(tokens["a"]))
+    assert run(monkeypatch, scenario).status_code == 403

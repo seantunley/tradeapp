@@ -23,13 +23,23 @@ export function readCoverPreview(scope: string, generation: number, id: string, 
   if (!previewEnabled() || !id || generation !== authGeneration()) return Promise.reject(readCancelled());
   const path = previewPath(id);
   return store.read(JSON.stringify([scope, path]), async (s) => {
-    const result = parsePreview(await apiFetch(path, { signal: s, generation }));
-    if (result.submission.id !== id || s.aborted || generation !== authGeneration()) throw readCancelled();
-    return result;
+    try {
+      const result = parsePreview(await apiFetch(path, { signal: s, generation }));
+      if (result.submission.id !== id || s.aborted || generation !== authGeneration()) throw readCancelled();
+      return result;
+    } catch (error: any) {
+      if (!s.aborted && generation === authGeneration() && error?.status === 404) store.invalidate(JSON.stringify([scope, path]));
+      throw error;
+    }
   }, signal);
 }
 export function useSessionCoverPreview(id: string | null) {
-  return useResource(previewPath(id ?? ""), parsePreview, !!id && previewEnabled());
+  const parse = useCallback((value: any) => {
+    const result = parsePreview(value);
+    if (result.submission.id !== id) throw readCancelled();
+    return result;
+  }, [id]);
+  return useResource(previewPath(id ?? ""), parse, !!id && previewEnabled());
 }
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();

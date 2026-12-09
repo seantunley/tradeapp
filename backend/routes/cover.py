@@ -466,13 +466,9 @@ async def cover_submission_preview(sub_id: str, response: Response, current: dic
     """Read an authorised vehicle preview without reports, media, vendor calls or write permissions."""
     response.headers["Cache-Control"] = "private, no-store"
     # Read the fields used by the actual detail route's access check with the preview in one query.
-    sub = await db.submissions.find_one({"id": sub_id}, {**_CAR_CHECK, **dict.fromkeys(_PREVIEW_FIELDS, 1)})
-    if not sub or await in_scope(current, sub):
+    sub = await coverable_car(current, sub_id, _PREVIEW_FIELDS)
+    if not sub:
         raise HTTPException(404, "Submission not found")
-    if not open_for_cover(sub):
-        mine = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1})
-        if not mine:
-            raise HTTPException(404, "Submission not found")
     # Reuse field-level sanitization then narrow again: no extra fields or grant can slip through.
     safe = cover_view.for_cover_agent({k: sub[k] for k in _PREVIEW_FIELDS if k in sub})
     return {"submission": {k: safe[k] for k in _PREVIEW_FIELDS if k in safe}}
@@ -481,12 +477,12 @@ async def cover_submission_preview(sub_id: str, response: Response, current: dic
 MAX_SAVED_CARS = 300  # cars one agent can keep saved for later (routes/saved_cars.py, #687)
 
 
-async def coverable_car(current: dict, sub_id: str) -> Optional[dict]:
+async def coverable_car(current: dict, sub_id: str, extra_fields: tuple[str, ...] = ()) -> Optional[dict]:
     """The car, when this cover agent may see it as the cover page does (GET /cover/submissions/{id}): someone else's
     car still taking covers, or one they already covered. None for anything else (no such car, their own stock, out
     of the live feed with no cover from them), and the caller says the same thing for each: nothing about the record
     leaks. Used where a write must not reach a car the agent can't see (#687)."""
-    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
+    sub = await db.submissions.find_one({"id": sub_id}, {**_CAR_CHECK, **dict.fromkeys(extra_fields, 1)})
     if not sub or await in_scope(current, sub):
         return None
     if open_for_cover(sub):

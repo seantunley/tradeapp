@@ -1,8 +1,8 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
-import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useSessionCoverPreview } from "../useSessionLists";
 import { toast } from "@/src/components/feedback/toast";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
@@ -26,9 +26,9 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  * frame (before `busy` renders) is refused; Previous / Next ask `pending()` too.
  */
 export function useCarDetail(id: string | null, session = "") {
-  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
   const preview = useSessionCoverPreview(id);
-  const key = id ? `${generation}#${session}#${id}` : null;
+  const { generation, scope, invalidate } = preview;
+  const key = id ? JSON.stringify([scope, session, id]) : null;
   const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [val, setVal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export function useCarDetail(id: string | null, session = "") {
   const [attempt, setAttempt] = useState(0);
   const inflight = useRef(false);
   const liveKey = useRef<string | null>(key);
-  useEffect(() => { liveKey.current = key; });
+  useLayoutEffect(() => { liveKey.current = key; }, [key]);
   // Unmounted (the row shut or switched, a filter dropped it, another list or dealership): a write still in flight
   // answers as stale, so it never moves on from a car that is no longer open (review #618).
   useEffect(() => () => { liveKey.current = null; }, []);
@@ -47,14 +47,19 @@ export function useCarDetail(id: string | null, session = "") {
     const controller = new AbortController();
     apiFetch(`/api/cover/submissions/${id}`, { signal: controller.signal, generation })
       .then((r: any) => {
-        if (!live || generation !== authGeneration()) return;
+        if (!live || liveKey.current !== key || generation !== authGeneration()) return;
+        if (r?.submission?.id !== id) throw new Error("Invalid vehicle response");
         setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         setVal(r?.my_cover?.price_zar ?? null);
       })
-      .catch((e: any) => { if (live && generation === authGeneration()) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
+      .catch((e: any) => {
+        if (!live || liveKey.current !== key || generation !== authGeneration()) return;
+        if ([401, 403, 404].includes(e?.status)) { invalidate(); setData(null); }
+        setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status });
+      });
     return () => { live = false; controller.abort(); };
-  }, [id, key, attempt, generation]);
+  }, [id, key, attempt, generation, invalidate]);
 
   const error = failed && failed.key === key ? failed.message : null;
   const errorStatus = error ? failed?.status ?? null : null;
@@ -64,7 +69,7 @@ export function useCarDetail(id: string | null, session = "") {
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */
   const write = async (path: string, body: object | undefined, failText: string) => {
-    if (!id || !current || inflight.current || generation !== authGeneration()) return false;
+    if (!id || !current || liveKey.current !== key || inflight.current || generation !== authGeneration()) return false;
     inflight.current = true;
     const started = key;
     setBusy(true);

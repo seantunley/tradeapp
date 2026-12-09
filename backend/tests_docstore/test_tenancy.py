@@ -249,7 +249,9 @@ def run_as_dealer_a(monkeypatch, scenario):
 # owner's private data, and may place or decline a cover on it. The submitter's name and dealership, and the paid
 # vehicle data, stay visible to cover agents (client decisions, 1 December 2026).
 AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{sub_id}/covers"),
-             ("GET", "/api/cover/submissions/{sub_id}"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
+             ("GET", "/api/cover/submissions/{sub_id}"),
+             # Preview uses coverable_car and a narrower projection; test_cover_preview verifies refusals and parity.
+             ("GET", "/api/cover/submissions/{sub_id}/preview"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
              ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers"),
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
              ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),

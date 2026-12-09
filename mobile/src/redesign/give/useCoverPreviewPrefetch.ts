@@ -13,9 +13,10 @@ export function useCoverPreviewPrefetch() {
   const cancel = useCallback((id?: string) => {
     if (!id || pending.current?.id === id) { pending.current?.stop(); pending.current = null; }
   }, []);
-  const eligible = () => Platform.OS === "web" && authenticated &&
+  const enabled = Platform.OS === "web" && authenticated &&
     process.env.EXPO_PUBLIC_SHARED_LISTS === "true" &&
-    process.env.EXPO_PUBLIC_PERF_PREFETCH === "true" && !manualMonitoring() && canPrefetch();
+    process.env.EXPO_PUBLIC_PERF_PREFETCH === "true" && !manualMonitoring();
+  const eligible = () => enabled && canPrefetch();
   const start = (id: string) => {
     if (pending.current?.id === id) return;
     cancel();
@@ -23,6 +24,7 @@ export function useCoverPreviewPrefetch() {
     pending.current = { id, stop: scheduleListPrefetch((signal) => readCoverPreview(scope, generation, id, signal), eligible, 350) };
   };
   useFocusEffect(useCallback(() => {
+    if (!enabled) return;
     const stop = () => cancel();
     const off = subscribeAuthGeneration(stop);
     const app = AppState.addEventListener("change", (state) => { if (state !== "active") stop(); });
@@ -33,6 +35,6 @@ export function useCoverPreviewPrefetch() {
       if (typeof document !== "undefined" && typeof document.removeEventListener === "function") document.removeEventListener("visibilitychange", stop);
       if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("offline", stop);
     };
-  }, [cancel, scope, generation]));
+  }, [cancel, scope, generation, enabled]));
   return { start, cancel };
 }
