@@ -55,6 +55,7 @@ export function useMountedDetailLease(enabled: boolean, key: string | null, at: 
       if (mode !== "clear") return;
       // Do not certify a response that began before a permission fence.
       pending.current = true;
+      expired.current = latest.current.at;
       latest.current.clear();
       check();
     });
