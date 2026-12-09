@@ -1,0 +1,67 @@
+# TradeAPP living technical reference
+
+**Version 1.0 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+
+This index is the entry point for maintainers. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
+
+## Technical library
+
+- [Database structure and persistence](database-architecture.md)
+- [Security and data protection](security-architecture.md)
+- [Application workflows and business lifecycle](workflow-architecture.md)
+- [Progressive web app architecture](pwa-architecture.md)
+- [Permissions and tenancy](tenancy-architecture.md)
+- [API architecture and contracts](api-architecture.md)
+- [Disaster recovery and restoration runbook](disaster-recovery.md)
+- [Deployment, CI/CD and release management](deployment-and-release.md)
+- [Performance and capacity architecture](performance-architecture.md)
+- [External integrations and failure handling](integrations-architecture.md)
+- [File and media architecture](media-architecture.md)
+- [Testing and quality assurance](testing-and-quality.md)
+- [Background processing and asynchronous work](background-processing.md)
+- [Data governance and privacy engineering](data-governance.md)
+- [Frontend structure and design system](frontend-architecture.md)
+- [Reports, PDF generation and document integrity](reporting-architecture.md)
+- [Billing, subscriptions and entitlements](billing-architecture.md)
+- [Developer onboarding and maintenance](developer-onboarding.md)
+- [Technical debt, decisions and roadmap](technical-roadmap.md)
+
+## Existing architecture and operations
+
+- [Infrastructure](hosted-development-2026-12-04.md)
+- [HA plan](ha-plan.md)
+- [HA inventory](ha-inventory.md)
+- [HA decisions](ha-decisions.md)
+- [HA target](ha-target.md)
+- [HA gap matrix](ha-gap-matrix.md)
+- [HA SLO and operations](ha-slo-and-operations.md)
+- [Audit and logging](audit-and-logging.md)
+- [Operations control centre](operations-control-centre.md)
+- [Deployment foundation](../deployment/development-foundation.md)
+- [Monitoring runbook](../deployment/monitoring.md)
+- [Cloudflare rollout](../cloudflare-origin-rollout.md)
+- [Web cookie rollout](../deployment/web-session-cookie.md)
+- [API reference](../../API_REFERENCE.md)
+
+## Maintenance contract
+
+Every relevant PR must identify affected docs, update diagrams and explanations in the same change, or explain why there is no impact. For each edited document bump version, update last-reviewed date and baseline to the verified revision, append a history row and reference the PR/issue. Never replace historical deployment snapshots with guesses. Record provider evidence date separately. Do not include secret values, live customer data, unredacted logs or private recovery material in this public repository.
+
+| Change | Update |
+| --- | --- |
+| Schema, indexes, transactions | Database, recovery |
+| Roles, authentication, crypto | Security, tenancy, governance |
+| Business state and API contract | Workflow, API, testing |
+| Cache, navigation, service worker | PWA, frontend, performance |
+| Deployment, backup or topology | Deployment, DR, HA and operations |
+| Provider, queue or media | Integrations, background, media, recovery |
+| New report or entitlement | Reporting, billing, governance |
+| Significant architectural decision | Decision register and affected documents |
+
+Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, migrations and deployment evidence. Merge code and its documentation together; if a provider setting is not verified, label it unknown. Review the complete library at each major release, not merely annually. This PR adds a checklist, not an automated blocking CI policy.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial technical library and maintenance contract |
