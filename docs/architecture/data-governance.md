@@ -1,63 +1,148 @@
 # Data governance and privacy engineering
 
-**Living reference — v2.0 | 2026-12-09**  
-**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+**Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Canonical audit implementation: [audit and logging](audit-and-logging.md). This reference covers lifecycle, classification, retention, data access and evidential boundaries. Legal compliance and runtime configuration not certified. [Privacy policy](../privacy-policy.md).
 
-## Data lifecycle
+## 1. Data architecture and processing boundaries
 
 ```mermaid
 flowchart LR
-  A[Collect for defined purpose] --> B[Classify and minimize]
-  B --> C[Store with access controls]
-  C --> D[Authorized processing]
-  D --> E[Retention review]
-  E --> F[Delete or restricted archive]
-  F --> G[Audit evidence]
+ A[Dealer and public input] --> B[API validation and identity]
+ B --> C[Authorized domain processing]
+ C --> D[(PostgreSQL docstore)]
+ C --> E[(Sealed R2 objects)]
+ C --> S[Approved supplier]
+ D --> T[Trash and related manifests]
+ T --> R[Restore or audited purge]
+ D --> G[Sanitized audit hook]
+ G --> H[(Audit events and seals)]
+ C --> L[(System logs and findings)]
+ D --> P[Provider retained history and backups]
+ E --> P
+ H --> X[External anchor and controlled exports]
 ```
 
-[Privacy policy](../privacy-policy.md) is the public policy baseline; actual compliance needs legal and operational validation. Candidate classifications: public brand assets, internal operations, confidential dealership/vehicle/report data, restricted identities/bank details/credentials. Do not put private values in this public repo. Data inventory should record field, purpose, lawful basis to verify, controller/operator, location, supplier, access, retention, deletion and backup behavior.
+TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant data remains accessible only to approved roles; data returned to cover agents is a deliberately sanitized view, not tenant membership. Admin access does not make data public. Application stores and suppliers have separate deletion/retention obligations. No RLS or relational foreign-key enforcement observed in the Neon application schema; application permission checks are critical. Live catalog 77 tables, 342 indexes, 84 noninternal triggers, no customer data read. R2 EU jurisdiction corroborated by 11 sealed historical copy marks; current object inventory and provider public access remain unknown. See [database](database-architecture.md), [live catalog](neon-live-catalog-2026-12-09.md), [media](media-architecture.md), [tenancy](tenancy-architecture.md).
 
-The [audit reference](audit-and-logging.md) records system logs retained 90 days, audit events/seals indefinitely, and configurable trash retention; confirm actual settings and necessity. Encryption and pseudonymization are not anonymization. Cross-border hosting and supplier transfers require documented assessment, contractual safeguards and appropriate legal basis; no compliance conclusion is made. Proposed process for access/correction/deletion: verify requester, scope all stores and suppliers, handle lawful retention and backups, record decision and completion. Update when data or processing purpose changes.
-
-
-## 2. Data inventory and retention control
-| Data class | Stores/examples | Control |
+| Classification | Examples and source stores | Access / handling |
 | --- | --- | --- |
-| Public | Brand assets, public policy | Cacheable only if no private records |
-| Internal | Operations snapshots, deployment metadata | Operator authorization; redact secrets |
-| Confidential | Submissions, drafts, dealership contacts, stock, reports, photos | Tenant and object authorization; private API/cache rules |
-| Restricted | SA ID, bank account, authentication factors, keys, personal supplier documents | Field/object encryption as supported, redaction, restricted access and escrow |
-| Security evidence | audit_events, security_events, audit seals, system_logs, trash | Separate retention, integrity checks, role protection |
-Code governance sanitize/redact_text removes secrets and sensitive values; MAX_VALUE_CHARS 2000, bulk threshold 50, summary IDs cap 20000, bulk value detail cap 20000. Pending named event buffer 2000 and retry 30 s; log backlog 2000 and retry 10 s; not substitute for durable transactional change audit. Never export raw request bodies/headers or customer values. Audit change summaries cannot reconstruct all deleted content.
+| Public/reference | makes, vehicle_specs, brand assets, public policy | Catalogue validation; public reference is not unrestricted access to vehicle/customer records |
+| Internal operations | operations_settings, separate ops schema, job/telemetry, deployment metadata | Admin/operator, redacted diagnostic outputs |
+| Confidential dealer | dealerships, dealer_groups, users, submissions, drafts, stock_items, suppliers, saved_cars/searches, cover offers/declines | Tenant scopes, role/object checks, audit, limited field projection |
+| Restricted identity | SA identity and bank fields on user/dealer data, licence-disc data, supplier ownership reports | Field crypto where implemented, narrow disclosure, no raw values in audit export |
+| Private media | photo_blobs, submission_media, user_media, photo_uploads, stored_documents, R2 | Authorized API, grant-bound reads, encrypted R2 bytes, retention/sweep coordinated |
+| Authentication/security | password hash, MFA, passkeys, challenges, resets, login failures, security events/approvals, partner keys | Hash/encryption according to credential type, expiry/session revocation, never export secrets |
+| Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal/profit details | Restricted role/scope; no complete SaaS billing currently |
+| Audit evidence | audit_events/seals/checkpoint/bypass, system_logs, findings, scan state/pending | Admin only, redaction, append-only guard, HMAC/anchor where configured, explicit maintenance |
 
-| Setting / policy | Code/record |
+This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
+
+## 2. Governance capture and accountability
+
+[governance.py](../../backend/governance.py) supplies same-transaction write audit for covered changes, excludes specified housekeeping collections/bookkeeping fields, sanitizes before/after and named details, tracks request context and actor (user, partner, named job or maintenance script). Request middleware audits writes, refusals and document deliveries, not every GET; sensitive views are explicitly recorded after authorized content ready and deduplicated per actor/view for 600s. All audit coverage exceptions, event schemas, sealing, scan algorithm and settings described in [audit and logging](audit-and-logging.md). Do not claim universal audit coverage: bulk inserts summarized; large bulk/vehicle catalogue exceptions, degraded stubs, best-effort outside-transaction events, bounded log buffers. Capture proof before marking control effective. Early origin/body/cookie refusals counted separately. Findings indicate signals; acknowledgement not evidence of remediation.
+
+Role boundaries: only admins for governance routes, audit export, reports, findings, trash; recent-step-up requirements apply where actual route declares them, not assumed for every admin action. API filters/pagination and private response policy detailed in audit reference. Direct SQL maintenance outside docstore may bypass application write hook; audit tables have triggers, not every business table. External supplier requests may create provider records beyond our deletion control.
+
+## 3. Trash — recoverable deletion versus purge
+
+[backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design.
+
+```mermaid
+sequenceDiagram
+ participant A as Admin/domain route
+ participant T as Trash transaction
+ participant D as Live collections
+ participant M as Photo sweep lock
+ participant E as Audit
+ A->>T: move_to_trash filter and related records
+ T->>D: Lock matching primary and related rows
+ T->>M: Acquire sweep lock if media holders
+ T->>T: Insert complete bundle
+ T->>D: Delete originals
+ T->>E: Record trash.moved
+ T-->>A: Commit and return summary
+```
+
+| Trash document field | Meaning |
 | --- | --- |
-| SYSTEM_LOG_RETENTION_DAYS | 90 recorded default; verify deployed value |
-| TRASH_RETENTION_DAYS | 0 default; explicit purge semantics in trash.py |
-| Access request | 180 days, routes/access_requests.py |
-| PHOTO_UPLOAD_HOURS | 24 h unclaimed |
-| Stored PDFs | 5 versions/kind/audience default, other caps; tied to submission and trash |
-| Audit key/guard | AUDIT_SEAL_KEY, AUDIT_SEAL_KEY_PREVIOUS, AUDIT_GUARD_REQUIRED, AUDIT_APP_ROLE |
-| Audit notifications | AUDIT_WORK_HOURS, AUDIT_TIMEZONE, AUDIT_ALERT_EMAILS |
-| Market listing retention | Verify code and supplier terms, separate MARKET_LISTINGS_STORE permission |
+| id | Unique trash entry UUID |
+| collection/entity_id | Primary record location and identity |
+| label/reason | Operator-readable reason (potentially personal, protect) |
+| dealership_id | Scope attribution |
+| deleted_at | UTC ISO time |
+| deleted_by | Actor type/id/name/email |
+| request_id | Request correlation |
+| counts | Count per bundled collection |
+| bundle | Exact original documents per collection including internal _id |
 
-## 3. Rights request and cross-border register
+Move: lock all matching rows via find_locked, append auto media manifests and explicit related rows, then hold sweep lock for photo/PDF holders; transfer references under same lock so GC cannot see half moved. Insert full bundle, delete originals, audit trash.moved with counts in same transaction; rollback leaves live state. Summary excludes bundle/_id. Admin preview route is sensitive, sanitized preview not public restore data.
+
+Restore: lock trash row, hold sweep lock if media references, check original IDs absent, insert full docs with original IDs; DuplicateKeyError -> RestoreConflict and entire transaction rollback; unique fields (email etc) also conflict. For stored_documents acquire TOTAL_LOCK, prune per submission and check total footprint; overcapacity restoration logs error, new copies not stored until room, rather than refusing restore. Delete trash entry and record trash.restored in transaction. Concurrent restore/purge waits on locked trash row; second sees absent.
+
+Purge: lock trash row, delete it and record trash.purged with reason/counts atomically. Does not by itself establish physical object deletion, backup expiry or supplier removal; unreferenced media reclaimed according to sweep/ref rules. Daily retention loop only while days >0, selects deleted_at older cutoff, purges under named job, counts remaining backlog, retries next day after error; economy schedule may align shared wake. No hidden legal-hold capability asserted. Before purge assess record obligations, related media, retention, proof and approved authority.
+
+```mermaid
+stateDiagram-v2
+ [*] --> Live
+ Live --> Trash: Move with bundle and audit
+ Trash --> Live: Restore original IDs
+ Trash --> Trash: Conflict or failed restore rolls back
+ Trash --> Purged: Explicit reason or configured age
+ Purged --> Residual: Backup or unreferenced object
+ Residual --> Expired: Separate retention and sweep
+```
+
+## 4. Retention and deletion register
+
+| Data | Source policy/default | Evidence or gap |
+| --- | --- | --- |
+| audit_events, audit_seals, checkpoint | Indefinite ordinary retention | Narrow signed maintenance path, not routine deletion |
+| audit_findings | No retention implemented in inspected narrative | Open until acknowledged; governance policy decision required |
+| system_logs | SYSTEM_LOG_RETENTION_DAYS=90 | Deployed value redacted |
+| trash | TRASH_RETENTION_DAYS=0 | Explicit purge or age sweep |
+| access requests | 180-day route policy | Verify actual eligible states and deletion coverage |
+| Temporary upload references | PHOTO_UPLOAD_HOURS=24 default | Unclaimed sweep; manifests/trash retain live refs |
+| Catalogue preview | 30 min staged preview | Separate cleanup job |
+| Stored documents | Version/size caps, not a legal retention period | 5 versions/kind/audience and other caps; see reporting |
+| Auth factors/challenges/reset | Expiry/revocation according to type | See security/API; not same as data deletion |
+| Ops history/incidents | 7d history; resolved90d | separate ops store not verified deployed |
+| Ops alert events | sent30d/dead90d | no proof runtime configured |
+| Market reference/listing data | Supplier/service rules | Consent/purpose/retention terms review needed |
+| Neon history | 6h observed | Not independent backup; no scheduled snapshots returned |
+| R2 | EU bucket corroborated | Lifecycle, lock, public access and independent backup unverified |
+| Vendor copies / exports | Contract/operator policy | Inventory and actual deletion evidence required |
+
+Review actual values and operator retention approval. Retention clock may be UTC, local schedule or event age depending on subsystem. Do not conflate physical cleanup with access removal. A restore from backup can revive purged data; apply deletion ledger or reviewed remediation before reopening traffic.
+
+## 5. Sensitive fields and export governance
+
+Sensitive key redaction covers credential and ID/bank/disc variants; structured JSON inside strings sanitized, oversized/unparseable key-bearing content withheld. Values truncated/depth/list bounds; audit evidence is not backup. Field encryption and R2 sealing protect confidentiality, separate key escrow from data. Audit integrity maintenance redaction is constrained to permitted fields and marker/removal, signed txid reason, bypass evidence and updated seal signature, not arbitrary history editing. SEC-03 history scrub addresses older user/dealership entries, not arbitrary subject erasure. Verify actual runtime key material configured (names only in hosting), key rotation and old ciphertext recovery. Access controls must apply to exports, PDFs, temporary grants, logs, photo URLs and supplier responses; CSV restricted to authorized recipients, audit export event and private no-store. Never put live names, IDs, credentials, tokens, unredacted logs or private data samples in public repo.
+
+## 6. Data subject requests and cross-border review (operating procedure proposal)
+
 ```mermaid
 flowchart TD
- R[Verified data subject request] --> S[Identify scope and authority]
- S --> I[Inventory DB, R2, logs, backups and suppliers]
- I --> D{Retention or legal restriction}
- D -->|yes| H[Record decision and restrict]
- D -->|no| A[Authorized correction, export or deletion]
- H --> E[Audit response]
- A --> E
+ R[Request received] --> I[Verify identity and authority]
+ I --> S[Scope DB, object, report and supplier records]
+ S --> P{Approved legal retention or restriction}
+ P -->|Retain or restrict| H[Record rationale and restricted access]
+ P -->|Correct, export or erase| A[Approved operations and supplier request]
+ A --> V[Verify effective result]
+ H --> V
+ V --> E[Record response and evidence]
+ E --> B[Backup restore reapplication plan]
 ```
-Proposed operating procedure, not an implemented DSAR automation. Record requester verification, purpose, source systems, owner, lawful basis reviewed by authorized privacy lead, deletion/retention exception, supplier notification and response evidence. Backups may retain deleted data until approved expiry; document restore reapplication. Verify cross-border locations in Neon, R2, Vercel/Railway and supplier processing; assess POPIA section 72 with legal counsel, contracts and safeguards rather than assume encryption equals compliance. No legal certification or live retention verification. Tests test_governance, test_log_leaks, test_audit_every_write, test_sensitive_reads, test_sec03_field_encryption, test_trust_report_privacy. Update inventory on new field, integration, region, retention and data subject workflow.
+
+No automated DSAR system verified. Proposed accountable privacy lead register: request type, verified requester, purpose, relevant data categories and systems, lawful-basis/legal review, supplier transfer, approved retention exceptions, correction/deletion/export action, date, reviewer and evidence. Do not store unnecessary identity proof in ticket. For deletion inspect primary/related records, trash, media refs, report versions, auth/session state, audit redaction limits, logs, backups and suppliers; verify after completion. Explain restricted retained records rather than promise all data physically erased.
+
+Cross-border register: Railway Amsterdam observed, Neon Frankfurt AWS, R2 EU destination, Vercel deployment project observed but data processing locations not fully established; Cloudflare edge may process requests globally; external provider and subprocessors not individually verified. Assess POPIA section 72, processor contracts, transfer safeguards, security, data subject rights and retention with qualified privacy/legal owner; no certification. Actual key, connection, operator scope and supplier contracts require private review. Public doc contains only names/defaults and nonsecret provider metadata.
+
+## 7. Acceptance and operational evidence
+
+For each new field or integration record purpose, ownership, permitted readers/writers, storage, encryption/redaction, retention/restore, supplier transfer and tests. Test cross-tenant read/write, private report grants, false/malformed token, admin permission and disclosure, trash rollback/concurrent conflict, sweep locking and PDF capacity, data restored after retention, audit stub/secret handling, export privacy. Production readiness: confirm actual retention settings, separate audit owner and seal key, external anchor, verified independent backups and recovery, privacy register and operator procedures. Relevant tests are indexed in [testing](testing-and-quality.md); no new test run or live purge/restore performed.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
-| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
-| 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 1.0–2.0 | Initial lifecycle and inventory |
+| 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |

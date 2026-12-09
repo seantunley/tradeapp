@@ -1,26 +1,198 @@
-# Operations Control Centre — stages 1–5
+# Operations Control Centre — engineering architecture
 
-This is a WIP platform-administration surface, stacked on PR #32. It does not authorize multiple application replicas before HA prerequisites land.
+**Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Replaces early stages 1–5 WIP description (historical Git history retained). Source inspected, live provider settings separately dated; no actual ops DB provisioning or incident mutation. [HA](ha-plan.md), [audit](audit-and-logging.md), [background](background-processing.md), [API](api-architecture.md).
 
-## Activation
+## 1. Runtime and failure domains
 
-1. Deploy the app with its existing environment. Open /operations from the web admin cockpit. Only existing platform administrators can read the API or acknowledge incidents. Dealer access is denied by server authentication.
-2. For shared telemetry, create a separate PostgreSQL database and run backend/operations_schema.sql explicitly against that database with a migration role. Give the application role only CONNECT, schema USAGE, SELECT/INSERT/UPDATE/DELETE on the operations tables and sequence USAGE; restrict the actions table to INSERT/SELECT. Do not point OPS_DATABASE_URL at the business database. Use separate databases for production and preview.
-3. Set OPS_DATABASE_URL in the application environment. The collector publishes every five seconds plus collection time; the UI polls every five seconds plus request time. A stale heartbeat is detected after 20 seconds when another collector is alive. History is sampled per minute, retained seven days, and resolved incident records retained 90 days. Administrative action history is not purged by the collector.
-4. Configure OPS_HEALTH_ENDPOINTS as a JSON object mapping trusted service identifiers to approved, non-billable HTTPS health endpoints. Never configure arbitrary user URLs, credentials, paid vendor APIs, or endpoints that mutate state. Use egress allowlists. A successful HTTP probe is reachability, not business correctness or replication certification.
-5. Configure OPS_ALERT_WEBHOOK_URL and OPS_ALERT_WEBHOOK_TOKEN for a trusted HTTPS receiver. Receiver must deduplicate by Idempotency-Key; delivery is at least once for open incidents. Alert delivery is best-effort until configured and verified.
-6. Optionally set OPS_VERCEL_TOKEN, OPS_VERCEL_PROJECT_ID and OPS_VERCEL_TEAM_ID for read-only deployment inventory. Limit token permissions to the intended project/team where supported. No rollback or other provider mutation API is exposed.
-7. Run python backend/scripts/operations_watchdog.py on a separate always-on host with OPS_WATCHDOG_TARGET set to the production HTTPS /api/operations/ready endpoint and the alert receiver configured. The watchdog is not deployed by this PR. Its bounded queue is process-local; use a managed durable external monitor for stronger delivery guarantees.
+```mermaid
+flowchart TD
+ U[Admin operations cockpit / NOC] --> A[FastAPI operations routes]
+ A --> C[Local collector and evidence tracker]
+ C --> M[Per-process API and provider meters]
+ C --> D[(Business database probe)]
+ C --> J[Background job registry]
+ C --> T[Certificates and health probes]
+ C --> S[(Optional separate ops PostgreSQL)]
+ S --> L[Incident lifecycle and history]
+ L --> O[Durable alert outbox]
+ O --> W[Trusted alert receiver]
+ X[External watchdog / uptime] --> H[Live and ready]
+ Y[On-call status token] --> Q[Limited status route]
+ Q --> S
+ A --> G[Business DB admin and operator recheck]
+```
 
-## Safety and interpretation
+Operations is not separate deployed monitoring service by default. Local snapshot always available when authenticated app and collector work; optional shared store provides durable history/incidents/actions/alerts, independent status route. Normal admin authentication depends on business DB; outage can make cockpit unreachable. /status uses dedicated token and ops store, but still shares API host/network/origin gate. External watcher remains needed. One Railway replica observed; do not enable HA based solely on dashboard. OPS_DATABASE_URL not returned in names-only Railway inventory and no ops schema tables in inspected Neon business DB; shared store actual deployment remains unverified. No separate ops DB or receiver claimed.
 
-- Snapshot metrics are bounded local observations, not whole-platform SLO measurements. Database size covers the current PostgreSQL database, not only the TradeApp schema. Latency includes pool acquisition. Database counters are cumulative. Missing metrics are not zero.
-- Existing application authentication depends on the business database; if it fails, the authenticated dashboard can be unreachable. The standalone watcher remains the external detection path. Liveness reports process response; readiness currently checks DB connectivity only.
-- Background task presence does not prove a job succeeded. Provider status is unknown without instrumentation. No replication lag, cross-region failover, restore success or SLA is inferred.
-- Acknowledgement and closure of retired-instance incidents are transactional with their audit records. Closing an incident never changes the underlying infrastructure or declares it healthy.
-- Maintenance mode, feature flags, queue retries, backup execution and provider rollback/failover remain disabled until the corresponding HA services, permissions and idempotency safeguards exist.
-- Never enable multiple backend replicas until the audit and HA roadmap prerequisites are met.
+| Component | Source and responsibility |
+| --- | --- |
+| Collector | [operations.py](../../backend/routes/operations.py): local snapshots, jobs, probes, history, publish |
+| Store | [operations_store.py](../../backend/core/operations_store.py): pool, schema/privilege and independence gates, transactional incidents, retention |
+| Lifecycle | [ops_lifecycle.py](../../backend/core/ops_lifecycle.py): open, escalation, clear, handover, reopen and retire |
+| Evidence | [ops_alerts.py](../../backend/core/ops_alerts.py): threshold evaluation, distinct observations and confirmation |
+| Telemetry | [ops_telemetry.py](../../backend/core/ops_telemetry.py): bounded route/provider meters, histogram |
+| Catalogue | [operations_catalogue.py](../../backend/core/operations_catalogue.py): dependency nodes, switches, status source |
+| Probe configuration | [operations_registry.py](../../backend/core/operations_registry.py): trusted health endpoints |
+| Insights | [operations_insights.py](../../backend/routes/operations_insights.py): endpoints, flows, topology, database, encryption |
+| Thresholds | [operations_thresholds.py](../../backend/routes/operations_thresholds.py): persisted values, revision, fallback |
+| Readiness/status | [operations_status.py](../../backend/routes/operations_status.py), [ops_readiness.py](../../backend/core/ops_readiness.py) |
+| Operator | [ops_operator.py](../../backend/core/ops_operator.py): role/session and recent strong auth |
+| Alert delivery | [ops_outbox.py](../../backend/core/ops_outbox.py): claims, ordering, retry, replay |
+| Deployment adapter | [operations_deployments.py](../../backend/core/operations_deployments.py) read-only inventory |
+| UI | [operations feature](../../mobile/src/features/operations/): snapshot, NOC, insights, incidents, security |
 
-## Release gates
+## 2. Shared database schema v5
 
-Run backend and mobile CI. In an isolated environment provision the operations schema; test failed DB probes, store outage, duplicate acknowledgement, incident recovery, stale heartbeats, alert receiver failure and recovery, deployment adapter failure, and denied dealer access. Confirm no changes to business data, no credentials in telemetry, and that provider calls cannot incur paid transactions. Test browser navigation and accessibility. Rebase/merge only after PR #32 and dependent HA work are reviewed. No production provisioning or merge is part of this PR.
+[operations_schema.sql](../../backend/operations_schema.sql) explicit migration against dedicated ops database with migration role. BEGIN, advisory xact lock tradeapp-ops-schema, create/upgrade tables/indexes, namespace UUID if absent, schema_version=5, COMMIT. No automatic schema application at server startup. Do not run against business DB. Back up ops separately and verify migration privilege before executing. No FK constraints in inspected SQL; incident linkage is logical.
+
+| Relation | Primary key and fields | Lifecycle |
+| --- | --- | --- |
+| ops.snapshots | instance text PK, observed_at timestamptz, payload jsonb | latest snapshot upsert per instance |
+| ops.incidents | id text PK, instance/service/severity/message, opened_at/last_seen, acknowledged_at/resolved_at/notified_at/last_attempt, handed_over_at/unconfirmed_since, host/successor | active unique (instance,service) partial where unresolved; last_seen index; resolved retained90d |
+| ops.actions | id identity PK, incident_id, actor_id, action, at default now, reason, actor_email | operator/history trail; no collector retention stated |
+| ops.history | composite PK instance,observed_at, payload jsonb | minute summaries; time index; 7d retention, read cap20,000 |
+| ops.alert_events | id identity PK, incident_id/kind/severity/service/instance/message, created_at, attempts default0, next_attempt default now, claim_token, sent_at/dead_at/replayed_at | due partial index, incident/id index; sent30d, dead90d retention |
+| ops.operator_actions | action_id text PK, kind, actor_id, reason, result jsonb, at | stable id outcome reconciliation for cross-DB actions |
+| ops.meta | key text PK, value text | schema_version and persistent namespace |
+
+```mermaid
+erDiagram
+ OPS_INCIDENTS ||--o{ OPS_ACTIONS : records
+ OPS_INCIDENTS ||--o{ OPS_ALERT_EVENTS : emits
+ OPS_SNAPSHOTS ||--o{ OPS_HISTORY : samples
+ OPS_SNAPSHOTS ||--o{ OPS_INCIDENTS : reports
+ OPS_META ||--o{ OPS_ALERT_EVENTS : namespaces
+ OPS_OPERATOR_ACTIONS }o--o{ OPS_INCIDENTS : changes
+```
+
+Diagram logical links only; not SQL FK declaration. Store INSTANCE UUID per process, STARTED UTC, host/pid/region/version identity; clock offset estimated using DB now at connect to interpret handover. asyncpg pool min1/max2, connection/command timeout3s, acquisition2s. Production verify TLS required. URL comparison first, then actual server start/address/port/database comparison to detect alias/pooler. independence separate/same_server/same_database/unknown; same database refused. Same server different DB allowed normally but not independent failure domain; economy requires verified separate compute, rejects other state until deliberate restart. Schema gate verifies USAGE, meta version>=5, expected columns, namespace and SELECT/INSERT/UPDATE/DELETE on six WRITES tables (including actions/operator_actions); old document's INSERT/SELECT-only actions grant conflicts with actual current gate. Recheck every600s or failure; older/incomplete/unreadable refuses writes/sends. Use least privileges consistent with actual gate; stronger append-only role policy requires code change. Pool close3s then terminate. Publish transaction lifecycle advisory lock ops.lifecycle; upsert snapshot, history, incident changes and alert events. Prunes at most once/minute; resolved history/alerts as above. No all-or-nothing transaction between business and ops DB.
+
+## 3. Collection and telemetry
+
+Collector normal ~5s plus work, 20s stale heartbeat when another collector active. Economy mode avoids waking business DB for routine background probes, cached settings or explicit on-demand reads; missing/last-known source not measured healthy. Snapshot includes instance/deployment, DB metrics, API request rate/errors/latency, jobs, probes, disk, TLS, services, local incident candidates, shared state and controls. API read snapshot calls collect(), shared read available/not_configured/schema_outdated/failed; shared controls read_only unless available. One slow minute can be note on API card while collector still confirms incidents. History minutes for trends, per-process observed metrics, not global SLA. Database size current PostgreSQL DB not tenant; latency includes acquire; cumulative DB counters not per-second unless derived; missing is unknown.
+
+[ops_telemetry.py](../../backend/core/ops_telemetry.py): minute buckets rolling WINDOW=15, MAX_KEYS=400, RATIO=1.04 logarithmic histogram, percentiles approximate within2%, counts exact within retained instrumented samples. Server middleware records registered template only and method (unmatched marker), excludes /api/operations from module/endpoint meter; never labels arbitrary user path/ID. Outbound instrumentation wraps httpx.AsyncClient calls by classified provider hostname, timed to response headers; not proof of every SDK/S3/network call or full body download. Provider latency and failure need sample volume, do not equate absence of calls with healthy. Topology catalogue includes web/mobile, edge, API/jobs, DB/replication/secondary/backups/storage, authentication/webhooks, vehicle providers, email/push/AI, external monitor/deployments. Node depends_on edges; planned if switch absent, unknown if not monitored. OutVIN credentials setup distinction. Register new service in catalogue and switch env list/example; configure only approved nonbillable probes. Edge catalogue uses CLOUDFLARE_ZONE_ID switch; current Worker without verified zone may show planned even though edge exists. Do not infer managed WAF from node.
+
+### Thresholds (code defaults, not observed overrides)
+
+| Metric | Warning | Critical | Worse direction / permitted range |
+| --- | ---: | ---: | --- |
+| api_p95_ms | 500 | 800 | higher; 1–60000 |
+| api_error_rate | 0.01 | 0.05 | higher; 0–1 |
+| provider_error_rate | 0.02 | 0.10 | higher; 0–1 |
+| provider_p95_ms | 2000 | 5000 | higher; 1–120000 |
+| db_latency_ms | 200 | 500 | higher; 1–60000 |
+| db_connections_pct | 70 | 90 | higher; 1–100 |
+| db_size_pct | 70 | 85 | higher; 1–100 |
+| db_cache_hit | 0.95 | 0.90 | lower; 0–1 |
+| disk_pct | 80 | 90 | higher; 1–100 |
+| waiting_locks | 5 | 20 | higher; 1–10000 |
+| query_seconds | 30 | 120 | higher; 1–86400 |
+| cert_days | 21 | 7 | lower; 1–365 |
+
+Not every warning/critical threshold pages; ALERTING set and evaluate function decide. Store business collection operations_settings id=thresholds, values map, revision, updated_at/by. Read cache 30s, query timeout1s, fallback last_known/defaults with age/revision. Economy allow_db=false does not refresh cache. PATCH requires operator with recent strong auth, finite levels, known names, ranges and correct warning/critical direction; reason >=5 max300, revision>=0; null resets one metric. Advisory operations.thresholds + locked operator confirm, compare revision 409 stale, update and governance event transaction. Return new revision and effective thresholds; other process cache refresh within30s. Do not assert live configured values.
+
+## 4. Incident evidence and lifecycle
+
+MIN_CALLS=20 or MIN_FAILURES=5 for rate, MIN_FOR_LATENCY=5, MIN_TO_CLEAR=5 successful observations context; CONFIRM=2 distinct failing/good observations; freshness900s, cert7200s. Same observation never counts twice; stale resets confirmation. DB failure P1, DB latency P2, TLS policy fail P1, API/provider/job/probe failures evaluated by scope; unknown cannot resolve incident. Evidence state process-local. Collector produces candidate and clear maps, shared store persists confirmed transitions. Shared services can be adopted/closed by eligible successor; local services disk, database_pool, api, background_jobs restricted to same instance or successor on same host. Do not treat lack of traffic as recovery.
+
+```mermaid
+stateDiagram-v2
+ [*] --> Candidate
+ Candidate --> Open: Two distinct failing observations
+ Open --> Open: Seen again or escalated
+ Open --> Acknowledged: Operator note
+ Acknowledged --> Acknowledged: Still failing
+ Open --> Unconfirmed: No fresh evidence
+ Acknowledged --> Unconfirmed: No fresh evidence
+ Unconfirmed --> Open: Confirmed failing
+ Open --> HandedOver: Instance replaced
+ HandedOver --> Open: Eligible successor adopts
+ HandedOver --> Resolved: Eligible successor confirms recovery
+ Open --> Resolved: Two good observations
+ Acknowledged --> Resolved: Two good observations
+ Unconfirmed --> Resolved: Confirmed recovery
+ HandedOver --> Retired: Operator confirms stopped
+ Resolved --> Open: Reopen within 15 min
+```
+
+Acknowledgement is metadata on unresolved row, not silencing; unconfirmed/handed-over also flags not independent physical enum. Repeated fail updates last_seen/severity/message, escalated on P1 worse than P2; adopt earliest eligible handed-over row without new page unless worse; reopen within15min by shared service or local same instance/host; else new UUID row and opened event. clear updates eligible unresolved rows, resolved event. hand_over flags and actions; heartbeat resolved separately. retire closes unresolved incidents for confirmed stopped instance(s), records actions and retired events; never restarts server. Every notify-worthy transition appends ops.alert_events in same lifecycle transaction. No new alert just because an operator acknowledges.
+
+### Durable alert dispatcher
+
+Batch10, lease60s, attempts counted at claim, max12, deadline15s, per HTTP timeout3s, no redirects. Earliest unsent/nondead event per incident, severity/id order across incidents, FOR UPDATE SKIP LOCKED; claims token and next_attempt. POST receiver Bearer + Idempotency-Key=ops-namespace-id-created_at_microseconds. Payload id,event,incident,service,severity,message,instance,sequence,occurred_at,replayed. Mark sent only 2xx under same token; fail exponential30s to3600s, dead letter; untried deadline rows refund attempts. At least once, receiver must dedupe and order by sequence. Replay oldest dead resets attempts, marks replayed_at, history not new current status. Health pending/dead count and oldest age. No configured webhook proof. See [background](background-processing.md).
+
+## 5. API access and operator action contract
+
+All below under /api/operations. Admin reads require current app session, except dedicated live/ready/status.
+
+| Route | Contract |
+| --- | --- |
+| GET /live | {status:alive}; process only, no DB |
+| GET /ready | 200 ready or 503 not_ready; startup, draining, writable DB, required users/dealerships/submissions tables, guarded no-row UPDATE rolled back; cache and deadline2s (economy diagnostic budget can extend) |
+| GET /status | OPS_STATUS_TOKEN >=24 chars, constant-time comparison; missing/short404, bad401, separate ops store only; 503 unavailable; no topology/settings |
+| GET /snapshot | Local snapshot plus shared status/controls |
+| GET /history?hours= | 1–168h, minute points |
+| GET /incidents | open/resolved, 100/page, paired before_seen/before_id, 422 if one absent |
+| GET /incidents/{id}/actions | Action history |
+| GET /endpoints, /flows | minutes1–15, bounded metrics |
+| GET /topology | Catalogue and measured/planned/unknown source |
+| GET /database | Database diagnostics and fingerprinted queries, no raw SQL/value disclosure intended |
+| GET /encryption | Database TLS, certificates, application security/visitor-IP evidence |
+| GET /thresholds | Effective levels/revision, permission/change_needs |
+| PATCH /thresholds | Recent strong operator, reason and optimistic revision |
+| POST /incidents/acknowledge | Operator, note3–500, current session locked recheck; no recent-step-up requirement stated for this route; 409 already ack/resolved/missing |
+| POST /incidents/close-retired | Recent strong operator, reason, incident/instance/action ID |
+| POST /incidents/retire-stopped | Recent strong operator, reason and deduplicated instance list; all still stopped or refuse |
+| POST /alerts/replay-failed | Recent strong operator, bounded replay with reason/action ID |
+| GET /operator-actions/{action_id} | Admin reconciliation of known result |
+| GET /deployments | Read-only deployment adapter |
+
+ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
+
+## 6. UI and operational workflow
+
+OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
+
+## 7. Configuration and provisioning
+
+| Setting | Purpose / evidence |
+| --- | --- |
+| OPS_DATABASE_URL | Separate PG store; not returned Railway names, not verified |
+| OPS_STATUS_TOKEN | Dedicated secret >=24; not returned |
+| OPS_EXPECTED_INSTANCES | Expected count; name present, value withheld |
+| OPS_HA_ENABLED | Catalogue switch, name present; not proof HA |
+| OPS_HEALTH_ENDPOINTS | JSON trusted service IDs to safe nonbillable HTTPS |
+| OPS_ALERT_WEBHOOK_URL/TOKEN | Trusted receiver, never arbitrary URLs |
+| OPS_VERCEL_TOKEN / PROJECT_ID / TEAM_ID | Read-only deployment adapter |
+| OPS_API_HOST / OPS_TLS_HOSTS | Certificate/probe hosts; names observed |
+| CLOUDFLARE_ZONE_ID | Topology switch; zone.read unavailable |
+| OPS_BACKUP_STATUS_URL / OPS_EXTERNAL_MONITOR_URL | Catalogue planned/enabled switches, not proof health |
+| APP_ECONOMY_MODE | Cost-aware schedule; name observed, value withheld |
+| OPS_WATCHDOG_TARGET | External script target, not deployed by app |
+
+Use [configuration register](configuration-register.md) for complete names and defaults. Create dedicated database in approved failure domain, separate migration/runtime roles, apply SQL explicitly, verify expected schema/grants/namespace/TLS/independence, set env via hosting, deploy and verify shared_status. Use separate credentials across environments. Configure receiver dedupe and external monitor. Do not point ops URL at business DB; don't make actual changes to existing infrastructure without reviewed request. Existing [watchdog script](../../backend/scripts/operations_watchdog.py) has bounded process-local queue; verify external deployment independently. GitHub uptime is independent scheduled backstop, not SLA. Provider zone/WAF, R2 and independent backup status unknown; no new live probe or mutation.
+
+## 8. Runbook and acceptance
+
+| Symptom | Verify and safe next step |
+| --- | --- |
+| Snapshot unavailable | Check external live/ready, API host, business DB auth; use dedicated status path if configured |
+| Shared schema_outdated | Inspect schema/grants and independence read-only; apply reviewed migration to correct DB, never primary |
+| Unknown or stale | Check sample age and source; lack of traffic not recovery; obtain fresh safe observation |
+| DB pool/latency | Distinguish cold start, pool wait, query time, locks, max connections; no raw credential/SQL values in logs |
+| Certificate/TLS failure | Verify approved host, expiry, trust chain, app client verification separately |
+| Stopped server incidents | Confirm instance replaced and successor eligibility; operator retire with reason only when actually stopped |
+| Action timeout504 | Lookup action_id, reload state, reconcile; do not blindly repeat |
+| Alert backlog/dead | Receiver availability/auth, oldest pending, sequence/idempotency; fix receiver before reviewed replay |
+| Threshold conflict409 | Reload latest revision and re-evaluate intended change |
+| Audit/scan failure | Use governance health and finding coverage, preserve anchor, don't clear evidence |
+
+Tests: schema version/grants, same DB alias and economy independence refusal, stale heartbeat/handover local vs shared, distinct confirmation and unknown, lifecycle transaction alert enqueue, receiver replay/idempotency, duplicate and expired operator actions, revoked operator in flight, threshold revision/validation, dedicated status without primary, readiness during draining/read-only/schema failure, UI stale preservation, safe diagnostics, external recovery. [Test inventory](testing-and-quality.md). No new CI, restore or live alert test performed. Do not certify production/HA until measured external monitor, separate store and receiver, failure/recovery drill and deployed values verified.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| Earlier | stages 1–5 | Initial WIP reference retained in Git history |
+| 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |

@@ -1,4 +1,214 @@
-# Audit and logging
+# Audit, logging and evidential integrity — engineering reference
+
+**Living reference v3.0 — 2026-12-09.** Code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). The detailed implementation guide below supplements the original design narrative retained at the end; current source takes precedence over historical wording. No business rows inspected or verification job executed. Live Neon metadata in [catalog](neon-live-catalog-2026-12-09.md); [data lifecycle](data-governance.md); [operations](operations-control-centre.md).
+
+## 1. Architecture and event guarantees
+
+```mermaid
+flowchart TD
+ R[HTTP request] --> M[Governance ASGI context]
+ M --> A[Auth dependency sets actor]
+ A --> W[Domain service]
+ W --> T[Docstore transaction]
+ T --> D[(Business record)]
+ T --> H[Audit hook]
+ H --> E[(audit_events)]
+ W --> N[Named business event]
+ N --> E
+ M --> E
+ J[Job or maintenance script] --> T
+ L[Python and client errors] --> B[Bounded log writer]
+ B --> S[(system_logs)]
+ E --> C[Seal chain and checkpoint]
+ C --> V[Snapshot verifier]
+ E --> SC[Commit-horizon scans]
+ S --> SC
+ V --> SC
+ SC --> F[(audit_findings)]
+ F --> O[Notification outbox]
+ O --> U[Admins and extra recipients]
+```
+
+| Evidence source | Guarantee and boundary |
+| --- | --- |
+| Docstore writes | Audit hook entries in same DB transaction for audited changes, rollback together; construction failure produces degraded stub, not full history |
+| Collection drop | Always summary entry, including excluded collections |
+| Named business events | SAME_TRANSACTION events enforced by emit; others may be emitted inside a transaction by caller or best-effort outside, never assume every named action has guaranteed atomic evidence |
+| HTTP audit | Non-GET/HEAD/OPTIONS, GET export/document and 401/403, path starts /api; /api/client-errors excluded intentionally |
+| Sensitive reads | Specific named view types, deduplication and retry; best effort after content available |
+| Origin, body, cookie refusal | Counted before audit middleware; not each a full request event |
+| System logs | Bounded process-local buffering, retry and loss counters; not transactional with business changes |
+| Audit seals | Asynchronous tamper evidence, not synchronous prevention |
+| Log scans | Detect patterns and coverage gaps; no guarantee of absolute completeness or legal compliance |
+
+Sources [governance.py](../../backend/governance.py), [business_events.py](../../backend/core/business_events.py), [audit_integrity.py](../../backend/core/audit_integrity.py), [log_scans.py](../../backend/core/log_scans.py), [audit_reports.py](../../backend/core/audit_reports.py), [governance API](../../backend/routes/governance.py), [docstore](../../backend/docstore/).
+
+## 2. Event schema and correlation
+
+Physical tables are docstore collections (seq, _id, raw, doc, raw_only); audit_events/system_logs additionally txid stamped by insert trigger. Logical entry from _entry: id UUID, at UTC ISO, event collection.op, collection, op, actor_type/id/name/email/role, actor_dealership_id, request_id, method, path, ip, user_agent. Event-specific fields include entity_id, dealership_id, summary, changes, document, changed_fields, count, entity_ids, bulk_id, per_record, values_not_kept, details, error. txid physical column and seq are distinct from event time, event ID and request ID. User agent capped 300; middleware accepts incoming X-Request-ID or creates 16 hex characters; correlation is not identity or trusted authorization. Request metadata carried by contextvars mutable dict, auth and partner dependencies set actor; jobs/scripts set system actor. X-Request-ID added on response start; unhandled error before start returns 500 reference, logs exception; errors after response begins cannot replace sent response. Query redaction on audit request; body not recorded by middleware. Duration measured monotonic. Correlate request audit, data changes and logs by request_id; record history by collection/entity_id, not a cross-tenant public lookup.
+
+### Coverage exceptions (actual source)
+
+NOT_AUDITED = audit_events, system_logs, trash, audit_seals, audit_seal_checkpoint, audit_findings, log_scan_known_errors, log_scan_state, log_scan_pending, counters, public_valuation_ratelimit, public_valuation_ocr_ratelimit, partner_api_rate, login_failures, security_events, tu_lookup_log, auth_challenges, cartrust_callback_deliveries, catalogue_previews, market_listings, market_searches. These have separate state/evidence mechanisms; absence of ordinary write hook evidence is intentional, not proof they are untracked everywhere. Drop still always audited. ignored bookkeeping fields pdf_cache_etag, pdf_cache_url, updated_at, wallet_updated_at, last_seen_at, last_active_at, reward_redeem_lease, list_until; only these changed -> no substantive change entry. stored_documents.stored omitted (PDF bytes). Audit change hook also schedules post-commit live_changes invalidation for watched collections, users, dealerships and groups; never publish uncommitted state.
+
+Bulk threshold >50 pairs: summary with count, first 20,000 entity IDs and changed fields. Bulk insert summary only; updates/deletes retain individual before/after entries with bulk_id unless vehicle_specs reference replacement or >20,000 records, then explicit summary-only/per_record false and values_not_kept where applicable. Single update changes field -> [old,new], excludes _id/bookkeeping; insert/delete sanitized document. Do not use audit as complete restoration source. Mixed dealership bulk not attributed to one dealer. Audit construction error stub and health.degraded_entries are detectable losses of detail.
+
+### Privacy and sanitization
+
+sanitize recursively redacts sensitive key matches (password, secret, token, authorization, cookie, otp, jti, api key, private key, hash, ID numbers, bank account, disc, vendor owner ID patterns). Depth >8 replaced; lists first 200 plus count; bytes only length; strings >2,000 characters first 200 plus original length. JSON-like string parsed and sanitized up to 1,000,000 characters; malformed or oversized key-bearing JSON-like text withheld. Log redaction separately masks bearer/URL/credential/contact/token-like text. This is defense in depth, not proof every sensitive value in arbitrary free text is recognized. Historical scrub SEC-03 rewrites older users/dealerships entries through audit maintenance and marks sec03_scrubbed; failures warn and remain unmarked for retry. Never send private raw logs or exports to public Git.
+
+## 3. Named business event catalog
+
+Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column reflects explicit set, not inference about all call sites. Event categories/meaning preserved. Existing named events outside the dictionary may be recorded by other governance paths; this is not a complete set of all possible audit.event values.
+
+| Event | Family | Meaning | Explicit same-transaction requirement |
+| --- | --- | --- | --- |
+| cover.placed | Covers | An agent placed a cover on a car | Not mandated by set |
+| cover.raised | Covers | An agent raised their cover | Not mandated by set |
+| cover.reduced | Covers | An agent reduced their cover | Not mandated by set |
+| cover.renewed | Covers | An agent renewed or re-saved a cover at the same price | Not mandated by set |
+| cover.accepted | Covers | The owner sold the car to this cover's dealer | Not mandated by set |
+| cover.declined | Covers | An agent declined to cover a car | Not mandated by set |
+| submission.created | Submissions | A dealer submitted a car | Not mandated by set |
+| submission.resubmitted | Submissions | A dealer withdrew a car, edited it and submitted it again | Not mandated by set |
+| submission.declined | Submissions | TradeAPP declined to price a car | Not mandated by set |
+| submission.deleted | Submissions | An admin moved a submission to the trash | Not mandated by set |
+| submission.deal_recorded | Submissions | The owner recorded the car's outcome | Not mandated by set |
+| stock.transferred | Stock | A car was moved into stock | Not mandated by set |
+| stock.returned | Stock | A car was moved out of stock | Not mandated by set |
+| stock.sold | Stock | A stock car was marked sold | Not mandated by set |
+| report.ordered | Reports | A paid vehicle report was ordered | Not mandated by set |
+| user.created | Users and dealers | A user account was created | Yes |
+| user.changed | Users and dealers | An admin changed a user's details | Yes |
+| admin.dealer_password_reset | Users and dealers | An admin reset a dealer's password | Yes |
+| user.activated | Users and dealers | A user was allowed to sign in | Yes |
+| user.deactivated | Users and dealers | A user was stopped from signing in | Yes |
+| user.archived | Users and dealers | A user was archived | Yes |
+| user.restored | Users and dealers | An archived user was restored | Yes |
+| user.deleted | Users and dealers | A user was moved to the trash | Yes |
+| user.permissions_changed | Users and dealers | A user's permissions or pricing-agent status changed | Yes |
+| dealership.created | Users and dealers | A dealership was created | Yes |
+| dealership.changed | Users and dealers | A dealership's details changed | Yes |
+| account.deleted | Users and dealers | A user deleted their own account | Yes |
+| partner.client_created | Partner API | A partner API client was created | Yes |
+| partner.key_rotated | Partner API | A partner API key was replaced | Yes |
+| partner.client_revoked | Partner API | A partner API client was switched off | Yes |
+| partner.client_changed | Partner API | A partner API client's settings changed | Yes |
+| rewards.granted | Rewards | An admin granted reward points | Yes |
+| rewards.redeemed | Rewards | A dealer asked to redeem points | Yes |
+| rewards.fulfilled | Rewards | An admin fulfilled a redemption | Yes |
+| rewards.rejected | Rewards | An admin rejected a redemption | Yes |
+| auth.password_reset_requested | Sign-in | A password reset was requested | Not mandated by set |
+| auth.password_reset | Sign-in | A password was reset with an e-mailed link | Yes |
+| auth.logout | Sign-in | A user signed out | Not mandated by set |
+| audit.report_run | Audit and logs | An admin ran an audit or log report | Not mandated by set |
+| audit.exported | Audit and logs | An admin exported audit entries or log lines | Not mandated by set |
+| viewed.user_details | Views | An admin opened a user's, dealer's or dealership's details | Not mandated by set |
+| viewed.audit_trail | Views | An admin read the audit trail | Not mandated by set |
+| viewed.system_log | Views | An admin read the system log | Not mandated by set |
+| viewed.paid_report | Views | Someone opened a paid vehicle report | Not mandated by set |
+
+business_events.change() supplies transaction for required events; emit checks transaction and refuses misuse. Security changes and reward changes require durable coupling as declared in SAME_TRANSACTION; other events may be coupled by callers but their event write failure outside txn follows retry buffer. For sensitive views VIEW_REPEAT_S=600, VIEW_SEEN_MAX=10,000 per process. Hash canonical actor/event/record/filter/report identity to first 32 SHA-256 hex. Same key concurrent callers wait on write outcome, memory fast path, DB first sighting query best effort across instances; duplicate possible, never assert exactly-once. q and unknown filter text retained only length, allowlisted shaped values only. Key pseudonymous, not anonymous. Failed read/build not view; write best effort does not deny authorized access.
+
+## 4. Cryptographic chain and maintenance
+
+```mermaid
+flowchart LR
+ A[Canonical entry excluding storage _id] --> D[SHA256 entry digest]
+ D --> C[Chain signature with previous chain and entry id]
+ P[Previous seal] --> C
+ C --> S[Signed seal incl maintenance flags]
+ S --> H[Signed checkpoint]
+ H --> X[External anchor n:chain]
+ S --> V[Repeatable-read verifier]
+ A --> V
+ X --> V
+```
+
+| Seal field | Contract |
+| --- | --- |
+| _id/id | Audit entry id |
+| entry_seq | Physical audit insertion seq |
+| n | Chain running number |
+| digest0 | Original canonical digest |
+| digest | Current allowed digest after maintenance |
+| chain | Keyed chain over previous chain, entry id and original digest |
+| sealed_at | UTC time |
+| kid | First 12 hex of domain-separated key hash; empty denotes plain SHA256 |
+| late / overdue | Flags for late sequence or seal age |
+| removed / rewritten | Signed narrow maintenance markers |
+| mac | Signature over id, seq, n, digests, chain, sealed_at, flags, maintenance markers |
+
+Canonical JSON sorted keys, compact separators, default=str; digest excludes _id. HMAC-SHA256 with current key, previous key accepted for verification, plain SHA256 only when key id empty. Genesis 64 zeros. Domain-separated chain, seal, checkpoint and maintenance signatures. checkpoint _id=head includes n, entry_seq, chain, kid, unkeyed_through and signature. AUDIT_SEAL_KEY / PREVIOUS trimmed min32 chars; do not rotate away key needed to verify history. No secret values recorded.
+
+Seal waits entries older than 30s, every 60s, batch 2000, quick lookback 5000 physical seq, hourly reconciliation full table, overdue after 600s. One transaction + audit-seal advisory lock; checkpoint/head and in-memory anchor contradictions stop sealing instead of burying mismatch. Keyed chain cannot silently downgrade to plain. Late commit seals append at current n with late marker; n is not original business event order. Checkpoint and seals commit together. Verify daily, single REPEATABLE READ read-only transaction, checks digests, chain, signatures, missing/altered/forged entries, truncation, checkpoint, known key continuity, bypass correspondence, trigger/function state, overdue and supplied external anchor. Limit yields incomplete if only part checked. failed vs incomplete vs ok; missing proof not healthy. External n:chain anchor independently retained (weekly mail/logs/memory) required to detect whole DB rollback; verify with previously saved anchor, not one just read from restored DB.
+
+Guarded audit_events/audit_seals: trigger refuses update/delete/truncate unless narrow maintenance; truncate forbidden even then. tradeapp_audit_bypass append-only SQL table logs txid/tbl/op/at/usr/reason. Maintenance signed event binds transaction id and reason; functions tradeapp_audit_remove/redact only permitted fields/operations; redaction removal or marker, no replacement arbitrary text, no new key or array growth, immutable identity/time/type. Guard verifies function signatures/body/security definer/search_path/owner/grants and triggers. Separate owner role required for preventative immutability, app INSERT/SELECT + restricted maintenance EXECUTE; current Neon owner role has broad privileges on tables, runtime role not independently verified. Installed triggers observed, not proof no privileged tampering. AUDIT_GUARD_REQUIRED false default (production warning not startup failure unless opt in). AUDIT_APP_ROLE enables owner provisioning. Deployment variable names list did not return AUDIT_SEAL_KEY/AUDIT_APP_ROLE; cannot certify keyed/separated runtime state. Record actual safe health status and anchor independently before production.
+
+## 5. Log scanning, findings and notification delivery
+
+```mermaid
+flowchart TD
+ A[Scan requested] --> L{Advisory xact lock}
+ L -->|Busy| S[Report skipped]
+ L -->|Acquired| H[Capture txid snapshot horizon]
+ H --> R[Each rule savepoint]
+ R --> Q[Read committed rows below horizon]
+ Q --> W[Evaluate event-time windows and pending work]
+ W --> F[Upsert stable finding]
+ F --> C[Advance successful rule cursor]
+ R -->|Failed| E[Rollback rule and preserve cursor]
+ C --> N[Queue owed high/critical notifications]
+ E --> N
+ N --> D[Commit scan state and outbox]
+ D --> O[Delivery status reconciliation]
+```
+
+Rules at baseline: 12 functions, some produce multiple finding types. Normal pass 300s; read limit 5000 per rule stream, fixed-window limit 20,000; window budget 20,000 rows, page 2000. Uses pg_try_advisory_xact_lock hash of log-scan:schema; horizon txid_snapshot_xmin from snapshot before own writes. Rows with txid below horizon safe from later commits beneath cursor; earliest open transaction holds newer committed rows, >600s finding. Per-rule cursor stored in log_scan_state; failed rule savepoint rollback retains old cursor, raises failure finding; behind/capped/pending work visible. txid trigger/index initialization and fallback for unstamped rows described in legacy narrative. Window rules driven by each newly read event, investigate surrounding event-time windows even late writes; pending work stored log_scan_pending, not silently discarded. First run learns prior known errors/address evidence; not equivalent to historical full external forensic scan.
+
+| Rule function | Trigger / evidence |
+| --- | --- |
+| failed_signins | 5 distinct accounts/address in 15 min; 4 distinct addresses/account in hour |
+| staff_signin_from_a_new_address | Staff sign-in address not in learned history |
+| privilege_changes | Reviewed events (admin created, operator granted, MFA reset, user permissions, admin password reset, partner create/rotation) |
+| admin_actions_outside_hours | AUDIT_WORK_HOURS 6-20, AUDIT_TIMEZONE Africa/Johannesburg defaults |
+| trail_integrity | Verification fail/incomplete/stale (49h), production gaps and recording health |
+| errors | Repeated signature 20/hour, error rise >=10 and 3x preceding 7-day hourly average, app errors 20/hour, new kinds |
+| background_jobs | Failed/overdue jobs and incomplete scans |
+| undelivered_notices | Failed/dead notification evidence |
+| refusals_before_the_audit_layer | 50 refusals/pass; process-local counter deltas |
+| bulk_and_destructive_changes | Bulk/delete/drop evidence |
+| unusual_downloads | >=30/day and >3x preceding 14-day daily baseline (floor 1) |
+| changes_outside_the_owners_dealership | Dealer update/delete to owned collections with different owner, except same current group (lookup cap 500) |
+
+Findings category security/system/data, severity critical/high/medium/low, stable rule/key, title/detail/evidence, open until acknowledged; acknowledgement note >=3 chars, not resolution proof. Critical/high notification owed to active admins plus AUDIT_ALERT_EMAILS even if acknowledged; notice page 200, pass max 2000, max50 findings/digest; per-recipient queued/delivered/undeliverable/unknown based on outbox. No guarantee email accepted by human. Activity economy mode follows writes within ~60s, pending scan work rerun, delivery check 900s; no data read purely for routine polling when idle where scheduler supports it. Counters per process BOOT id, restart changes identity. Detect not prevent suspicious action; incident investigation must validate current/historical memberships and time window.
+
+## 6. Failure visibility and report contracts
+
+| Counter/buffer | Implementation |
+| --- | --- |
+| event_write_failures/events_written_late/events_lost/degraded_entries | Governance health counts |
+| Named events retry | 2000 FIFO process-local, 30s; confirmed duplicate ID counts as written; retry/flush lock |
+| Early logs | 200 before start |
+| System logs | 2000 backlog, writer retry 10s, heartbeat 60s; console redacted; loss counted |
+| Refusals | origin/size/cookie counts, logs throttled (economy hourly) |
+| Shutdown | flush default 5s, process-local buffers can still be lost |
+
+Reports: activity, access, data_handling, admin_actions, system_health; MAX_DAYS=366, TOP=50. Count successful requests apart from failed/refused; bulk/drop count records not entries, exclude per-record bulk detail from totals. Weekly Monday from local hour7, log_scan_state audit_weekly marker, missed week retried when available; anchor included. CSV export bounded 10,000 rows, pages500; keyset seq DESC, next_before cursor. Filters exact collection/entity/actor/event/dealer/request, dates inclusive since/exclusive until, ILIKE search selected fields, SQL parameters. CSV output sensitive; access authorized admin, named export event, no public caching. API admin routes: /admin/audit, /admin/audit/events, /admin/audit/integrity, POST /admin/audit/verify (limit up to 5m), /admin/audit/{collection}/{entity_id}, /admin/system-logs, exports, /admin/reports and report CSV, /admin/findings and summary/acknowledge/scan, /admin/governance/health, /admin/trash and restore/purge. Prefix /api. UI deep links record/request id; use canonical generated [API inventory](../../API_REFERENCE.md).
+
+## 7. Release and incident verification
+
+- Confirm audit write hook and named events on rollback, duplicate IDs, bulk boundary, excluded tables, secret redaction, malformed vendor JSON, access and actor context; test each write method.
+- Run isolated PostgreSQL guard tests with owner/runtime split; verify update/delete/truncate refused, maintenance cannot change immutable fields; corrupt/omit seal/entry/checkpoint in disposable DB, check expected failed/incomplete.
+- Test previous key, wrong key, downgrade, limited verify, external anchor, rollback to old snapshot, late commit and concurrent sealing.
+- Test scan interrupted/failed rule, long transaction, missing txid trigger, window budget and pagination, delayed delivery, repeat findings, admin acknowledgement, per-recipient outbox reconciliation.
+- During incident preserve exported anchor and relevant redacted evidence externally, verify trail, identify failing source, stop destructive maintenance, resolve without changing evidence; restore only isolated copy first. Never re-seal over a mismatch.
+- Source test inventory in [testing](testing-and-quality.md); no new execution in this documentation PR. Runtime checks and restore drill remain required.
+
+## Historical implementation narrative
+
+The following prior detailed document is retained for context, with source-level contract above taking precedence.
+
 
 One rule: **nothing fails silently.** A failure is either handled and recorded, or it is shown to someone.
 
@@ -129,3 +339,10 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 - A separate database owner role for the audit tables (a deployment change; see "What only the deployment can close").
 - A copy of the anchor sent to a store outside TradeAPP automatically. Today it is in the hosting log and the weekly e-mail.
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
+
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 3.0 | Added source-level event schema, registry, coverage exceptions, seal/scan contracts, failure/verification diagrams and observed gaps |
