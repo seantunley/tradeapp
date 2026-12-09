@@ -32,6 +32,7 @@ jest.mock("@/src/utils/guardedPdf", () => ({
 }));
 jest.mock("expo-router", () => ({
   useRouter: () => mockRouter, useLocalSearchParams: () => mockParams,
+  useFocusEffect: (fn: () => void | (() => void)) => jest.requireActual<typeof import("react")>("react").useEffect(fn, [fn]),
   Redirect: ({ href }: { href: string }) => {
     const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
     const R = jest.requireActual<typeof import("react")>("react");

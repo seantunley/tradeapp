@@ -810,7 +810,11 @@ async def owner_submission_preview(sub_id: str, response: Response, current: dic
 
 
 @router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None,
+                         revalidate: bool = False):
+    # Focused, already-open detail refresh: the canonical light record but no paid lookup or vendor claim.
+    if revalidate:
+        light = True
     # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
     # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
     # before; once the photos are off the records it is light whatever is asked.
@@ -828,7 +832,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     try:
         # A vendor lookup that writes to the record: only for its own dealership acting as itself (never a cover
         # agent, nor a group manager reading another of their dealerships' cars or viewing "all").
-        if await owns(current, sub, write=True):
+        if not revalidate and await owns(current, sub, write=True):
             await _ensure_market_values(sub)
     except Exception as e:  # ultra-defensive; helper already swallows errors
         logging.warning("market_values lookup crashed for %s: %s", sub_id, e)

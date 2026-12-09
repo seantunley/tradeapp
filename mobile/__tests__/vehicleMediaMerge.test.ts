@@ -17,6 +17,10 @@ jest.mock("@/src/api", () => ({
   apiFetch: (path: string, init?: { signal?: AbortSignal }) =>
     new Promise((resolve, reject) => { mockCalls.push({ path, signal: init?.signal, resolve, reject }); }),
 }));
+jest.mock("expo-router", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return { useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]) };
+});
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: mockScope.user } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockScope.acting }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
