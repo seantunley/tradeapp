@@ -121,7 +121,7 @@ export function SupportRedesign() {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48 },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 20, paddingBottom: 32, gap: 28 },
   faqBlock: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingHorizontal: 22 },
   acc: { borderBottomWidth: 1, borderBottomColor: C.mist },

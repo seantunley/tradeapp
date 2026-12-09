@@ -121,7 +121,7 @@ export function RequestAccessRedesign() {
 }
 
 const s = StyleSheet.create({
-  two: { flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: 32 },
+  two: { flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: 28 },
   done: { paddingTop: 56, alignItems: "flex-start" },
   pair: { flexDirection: "row", gap: 14 },
   half: { flex: 1, flexBasis: 0, minWidth: 0 },

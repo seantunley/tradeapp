@@ -122,9 +122,9 @@ export function PrivacyRedesign() {
 }
 
 const s = StyleSheet.create({
-  pol: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 48, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: LAYOUT.pageBottom },
+  pol: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: LAYOUT.pageBottom },
   nav: { width: 240, gap: 2, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 10 },
   navLink: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 },
-  policy: { flex: 1, alignSelf: "stretch", maxWidth: 920, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block },
+  policy: { flex: 1, alignSelf: "stretch", minWidth: 0, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block },
   tr: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
 });

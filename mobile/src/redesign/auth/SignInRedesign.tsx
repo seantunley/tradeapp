@@ -156,10 +156,10 @@ const s = StyleSheet.create({
   // `.photo` (center/cover): a bundled photo carries its own size, so the box is pinned to the block's, centred crop.
   fill: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   brand: { position: "absolute", alignItems: "flex-start" },
-  formDesk: { flex: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 56 },
+  formDesk: { flex: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 40 },
   formPhone: { padding: 22 },
   col: { width: "100%", gap: 14 },
-  colDesk: { maxWidth: 400 },
+  colDesk: { maxWidth: 480, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: 14, padding: 24 },
   links: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", columnGap: 16 },
   link: { marginVertical: 0 }, // `.link` keeps its 10px padding in the layout (44 tall), as the prototype's links do
 });

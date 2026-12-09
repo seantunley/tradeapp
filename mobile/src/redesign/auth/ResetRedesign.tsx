@@ -65,6 +65,7 @@ function Reset() {
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={<View />} />
       <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
+        <View style={wide ? s.card : null}>
         {done ? (
           <View testID="reset-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Password updated</Text>
@@ -93,6 +94,7 @@ function Reset() {
             </View>
           </View>
         )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -103,6 +105,7 @@ export function ResetRedesign() {
 }
 
 const s = StyleSheet.create({
+  card: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: 14, padding: 24 },
   page: { paddingTop: 56, paddingBottom: 48, maxWidth: 600 + 2 * LAYOUT.gutterDesk },
   form: { gap: 14, marginTop: 20 },
   row: { marginTop: 24, flexDirection: "row", gap: 10, flexWrap: "wrap" },

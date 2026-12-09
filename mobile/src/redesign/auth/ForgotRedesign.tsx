@@ -48,6 +48,7 @@ function Forgot() {
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={<View />} />
       <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
+        <View style={wide ? s.card : null}>
         {sent ? (
           <View testID="forgot-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Check your email</Text>
@@ -75,6 +76,7 @@ function Forgot() {
             </View>
           </View>
         )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -85,6 +87,7 @@ export function ForgotRedesign() {
 }
 
 const s = StyleSheet.create({
+  card: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: 14, padding: 24 },
   page: { paddingTop: 56, paddingBottom: 48, maxWidth: 600 }, // `.wrap` max-width 600 with its gutters inside (border-box)
   form: { gap: 14, marginTop: 20 },
   row: { marginTop: 24, flexDirection: "row", gap: 10, flexWrap: "wrap" },
