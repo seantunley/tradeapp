@@ -25,7 +25,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
       <ScrollView contentContainerStyle={s.page}>
         <Pressable onPress={() => router.navigate("/submit" as never)}><Text style={[s.text13, { color: t.accentLink, textDecorationLine: "underline" }]}>← Get cover</Text></Pressable>
         <View style={[s.car, { borderColor: t.divider }]}>
-          <Thumb sub={x.sub} width={120} height={80} />
+          <Thumb sub={x.sub} width={180} height={120} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[body(500), s.ref, { color: t.muted }]}>{x.sub?.reference}</Text>
             <Text style={[heading(600), { fontSize: 26, lineHeight: 28.6, color: t.text }]}>{titleOf(x.sub)}</Text>
@@ -141,7 +141,7 @@ const s = StyleSheet.create({
   text13: { ...body(400), fontSize: 13, lineHeight: 20.15 },
   ref: { fontSize: 11, letterSpacing: 1.32 },
   label: { fontSize: 12, letterSpacing: 1.44, textTransform: "uppercase" },
-  car: { flexDirection: "row", alignItems: "center", gap: 18, padding: 18, borderWidth: 1, borderRadius: 8 },
+  car: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 16, padding: 16, borderWidth: 1, borderRadius: 8 },
   banner: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1 },
   headRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
   row: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 18, paddingHorizontal: 20, borderRadius: 10, borderWidth: 1 },

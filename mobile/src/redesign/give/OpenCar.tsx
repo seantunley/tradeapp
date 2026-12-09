@@ -145,7 +145,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const { width: win } = useWindowDimensions();
   // The width the open row has: measured, and until then the window less the page gutters and the table padding.
   const [measured, setMeasured] = useState(0);
-  const layout = layoutFor(measured || Math.min(win, 1600) - 124);
+  const layout = layoutFor(measured || Math.min(win >= 1440 ? win - 204 : win, 1600) - 124);
   const d = useCarDetail(car.id, session);
   const title = carTitle(car);
   const sub = d.sub;
@@ -239,7 +239,7 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 28 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
   round: { position: "absolute", width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
   count: { ...TYPE.textXs, position: "absolute", top: 10, left: 10, color: C.white, backgroundColor: "rgba(10,10,10,0.65)", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, overflow: "hidden" },

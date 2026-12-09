@@ -227,12 +227,12 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
       <Page testID="cover-car">
         {nav}
         <View style={s.top}>
-          <View style={{ flex: 1, minWidth: 0, gap: 20 }}>
+          <View style={{ flex: 1, minWidth: 320, gap: 16 }}>
             <Gallery sub={sub} title={title} height={340} thumbs={false} />
             <Title d={d} now={now} />
             <TuStrip sub={sub} sites={market} reports={d.reports.length} onReports={() => setReports(true)} />
           </View>
-          <View style={{ flexBasis: 550, flexShrink: 1, minWidth: 460, gap: 20 }}>
+          <View style={{ flexBasis: 440, flexShrink: 1, minWidth: 360, gap: 20 }}>
             <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
             <Identity sub={sub} columns={2} />
             <MileageIndicator sub={sub} />
@@ -280,7 +280,7 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
 const s = StyleSheet.create({
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  top: { flexDirection: "row", alignItems: "flex-start", gap: 40 },
+  top: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 16 },
   three: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 20 },
   third: { flexGrow: 1, flexBasis: 300 },
   body: { paddingHorizontal: LAYOUT.gutter, paddingTop: 16, gap: 16 },

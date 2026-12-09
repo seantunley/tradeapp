@@ -3,12 +3,13 @@
  * `.list` (styles.css, desktop.css). Timeframe chips, the summary (with the covers given, for a cover agent), then My cars (search, status chips, a table on the
  * desktop, a list on the phone) and, for a cover agent, Covers given. Desktop tables fit the window.
  */
-import React from "react";
+import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
+import { WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
@@ -123,6 +124,7 @@ function Nothing({ h, text }: { h: History; text: string }) {
 
 function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
+  const [mode, setMode] = useState<ViewMode>("list");
   const MINE: Col<Mine>[] = [
     { key: "photo", label: "", width: 72, render: ({ raw }) => <Thumb uri={photo(raw)} w={72} h={48} r={8} /> },
     { key: "car", label: "Vehicle", flex: 1.6, render: ({ raw }) => carCell(titleOf(raw), raw.reference ?? "") },
@@ -133,7 +135,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
     { key: "status", label: "Status", flex: 0.8, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
   ];
   return (
-    <Page fit testID="history-page">
+    <Page fit={h.tab !== "mine" || mode === "list"} testID="history-page">
       <PageHead title="History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } />
@@ -141,8 +143,9 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
       {h.tab === "mine" ? (
         <>
           <MineFilters h={h} />
-          <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
-            onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />
+          <View style={{ flexDirection: "row", gap: 8 }}><Btn small label="Grid" on={mode === "grid"} onPress={() => setMode("grid")} testID="history-grid" /><Btn small label="List" on={mode === "list"} onPress={() => setMode("list")} testID="history-list" /></View>
+          {mode === "grid" ? <WorkspaceGrid rows={h.shown} columns={MINE} rowKey={r => r.raw.id} photo={r => photo(r.raw)} onOpen={r => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} /> : <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
+            onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />}
         </>
       ) : g ? <GivenTab h={h} g={g} /> : null}
     </Page>

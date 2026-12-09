@@ -6,13 +6,14 @@
  * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
  * Narrower tables (review #618) fold the province into the car's line and slim the figures, then drop the photo.
  */
-import React from "react";
+import React, { useState } from "react";
 import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
+import { WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
@@ -45,7 +46,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
-  const fit = tableFit(useWindowDimensions().width);
+  const { width } = useWindowDimensions();
+  const fit = tableFit(width >= 1440 ? width - 204 : width);
+  const [mode, setMode] = useState<ViewMode>("list");
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
   const columns: (Col<GiveCar> | false)[] = [
@@ -86,7 +89,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     </Empty>
   );
   return (
-    <Page fit>
+    <Page fit={mode === "list"}>
       <PageHead title="Give cover" sub="Cars from other dealers. Other dealers never see your number." />
       <TabsBar label="Give cover lists" tabs={TABS.map(([k, l]) => ({ key: k, label: `${l} · ${g.counts[k]}` }))} value={g.tab}
         onChange={(k) => g.setTab(k as never)} testID="give-tab" />
@@ -99,7 +102,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
           </Chips>
         </View>
         <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
-          accessibilityLabel="Search make, model, derivative or reference" testID="give-search" style={{ width: 420, minHeight: 36 }} />
+          accessibilityLabel="Search make, model, derivative or reference" testID="give-search" style={{ flex: 1, minWidth: 220, minHeight: 36 }} />
+        <Btn small label="Grid" on={mode === "grid"} onPress={() => setMode("grid")} testID="give-grid" />
+        <Btn small label="List" on={mode === "list"} onPress={() => setMode("list")} testID="give-list" />
       </View>
       <View style={s.tools}>
         <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map((p) => ({ value: p, label: p }))} onChange={(prov) => g.set({ prov })} testID="give-prov" />
@@ -115,10 +120,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         </Callout>
       ) : null}
       <ListStatus g={g} />
-      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
+      {mode === "grid" ? <WorkspaceGrid rows={sortGive(g.res, g.sort, carTitle)} columns={columns.filter((c): c is Col<GiveCar> => !!c)} rowKey={c => c.id} photo={c => c.thumbnail} onOpen={c => { setMode("list"); if (c.id !== openId) onSelect(c); }} empty={empty} /> : <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
         rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
         sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
-        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
+        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />}
     </Page>
   );
 }
