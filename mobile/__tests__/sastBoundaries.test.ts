@@ -57,7 +57,11 @@ describe("SAST on a device in another zone", () => {
     const NAIVE = "2026-12-31T22:30:00"; // as some older rows hold it: UTC, 00:30 on 1 Jan in SAST
     expect(sastLocaleTimeString(NAIVE, "en-GB", { hour: "2-digit", minute: "2-digit" })).toBe("00:30");
     expect(sastLocaleDateString(NAIVE, "en-GB")).toBe("01/01/2027");
-    expect(when(NAIVE)).toMatch(/1 Jan 2027.*00:30/); // governance's own formatter
+    // Governance's own formatter, whatever the locale: the naive time reads as the same instant written in UTC, and as
+    // 00:30 SAST written with its offset; and it is not the device-local reading (22:30 here = 03:30Z = 05:30 SAST).
+    expect(when(NAIVE)).toBe(when("2026-12-31T22:30:00Z"));
+    expect(when(NAIVE)).toBe(when("2027-01-01T00:30:00+02:00"));
+    expect(when(NAIVE)).not.toBe(when("2027-01-01T03:30:00Z"));
     expect(when("not a time")).toBe(""); // never the raw value
     expect(sastLocaleDateString("2026-12-31", "en-GB")).toBe("31/12/2026"); // a calendar date keeps its day
   });

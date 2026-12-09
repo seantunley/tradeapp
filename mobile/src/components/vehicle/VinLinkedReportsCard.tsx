@@ -26,7 +26,7 @@ import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
 import OwnerTimelineModal from "@/src/components/vehicle/OwnerTimelineModal";
 import type { Submission, ReportOrder } from "@/src/types/vehicle";
 import { withoutSource } from "@/src/utils/dataSources";
-import { sastLocaleString } from "@/src/utils/sast";
+import { parseTime, sastLocaleString } from "@/src/utils/sast";
 
 export type CartrustState = {
   status: "pending" | "completed" | "failed" | string;
@@ -376,7 +376,7 @@ export function VinLinkedReportsCard({
                         let lastChangeLabel: string | null = null;
                         if (lastChangeIso) {
                           try {
-                            const d = new Date(lastChangeIso);
+                            const d = parseTime(lastChangeIso) ?? new Date(NaN); // no zone = UTC (#672)
                             if (!isNaN(d.getTime())) {
                               // "Mar 2024" — compact, month + year is
                               // the right granularity for an inline peek.

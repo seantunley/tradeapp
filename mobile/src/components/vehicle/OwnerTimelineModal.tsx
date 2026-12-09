@@ -23,7 +23,7 @@ import {
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { sastLocaleDateString } from "@/src/utils/sast";
+import { parseTime, sastLocaleDateString } from "@/src/utils/sast";
 
 export type OwnerRow = {
   name?: string;
@@ -42,7 +42,7 @@ export type OwnerTimelineModalProps = {
 function fmtDate(iso?: string | null): string {
   if (!iso || typeof iso !== "string" || iso.length < 7) return "Date unknown";
   try {
-    const d = new Date(iso);
+    const d = parseTime(iso) ?? new Date(NaN); // no zone = UTC (#672)
     if (isNaN(d.getTime())) return "Date unknown";
     return sastLocaleDateString(d, "en-ZA", {
       day: "2-digit",
