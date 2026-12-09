@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
-import { invalidateListReads, subscribeLocalListRefresh } from "./listInvalidation";
+import { affects, invalidateListReads, subscribeLocalListRefresh, type MutationHint, type Projection } from "./listInvalidation";
 import { readChangeVersion } from "./readChangeVersion";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { manualMonitoring } from "@/src/features/operations/economy";
@@ -138,7 +138,7 @@ export function resetChangeWatch() {
   running = false;
 }
 
-export function useChangeWatch(onChange: () => void, on = true, localWrites = false) {
+export function useChangeWatch(onChange: (hint?: MutationHint) => void, on = true, localWrites = false, projections?: readonly Projection[]) {
   const latest = useRef(onChange);
   useEffect(() => { latest.current = onChange; });
   useFocusEffect(useCallback(() => {
@@ -149,7 +149,9 @@ export function useChangeWatch(onChange: () => void, on = true, localWrites = fa
     };
     if (localWrites) refreshDue.set(fn, Date.now() + FULL_REFRESH_MS);
     subscribers.add(fn);
-    const unsub = localWrites ? subscribeLocalListRefresh(fn) : undefined;
+    const unsub = localWrites ? subscribeLocalListRefresh((hint) => {
+      if (affects(hint, projections)) latest.current(hint); // local writes do not extend the full authorization deadline
+    }) : undefined;
     const cancel = () => { wait.reset(); visit += 1; };
     const authUnsub = subscribeAuthGeneration(cancel);
     const onVisibility = () => { if (!visible()) cancel(); else schedule(); };
@@ -172,5 +174,5 @@ export function useChangeWatch(onChange: () => void, on = true, localWrites = fa
         visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
-  }, [on, localWrites]));
+  }, [on, localWrites, projections]));
 }

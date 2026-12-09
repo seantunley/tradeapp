@@ -1,6 +1,7 @@
 /** Give cover browse state: the three tabs' cars, the filters, sort and the sidebar (prototype #6a / #6b). */
 import { useMemo, useState } from "react";
 import { READ_MAX_AGE_MS } from "../sessionReadStore";
+import { affects, type MutationHint } from "../listInvalidation";
 
 import { apiFetch } from "@/src/api";
 import { useScopedLoad } from "../useScopedLoad";
@@ -15,13 +16,14 @@ const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 /** The three lists. A load the person did not start (focus, foreground) is a visit, for "New since your last visit". */
 type Read = (signal?: AbortSignal, force?: boolean) => Promise<any>;
 type FeedReads = { waiting: Read; given: Read; declined: Read };
-export async function loadGive(signal: AbortSignal, visit: boolean, reads?: FeedReads) {
+const FEED_PROJECTIONS = ["waiting", "given", "declined"] as const;
+export async function loadGive(signal: AbortSignal, visit: boolean, reads?: FeedReads, hint?: MutationHint) {
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
     // A visit advances server-side visit state: never cache or deduplicate it with a normal read.
-    !visit && reads ? reads.waiting(signal, true) : apiFetch(`/api/cover/submissions${visit ? "?visit=1" : ""}`, { signal }),
-    reads ? reads.given(signal, true) : apiFetch("/api/cover/mine", { signal }),
-    reads ? reads.declined(signal, true) : apiFetch("/api/cover/declined-submissions", { signal }),
+    !visit && reads ? reads.waiting(signal, affects(hint, ["waiting"])) : apiFetch(`/api/cover/submissions${visit ? "?visit=1" : ""}`, { signal }),
+    reads ? reads.given(signal, affects(hint, ["given"])) : apiFetch("/api/cover/mine", { signal }),
+    reads ? reads.declined(signal, affects(hint, ["declined"])) : apiFetch("/api/cover/declined-submissions", { signal }),
   ]);
   const lists = {} as Record<Tab, GiveCar[]>;
   const cut = {} as Record<Tab, number | null>; // the server's row limit, when the list was cut at it
@@ -46,9 +48,9 @@ export function useGiveCover() {
   const waiting = useSessionList("/api/cover/submissions");
   const given = useSessionList("/api/cover/mine");
   const declined = useSessionList("/api/cover/declined-submissions");
-  const { data, error, loading, reload } = useScopedLoad((signal, visit) => loadGive(signal, visit,
-    waiting.enabled ? { waiting: waiting.read, given: given.read, declined: declined.read } : undefined),
-    { watch: true, watchLocalWrites: waiting.enabled, expiresAt: waiting.enabled ? (value) => value.expiresAt : undefined }); // preserve visit semantics and focused reconciliation
+  const { data, error, loading, reload } = useScopedLoad((signal, visit, _publish, hint) => loadGive(signal, visit,
+    waiting.enabled ? { waiting: waiting.read, given: given.read, declined: declined.read } : undefined, hint),
+    { watch: true, watchLocalWrites: waiting.enabled, projections: FEED_PROJECTIONS, expiresAt: waiting.enabled ? (value) => value.expiresAt : undefined }); // preserve visit semantics and focused reconciliation
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");

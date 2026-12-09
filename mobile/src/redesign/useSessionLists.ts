@@ -7,7 +7,7 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { SessionReadStore, readCancelled, type ReadSnapshot } from "./sessionReadStore";
-import { subscribeListInvalidation } from "./listInvalidation";
+import { resourceAffected, subscribeListInvalidation } from "./listInvalidation";
 import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
@@ -20,7 +20,7 @@ export function listReadStarted(value: unknown, fallback: number) {
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
-subscribeListInvalidation((mode) => mode === "clear" ? store.clear() : store.markStale());
+subscribeListInvalidation((mode, hint) => mode === "clear" ? store.clear() : store.markStale((key) => resourceAffected(key, hint)));
 
 export function readScope(user: User | null, acting: string | null, generation: number) {
   return JSON.stringify([generation, acting, readPermissions(user)]);

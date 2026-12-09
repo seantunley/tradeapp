@@ -9,7 +9,7 @@
  * changed since the last good one (reloadGate, #556).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { subscribeListInvalidation } from "./listInvalidation";
+import { subscribeListInvalidation, type MutationHint, type Projection } from "./listInvalidation";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -20,15 +20,15 @@ import { reloadGate } from "./reloadGate";
 import { useChangeWatch } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
-export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (value: T) => void) => Promise<T>;
+export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (value: T) => void, hint?: MutationHint) => Promise<T>;
 
 const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options<T> = { watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string; expiresAt?: (value: T) => number };
+type Options<T> = { projections?: readonly Projection[]; watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string; expiresAt?: (value: T) => number };
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key, expiresAt }: Options<T> = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key, expiresAt, projections }: Options<T> = {}) {
   const { scope, generation } = useReadScope();
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
@@ -54,7 +54,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
     });
   }, [scope, watchLocalWrites, watch]);
 
-  const refresh = useCallback(function runRefresh(auto: boolean) {
+  const refresh = useCallback(function runRefresh(auto: boolean, hint?: MutationHint) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
     const { load: fn, key: ask } = loader.current;
@@ -80,7 +80,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
         if (!current()) return;
         setState((previous) => !c.signal.aborted && generation === authGeneration() &&
           (previous.scope !== scope || previous.data === null) ? { scope, data: partial, error: null } : previous);
-      });
+      }, hint);
       if (!current()) return SKIP;
       loadedKey.current = k;
       if (cold) {
@@ -123,7 +123,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
       reconcile.current = false;
     };
   }, [refresh]));
-  useChangeWatch(() => refresh(false), watch, watchLocalWrites);
+  useChangeWatch((hint) => refresh(false, hint), watch, watchLocalWrites, projections);
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;

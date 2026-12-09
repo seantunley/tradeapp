@@ -36,8 +36,9 @@ export class SessionReadStore<T> {
   invalidate(key: string) { this.drop(key); this.notify(); }
   clear() { for (const key of this.entries.keys()) this.drop(key); this.notify(); }
   /** Keep the last authorized value, but never publish a read begun before an invalidation. */
-  markStale() {
-    for (const e of this.entries.values()) {
+  markStale(matches: (key: string) => boolean = () => true) {
+    for (const [key, e] of this.entries) {
+      if (!matches(key)) continue;
       e.dirty = true;
       const flight = e.flight;
       e.flight = undefined;

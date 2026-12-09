@@ -13,6 +13,7 @@ import { card, type Row } from "./board";
 
 /** Rows belong to the user and acting dealership they were loaded for: another context shows nothing until its own
  * list arrives, and answers meant for an old context are dropped (#236). */
+const BOARD_PROJECTIONS = ["submissions"] as const;
 export function useBoard() {
   const resource = useSessionList("/api/submissions/my");
   const { scope: ctx, enabled, snapshot, read, generation } = resource;
@@ -74,7 +75,7 @@ export function useBoard() {
     loads.current++; flight.current?.abort(); flight.current = null; reconcile.current = false;
     gate.loaded(ctx, null); setHeld(null);
   }), [ctx, gate]);
-  useChangeWatch(load, true, enabled); // covers and changes show without a refresh (#332)
+  useChangeWatch(() => load(false), true, enabled, BOARD_PROJECTIONS); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {
     if (seen.current) load(); // another user or acting dealership: the focus load above covered the first one
