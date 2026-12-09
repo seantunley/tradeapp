@@ -21,9 +21,10 @@ export function useRestoreActing(user: User | null, enabled = true) {
     if (!enabled) return;
     let live = true;
     if (!group) {
+      // Guard completion just like a stored group choice; no previous scope can escape.
       setActingDealership(null);
-      setRestored(key);
-      return;
+      void Promise.resolve().then(() => { if (live) setRestored(key); });
+      return () => { live = false; };
     }
     const valid = new Set(["all", ...group.dealerships.map((d) => d.id)]);
     const apply = (saved: unknown) => {
