@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { scheduleListPrefetch } from "../src/redesign/useIdleListPrefetch";
 
 describe("idle prefetch", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
 
   it("waits for idle and runs at most once", async () => {
     const read = jest.fn(async () => undefined);
