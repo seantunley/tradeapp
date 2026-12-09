@@ -81,6 +81,7 @@ LABELS = [
     ({"operator"}, "security operator, recent step-up"),
     ({"operator_any_age"}, "security operator"),
     ({"require_admin", "_require_admin", "_dep_require_admin", "admin_session"}, "admin"),
+    ({"require_directory_reader"}, "admin or regional manager (scoped)"),
     ({"require_pricing_agent"}, "cover agent"),
     ({"_resolve_partner_client"}, "partner key"),
     ({"recent_session"}, "signed in, recent step-up"),

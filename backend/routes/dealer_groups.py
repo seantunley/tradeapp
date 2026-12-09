@@ -95,6 +95,9 @@ async def delete_group(group_id: str, current: dict = Depends(require_admin)):
         if not group:
             raise HTTPException(404, "Group not found")
         await db.users.update_many({"dealer_group_id": group_id}, {"$unset": {"dealer_group_id": ""}})
+        # A restored group must not silently restore regional authority.
+        await db.users.update_many({"role": "regional_manager", "managed_group_ids": group_id},
+                                   {"$pull": {"managed_group_ids": group_id}})
         await trash.move_to_trash(db, "dealer_groups", {"id": group_id}, label=f"Dealer group {group['name']}",
                                   reason="Removed by an admin")
         await governance.record("dealer_group.deleted", f"Dealer group {group['name']} deleted",
@@ -117,9 +120,13 @@ async def set_membership(user_id: str, payload: Membership, current: dict = Depe
             await docstore.lock(_lock_key(payload.group_id))
             if not await db.dealer_groups.find_one({"id": payload.group_id}, {"_id": 1}):
                 raise HTTPException(404, "Group not found")
-            await db.users.update_one({"id": user_id}, {"$set": {"dealer_group_id": payload.group_id}})
+            r = await db.users.update_one({"id": user_id, "role": "dealer"}, {"$set": {"dealer_group_id": payload.group_id}})
+            if not r.matched_count:
+                raise HTTPException(409, "User role changed. Reload and retry.")
         else:
-            await db.users.update_one({"id": user_id}, {"$unset": {"dealer_group_id": ""}})
+            r = await db.users.update_one({"id": user_id, "role": "dealer"}, {"$unset": {"dealer_group_id": ""}})
+            if not r.matched_count:
+                raise HTTPException(409, "User role changed. Reload and retry.")
         await governance.record("dealer_group.membership",
                                 f"Dealer group for {user['email']}: {payload.group_id or 'none'}",
                                 entity_type="users", entity_id=user_id)

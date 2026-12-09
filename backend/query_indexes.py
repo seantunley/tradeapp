@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
-    "dealerships": ["name", "created_at"],
+    "dealerships": ["name", "created_at", "id"],
+    "dealer_groups": ["id"],
     "cover_offers": ["created_at"],
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)

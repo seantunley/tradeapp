@@ -205,12 +205,14 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
                     "dealership": rb_dship_name,
                     "code": user.get("referred_by_code") or referrer.get("referral_code"),
                 }
+    from core.tenancy import capabilities
     return {
         "token": token,
         "user": {
             "id": user["id"],
             "email": user["email"],
             "role": user["role"],
+            "capabilities": capabilities(user),
             "active": user.get("active", True),
             "archived_at": user.get("archived_at"),
             "dealer_info": user.get("dealer_info"),
@@ -561,6 +563,12 @@ async def _own_pictures(user: dict) -> dict:
 
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user)):
+    from core.tenancy import capabilities, is_regional
+    if is_regional(current):
+        return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
+                         "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
+                         "dealership_ids": current["dealership_ids"]}}
+    current["capabilities"] = capabilities(current)
     current["active"] = current.get("active", True)
     current.update(await _own_pictures(current))
     # Lazily assign a lifetime referral code to any dealer that doesn't
