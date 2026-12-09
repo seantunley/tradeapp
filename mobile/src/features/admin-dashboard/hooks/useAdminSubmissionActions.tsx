@@ -19,15 +19,17 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     setDeleting,
     loadList,
     filtered,
+    isDetailCurrent,
   } = prev;
   const handleAnalyse = async () => {
-    if (!selected) return;
+    if (!selected || !isDetailCurrent()) return;
+    const generation = authGeneration();
     setAnalysing(true);
     try {
       const data = await apiFetch(`/api/submissions/${selected.id}/market-analysis`, {
-        method: "POST",
+        method: "POST", generation,
       });
-      setSelected({ ...selected, market_analysis: data });
+      if (isDetailCurrent()) setSelected({ ...selected, market_analysis: data });
     } catch (e: any) {
       toast.error("Couldn't run the market analysis", e);
     } finally {
@@ -35,13 +37,14 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     }
   };
   const handleTyreEstimate = async () => {
-    if (!selected) return;
+    if (!selected || !isDetailCurrent()) return;
+    const generation = authGeneration();
     setEstimatingTyres(true);
     try {
       const data = await apiFetch(`/api/submissions/${selected.id}/tyre-estimate`, {
-        method: "POST",
+        method: "POST", generation,
       });
-      setSelected({ ...selected, tyre_estimate: data });
+      if (isDetailCurrent()) setSelected({ ...selected, tyre_estimate: data });
     } catch (e: any) {
       toast.error("Couldn't estimate the tyres", e);
     } finally {
@@ -49,15 +52,15 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     }
   };
   const handleDelete = async () => {
-    if (!selected) return;
+    if (!selected || !isDetailCurrent()) return;
     const generation = authGeneration(); // the delete goes out under this session or not at all
     if (!(await dlg.confirm({ title: "Delete submission?", message: `Delete ${selected.reference ?? "this vehicle"}? Cannot be undone.`,
       confirmLabel: "Delete", destructive: true }))) return;
+    if (!isDetailCurrent() || generation !== authGeneration()) return;
     setDeleting(true);
     try {
       await apiFetch(`/api/admin/submissions/${selected.id}`, { method: "DELETE", generation });
-      setSelectedId(null);
-      setSelected(null);
+      if (isDetailCurrent()) { setSelectedId(null); setSelected(null); }
       toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");
       await loadList();
     } catch (e: any) {

@@ -40,14 +40,25 @@ import { Overview } from "@/src/features/admin-overview/Overview";
 import type { CockpitNav } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 import { useEffect } from "react";
 import { useFeatures } from "@/src/utils/features";
+import { useSessionOwnerPreview, useReadScope } from "@/src/redesign/useSessionLists";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
 /**
  * The admin cockpit's content area. Navigation lives in the admin shell's sidebar, which owns `view`; the
  * dashboard reports how many submissions are waiting so the sidebar can show it.
  */
 export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: CockpitNav; onIncomingCount?: (count: number) => void }) {
+  const { scope } = useReadScope();
+  return <ScopedAdminDashboard key={scope} nav={nav} onIncomingCount={onIncomingCount} />;
+}
+function ScopedAdminDashboard({ nav, onIncomingCount }: { nav?: CockpitNav; onIncomingCount?: (count: number) => void }) {
   const screen = useWebAdminDashboard(nav);
+  useScreenPerformance("vehicle", screen.view === "submissions" && !!screen.selected, !!screen.detailError);
   const { rewards: rewardsOn } = useFeatures();
+  const preview = useSessionOwnerPreview(screen.view === "submissions" ? screen.selectedId : null);
+  const identity = screen.detailError ? null : preview.snapshot?.value.submission;
+  const { invalidate: invalidatePreview } = preview;
+  useEffect(() => { if (screen.detailError) invalidatePreview(); }, [screen.detailError, invalidatePreview]);
   const { incomingTotal } = screen;
   useEffect(() => {
     onIncomingCount?.(incomingTotal);
@@ -112,9 +123,14 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         {/* Right: the open submission */}
         <View style={styles.rightPane}>
           {!selected ? (
+            screen.detailLoading ? <View accessibilityLiveRegion="polite" style={{ padding: 24 }}><Text style={{ color: colors.text }}>{identity ? [identity.year_registered ?? identity.year_of_production, identity.make_name, identity.model_name].filter(Boolean).join(" ") || "Vehicle" : "Vehicle"}</Text><Text style={{ color: colors.text }}>Checking vehicle details…</Text></View> :
+            screen.detailError ? <View style={{ padding: 24, gap: 12 }}><Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>{screen.detailError}</Text><Pressable accessibilityRole="button" onPress={screen.loadSelected}><Text style={{ color: colors.text }}>Retry</Text></Pressable></View> :
             <EmptyState icon={Car} title="Select a submission" detail="Pick one from the list to see the car, its reports and the price panel." />
           ) : (
-            <SubmissionDetail screen={screen} />
+            <View style={{ flex: 1 }} key={selected.id}>
+              {screen.detailError || screen.detailOptionalFailed ? <Text accessibilityLiveRegion="polite" style={{ padding: 12, color: colors.text }}>{screen.detailError ?? "Some optional vehicle details could not be loaded."}</Text> : null}
+              <SubmissionDetail screen={screen} />
+            </View>
           )}
         </View>
       </View>
@@ -123,7 +139,7 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         submissionId={selected?.id}
         photos={carouselPhotos}
         initialIndex={carouselIdx ?? 0}
-        visible={carouselIdx !== null}
+        visible={!!selected && carouselIdx !== null}
         onClose={() => setCarouselIdx(null)}
       />
 
