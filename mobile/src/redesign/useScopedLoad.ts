@@ -33,12 +33,15 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
   const reconcile = useRef(false);
+  const loadedKey = useRef<string | null>(null);
+  const flightKey = useRef<string | null>(null);
   const loader = useRef({ load, key });
   useEffect(() => { loader.current = { load, key }; });
   const [gate] = useState(reloadGate);
   const liveScope = useRef(scope);
   useLayoutEffect(() => {
     liveScope.current = scope;
+    loadedKey.current = null;
     setState((old) => old.scope === scope ? old : { scope: null, data: null, error: null });
   }, [scope]);
   useEffect(() => {
@@ -46,6 +49,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
     return subscribeListInvalidation((mode) => {
       if (mode !== "clear") return;
       flight.current?.abort(); flight.current = null; reconcile.current = false;
+      loadedKey.current = null;
       setState({ scope, data: null, error: "Access must be rechecked." });
     });
   }, [scope, watchLocalWrites]);
@@ -53,26 +57,42 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
   const refresh = useCallback(function runRefresh(auto: boolean) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
-    if (auto && flight.current) return;
-    if (!auto && !skipUnchanged && flight.current && !loader.current.key) {
-      reconcile.current = true; // one trailing reload after a change during an in-flight read
+    const { load: fn, key: ask } = loader.current;
+    const k = `${scope}|${ask?.() ?? ""}`;
+    if (flight.current && flightKey.current === k) {
+      if (!auto) reconcile.current = true; // coalesce same-question change/retry into one trailing read
       return;
     }
     flight.current?.abort();
+    reconcile.current = false;
+    flightKey.current = k;
     const c = new AbortController();
     const current = () => !c.signal.aborted && generation === authGeneration() && liveScope.current === scope && flight.current === c;
     flight.current = c;
-    const { load: fn, key: ask } = loader.current; // the loader and its question, from the same render
-    const k = `${scope}|${ask?.() ?? ""}`;
     const run = async () => {
-      const g = skipUnchanged ? await gate.check(k) : null;
+      // No usable snapshot for this scope/question: never put a change-check round trip before the primary read.
+      // Only a version observed BEFORE a read may certify its baseline.
+      const cold = skipUnchanged && loadedKey.current === null && auto;
+      const checking = skipUnchanged ? gate.check(k) : null;
+      const g = cold ? null : await checking;
       if (!current() || (auto && g?.fresh)) return SKIP;
       const data = await fn(c.signal, auto, (partial) => {
         if (!current()) return;
         setState((previous) => !c.signal.aborted && generation === authGeneration() &&
           (previous.scope !== scope || previous.data === null) ? { scope, data: partial, error: null } : previous);
       });
-      if (g && current()) gate.loaded(k, g.v);
+      if (!current()) return SKIP;
+      loadedKey.current = k;
+      if (cold) {
+        // Publish the complete primary result now, even when the baseline request is delayed.
+        setState({ scope, data, error: null });
+        gate.loaded(k, null);
+        const baseline = await checking;
+        if (!current()) return SKIP;
+        // One conservative reconciliation with a baseline obtained before that next read.
+        // A missing signal is never marked fresh; normal focus/watch retries remain available.
+        if (baseline?.v !== null && baseline?.v !== undefined) reconcile.current = true;
+      } else if (g) gate.loaded(k, g.v);
       return data;
     };
     run().then(
@@ -81,11 +101,11 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
         if (!current()) return;
         if (e?.cancelled || e?.name === "AbortError") return;
         gate.loaded(k, null); // a failure: the next automatic load tries again
-        setState((s) => ({ scope, data: s.scope === scope && e?.status !== 401 && e?.status !== 403 ? s.data : null, error: e?.message || "Couldn't load" }));
+        setState((s) => ({ scope, data: s.scope === scope && ![401, 403, 404].includes(e?.status) ? s.data : null, error: e?.message || "Couldn't load" }));
       },
     ).finally(() => {
       if (flight.current !== c) return;
-      flight.current = null;
+      flight.current = null; flightKey.current = null;
       if (reconcile.current && !c.signal.aborted && generation === authGeneration()) {
         reconcile.current = false;
         runRefresh(false);
@@ -99,7 +119,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
     return () => {
       sub?.remove();
       flight.current?.abort();
-      flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
+      flight.current = null; flightKey.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
       reconcile.current = false;
     };
   }, [refresh]));
