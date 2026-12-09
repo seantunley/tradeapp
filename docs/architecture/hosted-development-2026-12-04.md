@@ -207,11 +207,13 @@ These are inspected GitHub heads and workflow states, not independent approvals.
 | Candidate | Exact head | State | CI | Container validation |
 | --- | --- | --- | --- | --- |
 | [#753](https://github.com/seantunley/tradeapp/pull/753) | `44e9aa5e0a2c4e518a722864e32155401a840168` | open (draft) | [success](https://github.com/seantunley/tradeapp/actions/runs/48309040144) | [success](https://github.com/seantunley/tradeapp/actions/runs/48309040141) |
-| [#758](https://github.com/seantunley/tradeapp/pull/758) | `b65a2e4bdbe974344e3d3dcc937d6b626155f8b8` | open | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48316714714) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48316714835) |
+| [#758](https://github.com/seantunley/tradeapp/pull/758) | `b65a2e4bdbe974344e3d3dcc937d6b626155f8b8` | open | [success](https://github.com/seantunley/tradeapp/actions/runs/48316714714) | [success](https://github.com/seantunley/tradeapp/actions/runs/48316714835) |
 | [#759](https://github.com/seantunley/tradeapp/pull/759) | `dfd832122d5c943b964d1cb1ac6c92757f0d85ee` | open | [success](https://github.com/seantunley/tradeapp/actions/runs/48316279568) | [success](https://github.com/seantunley/tradeapp/actions/runs/48316279755) |
 | [#760](https://github.com/seantunley/tradeapp/pull/760) | `52829be8121926f7e6f2e8083bc2c2262c6682bf` | open | [success](https://github.com/seantunley/tradeapp/actions/runs/48316429845) | [success](https://github.com/seantunley/tradeapp/actions/runs/48316429807) |
-| [#761](https://github.com/seantunley/tradeapp/pull/761) | `1664fcc58e969a30b09c4a61a775ea6310e5952f` | open (draft) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317016926) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317016796) |
+| [#761](https://github.com/seantunley/tradeapp/pull/761) | `1664fcc58e969a30b09c4a61a775ea6310e5952f` | open (draft) | [success](https://github.com/seantunley/tradeapp/actions/runs/48317016926) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317016796) |
+| [#762](https://github.com/seantunley/tradeapp/pull/762) | `fe351d6cfa79c936ff54e1397413f3afeeab2344` | open (draft) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317593864) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317593861) |
 
+- #762 extends existing sampled local-instance API telemetry with normalized status families and additional fixed endpoint labels. Backend-first compatibility is required for enabled new clients; neither route identifiers nor raw request IDs are metric labels. Reports identify insufficient P95/P99 samples (fewer than 20/100 observations); full startup/navigation-intent, optional/media timings and trace correlation remain unimplemented.
 - #758 adds validation of every Cover Feed tab before publishing the composite, hard expiry of retained feed data based on the oldest upstream read, mounted-state invalidation on a lost change signal, and scope-bound filter and saved-car state. Visit requests remain separate. Remaining: warm composite publication and targeted invalidation, enabled-path race/revocation review.
 - #759 classifies its SELECT aggregate as read-only in the audit inventory and excludes future-dated offers from monthly counts as of the same instant. SQL/raw legacy parity and safe query plans are still release gates.
 - #760 reuses the existing coverable-car authorization and explicit preview projection. Full detail fences response identity and effective scope, evicts preview on 401/403/404, and retains server authority for financial actions. Tenancy inventory has a specifically tested agent exception; no deployment approval. The previous log-scan failure needs isolation evidence even if the newer run passes.
@@ -258,7 +260,7 @@ These are candidate flags, not verified deployed environment values. Do not enab
 
 | Package | Candidate PRs | Outstanding acceptance or implementation |
 | --- | --- | --- |
-| PERF-01 telemetry | #731 | Full intent/paint/startup/image timings, request correlation and matched device samples |
+| PERF-01 telemetry | #731, #762 | Full intent/paint/startup/image timings, request correlation and matched device samples |
 | PERF-02 scoped reads | #732, #733, #736, #758, #760 | Remaining queue/detail migrations, scope and revocation integration tests |
 | PERF-03 revalidation | #734, #739 | Enabled-path race tests, cold-path and stale/error behaviour |
 | PERF-04 dashboard | #735, #736, #759 | Monthly aggregate candidate; remaining core SQL summaries, legacy parity, real SQL EXPLAIN and measured payload |
