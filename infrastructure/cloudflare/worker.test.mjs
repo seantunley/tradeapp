@@ -15,7 +15,7 @@ function setup(t, { originHeaders = publicHeaders, cached = false, cacheReadFail
   const calls = { fetch: [], match: [], put: [], background: [] };
   globalThis.fetch = async (req) => {
     calls.fetch.push(req);
-    return new Response('origin response', { status: originStatus, headers: originHeaders });
+    return new Response([204, 304].includes(originStatus) ? null : 'origin response', { status: originStatus, headers: originHeaders });
   };
   Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: {
     async match(key) {
@@ -121,3 +121,38 @@ test('API response remains no-store and never enters shared cache', async t => {
   assert.equal(calls.put.length, 0);
   assert.equal(calls.fetch[0].headers.get('X-TradeApp-Origin-Secret'), 'mock-api-secret');
 });
+
+const digest = '6ebff8860c420d810f31fe4361bd2907';
+const photo = '/api/submissions/car-1/photos/' + digest;
+const photoHeaders = { 'Cache-Control': 'private, no-cache', ETag: '"' + digest + '"', 'Content-Type': 'image/jpeg' };
+const ip = { 'CF-Connecting-IP': '192.0.2.1' };
+
+for (const [path, status] of [[photo, 200], [photo, 304], ['/api/submissions/car-1/people/user-1/photos/' + digest, 200]]) {
+  test('private photo policy preserved for ' + status + ' ' + path, async t => {
+    const { calls, request } = setup(t, { originHeaders: photoHeaders, originStatus: status, cached: true });
+    const res = await request(path + '?access_token=fake', { headers: { ...ip, 'If-None-Match': photoHeaders.ETag } });
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get('cache-control'), 'private, no-cache');
+    assert.equal(res.headers.get('cdn-cache-control'), 'no-store');
+    assert.equal(res.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+    assert.equal(calls.fetch.length, 1);
+    assert.equal(calls.fetch[0].headers.get('If-None-Match'), photoHeaders.ETag);
+    assert.equal(calls.match.length + calls.put.length, 0);
+  });
+}
+for (const [name, path, headers, status] of [
+  ['license disc no-store', photo, { ...photoHeaders, 'Cache-Control': 'private, no-store, max-age=0' }, 200],
+  ['wrong ETag', photo, { ...photoHeaders, ETag: '"wrong"' }, 200],
+  ['wrong MIME', photo, { ...photoHeaders, 'Content-Type': 'application/pdf' }, 200],
+  ['public', photo, { ...photoHeaders, 'Cache-Control': 'public, max-age=100' }, 200],
+  ['cookie', photo, { ...photoHeaders, 'Set-Cookie': 'session=fake' }, 200],
+  ['forbidden', photo, photoHeaders, 403],
+  ['non-photo', '/api/submissions/car-1', photoHeaders, 200],
+]) {
+  test(name + ' remains no-store', async t => {
+    const { calls, request } = setup(t, { originHeaders: headers, originStatus: status });
+    const res = await request(path, { headers: ip });
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(calls.match.length + calls.put.length, 0);
+  });
+}
