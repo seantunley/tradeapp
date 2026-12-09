@@ -17,17 +17,17 @@ export function readShared(): Shared | null {
   try {
     const v = JSON.parse(localStorage.getItem(SHARED_KEY) || "null");
     const ok = v && typeof v.uid === "string" && (v.family === null || typeof v.family === "string")
-      && [v.expiresAt, v.lastRenew, v.lastActivity].every(Number.isFinite);
+      && [v.expiresAt, v.lastRenew, v.lastActivity, v.at].every(Number.isFinite);
     return ok ? (v as Shared) : null;
   } catch {
     return null;
   }
 }
 
-export function writeShared(s: Shared): void {
+export function writeShared(s: Omit<Shared, "at">): void {
   if (!usable()) return;
   try {
-    localStorage.setItem(SHARED_KEY, JSON.stringify(s));
+    localStorage.setItem(SHARED_KEY, JSON.stringify({ ...s, at: Date.now() }));
   } catch {
     /* storage blocked or full: the tabs just don't share */
   }

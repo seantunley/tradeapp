@@ -22,6 +22,9 @@ jest.mock("@/src/api", () => ({
   apiFetch: (...a: unknown[]) => mockApi(...a),
   renewSession: (...a: unknown[]) => mockRenewSession(...a),
   requestsInFlight: () => mockInFlight,
+  COOKIE_SESSION: false,
+  setSessionFamily: () => undefined,
+  storedToken: async () => "tok-old",
 }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser, expireSession: mockExpire, logout: mockLogout }) }));
 
@@ -64,7 +67,7 @@ describe("someone who is working", () => {
     await pass(180, { touch: true }); // three hours of working
     expect(renewals()).toBeGreaterThanOrEqual(100);                    // renewed about once a minute while working
     expect(renewals()).toBeLessThanOrEqual(190);                       // and no faster: not on every look
-    expect(mockRenewSession).toHaveBeenCalledWith("t-new", expect.any(Number)); // kept, under the session it was asked for
+    expect(mockRenewSession).toHaveBeenCalledWith("t-new", expect.any(Number), "tok-old"); // kept, under the session it was asked for
     expect(mockExpire).not.toHaveBeenCalled();
     expect(screen.queryByTestId("session-warning")).toBeNull();
     expect(screen.getByText("the app")).toBeTruthy();

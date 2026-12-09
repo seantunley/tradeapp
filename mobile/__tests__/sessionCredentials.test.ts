@@ -83,13 +83,13 @@ describe("signing out reaches the server, and is kept until it has", () => {
     (globalThis as any).fetch.mockClear();
     await api.endSession();                                          // not held up by the network
     expect(tokenNow()).toBe("");
-    expect(mockStore.get("app.auth.pendingLogout")).toBe("logout:tokA");        // kept before anything was forgotten
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") ?? "[]")).toEqual(["tokA"]);        // kept before anything was forgotten
     await flush();
     expect(logoutCalls()).toHaveLength(1);
     expect(logoutCalls()[0][1].headers.Authorization).toBe("Bearer tokA");
     replies.forEach((r) => r(200));
     await flush();
-    expect(mockStore.has("app.auth.pendingLogout")).toBe(false);          // revoked: nothing to send again
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") ?? "[]")).toEqual([]);          // revoked: nothing to send again
   });
 
   test("a sign-out the server did not confirm is kept, and sent again when the server next answers", async () => {
@@ -97,7 +97,7 @@ describe("signing out reaches the server, and is kept until it has", () => {
     await flush();
     replies.forEach((r) => r(500));                                   // the database could not write it
     await flush();
-    expect(mockStore.get("app.auth.pendingLogout")).toBe("logout:tokA");
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") ?? "[]")).toEqual(["tokA"]);
     (globalThis as any).fetch.mockClear();
     await api.keepSession("tokB");
     const read = api.apiFetch("/api/cars");
@@ -109,7 +109,62 @@ describe("signing out reaches the server, and is kept until it has", () => {
     expect(logoutCalls()[0][1].headers.Authorization).toBe("Bearer tokA");   // the OLD token, never the new session's
     replies.forEach((r) => r(200));
     await flush();
-    expect(mockStore.has("app.auth.pendingLogout")).toBe(false);
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") ?? "[]")).toEqual([]);
+  });
+});
+
+describe("shared storage, stale screens and several sign-outs (third review of PR #717)", () => {
+  const sentTo = (path: string) => (globalThis as any).fetch.mock.calls.filter((c: any[]) => String(c[0]).endsWith(path));
+
+  test("a renewal is stored only if the stored token is still the one it was made from", async () => {
+    await api.keepSession("tokA");
+    const gen = authGeneration();
+    expect(await api.renewSession("tokNew", gen, "tokOther")).toBe(false);   // another tab replaced it since: left alone
+    expect(tokenNow()).toBe("tokA");
+    expect(await api.renewSession("tokNew", gen, "tokA")).toBe(true);
+    expect(tokenNow()).toBe("tokNew");
+  });
+
+  test("a change names the sign-in its screen belongs to; a read and a sign-in step do not", async () => {
+    await api.keepSession("tokA");
+    api.setSessionFamily("F1");
+    (globalThis as any).fetch.mockClear();
+    const jobs = [api.apiFetch("/api/cars/1", { method: "PATCH", body: "{}" }), api.apiFetch("/api/cars"),
+      api.apiFetch("/api/auth/renew", { method: "POST" })];
+    await flush(); await flush();
+    replies.forEach((r) => r(200));
+    await Promise.all(jobs);
+    expect(sentTo("/api/cars/1")[0][1].headers["X-Session-Family"]).toBe("F1");
+    expect(sentTo("/api/cars")[0][1].headers["X-Session-Family"]).toBeUndefined();
+    expect(sentTo("/api/auth/renew")[0][1].headers["X-Session-Family"]).toBeUndefined();
+    api.setSessionFamily(null);
+  });
+
+  test("a second sign-out never replaces one still waiting for the server", async () => {
+    await api.endSession();                                            // tokA signs out
+    await flush();
+    replies.forEach((r) => r(500));                                    // not confirmed
+    await flush();
+    await api.keepSession("tokB");
+    await api.endSession();                                            // tokB signs out
+    await flush();
+    replies.forEach((r) => r(500));
+    await flush();
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") ?? "[]")).toEqual(["tokA", "tokB"]);
+  });
+
+  test("a sign-in step is checked against the session when it is sent, not when it was asked", async () => {
+    await api.keepSession("tokA");
+    const first = api.apiFetch("/api/auth/mfa/verify", { method: "POST", body: "{}" }).catch((e: any) => e);
+    await flush();
+    const asked = authGeneration();
+    const queued = api.apiFetch("/api/auth/renew", { method: "POST", generation: asked }).catch((e: any) => e);  // waits its turn
+    await flush();
+    await api.keepSession("tokB");                                     // someone signed in while it waited
+    replies.shift()!(200);                                             // the first answers; the queued one's turn comes
+    const result = await queued;
+    expect(result.name).toBe("SessionChanged");                        // never sent under the new sign-in
+    await first;
   });
 });
 

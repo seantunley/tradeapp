@@ -3,7 +3,7 @@
 import { describe, expect, it } from "@jest/globals";
 
 import {
-  clockFrom, formatLeft, merge, nextStep, RENEW_EVERY_MS, URGENT_MS, type SessionClock, type Shared,
+  clockFrom, formatLeft, merge, nextStep, RENEW_EVERY_MS, SHARED_FRESH_MS, URGENT_MS, type SessionClock, type Shared,
 } from "@/src/features/session/keeperRules";
 
 const MIN = 60_000;
@@ -64,44 +64,49 @@ describe("the clock from the server", () => {
   });
 });
 
+const mergeAt = (own: Parameters<typeof merge>[0], sh: Shared | null) => merge(own, sh, 1000);
+
 describe("tabs of one browser share one clock", () => {
   const own = { uid: "u1", family: "F1", clock: at(10 * MIN), lastRenew: 1000, lastActivity: 2000 };
-  const shared = (over: Partial<Shared> = {}): Shared => ({ uid: "u1", family: "F1", expiresAt: 40 * MIN, lastRenew: 5000, lastActivity: 6000, ...over });
+  const shared = (over: Partial<Shared> = {}): Shared => ({ uid: "u1", family: "F1", expiresAt: 40 * MIN, lastRenew: 5000, lastActivity: 6000, at: 900, ...over });
 
   it("takes the later end and the later renewal and work another tab reported", () => {
-    const m = merge(own, shared());
+    const m = mergeAt(own, shared());
     expect(m.clock?.expiresAt).toBe(40 * MIN);
     expect(m.lastRenew).toBe(5000);
     expect(m.lastActivity).toBe(6000);
   });
 
   it("never moves anything back", () => {
-    const m = merge(own, shared({ expiresAt: MIN, lastRenew: 1, lastActivity: 1 }));
+    const m = mergeAt(own, shared({ expiresAt: MIN, lastRenew: 1, lastActivity: 1 }));
     expect(m.clock?.expiresAt).toBe(10 * MIN);
     expect(m.lastRenew).toBe(1000);
     expect(m.lastActivity).toBe(2000);
   });
 
-  it("ignores another person's clock and an empty one", () => {
-    expect(merge(own, shared({ uid: "u2" }))).toEqual({ ...own, relearn: false });
-    expect(merge(own, null)).toEqual({ ...own, relearn: false });
+  it("never lends another person's clock, and says so when that person is signed in in a live tab", () => {
+    const m = mergeAt(own, shared({ uid: "u2", expiresAt: 90 * MIN }));
+    expect(m.clock?.expiresAt).toBe(10 * MIN);                      // never used
+    expect(m.otherPerson).toBe(true);                               // a live tab (written 100 ms ago): this screen is the old person's
+    expect(mergeAt(own, shared({ uid: "u2", at: 1000 - SHARED_FRESH_MS - 1 })).otherPerson).toBe(false); // left by a tab long gone
+    expect(mergeAt(own, null)).toEqual({ ...own, relearn: false, otherPerson: false });  // nothing shared
   });
 
   it("another sign-in of the same person never lends its end to this one; this tab asks the server instead", () => {
-    const m = merge(own, shared({ family: "F2", expiresAt: 90 * MIN }));
+    const m = mergeAt(own, shared({ family: "F2", expiresAt: 90 * MIN }));
     expect(m.clock?.expiresAt).toBe(10 * MIN);                      // not taken
     expect(m.lastRenew).toBe(1000);
     expect(m.relearn).toBe(true);                                   // the shared token is that other sign-in's
-    expect(merge(own, shared({ family: null })).relearn).toBe(false); // a record with no sign-in named: nothing to learn from
-    expect(merge({ ...own, family: null }, shared()).relearn).toBe(false); // this tab doesn't know its own yet: no merge
-    expect(merge({ ...own, family: null }, shared()).clock?.expiresAt).toBe(10 * MIN);
+    expect(mergeAt(own, shared({ family: null })).relearn).toBe(false); // a record with no sign-in named: nothing to learn from
+    expect(mergeAt({ ...own, family: null }, shared()).relearn).toBe(false); // this tab doesn't know its own yet: no merge
+    expect(mergeAt({ ...own, family: null }, shared()).clock?.expiresAt).toBe(10 * MIN);
   });
 
   it("a quiet tab that sees the other tab's renewal is no longer due a warning", () => {
     const quiet = at(4 * MIN);                                                        // would warn now
     expect(nextStep(quiet, 0, -50 * MIN, -50 * MIN, false)).toBe("warn");
-    const m = merge({ uid: "u1", family: "F1", clock: quiet, lastRenew: -50 * MIN, lastActivity: -50 * MIN },
-      { uid: "u1", family: "F1", expiresAt: 60 * MIN, lastRenew: -1000, lastActivity: -1000 });
+    const m = mergeAt({ uid: "u1", family: "F1", clock: quiet, lastRenew: -50 * MIN, lastActivity: -50 * MIN },
+      { uid: "u1", family: "F1", expiresAt: 60 * MIN, lastRenew: -1000, lastActivity: -1000, at: 900 });
     expect(nextStep(m.clock!, 0, m.lastActivity, m.lastRenew, false)).toBe("none");
   });
 });

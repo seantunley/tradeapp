@@ -192,21 +192,27 @@ starts.
   `ADMIN_SESSION_SECONDS` (default 1800, admins and managers; `backend/core/mfa.py` `session_seconds`). The app renews it
   with `POST /api/auth/renew` while the person is working and asks "Stay signed in?" `SESSION_WARN_SECONDS` (default 300)
   before the end, so a busy person is never signed out and an idle one is. The family lives in the `session_families`
-  table (`backend/core/session_family.py`). Every request is checked against it (one primary-key read, cached 5 s per
-  server; a sign-out is immediate on the server that handled it and within 5 s on another): a revoked family authorizes
-  nothing, not even an unexpired token, and a download or photo grant also ends at the family's idle deadline. A renewal
-  must present the family's current token; the previous one within 120 s (a second tab) gets the same current token
-  again, anything older is a replay and revokes the family; a family past its own deadline does not renew; rotating is
-  limited to once per 2 s. A sign-out revokes the family on the server for the web and the phone alike; if the server cannot
-  write it, it answers 500 and the app keeps the token as a pending sign-out and sends it again at its next successful
-  request. A token from before families can be exchanged ONCE for a family (the family's id is derived from the token's own
-  `sid`, so a second exchange, even after a sign-out, is refused); a token with no `sid` is refused. Roll-out: nothing to
-  migrate (the table is created on first use); everyone's current session carries on until its first renewal and then follows
-  these rules. An old `ADMIN_SESSION_SECONDS` left set (it used to be 12 hours, fixed) now means that long IDLE: unset it
+  table (`backend/core/session_family.py`). Every request is checked against it (one primary-key read): a revoked family,
+  or one past its idle deadline, authorizes nothing, not even an unexpired token or a download or photo grant. A request that
+  WRITES always asks the database; a read trusts a "live" answer for 5 s per server (so a sign-out on another instance can
+  let a read through for up to 5 s, never a change), and a revoke also drops the person's live-changes profile. A renewal
+  must present the family's current token; the previous one within 120 s (a second tab) gets the current token again,
+  signed again from the family's own record of how it signed in (an older step-up can never overwrite a newer one; a step-up
+  itself with the previous token is refused 409); anything older is a replay and revokes the family; rotating is limited to
+  once per 2 s. A sign-out revokes the family on the server for the web and the phone alike, from an expired token too (the
+  signature is checked, and only that person's own family is touched); if the server cannot write it, it answers 500 and the
+  app keeps the token on a short list of pending sign-outs and sends each again at its next successful request. A session
+  token with no family is never renewed and, if issued before 9 Dec 2026 00:00 UTC, is refused: everyone signs in once more
+  (owner's decision). Roll-out: nothing to migrate (the table is created on first use). An old `ADMIN_SESSION_SECONDS` left
+  set (it used to be 12 hours, fixed) now means that long IDLE: unset it
   (`backend/core/auth.py`, `backend/core/config.py`, `backend/routes/auth.py`).
-- Cookie transport (`EXPO_PUBLIC_WEB_SESSION_COOKIE`, off today): renewals and sign-ins are sent one at a time in a tab and
-  across tabs (Web Locks), so a late answer cannot put an older cookie back; the server-side Set-Cookie ordering itself is
-  unchanged. The edge rate limit for `/api/auth/renew` is a Cloudflare rule not yet written.
+- Several windows of one browser share the stored token. A change names its sign-in (`X-Session-Family`): if the shared
+  token is another sign-in's, the server answers 409 and the page reloads; a renewal is stored only if the stored token is
+  still the one it was made from; sign-in changes are sent one at a time and aborted at 20 s, checked against the session
+  when sent. The tabs' shared clock is keyed on the sign-in.
+- Cookie transport (`EXPO_PUBLIC_WEB_SESSION_COOKIE`, off today) is NOT supported by renewal: `/api/auth/renew` answers 409
+  and the app does not run its keeper there (a late Set-Cookie could put an older session back). Do not switch cookie mode
+  on before that is built. The edge rate limit for `/api/auth/renew` is a Cloudflare rule not yet written.
 - Every request re-reads the user from the database and refuses deleted accounts (`backend/core/auth.py:51-72`). Role
   and permission checks therefore use authoritative data (`backend/core/auth.py:102-115`).
 - Download grants are five-minute JWTs bound to one path. Session tokens are refused in URLs

@@ -72,7 +72,10 @@ def test_a_sign_out_that_cannot_be_written_is_an_error_not_a_quiet_success():
     async def boom(*_a, **_k):
         raise RuntimeError("database down")
 
-    fake = SimpleNamespace(session_families=SimpleNamespace(update_one=boom))
+    async def none(*_a, **_k):
+        return None
+
+    fake = SimpleNamespace(session_families=SimpleNamespace(update_one=boom, find_one=none))
     real = session_family.db
     session_family.db = fake
     try:
@@ -195,69 +198,3 @@ def test_a_session_that_ran_out_or_was_ended_everywhere_cannot_be_renewed(monkey
     assert run(monkeypatch, scenario) == {"expired": 401, "none": 401, "bad": 401, "after_end_everywhere": 401}
 
 
-def test_a_token_from_before_families_is_exchanged_once_and_never_again(monkeypatch):
-    async def scenario(api, tokens, db):
-        import server
-        clock = Clock(monkeypatch)
-        legacy = server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp"), ttl=7 * 86400)  # no fid
-        info = (await api.get("/api/auth/session", headers=auth(legacy))).json()
-        first = await renew(api, legacy)
-        clock.advance(3)
-        again = await renew(api, legacy)                                   # the same old token, a second time
-        fid = claims(first.json()["token"])["fid"]
-        await api.post("/api/auth/logout", headers=auth(first.json()["token"]))   # the first family signed out...
-        clock.advance(3)
-        after_logout = await renew(api, legacy)                            # ...does not free the old token to start another
-        return claims(legacy), info, first.status_code, again.status_code, after_logout.status_code, fid, \
-            [f["id"] for f in await db.session_families.find({"user_id": "ua"}, {"_id": 0, "id": 1}).to_list(None)]
-
-    legacy, info, first, again, after_logout, fid, family_ids = run(monkeypatch, scenario)
-    assert "fid" not in legacy and first == 200 and [i for i in family_ids if i.startswith("lg-")] == [fid]
-    assert again == 401 and after_logout == 401                          # one exchange, ever
-    assert info["family"] is None and info["expires_at"] - info["server_time"] <= 3600 + 1   # its real deadline is the idle window
-
-
-def test_a_token_with_no_sid_cannot_be_exchanged(monkeypatch):
-    async def scenario(api, tokens, db):
-        from core import jwt_keys
-        bare = jwt_keys.encode({"sub": "ua", "email": "a@example.com", "role": "dealer", "iat": time.time(),
-                                "exp": time.time() + 600, "sv": 0, "amr": ["pwd", "otp"]})
-        return (await renew(api, bare)).status_code
-
-    assert run(monkeypatch, scenario) == 401
-
-
-def test_a_download_link_token_cannot_renew_a_session(monkeypatch):
-    async def scenario(api, tokens, db):
-        from core import jwt_keys
-        grant = jwt_keys.encode({"sub": "ua", "typ": "download", "path": "/api/x", "exp": time.time() + 300, "sv": 0})
-        return (await renew(api, grant)).status_code
-
-    assert run(monkeypatch, scenario) == 401  # a link grant is for one document, never a session
-
-
-def test_a_download_grant_ends_with_its_family_and_its_idle_deadline(monkeypatch):
-    async def scenario(api, tokens, db):
-        from core import session_family
-        clock = Clock(monkeypatch)
-        token = await sign_in(api, db)
-        fid = claims(token)["fid"]
-        await session_family.check_live(fid, "ua", "x", grant=True)       # live now
-        clock.advance(3601)                                               # past the idle deadline: the link (valid for hours) is not
-        r = {}
-        for name, grant in (("grant", True), ("session", False)):
-            try:
-                await session_family.check_live(fid, "ua", "x", grant=grant)
-                r[name] = "ok"
-            except Exception as e:  # noqa: BLE001
-                r[name] = getattr(e, "status_code", type(e).__name__)
-        await session_family.revoke(fid, "logout", strict=True)
-        try:
-            await session_family.check_live(fid, "ua", "x")
-            r["after_revoke"] = "ok"
-        except Exception as e:  # noqa: BLE001
-            r["after_revoke"] = getattr(e, "status_code", type(e).__name__)
-        return r
-
-    # past the deadline a grant is refused, a session token still has its own (real) expiry to go by; a revoked family: nothing
-    assert run(monkeypatch, scenario) == {"grant": 401, "session": "ok", "after_revoke": 401}

@@ -324,8 +324,12 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
     # The sign-in's family (core.session_family): a signed-out or replayed one authorizes nothing, whatever its token's
     # expiry; a download grant also ends at the family's idle deadline (its own expiry can be hours away).
     if decoded.get("fid"):
+        # A request that writes asks the database every time; a read may trust a live answer for a few seconds.
         await session_family.check_live(decoded["fid"], decoded.get("sub"), "You were signed out. Please sign in again.",
-                                        grant=decoded.get("typ") == "download")
+                                        fresh=writing)
+    elif decoded.get("iat", 0) < session_family.FAMILIES_FROM:
+        # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
+        raise HTTPException(401, "You were signed out. Please sign in again.")
     amr = set(decoded.get("amr") or ())
     if TEST_AMR in amr and not test_session_ok(decoded, user.get("email")):  # switch off, unlisted, or turned on since
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
@@ -382,13 +386,19 @@ def end_sessions(update: Optional[dict] = None) -> dict:
 
 
 async def current_session(request: Request, authorization: Optional[str] = Header(None),
-                          x_dealership_id: Optional[str] = Header(None)) -> tuple[dict, dict]:
+                          x_dealership_id: Optional[str] = Header(None),
+                          x_session_family: Optional[str] = Header(None)) -> tuple[dict, dict]:
     """The user and the session token's claims. A group manager's app names the dealership it is working in
-    (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored."""
+    (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored. The app names the sign-in its
+    screen belongs to (X-Session-Family) on every change: if the browser's shared token is now another sign-in's (the person
+    signed in again in another window), the change is refused (409) rather than done under the new sign-in from a stale screen."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
-    return await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                     writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+    session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
+                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+    if x_session_family and session[1].get("fid") and x_session_family != session[1]["fid"]:
+        raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
+    return session
 
 
 async def get_current_user(request: Request, authorization: Optional[str] = Header(None),

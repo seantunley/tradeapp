@@ -1,0 +1,156 @@
+"""#714, third review of PR #717: what a session family guarantees beyond renewing (see test_session_renew.py for renewal).
+Old tokens are not renewed and, from before families, not accepted; a revoked or run-out family authorizes nothing and a write
+never trusts a cached "live"; the previous token gets the family's OWN record of how it signed in; a step-up needs the current
+token; a sign-out revokes even from an expired token and names who signed out; a screen of another sign-in is refused (409)."""
+import time
+
+import jwt as pyjwt
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_session_renew import Clock, claims, renew, sign_in
+
+
+async def status_of(call):
+    try:
+        return (await call).status_code
+    except Exception as e:  # noqa: BLE001
+        return getattr(e, "status_code", type(e).__name__)
+
+
+def test_a_token_with_no_family_is_not_renewed_and_one_from_before_families_is_not_accepted(monkeypatch):
+    async def scenario(api, tokens, db):
+        import server
+        from core import session_family
+        Clock(monkeypatch)
+        recent = server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp"), ttl=600)       # no fid, issued now
+        old = pyjwt.decode(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp"), ttl=600), options={"verify_signature": False})
+        from core import jwt_keys
+        old["iat"] = session_family.FAMILIES_FROM - 10                                                  # signed in before families
+        old["exp"] = time.time() + 600
+        return {"recent_renew": (await renew(api, recent)).status_code,
+                "old_me": (await api.get("/api/auth/me", headers=auth(jwt_keys.encode(old)))).status_code}
+
+    assert run(monkeypatch, scenario) == {"recent_renew": 401, "old_me": 401}
+
+
+def test_a_family_past_its_deadline_authorizes_nothing_even_with_an_unexpired_token(monkeypatch):
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        token = await sign_in(api, db)
+        before = (await api.get("/api/auth/me", headers=auth(token))).status_code
+        clock.advance(3601)
+        return before, (await api.get("/api/auth/me", headers=auth(token))).status_code
+
+    assert run(monkeypatch, scenario) == (200, 401)
+
+
+def test_a_change_never_trusts_a_cached_live_answer_but_a_read_may_for_a_few_seconds(monkeypatch):
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        token = await sign_in(api, db)
+        fid = claims(token)["fid"]
+        await api.get("/api/auth/me", headers=auth(token))                       # a read: the family is cached live
+        # revoked by ANOTHER server (the database only; this process's cache is not told)
+        await db.session_families.update_one({"id": fid}, {"$set": {"revoked_at": clock.t, "revoked_reason": "logout"}})
+        read = (await api.get("/api/auth/me", headers=auth(token))).status_code   # within the cache window: still answered
+        write = (await api.post("/api/auth/download-grant", headers=auth(token), json={"path": "/api/x"})).status_code
+        clock.advance(6)
+        read_later = (await api.get("/api/auth/me", headers=auth(token))).status_code
+        return read, write, read_later
+
+    assert run(monkeypatch, scenario) == (200, 401, 401)          # a write asks the database every time
+
+
+def test_the_previous_token_is_answered_from_the_familys_own_record_not_its_own_claims(monkeypatch):
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        t0 = await sign_in(api, db)
+        clock.advance(3)
+        t1 = (await renew(api, t0)).json()["token"]
+        # a newer step-up is the family's record: the current token carries it (here written straight into the record)
+        await db.session_families.update_one({"id": claims(t0)["fid"]}, {"$set": {"amr": ["pwd", "otp", "hwk"], "auth_time": 4242.0}})
+        again = (await renew(api, t0)).json()["token"]                           # the older token asks: it gets the record, not its own
+        return claims(t1)["sid"] == claims(again)["sid"], claims(again)["amr"], claims(again)["auth_time"]
+
+    assert run(monkeypatch, scenario) == (True, ["hwk", "otp", "pwd"], 4242.0)
+
+
+def test_a_step_up_with_the_previous_token_is_refused_not_answered_with_an_older_step_up(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import mfa
+        clock = Clock(monkeypatch)
+        t0 = await sign_in(api, db)
+        c0 = claims(t0)
+        clock.advance(3)
+        await renew(api, t0)                                                      # t0 is now the predecessor
+        try:
+            await mfa.issue_token("ua", epoch_was=c0["sv"], pwv=c0.get("pwv"), amr=c0["amr"], auth_time=c0["auth_time"],
+                                  refused=mfa.SIGNED_OUT, fid=c0["fid"], from_sid=c0["sid"])      # a step-up (not a renewal)
+        except Exception as e:  # noqa: BLE001
+            return getattr(e, "status_code", type(e).__name__)
+        return "issued"
+
+    assert run(monkeypatch, scenario) == 409
+
+
+def test_a_grant_ends_with_its_family(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core.auth import _session_from_token
+        clock = Clock(monkeypatch)
+        token = await sign_in(api, db)
+        grant = (await api.post("/api/auth/download-grant", headers=auth(token), json={"path": "/api/auth/me"})).json()["token"]
+        carries = claims(grant).get("fid") == claims(token)["fid"]
+        live = await _session_from_token(grant, url_path="/api/auth/me")           # a link made now opens
+        await api.post("/api/auth/logout", headers=auth(token))
+        clock.advance(1)
+        try:
+            await _session_from_token(grant, url_path="/api/auth/me")
+            after = "opens"
+        except Exception as e:  # noqa: BLE001
+            after = getattr(e, "status_code", type(e).__name__)
+        return carries, bool(live), after
+
+    assert run(monkeypatch, scenario) == (True, True, 401)
+
+
+def test_a_sign_out_from_an_expired_token_still_revokes_its_family_and_only_that_persons(monkeypatch):
+    async def scenario(api, tokens, db):
+        import server
+        Clock(monkeypatch)
+        token = await sign_in(api, db)
+        fid = claims(token)["fid"]
+        expired = server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp"), ttl=1, fid=fid)   # an old predecessor's proof
+        time.sleep(1.2)
+        mine_before = (await api.get("/api/auth/me", headers=auth(token))).status_code
+        stranger = server.sign_token("ub", "b@example.com", "dealer", amr=("pwd", "otp"), ttl=1, fid=fid)  # someone else's name on it
+        time.sleep(1.2)
+        await api.post("/api/auth/logout", headers=auth(stranger))               # not theirs: touches nothing
+        still = (await api.get("/api/auth/me", headers=auth(token))).status_code
+        out = await api.post("/api/auth/logout", headers=auth(expired))
+        return mine_before, still, out.status_code, (await api.get("/api/auth/me", headers=auth(token))).status_code
+
+    assert run(monkeypatch, scenario) == (200, 200, 200, 401)
+
+
+def test_a_screen_of_another_sign_in_is_refused_with_409_on_a_change(monkeypatch):
+    async def scenario(api, tokens, db):
+        Clock(monkeypatch)
+        token = await sign_in(api, db)
+        fid = claims(token)["fid"]
+        own = await api.post("/api/auth/download-grant", headers={**auth(token), "X-Session-Family": fid}, json={"path": "/api/x"})
+        other = await api.post("/api/auth/download-grant", headers={**auth(token), "X-Session-Family": "another-sign-in"}, json={"path": "/api/x"})
+        none = await api.post("/api/auth/download-grant", headers=auth(token), json={"path": "/api/x"})
+        return own.status_code, other.status_code, none.status_code
+
+    assert run(monkeypatch, scenario) == (200, 409, 200)
+
+
+def test_a_renewal_is_refused_for_the_cookie_transport(monkeypatch):
+    async def scenario(api, tokens, db):
+        Clock(monkeypatch)
+        token = await sign_in(api, db)
+        r = await api.post("/api/auth/renew", headers={**auth(token), "X-Session-Transport": "cookie"})
+        return r.status_code
+
+    assert run(monkeypatch, scenario) == 409
+
+

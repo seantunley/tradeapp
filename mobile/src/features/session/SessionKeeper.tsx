@@ -16,9 +16,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Modal, Platform, StyleSheet, Text, View } from "react-native";
 
-import { apiFetch, renewSession, requestsInFlight } from "@/src/api";
+import { apiFetch, COOKIE_SESSION, renewSession, requestsInFlight, setSessionFamily, storedToken } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
-import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration, bumpAuthGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { TYPE } from "@/src/redesign/fonts";
 import { C } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
@@ -56,9 +56,14 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
       return false;
     }
+    const changed = !!info.family && !!family.current && info.family !== family.current;
     clock.current = clockFrom(info, Date.now());
     family.current = info.family ?? null;
+    setSessionFamily(family.current);  // the server's id for this sign-in: named on every change this screen sends
     if (renewedAt != null) lastRenew.current = renewedAt;
+    // The same person signed in again in another window and this tab now holds that sign-in: whatever was open under the
+    // old one (a confirmation, a form's pending save) is stale.
+    if (changed) bumpAuthGeneration();
     return true;
   }, [uid]);
 
@@ -83,8 +88,9 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     const sent = Date.now();
     lastTry.current = sent;
     const once = async () => {
+      const before = await storedToken();  // the token this renewal is made from: left alone if another tab replaced it since
       const data = await apiFetch("/api/auth/renew", { method: "POST", generation: gen });
-      if ((await renewSession(data?.token, gen)) && adopt(data, gen, sent)) setWarn(null); // renewed: the question closes
+      if ((await renewSession(data?.token, gen, before)) && adopt(data, gen, sent)) setWarn(null); // renewed: the question closes
     };
     try {
       // One renewal at a time across the browser's tabs: a tab that finds another one already renewing leaves it to that one
@@ -102,7 +108,13 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   const look = useCallback(() => {
     // the other tabs of this browser: whoever renewed or worked last speaks for all of them
     if (clock.current && uid) {
-      const m = merge({ uid, family: family.current, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared());
+      const m = merge({ uid, family: family.current, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared(), Date.now());
+      if (m.otherPerson) {
+        // someone else signed in in another tab and the browser's token is theirs now: this screen is the old person's and
+        // must not write its clock back or send anything under the new token. Start again as whoever is signed in.
+        if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
+        return;
+      }
       if (m.relearn) { clock.current = null; void learn(); return; } // another sign-in of this person now holds the shared token
       clock.current = m.clock;
       lastRenew.current = m.lastRenew;
@@ -126,7 +138,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   // when signed in (or as someone else): learn when the session ends; when signed out: forget it
   useEffect(() => {
     clock.current = null;
-    if (!uid) return;
+    if (!uid || COOKIE_SESSION) return; // cookie sessions are not renewed yet (the server refuses): no keeper
     markActivity();
     lastRenew.current = lastActivityAt(); // a sign-in or a page load is work, but the session is fresh enough: no renewal yet
     void learn();
@@ -140,7 +152,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   }, [uid, learn]);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || COOKIE_SESSION) return;
     const mark = () => markActivity();
     const timer = setInterval(look, LOOK_EVERY_MS);
     const subs: (() => void)[] = [];

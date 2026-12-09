@@ -59,7 +59,9 @@ export const SIGNED_OUT_ELSEWHERE = "You were signed out in another window. Plea
 /** What one browser's tabs share (localStorage): the session's end and the last work, so a person working in one tab is not
  *  warned or signed out by another that sat quiet (the tabs share one sign-in). It belongs to ONE sign-in (`family`, the
  *  server's id for it): another sign-in of the same person never lends its end to this one. */
-export type Shared = { uid: string; family: string | null; expiresAt: number; lastRenew: number; lastActivity: number };
+export type Shared = { uid: string; family: string | null; expiresAt: number; lastRenew: number; lastActivity: number; at: number };
+/** A record older than this was left by a tab that is gone: never a reason to act on another person's sign-in. */
+export const SHARED_FRESH_MS = 60_000;
 
 export type TabView = { uid: string; family: string | null; clock: SessionClock | null; lastRenew: number; lastActivity: number };
 
@@ -67,9 +69,11 @@ export type TabView = { uid: string; family: string | null; clock: SessionClock 
  *  `relearn`: another tab of the same person is on a different sign-in (they signed in again there): the token the tabs
  *  share is that one's, so this tab asks the server about it instead of trusting its own clock. Another person's record is
  *  never used. */
-export function merge(own: TabView, shared: Shared | null): TabView & { relearn: boolean } {
-  if (!shared || shared.uid !== own.uid || !own.family) return { ...own, relearn: false };
-  if (shared.family !== own.family) return { ...own, relearn: !!shared.family };
+export function merge(own: TabView, shared: Shared | null, now: number): TabView & { relearn: boolean; otherPerson: boolean } {
+  if (!shared || !own.uid) return { ...own, relearn: false, otherPerson: false };
+  if (shared.uid !== own.uid) return { ...own, relearn: false, otherPerson: now - shared.at < SHARED_FRESH_MS }; // someone else is signed in, in a live tab
+  if (!own.family) return { ...own, relearn: false, otherPerson: false };
+  if (shared.family !== own.family) return { ...own, relearn: !!shared.family, otherPerson: false };
   const clock = own.clock && shared.expiresAt > own.clock.expiresAt ? { ...own.clock, expiresAt: shared.expiresAt } : own.clock;
-  return { ...own, clock, lastRenew: Math.max(own.lastRenew, shared.lastRenew), lastActivity: Math.max(own.lastActivity, shared.lastActivity), relearn: false };
+  return { ...own, clock, lastRenew: Math.max(own.lastRenew, shared.lastRenew), lastActivity: Math.max(own.lastActivity, shared.lastActivity), relearn: false, otherPerson: false };
 }

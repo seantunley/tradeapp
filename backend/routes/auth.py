@@ -535,14 +535,7 @@ async def logout(authorization: Optional[str] = Header(None)):
     # The web app's cookie session arrives here as the same header: core.session_cookie turns the cookie into one
     # before the request reaches a route, so a cookie-only sign-out is named like any other.
     if authorization and authorization.startswith("Bearer "):
-        try:
-            fid = jwt_keys.decode(authorization[7:]).get("fid")
-        except Exception:  # noqa: BLE001  silent-ok: an expired or unreadable token authorizes and renews nothing already
-            fid = None
-        # Ends this sign-in's family: a copy of the token authorizes and renews nothing from now on. If that cannot be
-        # written the sign-out says so (500) and the app keeps the token to send again: never a quiet "signed out".
-        await session_family.revoke(fid, "logout", strict=True)
-        try:  # names who signed out on the audit trail, when the session can still say
+        try:  # names who signed out on the audit trail, when the session can still say: BEFORE it is revoked
             who = await _resolve_user_from_token(authorization[7:])
             session = "valid"
         except HTTPException:  # expired, revoked or not a session: signing out is still allowed; recorded unnamed
@@ -552,6 +545,15 @@ async def logout(authorization: Optional[str] = Header(None)):
             # name could not be read instead of passing them off as anonymous.
             session = f"could not be read ({type(e).__name__})"
             logger.warning("Sign-out: the session could not be read (%s); recorded without a name", type(e).__name__)
+        # Ends this sign-in's family: a copy of the token authorizes and renews nothing from now on. The token's signature
+        # is checked but not its expiry (an app sending an old sign-out again, or one that went idle first, still revokes
+        # the family it belongs to; only that person's own family is touched). If it cannot be written the sign-out says so
+        # (500) and the app keeps the token to send again: never a quiet "signed out".
+        try:
+            proof = jwt_keys.decode(authorization[7:], verify_exp=False)
+        except Exception:  # noqa: BLE001  silent-ok: not our token: there is nothing it could ever authorize or renew
+            proof = {}
+        await session_family.revoke(proof.get("fid"), "logout", strict=True, user_id=proof.get("sub"))
     await business_events.emit("auth.logout", "Signed out" if who or session == "none" else f"Signed out; session {session}",
                                "users", (who or {}).get("id"), dealership_id=(who or {}).get("dealership_id"), session=session)
     return {"ok": True}
@@ -589,26 +591,26 @@ async def session_info(response: Response, session: tuple = Depends(current_sess
 
 
 @router.post("/auth/renew")
-async def renew_session(response: Response, session: tuple = Depends(current_session)):
+async def renew_session(request: Request, response: Response, session: tuple = Depends(current_session)):
     """A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never
     be signed out; an idle one is). It continues the session's family (core.session_family): the presented token must be
     the family's current one (or its recent predecessor, for a second tab); an older one is a replay and revokes the
     family; a signed-out family doesn't renew. The same methods, the same step-up time (a renewal doesn't make a session
     look freshly confirmed), the same password and session generation: a sign-out everywhere, a password change or a
-    suspension since ends it like any other token (401). A token from before families may be exchanged for one ONCE (its
-    own sid names the family, so a second exchange, even after the first was signed out, is refused); a token with no
-    sid at all is refused. In cookie mode the token moves into the cookie as for any /auth answer."""
+    suspension since ends it like any other token (401). A token with no family (signed in before families) is NOT
+    renewed: the person signs in again (owner's decision). The browser cookie transport (off today) is not supported
+    yet: renewals there would race the Set-Cookie of a newer sign-in."""
     response.headers.update(NO_STORE)
+    if request.headers.get("x-session-transport") == "cookie":
+        raise HTTPException(409, "Renewing a cookie session is not supported yet.")
     user, claims = session
     fid, sid = claims.get("fid"), claims.get("sid")
-    if fid:
-        await session_family.guard(fid, user["id"], sid, mfa.SIGNED_OUT)
-    elif not sid:
+    if not fid or not sid:
         raise HTTPException(401, mfa.SIGNED_OUT)
+    await session_family.guard(fid, user["id"], sid, mfa.SIGNED_OUT)
     token, user = await mfa.issue_token(user["id"], epoch_was=claims["sv"], pwv=claims.get("pwv"),
                                         amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
-                                        refused=mfa.SIGNED_OUT, fid=fid, from_sid=sid, throttle=True,
-                                        legacy_sid=None if fid else sid)
+                                        refused=mfa.SIGNED_OUT, fid=fid, from_sid=sid, renewal=True)
     decoded = jwt_keys.decode(token)
     return {"token": token, **_session_view(user, decoded.get("exp"), family=decoded["fid"])}
 
