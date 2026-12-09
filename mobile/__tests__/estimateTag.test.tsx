@@ -6,7 +6,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { ESTIMATE_LINE, ESTIMATE_TAG } from "@/src/features/vehicle/tuAnswer";
-import { EstimateTag, placeTip } from "@/src/redesign/InfoTip";
+import { EstimateTag, NO_LABEL_BUBBLE, placeTip } from "@/src/redesign/InfoTip";
 
 describe("the estimate tag", () => {
   it("shows the tag, and the explanation only when asked", async () => {
@@ -18,6 +18,21 @@ describe("the estimate tag", () => {
     expect(screen.getByText(ESTIMATE_LINE)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("estimate-info"));
     expect(screen.queryByText(ESTIMATE_LINE)).toBeNull();
+  });
+
+  it("switches off the page-wide hover label on the ⓘ: its own tooltip is the explanation (#715)", async () => {
+    await render(<EstimateTag />);
+    expect(screen.getByTestId("estimate-info").props.dataSet).toEqual({ tooltipOff: "1" });
+    expect(NO_LABEL_BUBBLE).toEqual({ dataSet: { tooltipOff: "1" } });
+  });
+
+  it("draws the ⓘ as the solid 20px icon, brighter while its tooltip is open (owner: the old one looked low-res)", async () => {
+    const { toJSON } = await render(<EstimateTag />);
+    const svg = JSON.stringify(toJSON());
+    expect(svg).toContain('"width":20');                       // 20 px, not 16
+    expect(svg).toContain('"fillOpacity":0.12');               // the solid disc, at rest
+    await fireEvent.press(screen.getByTestId("estimate-info"));
+    expect(JSON.stringify(toJSON())).toContain('"fillOpacity":0.26'); // brighter while open
   });
 
   it("opens on focus and closes on blur, for the keyboard", async () => {

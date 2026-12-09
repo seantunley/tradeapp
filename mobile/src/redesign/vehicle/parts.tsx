@@ -8,6 +8,8 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
+import { InfoIcon } from "../InfoIcon";
+import { NO_LABEL_BUBBLE } from "../InfoTip";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
@@ -124,10 +126,10 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   return (
     <View style={s.buyin}>
       <Text style={sand}>My offer</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP}
+      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
-        onPress={() => setTip((v) => !v)} style={{ padding: 2 }}>
-        <NavIcon name="info" size={16} color={C.sand} />
+        onPress={() => setTip((v) => !v)} hitSlop={6} style={{ padding: 4 }}>
+        <InfoIcon size={20} active={tip} />
         {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{TIP}</Text> : null}
       </Pressable>
       <View style={{ width: 150 }}>{field}</View>
@@ -219,7 +221,7 @@ const s = StyleSheet.create({
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
   buyin: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 5 },
-  tip: { position: "absolute", bottom: 26, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
+  tip: { position: "absolute", bottom: 32, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },

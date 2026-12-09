@@ -11,11 +11,16 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 
 import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { body, TYPE } from "./fonts";
-import { NavIcon } from "./NavIcon";
+import { InfoIcon } from "./InfoIcon";
 import { C } from "./tokens";
 import { Tag } from "./ui";
 
 const TIP_W = 280, TIP_H = 130, MARGIN = 12, GAP = 8;
+
+/** The page-wide hover label (components/feedback/WebTooltips) shows an icon-only button's accessibility label, which
+ *  here would be "About this estimate" on top of the explanation this button shows itself: so it is switched off for the
+ *  ⓘ, whose tooltip is the explanation (owner's screenshots, #715). The label is still read out by a screen reader. */
+export const NO_LABEL_BUBBLE = { dataSet: { tooltipOff: "1" } } as object;
 
 /** Where a tooltip goes, relative to its ⓘ: `at` is the ⓘ's box in the window, `win` the window. Pure. */
 export function placeTip(at: { x: number; y: number; w: number; h: number }, win: { width: number; height: number },
@@ -44,12 +49,13 @@ export function InfoTip({ label, text, testID }: { label: string; text: string; 
   };
   return (
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
+      {...NO_LABEL_BUBBLE}
       onHoverIn={show} onHoverOut={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}
-      onPress={() => (open ? setOpen(false) : show())} style={{ padding: 2 }}>
-      <NavIcon name="info" size={16} color={C.sand} />
+      onPress={() => (open ? setOpen(false) : show())} hitSlop={6} style={{ padding: 4 }}>
+      <InfoIcon size={20} active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
-          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 26 } : { bottom: 26 }, TYPE.textXs, body(400)]}>
+          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 32 } : { bottom: 32 }, TYPE.textXs, body(400)]}>
           {text}
         </Text>
       ) : null}
