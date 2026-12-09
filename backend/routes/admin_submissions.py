@@ -7,7 +7,7 @@ from typing import Literal, Optional
 
 import docstore
 import trash
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from core import business_events
@@ -183,52 +183,56 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
     return {"bimmer_spec": spec, "cached": False}
 
 
+async def _admin_bucket_snapshot():
+    """Use the same date rules as the dealer list, including legacy date fallbacks.
+    Only the small classification fields are read for counts, never thumbnails or report payloads.
+    """
+    from routes.submissions import _BUCKET_FIELDS
+    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
+    ids = {key: [] for key in counts}
+    async for sub in db.submissions.find({}, _BUCKET_FIELDS):
+        bucket = compute_bucket(sub)
+        counts[bucket] += 1
+        if sub.get("id"):
+            ids[bucket].append(sub["id"])
+    return counts, ids
+
+
 @router.get("/admin/submissions")
 async def admin_list_submissions(
     bucket: Optional[Literal["incoming", "priced", "archived", "all"]] = "all",
     current: dict = Depends(require_admin),
+    limit: Optional[int] = Query(None, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=10000),
 ):
-    """List all submissions with a `bucket` field and counts per bucket.
-
-    Query param `bucket` (default 'all'): filter the returned list to a single
-    silo. Counts always cover the full dataset so the UI can render badges.
+    """Legacy callers retain the 4,000-row cap; opt-in pages read only their selected bucket.
+    Counts cover all rows, not just the returned page.
     """
-    # List fields only (#470): photos, embedded PDFs, supplier payloads and AI write-ups are left out, as for the
-    # dealers' lists (_LIST_FIELDS); the cockpit reads one car's full record from the detail endpoint.
     from core.cover_view import without_vendor_report
     from routes.submissions import _LIST_FIELDS
-    subs = await db.submissions.find({}, _LIST_FIELDS).sort("created_at", -1).to_list(4000)
-    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
-    for s in subs:
-        without_vendor_report(s)  # the ownership report's state only: no link or supplier acknowledgement (#470)
-        b = compute_bucket(s)
-        s["bucket"] = b
-        s["front_photo"] = s.pop("thumbnail", None)
-        counts[b] = counts.get(b, 0) + 1
+    counts, ids = await _admin_bucket_snapshot()
+    page_size = limit if limit is not None else 4000
+    query = {"id": {"$in": ids[bucket]}} if bucket and bucket != "all" else {}
+    subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).skip(offset).limit(
+        page_size + 1).to_list(page_size + 1)
+    truncated = len(subs) > page_size
+    subs = subs[:page_size]
+    for sub in subs:
+        without_vendor_report(sub)
+        sub["bucket"] = compute_bucket(sub)
+        sub["front_photo"] = sub.pop("thumbnail", None)
     if bucket and bucket != "all":
-        subs = [s for s in subs if s["bucket"] == bucket]
-    # Enrich with the highest cover offer + total count so the admin
-    # cockpit's grid/list can show the three-offer summary at a glance.
+        subs = [sub for sub in subs if sub["bucket"] == bucket]
     await _enrich_submissions_with_covers(subs)
-    return {"submissions": subs, "counts": counts, "archive_after_days": ARCHIVE_AFTER_DAYS}
+    return {"submissions": subs, "counts": counts, "archive_after_days": ARCHIVE_AFTER_DAYS,
+            "truncated": truncated, "limit": page_size, "offset": offset,
+            "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
 @router.get("/admin/submissions/counts")
 async def admin_submission_counts(current: dict = Depends(require_admin)):
-    """Lightweight counts-only endpoint for the admin cockpit home tile.
-
-    Returns just the per-bucket counts (incoming / priced / archived)
-    without shipping every submission over the wire. Used by the home
-    screen's "Submissions" tile to render the "N incoming" badge on
-    every focus without re-loading the entire dataset.
-    """
-    subs = await db.submissions.find(
-        {}, {"_id": 0, "status": 1, "priced_at": 1, "archived_at": 1, "retracted": 1}
-    ).to_list(4000)
-    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
-    for s in subs:
-        b = compute_bucket(s)
-        counts[b] = counts.get(b, 0) + 1
+    """Count all submissions using the same classifier as the list, without media or cover enrichment."""
+    counts, _ = await _admin_bucket_snapshot()
     return {"counts": counts}
 
 

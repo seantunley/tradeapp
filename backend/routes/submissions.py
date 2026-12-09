@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 import trash
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
@@ -389,7 +389,9 @@ MY_CAP = 1000
 
 
 @router.get("/submissions/my")
-async def get_my_submissions(current: dict = Depends(get_current_user)):
+async def get_my_submissions(current: dict = Depends(get_current_user),
+                             limit: Optional[int] = Query(None, ge=1, le=200),
+                             offset: int = Query(0, ge=0, le=10000)):
     # Fetch full docs so we can pluck just the front photo for the list card,
     # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -411,12 +413,15 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # the recon items only for the total's fallback.
     dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+    page_size = limit if limit is not None else MY_CAP
+    # docstore.to_list(n) only slices the already buffered results. Set a cursor limit to bound the SQL read.
     subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
                                      {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
-        "created_at", -1).to_list(MY_CAP + 1) if shown else []
-    truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
-    subs = subs[:MY_CAP]
-    _warn_if_capped(subs, MY_CAP, "My Evaluations")
+        "created_at", -1).skip(offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
+    truncated = len(subs) > page_size
+    subs = subs[:page_size]
+    if limit is None:
+        _warn_if_capped(subs, page_size, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
     # Re-submit chain — they still exist for audit trail in /history but
@@ -457,7 +462,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
+    return {"submissions": visible, "truncated": truncated, "limit": page_size,
+            "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
 def _match_search(sub: dict, q: str) -> bool:
