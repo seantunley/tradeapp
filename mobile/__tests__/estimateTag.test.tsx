@@ -26,6 +26,15 @@ describe("the estimate tag", () => {
     expect(NO_LABEL_BUBBLE).toEqual({ dataSet: { tooltipOff: "1" } });
   });
 
+  it("draws the ⓘ as the solid 20px icon, brighter while its tooltip is open (owner: the old one looked low-res)", async () => {
+    const { toJSON } = await render(<EstimateTag />);
+    const svg = JSON.stringify(toJSON());
+    expect(svg).toContain('"width":20');                       // 20 px, not 16
+    expect(svg).toContain('"fillOpacity":0.12');               // the solid disc, at rest
+    await fireEvent.press(screen.getByTestId("estimate-info"));
+    expect(JSON.stringify(toJSON())).toContain('"fillOpacity":0.26'); // brighter while open
+  });
+
   it("opens on focus and closes on blur, for the keyboard", async () => {
     await render(<EstimateTag />);
     await fireEvent(screen.getByTestId("estimate-info"), "focus");

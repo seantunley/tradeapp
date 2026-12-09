@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 
 import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { body, TYPE } from "./fonts";
-import { NavIcon } from "./NavIcon";
+import { InfoIcon } from "./InfoIcon";
 import { C } from "./tokens";
 import { Tag } from "./ui";
 
@@ -51,11 +51,11 @@ export function InfoTip({ label, text, testID }: { label: string; text: string; 
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
       onHoverIn={show} onHoverOut={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}
-      onPress={() => (open ? setOpen(false) : show())} style={{ padding: 2 }}>
-      <NavIcon name="info" size={16} color={C.sand} />
+      onPress={() => (open ? setOpen(false) : show())} hitSlop={6} style={{ padding: 4 }}>
+      <InfoIcon size={20} active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
-          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 26 } : { bottom: 26 }, TYPE.textXs, body(400)]}>
+          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 32 } : { bottom: 32 }, TYPE.textXs, body(400)]}>
           {text}
         </Text>
       ) : null}
