@@ -142,7 +142,7 @@ const _noteFor = (state: TuValuesCardState, error?: string | null): NoteSpec | n
     case "not_in_catalogue":
       return {
         icon: "document-text-outline",
-        text: "TransUnion doesn't have market values for this VIN or plate. Please double-check the VIN/plate are correct, or contact support.",
+        text: "TransUnion couldn't match this VIN and registration to a vehicle. Check both against the licence disc, or contact support.",
       };
     case "error":
       return {
