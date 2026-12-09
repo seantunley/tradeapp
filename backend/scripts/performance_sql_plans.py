@@ -117,12 +117,11 @@ async def run(args):
                 await conn.execute(f"ANALYZE {table}")
         token = server.sign_token(UID, "plan@example.invalid", "dealer", amr=("pwd", "otp"))
         # Execute the real app's routes, not reimplemented benchmark SQL.
-        available = {route.path for route in server.app.routes if hasattr(route, "path")}
-        paths = ["/api/submissions/my"]
-        if "/api/dashboard/home" in available:
+        paths = ["/api/submissions/my", "/api/cover/submissions", "/api/cover/mine?all=1&page=0&limit=200"]
+        # Explicit matrix contract: FastAPI may nest included routes, so app.routes
+        # introspection is not proof that the new route is unavailable.
+        if args.expect_dashboard:
             paths += ["/api/dashboard/home", "/api/cover/home-history"]
-        else:
-            paths += ["/api/cover/submissions", "/api/cover/mine?all=1&page=0&limit=200"]
         for name in originals:
             setattr(asyncpg.Connection, name, intercept(name))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test") as api:
@@ -158,4 +157,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--expect-dashboard", action="store_true")
     asyncio.run(run(parser.parse_args()))

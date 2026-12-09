@@ -95,7 +95,7 @@ jobs:
           DB_NAME: t_perf_plan
         run: |
           .venv/bin/python "$GITHUB_WORKSPACE/harness/backend/scripts/performance_sql_plans.py" \
-            --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/perf/sql-plans.json"
+            --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/perf/sql-plans.json" ${{ matrix.revision == 'candidate' && '--expect-dashboard' || '' }}
       - name: Actual application journeys and aggregate-only evidence
         working-directory: measured/backend
         run: |
