@@ -80,6 +80,8 @@ beforeEach(() => {
     f: { q: "", newOnly: false, prov: null, body: null, mil: [] }, set: jest.fn(), setTab: jest.fn(), sort: { key: "left", dir: 1 }, sortBy: jest.fn(),
     provinces: [], on: 0, clear: jest.fn(), countLine: "3 cars waiting for your cover", loading: false, error: null, hasData: true, cut: null,
     saved: { rows: [], canSave: false, hint: "", isCurrent: () => false, meta: () => "", toggle: jest.fn(), remove: jest.fn(), save: jest.fn(), preview: () => null },
+    savedCars: { has: () => false, toggle: jest.fn(), forget: jest.fn() }, savedOnly: false, setSavedOnly: jest.fn(), savedN: 0,
+    unavailable: [], forgetUnavailable: jest.fn(),
     reload: jest.fn(), flash: jest.fn(), flashText: null, unflash: jest.fn(),
   };
 });
@@ -115,6 +117,25 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     await fireEvent.press(row());
     expect(screen.queryByTestId("open-car")).toBeNull();
     expect(row().props.accessibilityState?.expanded).toBe(false);
+  });
+
+  it("Save for later (#688): the Saved filter, the open car's toggle, and saved cars that are gone, with Remove", async () => {
+    mockG.savedN = 2;
+    mockG.savedCars = { has: (id: string) => id === "b", toggle: jest.fn(), forget: jest.fn() };
+    mockG.unavailable = ["zz", "yy"];
+    await render(<GiveRedesign />);
+    await fireEvent.press(screen.getByTestId("give-saved")); // the Saved filter, with its count
+    expect(screen.getByText("Saved · 2")).toBeTruthy();
+    expect(mockG.setSavedOnly).toHaveBeenCalledWith(true);
+    expect(screen.getByText("2 saved cars are no longer available.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("give-saved-forget"));
+    expect(mockG.forgetUnavailable).toHaveBeenCalled();
+    expect(screen.getAllByText(/ · saved$/).length).toBe(1); // only b's row says "saved"
+    await openRow("b", detail("b"));
+    const open = screen.getByTestId("give-table-open-b");
+    expect(within(open).getByText("Saved for later · Remove")).toBeTruthy(); // the open car's toggle shows its state
+    await fireEvent.press(within(open).getByTestId("open-save"));
+    expect(mockG.savedCars.toggle).toHaveBeenCalledWith("b");
   });
 
   it("\"Details, reports and photos\" goes to the full car page", async () => {

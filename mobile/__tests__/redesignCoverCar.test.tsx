@@ -20,7 +20,8 @@ jest.mock("@/src/api", () => ({
     new Promise((resolve, reject) => { mockPending.push({ path, method: init?.method ?? "GET", body: init?.body, resolve, reject }); }),
   grantedUrl: jest.fn(async (p: string) => p),
 }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => true }));
+let mockDesk = true;
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
@@ -87,6 +88,7 @@ async function giveCover(amount: string) {
 }
 
 beforeEach(() => {
+  mockDesk = true;
   mockPending = [];
   mockUser = { id: "u1", role: "dealer", dealership_id: "DA" };
   mockParams = { id: "c1" };
@@ -97,6 +99,17 @@ beforeEach(() => {
 });
 
 describe("the covering dealer's car page (#621)", () => {
+  it("on a phone, the cover box is on the page: no bar fixed at the foot, no pop-up (owner, 9 Dec 2026, #687)", async () => {
+    mockDesk = false;
+    await open();
+    expect(screen.getByTestId("cover-panel")).toBeTruthy();
+    for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
+    expect(screen.queryByTestId("cover-bar")).toBeNull();
+    expect(screen.queryByTestId("cover-place")).toBeNull();
+    await giveCover("240000");
+    expect(posts().length).toBe(1); // given straight from the page
+  });
+
   it("shows the car, the TransUnion values and the cover form, and none of the owner's actions", async () => {
     await open();
     expect(screen.getByTestId("cover-car")).toBeTruthy();

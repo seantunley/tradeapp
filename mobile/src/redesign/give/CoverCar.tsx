@@ -3,7 +3,7 @@
  * cover agent may see it (core/cover_view, through /api/cover/submissions/{id}) and the cover form, never the owner's
  * actions. Desktop: back and Previous / Next over the photos, the title, the TransUnion strip with the live listings
  * and the seller's VIN reports, beside Your cover, Identity and Mileage; then condition, recon and recalls. Phone: the
- * same sections in one column, with Place cover in a bar at the foot once the title scrolls away. A car out of the
+ * same sections in one column, with the cover box on the page under the title (owner, 9 Dec 2026, #687). A car out of the
  * live feed is read-only (#454).
  */
 import React, { useEffect, useRef, useState } from "react";
@@ -26,10 +26,9 @@ import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { ReportSheet } from "../vehicle/Sheets";
 import { countText, useMarket, type SiteSummary } from "../vehicle/useMarket";
-import { showBar } from "../vehicle/view";
 import { ConditionService, Identity, Listings, LOGOS, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
 import { timeLeft } from "./filters";
-import { carTitle, CoverAction, Gallery, PlaceSheet } from "./OpenCar";
+import { carTitle, CoverAction, Gallery } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -171,9 +170,6 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   const market = useMarket(d.sub, !!d.sub);
   const [reports, setReports] = useState(false);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
-  const [place, setPlace] = useState(false);
-  const [placeOpening, setPlaceOpening] = useState(0); // each Place cover is its own sheet (remounted per open)
-  const [bar, setBar] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // The report on show: each open and close of its sheet is a new showing, so a PDF still on its way when the sheet
@@ -248,16 +244,17 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   }
   const mine = d.mine;
   const again = mine?.status === "declined";
-  const left = timeLeft({ id: "", open_until: d.feedUntil ?? undefined }, now).replace(/ left$/, "");
+  // The cover box is on the page, as on desktop (owner, 9 Dec 2026, #687): no bar fixed at the foot, no pop-up.
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }} testID="cover-car">
-      <ScrollView onScroll={(e) => setBar(showBar(e.nativeEvent.contentOffset.y))} scrollEventThrottle={64} contentContainerStyle={{ paddingBottom: 96 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
         <PhoneHead />
         <View style={{ paddingHorizontal: LAYOUT.gutter }}>{nav}</View>
         <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
         <View style={s.body}>
           <Title d={d} now={now} />
           {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
+          <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />
           <TuValues sub={sub} />
           <MileageIndicator sub={sub} />
@@ -270,19 +267,6 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
           <Listings sites={market} />
         </View>
       </ScrollView>
-      {d.canPlace && bar ? (
-        <View style={s.cbar} testID="cover-bar">
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{title}</Text>
-            <Text numberOfLines={1} style={[TYPE.textXs, body(400), { color: again ? C.amber : mine ? C.green : /^\d+h$/.test(left) ? C.amber : C.sand }]}>
-              {again ? `Declined ${rand(mine.price_zar)}` : mine ? `You covered ${rand(mine.price_zar)}` : left ? `Leaves the live feed in ${left}` : ""}
-            </Text>
-          </View>
-          {!mine || again ? <Btn small kind="primary" label={again ? "Give another price" : "Place cover"} onPress={() => { setPlaceOpening((n) => n + 1); setPlace(true); }} testID="cover-place" /> : null}
-        </View>
-      ) : null}
-      <PlaceSheet key={placeOpening} car={place ? sub : null} session={`${opening}#place#${placeOpening}`}
-        onClose={() => setPlace(false)} onProcessed={(_id, m) => done(m)} />
       {sheets}
     </SafeAreaView>
   );
@@ -303,6 +287,5 @@ const s = StyleSheet.create({
   lineTop: { borderTopWidth: 1, borderTopColor: C.mist },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
-  cbar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: LAYOUT.gutter, backgroundColor: C.ink, borderTopWidth: 1, borderTopColor: C.mist },
 });
 

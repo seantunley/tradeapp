@@ -338,8 +338,11 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
+    # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
+    saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
+        {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
     return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP,
-            "last_visit_at": await _visit_baseline(current, visit)}
+            "last_visit_at": await _visit_baseline(current, visit), "saved_ids": saved_ids}
 
 
 @router.post("/cover/submissions/{sub_id}/decline")
@@ -422,6 +425,23 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),
     }
+
+
+MAX_SAVED_CARS = 300  # cars one agent can keep saved for later (routes/saved_cars.py, #687)
+
+
+async def coverable_car(current: dict, sub_id: str) -> Optional[dict]:
+    """The car, when this cover agent may see it as the cover page does (GET /cover/submissions/{id}): someone else's
+    car still taking covers, or one they already covered. None for anything else (no such car, their own stock, out
+    of the live feed with no cover from them), and the caller says the same thing for each: nothing about the record
+    leaks. Used where a write must not reach a car the agent can't see (#687)."""
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
+    if not sub or await in_scope(current, sub):
+        return None
+    if open_for_cover(sub):
+        return sub
+    mine = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1})
+    return sub if mine else None
 
 
 COVER_MIN_ZAR = 1_000          # below this is a typing slip, not an offer on a car

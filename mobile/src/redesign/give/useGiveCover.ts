@@ -5,12 +5,14 @@ import { apiFetch } from "@/src/api";
 import { useScopedLoad } from "../useScopedLoad";
 import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
+import { useSavedCars } from "./useSavedCars";
 
 export type Tab = "waiting" | "given" | "declined";
 const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 
 /** The three lists. A load the person did not start (focus, foreground) is a visit, for "New since your last visit". */
 export async function loadGive(signal: AbortSignal, visit: boolean) {
+  const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
     apiFetch(`/api/cover/submissions${visit ? "?visit=1" : ""}`, { signal }),
     apiFetch("/api/cover/mine", { signal }),
@@ -22,7 +24,8 @@ export async function loadGive(signal: AbortSignal, visit: boolean) {
     lists[k] = all[i]?.submissions ?? [];
     cut[k] = all[i]?.truncated ? all[i].limit ?? null : null;
   });
-  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null };
+  // The cars this user saved for later (#687), with the cars: always the signed-in user's, in this same scoped load.
+  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
 }
 
 export function useGiveCover() {
@@ -35,18 +38,29 @@ export function useGiveCover() {
   const [sideShut, setSideShut] = useState(false);
 
   const cars = useMemo(() => lists?.[tab] ?? [], [lists, tab]);
-  const view = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
+  const base = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
+  const savedCars = useSavedCars(data?.saved ?? null, data?.started ?? null); // cars saved for later (#687)
+  const [savedOnly, setSavedOnly] = useState(false); // the Saved filter, on top of the others
+  const isSaved = (c: GiveCar) => savedCars.has(c.id);
+  const savedN = base.res.filter(isSaved).length;
+  const view = savedOnly ? { res: base.res.filter(isSaved), fresh: base.fresh.filter(isSaved), older: base.older.filter(isSaved) } : base;
+  // Saved cars that are in none of the three lists any more (sold, out of the live feed with no cover from this user,
+  // withdrawn): said, with a way to remove them. Only said when no list was cut, since then it could just be hidden.
+  const inLists = new Set([...(lists?.waiting ?? []), ...(lists?.given ?? []), ...(lists?.declined ?? [])].map((c) => c.id));
+  const uncut = !!data && !Object.values(data.cut).some(Boolean);
+  const unavailable = uncut ? (data?.saved ?? []).filter((id) => savedCars.has(id) && !inLists.has(id)) : [];
   const [flashText, setFlashText] = useState<string | null>(null);
   return {
-    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved,
+    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
+    savedOnly, setSavedOnly, savedN, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
     cut: data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),
     setAll: (x: Filters) => setF(x),
     set: (p: Partial<Filters>) => setF((x) => ({ ...x, ...p })),
     toggleIn: (k: "make" | "mil", v: any) => setF((x) => ({ ...x, [k]: (x[k] as any[]).includes(v) ? (x[k] as any[]).filter((y) => y !== v) : [...x[k], v] })),
-    clear: () => setF(NO_FILTERS),
+    clear: () => { setF(NO_FILTERS); setSavedOnly(false); },
     // Before the lists load (or when they fail) the tabs show a dash, not a reassuring zero.
     counts: { waiting: lists?.waiting.length ?? "–", given: lists?.given.length ?? "–", declined: lists?.declined.length ?? "–" },
     on,

@@ -132,8 +132,10 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   );
 }
 
-export function OpenCar({ car, tab, session, onProcessed }: {
+export function OpenCar({ car, tab, session, onProcessed, saved }: {
   car: GiveCar; tab: Tab; session: string;
+  /** Save for later (#687), when the page has it: the car's state and a toggle. */
+  saved?: { has: (id: string) => boolean; toggle: (id: string) => unknown };
   /** A cover was given or the car declined in this opening (`session`, which the caller checks is still the open one). */
   onProcessed: (id: string, message: string, session: string) => void;
 }) {
@@ -166,9 +168,11 @@ export function OpenCar({ car, tab, session, onProcessed }: {
           <Text style={[body(600), { flexShrink: 1, fontSize: 14, lineHeight: 21, color: C.white, textAlign: "right" }]}>{v}</Text>
         </View>
       ))}
-      <View style={{ paddingVertical: 8 }}>
+      <View style={{ paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <TextLink size={14} label="Details, reports and photos" testID="open-details"
           onPress={() => router.push(`/cover/${car.id}` as never)} />
+        {saved ? <TextLink size={14} label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
+          onPress={() => void saved.toggle(car.id)} /> : null}
       </View>
     </View>
   );

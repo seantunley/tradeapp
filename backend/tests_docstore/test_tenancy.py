@@ -260,7 +260,11 @@ AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{su
              # the submitter's pictures by their links (#585): the real images the record's allowlist gives
              ("GET", "/api/submissions/{sub_id}/people/{user_id}/photos/{digest}"),
              # its market values, through the same allowlist, for the "Fetching" card's poll (#551)
-             ("GET", "/api/submissions/{sub_id}/market-values")}
+             ("GET", "/api/submissions/{sub_id}/market-values"),
+             # Save for later (#687): PUT is allowed exactly where the cover page is (routes.cover.coverable_car, the same
+             # rule, one plain 404 otherwise); DELETE only removes the caller's own saved row and never reads the car
+             # (test_saved_cars.py proves both, and that nothing of another agent's is touched)
+             ("PUT", "/api/cover/saved-cars/{sub_id}"), ("DELETE", "/api/cover/saved-cars/{sub_id}")}
 
 # Endpoints whose first checks (report type, body fields) would otherwise stop a generic request
 # before the ownership check: called with real bodies, each must refuse dealer A and A's cover agent.

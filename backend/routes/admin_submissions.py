@@ -303,7 +303,8 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
             label=f"Submission {sub.get('reference')} · {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}",
             reason="Deleted by an admin",
             related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
-                     ("cover_declines", {"submission_id": sub_id}), ("stock_items", {"submission_id": sub_id}),
+                     ("cover_declines", {"submission_id": sub_id}), ("saved_cars", {"submission_id": sub_id}),
+                     ("stock_items", {"submission_id": sub_id}),
                      ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id}),
                      ("market_estimate_history", {"submission_id": sub_id})],
         )
