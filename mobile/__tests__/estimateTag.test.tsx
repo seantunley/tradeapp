@@ -6,7 +6,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { ESTIMATE_LINE, ESTIMATE_TAG } from "@/src/features/vehicle/tuAnswer";
-import { EstimateTag, placeTip } from "@/src/redesign/InfoTip";
+import { EstimateTag, NO_LABEL_BUBBLE, placeTip } from "@/src/redesign/InfoTip";
 
 describe("the estimate tag", () => {
   it("shows the tag, and the explanation only when asked", async () => {
@@ -18,6 +18,12 @@ describe("the estimate tag", () => {
     expect(screen.getByText(ESTIMATE_LINE)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("estimate-info"));
     expect(screen.queryByText(ESTIMATE_LINE)).toBeNull();
+  });
+
+  it("switches off the page-wide hover label on the ⓘ: its own tooltip is the explanation (#715)", async () => {
+    await render(<EstimateTag />);
+    expect(screen.getByTestId("estimate-info").props.dataSet).toEqual({ tooltipOff: "1" });
+    expect(NO_LABEL_BUBBLE).toEqual({ dataSet: { tooltipOff: "1" } });
   });
 
   it("opens on focus and closes on blur, for the keyboard", async () => {
