@@ -15,6 +15,8 @@ jest.mock("@/src/api", () => ({
   apiFetch: (...a: unknown[]) => mockApi(...a), TOKEN_KEY: "app.auth.token",
   keepSession: async (t?: string | null) => { if (t) await mockStore.secureSet("app.auth.token", t); },
 }));
+const mockToastSuccess = jest.fn();
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockToastSuccess(...a) } }));
 jest.mock("@/src/utils/storage", () => ({ storage: mockStore }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
 
@@ -72,6 +74,9 @@ describe("sign-in security settings", () => {
     await waitFor(() => expect(mockStore.secureSet).toHaveBeenCalledWith("app.auth.token", "renewed"));
     expect(mockApi).toHaveBeenCalledWith("/api/auth/step-up", { method: "POST", body: JSON.stringify({ code: "123456" }) });
     expect(screen.queryByTestId("step-up")).toBeNull();
+    // #725: the removal says so, once (the first try that needed the confirmation said nothing)
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledTimes(1));
+    expect(mockToastSuccess).toHaveBeenCalledWith("Sign-in method removed", undefined);
   });
 
   test("a rejected session passes the server's reason to the sign-out handler", async () => {

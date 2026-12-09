@@ -54,6 +54,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
             : d,
         ),
       );
+      toast.success("Access updated", `${key === "is_manager" ? "Manager access" : "Give Cover access"} ${next ? "granted" : "removed"}.`);
     } catch (e: any) {
       showError(e.message || "Could not update access");
     } finally {

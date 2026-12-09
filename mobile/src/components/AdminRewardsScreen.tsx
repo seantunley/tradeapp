@@ -271,7 +271,9 @@ export default function AdminRewardsScreen() {
           console.log("WhatsApp launch failed:", waErr);
         }
       }
+      const fulfilled = actionModal.type === "fulfill";
       setActionModal(null);
+      toast.success(fulfilled ? "Voucher marked as sent" : "Request rejected", fulfilled ? "The dealer's request is fulfilled." : "The points go back to the dealer.");
       await load();
       loadLeaderboard();
     } catch (e: any) {

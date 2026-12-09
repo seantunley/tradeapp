@@ -104,6 +104,7 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
         } else {
           await refetchSub();
         }
+        toast.success(`${field === "vin" ? "VIN" : field === "engine_number" ? "Engine number" : "Licence number"} saved`);
       } catch (err: any) {
         const detail =
           (typeof err?.data?.detail === "string" && err.data.detail) ||

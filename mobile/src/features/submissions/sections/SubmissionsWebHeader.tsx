@@ -2,6 +2,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
 import { DONE_DEAL_GREEN, type DealBucket } from "@/src/features/submissions/model";
 import type { DashboardScreenVM } from "@/src/features/submissions/useDashboardScreen";
 import { sastLocaleString } from "@/src/utils/sast";
@@ -198,8 +199,9 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
                         try {
                           await apiFetch(`/api/drafts/${d.id}`, { method: "DELETE" });
                           setDrafts((prev) => prev.filter((x) => x.id !== d.id));
-                        } catch {
-                          /* silent */
+                          toast.success("Draft deleted");
+                        } catch (e: any) {
+                          toast.error("Couldn't delete the draft", e);
                         }
                       }}
                     >

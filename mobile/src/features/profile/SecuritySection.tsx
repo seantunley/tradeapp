@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch, keepSession as keepToken } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
@@ -33,7 +34,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
   const [confirming, setConfirming] = useState<string | null>(null); // the remove button tapped once
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null); // waiting for "confirm it's you"
+  const [retry, setRetry] = useState<{ fn: () => Promise<void>; done?: [string, string?] } | null>(null); // waiting for "confirm it's you"
 
   const show = useCallback(([st, pk]: any[]) => {
     setStatus(st);
@@ -43,14 +44,15 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
     fetchSettings().then(show, (e) => setError(e?.message || "Couldn't load your sign-in settings."));
   }, [show]);
 
-  const act = async (fn: () => Promise<void>) => {
+  const act = async (fn: () => Promise<void>, done?: [string, string?]) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
       show(await fetchSettings());
+      if (done) toast.success(done[0], done[1]);
     } catch (e: any) {
-      if (e?.status === 428) setRetry(() => fn);
+      if (e?.status === 428) setRetry({ fn, done });
       else if (!passkeyCancelled(e)) setError(e?.message || "Something went wrong.");
     } finally {
       setBusy(false);
@@ -65,10 +67,12 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
       method: "POST", body: JSON.stringify({ challenge_id, credential, name: name.trim() }),
     });
     setName("");
-  });
+  }, ["Passkey added", "You can now sign in with it."]);
 
   const remove = (key: string, path: string) =>
-    confirming === key ? act(async () => keepSession(await apiFetch(path, { method: "DELETE" }))) : setConfirming(key);
+    confirming === key
+      ? act(async () => keepSession(await apiFetch(path, { method: "DELETE" })), ["Sign-in method removed"])
+      : setConfirming(key);
 
   const confirmTotp = () => act(async () => {
     const data = await apiFetch("/api/auth/mfa/totp/confirm", { method: "POST", body: JSON.stringify({ code: code.trim() }) });
@@ -76,7 +80,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
     setSetup(null);
     setCode("");
     setCodes(data.recovery_codes);
-  });
+  }, ["Authenticator app confirmed", "Keep your recovery codes somewhere safe."]);
 
   if (!status) {
     return (
@@ -100,7 +104,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
           userId={user?.id}
           colors={colors}
           onCancel={() => setRetry(null)}
-          onDone={() => { const fn = retry; setRetry(null); act(fn); }}
+          onDone={() => { const r = retry; setRetry(null); act(r.fn, r.done); }}
         />
       ) : null}
 
