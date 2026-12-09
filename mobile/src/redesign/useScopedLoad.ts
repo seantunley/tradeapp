@@ -8,7 +8,8 @@
  * `skipUnchanged`, for data the change version covers (cars and covers), an automatic load is skipped while nothing
  * changed since the last good one (reloadGate, #556).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { subscribeListInvalidation } from "./listInvalidation";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -25,9 +26,9 @@ const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options = { watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string };
+type Options<T> = { watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string; expiresAt?: (value: T) => number };
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key }: Options = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key, expiresAt }: Options<T> = {}) {
   const { scope, generation } = useReadScope();
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
@@ -35,6 +36,19 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
   const loader = useRef({ load, key });
   useEffect(() => { loader.current = { load, key }; });
   const [gate] = useState(reloadGate);
+  const liveScope = useRef(scope);
+  useLayoutEffect(() => {
+    liveScope.current = scope;
+    setState((old) => old.scope === scope ? old : { scope: null, data: null, error: null });
+  }, [scope]);
+  useEffect(() => {
+    if (!watchLocalWrites) return;
+    return subscribeListInvalidation((mode) => {
+      if (mode !== "clear") return;
+      flight.current?.abort(); flight.current = null; reconcile.current = false;
+      setState({ scope, data: null, error: "Access must be rechecked." });
+    });
+  }, [scope, watchLocalWrites]);
 
   const refresh = useCallback(function runRefresh(auto: boolean) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
@@ -46,7 +60,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
     }
     flight.current?.abort();
     const c = new AbortController();
-    const current = () => !c.signal.aborted && generation === authGeneration() && flight.current === c;
+    const current = () => !c.signal.aborted && generation === authGeneration() && liveScope.current === scope && flight.current === c;
     flight.current = c;
     const { load: fn, key: ask } = loader.current; // the loader and its question, from the same render
     const k = `${scope}|${ask?.() ?? ""}`;
@@ -93,5 +107,14 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;
-  return { data: mine ? state.data : null, error: mine ? state.error : null, loading: !mine, reload };
+  const deadline = mine && state.data !== null && expiresAt ? expiresAt(state.data) : null;
+  useEffect(() => {
+    if (deadline === null) return;
+    const expire = () => setState((old) => old === state ? { scope, data: null, error: "Data expired. Refresh to recheck access." } : old);
+    if (deadline <= Date.now()) { expire(); return; }
+    const timer = setTimeout(expire, deadline - Date.now());
+    return () => clearTimeout(timer);
+  }, [deadline, state, scope]);
+  const expired = deadline !== null && deadline <= Date.now();
+  return { data: mine && !expired ? state.data : null, error: mine ? (expired ? "Data expired. Refresh to recheck access." : state.error) : null, loading: !mine, reload };
 }

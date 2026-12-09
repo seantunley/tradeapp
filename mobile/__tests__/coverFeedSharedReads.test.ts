@@ -7,6 +7,14 @@ jest.mock("@/src/redesign/useSessionLists", () => ({ listReadStarted: (_v: unkno
 jest.mock("@/src/redesign/give/useSaved", () => ({ useSaved: jest.fn() }));
 jest.mock("@/src/redesign/give/useSavedCars", () => ({ useSavedCars: jest.fn() }));
 describe("Cover feed resource contracts", () => {
+  it("rejects missing and malformed tab data rather than reporting an empty feed", async () => {
+    const waiting = jest.fn(async () => ({ submissions: [], saved_ids: [] }));
+    const given = jest.fn(async () => ({}));
+    const declined = jest.fn(async () => ({ submissions: [] }));
+    await expect(loadGive(new AbortController().signal, false, { waiting, given, declined })).rejects.toThrow("Invalid Cover Feed response");
+    given.mockResolvedValue({ submissions: [{ id: 123 }] });
+    await expect(loadGive(new AbortController().signal, false, { waiting, given, declined })).rejects.toThrow("Invalid Cover Feed response");
+  });
   it("keeps the visit operation on the network while sharing ordinary list reads", async () => {
     const fetch = jest.mocked(apiFetch);
     fetch.mockReset();

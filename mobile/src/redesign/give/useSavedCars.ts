@@ -19,9 +19,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useReadScope } from "../useSessionLists";
 
 type Mark = { want: boolean; scope: string };
 /** ok: the server answered; failed: it refused or couldn't be reached; dropped: the session or scope changed, so it was
@@ -29,9 +28,7 @@ type Mark = { want: boolean; scope: string };
 type Outcome = "ok" | "failed" | "dropped";
 
 export function useSavedCars(serverIds: string[] | null, loadStartedAt: number | null) {
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+  const { scope } = useReadScope();
   const generation = useRef(0);
   const seq = useRef(new Map<string, number>()); // each car's newest press
   const chain = useRef(new Map<string, Promise<unknown>>()); // each car's writes, in order

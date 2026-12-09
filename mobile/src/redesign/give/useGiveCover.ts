@@ -1,5 +1,6 @@
 /** Give cover browse state: the three tabs' cars, the filters, sort and the sidebar (prototype #6a / #6b). */
 import { useMemo, useState } from "react";
+import { READ_MAX_AGE_MS } from "../sessionReadStore";
 
 import { apiFetch } from "@/src/api";
 import { useScopedLoad } from "../useScopedLoad";
@@ -25,11 +26,20 @@ export async function loadGive(signal: AbortSignal, visit: boolean, reads?: Feed
   const lists = {} as Record<Tab, GiveCar[]>;
   const cut = {} as Record<Tab, number | null>; // the server's row limit, when the list was cut at it
   TAB_LIST.forEach((k, i) => {
-    lists[k] = all[i]?.submissions ?? [];
-    cut[k] = all[i]?.truncated ? all[i].limit ?? null : null;
+    const reply = all[i];
+    if (!Array.isArray(reply?.submissions) || reply.submissions.some((row: any) => typeof row?.id !== "string") ||
+        (reply.truncated !== undefined && typeof reply.truncated !== "boolean") ||
+        (reply.truncated === true && (!Number.isSafeInteger(reply.limit) || reply.limit <= 0))) {
+      throw new Error("Invalid Cover Feed response");
+    }
+    lists[k] = reply.submissions;
+    cut[k] = reply.truncated ? reply.limit : null;
   });
+  if ((all[0]?.saved_ids !== undefined && (!Array.isArray(all[0].saved_ids) || all[0].saved_ids.some((id: any) => typeof id !== "string"))) ||
+      (all[0]?.last_visit_at != null && typeof all[0].last_visit_at !== "string")) throw new Error("Invalid Cover Feed metadata");
   // The cars this user saved for later (#687), with the cars: always the signed-in user's, in this same scoped load.
-  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started: listReadStarted(all[0], started) };
+  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started: listReadStarted(all[0], started),
+    expiresAt: Math.min(...all.map((reply) => listReadStarted(reply, started))) + READ_MAX_AGE_MS };
 }
 
 export function useGiveCover() {
@@ -38,13 +48,14 @@ export function useGiveCover() {
   const declined = useSessionList("/api/cover/declined-submissions");
   const { data, error, loading, reload } = useScopedLoad((signal, visit) => loadGive(signal, visit,
     waiting.enabled ? { waiting: waiting.read, given: given.read, declined: declined.read } : undefined),
-    { watch: true, watchLocalWrites: waiting.enabled }); // preserve visit semantics and focused reconciliation
+    { watch: true, watchLocalWrites: waiting.enabled, expiresAt: waiting.enabled ? (value) => value.expiresAt : undefined }); // preserve visit semantics and focused reconciliation
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");
   const [sort, setSort] = useState<GiveSort>(FIRST_SORT); // the desktop table's column sort; the phone's feed keeps the list order
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [sideShut, setSideShut] = useState(false);
+  const [filterScope, setFilterScope] = useState(waiting.scope);
 
   const cars = useMemo(() => lists?.[tab] ?? [], [lists, tab]);
   const base = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
@@ -61,6 +72,10 @@ export function useGiveCover() {
   const uncut = !!data && !Object.values(data.cut).some(Boolean);
   const unavailable = uncut ? (data?.saved ?? []).filter((id) => savedCars.has(id) && !inLists.has(id)) : [];
   const [flashText, setFlashText] = useState<string | null>(null);
+  if (filterScope !== waiting.scope) {
+    setFilterScope(waiting.scope); setTab("waiting"); setSort(FIRST_SORT); setF(NO_FILTERS);
+    setSideShut(false); setSavedOnly(false); setFlashText(null);
+  }
   return {
     loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
     savedOnly, setSavedOnly, savedN, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
