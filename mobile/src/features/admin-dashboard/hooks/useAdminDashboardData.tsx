@@ -1,5 +1,6 @@
 import type { CoverOffer } from "@/src/features/admin-dashboard/cockpitTypes";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { adminVehicleRequests, mergeAdminVehicle } from "./adminVehicleRequests";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { useWindowDimensions, Animated, Platform } from "react-native";
 import { useThemeColors, useThemeMode } from "@/src/theme/ThemeContext";
@@ -36,13 +37,29 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // separately in the UI mirrors that.
   const [publicPendingCount, setPublicPendingCount] = useState<number>(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<SubmissionFull | null>(null);
+  const selection = useMemo(() => ({ id: selectedId }), [selectedId]);
+  const activeSelection = useRef(selection);
+  useEffect(() => { activeSelection.current = selection; }, [selection]);
+  const [record, setRecord] = useState<{ key: typeof selection; value: SubmissionFull | null } | null>(null);
+  const [media, setMedia] = useState<{ key: typeof selection; value: any } | null>(null);
+  const selected = useMemo(() => record?.key === selection && record.value
+    ? mergeAdminVehicle(record.value, media?.key === selection ? media.value : null) : null, [record, media, selection]);
+  // Existing action handlers can update a car, but a late action cannot replace another selection.
+  const setSelected = useCallback((value: SubmissionFull | null) => {
+    if (activeSelection.current === selection) setRecord({ key: selection, value });
+  }, [selection]);
   // ---- VIN history compare state ------------------------------------------
   // Fires whenever a submission is loaded and populates with sibling
   // submissions for the same VIN. Used to auto-pop a compare modal on
   // first view + to power the persistent "Compare Previous (N)" chip.
-  const [vinMatches, setVinMatches] = useState<any[]>([]);
-  const [vinCompareOpen, setVinCompareOpen] = useState(false);
+  const [vinState, setVinState] = useState<{ key: typeof selection; value: any[] } | null>(null);
+  const vinMatches = vinState?.key === selection ? vinState.value : [];
+  const setVinMatches = useCallback((value: any[]) => {
+    if (activeSelection.current === selection) setVinState({ key: selection, value });
+  }, [selection]);
+  const [compareSelection, setCompareSelection] = useState<typeof selection | null>(null);
+  const vinCompareOpen = !!selected && compareSelection === selection && vinMatches.length > 0;
+  const setVinCompareOpen = useCallback((open: boolean) => setCompareSelection(open ? selection : null), [selection]);
   // Guard so the auto-open only fires ONCE per submission-id per admin session.
   const [vinAutoOpenedFor, setVinAutoOpenedFor] = useState<Set<string>>(new Set());
   // Pulsing animation for the "Compare Previous" banner. A gentle
@@ -143,45 +160,33 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     // `publicPendingCount` at its initial 0 so the breakdown UI falls through to the dealer-only branch.
   }, [listRequest, applyList]);
   const loading = listRefreshing || listOpening;
-  // The selected submission and its earlier VIN matches, fetched together (the matches are best-effort: a failure
-  // only skips the compare feature for this file).
-  const selectedRequest = useCallback(async () => {
-    if (!selectedId) return { id: null as string | null, submission: null, matches: [] as any[] };
-    // The record has no photos (#546): its display copies and the submitter's pictures come from /media.
-    const [data, med, vinData] = await Promise.all([
-      apiFetch(`/api/submissions/${selectedId}`),
-      apiFetch(`/api/submissions/${selectedId}/media`).catch(() => null),
-      apiFetch(`/api/admin/submissions/${selectedId}/vin-history`).catch((vinErr) => {
-        console.log("vin-history fetch failed:", vinErr);
-        return null;
-      }),
-    ]);
-    const submission = data.submission ? { ...data.submission, ...(med?.media || {}) } : data.submission;
-    return { id: selectedId as string | null, submission, matches: ((vinData?.matches || []) as any[]) };
-  }, [selectedId]);
-  const applySelected = useCallback((r: { id: string | null; submission: any; matches: any[] }) => {
-    if (!r.id) {
-      setSelected(null);
-      setVinMatches([]);
-      return;
-    }
-    setSelected(r.submission);
-    setVinMatches(r.matches);
-    // Auto-open the compare modal the FIRST time an admin sees this submission with at least one prior match
-    // (`vinAutoOpenedFor`), not every time they come back to the same file in this session.
-    if (r.matches.length > 0 && !vinAutoOpenedFor.has(r.id)) {
+  // Open the core record independently of photos and VIN matches. Each answer belongs to the selection
+  // object (A -> B -> A creates a new one), and useLoadOnOpen drops responses from abandoned requests.
+  const requests = useMemo(() => adminVehicleRequests(selection.id), [selection]);
+  const applySelected = useCallback((value: SubmissionFull | null) => {
+    if (activeSelection.current === selection) setRecord({ key: selection, value });
+  }, [selection]);
+  const applyMedia = useCallback((value: any) => {
+    if (activeSelection.current === selection) setMedia({ key: selection, value });
+  }, [selection]);
+  const applyVin = useCallback((matches: any[]) => {
+    if (activeSelection.current !== selection) return;
+    setVinMatches(matches);
+    if (selection.id && matches.length && !vinAutoOpenedFor.has(selection.id)) {
       setVinCompareOpen(true);
-      setVinAutoOpenedFor((prev) => new Set(prev).add(r.id as string));
+      setVinAutoOpenedFor((prev) => new Set(prev).add(selection.id as string));
     }
-  }, [vinAutoOpenedFor]);
-  useLoadOnOpen(selectedRequest, { apply: applySelected, fail: (e) => console.log(e) });
+  }, [selection, setVinMatches, setVinCompareOpen, vinAutoOpenedFor]);
+  useLoadOnOpen(requests.record, { apply: applySelected, fail: (e) => console.log(e) });
+  useLoadOnOpen(requests.media, { apply: applyMedia, fail: (e) => console.log(e) });
+  useLoadOnOpen(requests.vin, { apply: applyVin, fail: (e) => console.log(e) });
   const loadSelected = useCallback(async () => {
-    try {
-      applySelected(await selectedRequest());
-    } catch (e) {
-      console.log(e);
-    }
-  }, [selectedRequest, applySelected]);
+    await Promise.all([
+      requests.record().then(applySelected),
+      requests.media().then(applyMedia),
+      requests.vin().then(applyVin),
+    ]).catch((e) => console.log(e));
+  }, [requests, applySelected, applyMedia, applyVin]);
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!selected) return [];
     const main = PHOTO_ORDER.map((p) => ({
