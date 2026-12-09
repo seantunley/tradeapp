@@ -2,6 +2,7 @@
  *  (set up, recovery codes shown once, remove). The server refuses removing an admin's or manager's last factor,
  *  asks to confirm it's you first when the last sign-in was a while ago (428: StepUpPrompt, then the change is
  *  retried), and ends every other session after a change: this device keeps going with the token it returns. */
+import { sastDay } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -110,7 +111,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
           <View style={{ flex: 1 }}>
             <Text style={s.text}>{k.name}</Text>
             <Text style={s.sub}>
-              Added {k.created_at.slice(0, 10)}{k.last_used_at ? ` · last used ${k.last_used_at.slice(0, 10)}` : ""}
+              Added {sastDay(k.created_at)}{k.last_used_at ? ` · last used ${sastDay(k.last_used_at)}` : ""}
             </Text>
           </View>
           <TouchableOpacity onPress={() => remove(k.id, `/api/auth/passkeys/${k.id}`)} disabled={busy}>

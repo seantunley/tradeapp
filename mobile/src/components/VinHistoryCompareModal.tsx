@@ -9,6 +9,7 @@
  * which one to compare against; single-match auto-selects the only
  * candidate.
  */
+import { sastDay } from "@/src/utils/sast";
 import { useEffect, useMemo, useState } from "react";
 import {
   View,
@@ -67,7 +68,7 @@ const fmtZar = (v?: number | null) =>
   typeof v === "number" ? `R ${v.toLocaleString("en-ZA")}` : "—";
 const fmtKm = (v?: number | null) =>
   typeof v === "number" ? `${v.toLocaleString("en-ZA")} km` : "—";
-const fmtDate = (iso?: string | null) => (iso ? iso.slice(0, 10) : "—");
+const fmtDate = (iso?: string | null) => sastDay(iso) || "—"; // SAST (#671)
 const pick = <T,>(v: T | null | undefined, fallback: string = "—") =>
   v === null || v === undefined || v === "" ? fallback : String(v);
 

@@ -2,6 +2,7 @@
  * Turns the raw operations snapshot into what the screen says: one headline, a list of problems, four vital
  * signs. Pure functions, so the wording and thresholds are tested without rendering anything.
  */
+import { sastParts } from "@/src/utils/sast";
 import type { Deployments, HistoryPoint, Snapshot, StoredIncident } from "./types";
 
 /** ok = working, warn = working but outside its limit, down = failing, none = nothing is measuring it. */
@@ -80,16 +81,16 @@ export function formatPercent(n: number | null | undefined, decimals = 1): strin
 
 export function formatClock(ms: number | null | undefined, seconds = false): string {
   if (ms == null || !Number.isFinite(ms)) return DASH;
-  const d = new Date(ms);
+  const d = sastParts(new Date(ms)); // SAST (#671)
   const two = (v: number) => String(v).padStart(2, "0");
-  return two(d.getHours()) + ":" + two(d.getMinutes()) + (seconds ? ":" + two(d.getSeconds()) : "");
+  return two(d.hours) + ":" + two(d.minutes) + (seconds ? ":" + two(d.seconds) : "");
 }
 
 export function formatDateTime(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return DASH;
-  const d = new Date(ms);
+  const d = sastParts(new Date(ms)); // SAST (#671)
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return d.getDate() + " " + months[d.getMonth()] + ", " + formatClock(ms);
+  return d.day + " " + months[d.month] + ", " + formatClock(ms);
 }
 
 /** "12 s", "4 min", "2 h", "3 d": how long between two moments. */

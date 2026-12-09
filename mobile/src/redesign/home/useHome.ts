@@ -3,6 +3,7 @@
  * the server says something changed (#332). A failed or unfinished load is never shown as a reassuring zero, and a
  * list cut at the server's limit is counted as "at least" (N+).
  */
+import { sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
@@ -62,7 +63,7 @@ export const COVER_READS = 12;
  * ponytail: paged reads for a month's count; an aggregate endpoint if an agent gives thousands of covers a month. */
 const GIVEN_PAGES = 5;
 export async function givenThisMonth(signal: AbortSignal, now: Date) {
-  const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const start = sastMonthStart(sastMonth(now)).getTime(); // 00:00 SAST on the 1st (#671)
   const rows: Row[] = [];
   const seen = new Set<string>();
   for (let p = 0; p < GIVEN_PAGES; p++) {

@@ -2,6 +2,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** Licence-disc scan and the make, model, year and derivative picker. */
 export function SubmitVehicleIdentity({ view }: { view: SubmitVehicleVM }) {
@@ -76,7 +77,7 @@ export function SubmitVehicleIdentity({ view }: { view: SubmitVehicleVM }) {
                         {d.label || "Untitled draft"}
                       </Text>
                       <Text style={styles.inlineDraftMeta}>
-                        Updated {d.updated_at ? new Date(d.updated_at).toLocaleString() : "recently"}
+                        Updated {d.updated_at ? sastLocaleString(d.updated_at) : "recently"}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity

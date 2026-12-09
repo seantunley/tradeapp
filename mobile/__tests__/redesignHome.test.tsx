@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
+import { sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -201,7 +202,7 @@ describe("Home screen", () => {
   });
 
   it("counts the covers given from the full record, page by page back to this month", async () => {
-    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const start = sastMonthStart(sastMonth(new Date())).getTime(); // 00:00 SAST on the 1st (#672)
     const given = (id: string, at: number) => ({ id, my_cover: { price_zar: 1, created_at: iso(at) } });
     const pages: Record<string, unknown> = {
       "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", Date.now())], has_more: true },
@@ -217,7 +218,7 @@ describe("Home screen", () => {
   });
 
   it("goes on past an empty page that says more follow, and counts each cover once", async () => {
-    const start = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const start = sastMonthStart(sastMonth(new Date())).getTime(); // 00:00 SAST on the 1st (#672)
     const given = (id: string, cv: string, at: number) => ({ id, my_cover: { id: cv, price_zar: 1, created_at: iso(at) } });
     const pages: Record<string, unknown> = {
       "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", "c1", Date.now())], has_more: true },

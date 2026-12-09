@@ -1,3 +1,4 @@
+import { sastDate } from "@/src/utils/sast";
 import { apiFetch } from "@/src/api";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -108,7 +109,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     // @ts-ignore
     const a = document.createElement("a");
     a.href = url;
-    a.download = `tradeapp-submissions-${new Date().toISOString().split("T")[0]}.csv`;
+    a.download = `tradeapp-submissions-${sastDate(new Date())}.csv`;
     a.click();
     // @ts-ignore
     URL.revokeObjectURL(url);

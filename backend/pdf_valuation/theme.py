@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime
 from xml.sax.saxutils import escape
 
+from core.sast import sast_date, sast_datetime
+
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -92,25 +94,24 @@ def value_cell(text, mono: bool = False) -> Paragraph:
 
 
 def fmt_date(value) -> str:
-    """'2026-12-05T08:24:20+00:00' or a datetime -> '5 Dec 2026'. Anything else is returned as it came."""
+    """'2026-12-05T22:24:20+00:00' or a datetime -> '6 Dec 2026', the SAST date (#671). A date without a time is that
+    date. Anything else is returned as it came."""
     if not value:
         return ""
-    try:
-        d = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return f"{d.day} {d:%b %Y}"
-    except ValueError:
-        return str(value)[:10]
+    if isinstance(value, str) and len(value.strip()) == 10:  # a plain date ("2019-05-01"): no time to move
+        try:
+            d = datetime.strptime(value.strip(), "%Y-%m-%d")
+            return f"{d.day} {d:%b %Y}"
+        except ValueError:
+            return value
+    return sast_date(value, str(value)[:10])
 
 
 def fmt_datetime(value) -> str:
-    """-> '5 Dec 2026 at 08:24 UTC' (stored times are UTC)."""
+    """-> '5 Dec 2026 at 10:24 SAST': stored times are UTC, shown in SAST (#671)."""
     if not value:
         return ""
-    try:
-        d = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return f"{d.day} {d:%b %Y} at {d:%H:%M} UTC"
-    except ValueError:
-        return str(value)[:19].replace("T", " ")
+    return sast_datetime(value, str(value)[:19].replace("T", " "))
 
 
 def section(title: str, width_mm: float = CONTENT_W_MM, note: str = "") -> Table:

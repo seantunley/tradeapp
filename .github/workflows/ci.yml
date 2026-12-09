@@ -202,6 +202,9 @@ jobs:
           test "$n" -le "$max"
       - name: Screen smoke tests
         run: npx jest --ci
+      - name: SAST on a device in another zone (#672)
+        # The same SAST tests on a device set to New York: dates, months and request bounds must not follow the device.
+        run: TZ=America/New_York npx jest --ci __tests__/sast.test.ts __tests__/sastBoundaries.test.ts
       - name: Lint (ratchet)
         run: |
           max=$(jq .eslint_errors ../.github/quality-baseline.json)

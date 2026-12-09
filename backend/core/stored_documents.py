@@ -76,7 +76,7 @@ LOGO = _BACKEND.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png"
 LOGO_LIGHT = LOGO.with_name("logo-tradeapp-on-light.png")  # the profit PDF's (#677)
 BUILDER_FILES = sorted([
     *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
-    _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "report_catalog.py",
+    _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "sast.py", _BACKEND / "core" / "report_catalog.py",
     _BACKEND / "pdf_safety.py", _BACKEND / "services" / "cartrust_ownership.py",  # the cleaner the reports print through
     *([LOGO] if LOGO.exists() else []), *([LOGO_LIGHT] if LOGO_LIGHT.exists() else []),
 ])

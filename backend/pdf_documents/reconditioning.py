@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.car_name import model_label
+from core.sast import sast_date  # every time shown is SAST (#671)
 import asyncio
 from datetime import datetime, timezone
 from typing import Optional
@@ -113,7 +114,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
     header_right = Paragraph(
         f'<para align="right"><font name="Helvetica-Bold" size="11" color="#F6F6F4">{ref}</font>'
         f'<br/><font size="8" color="#DDDDDD">'
-        f'{datetime.now(timezone.utc).strftime("%d %b %Y")}</font></para>',
+        f'{sast_date(datetime.now(timezone.utc))}</font></para>',  # SAST (#671)
         body,
     )
     header = Table([[header_left, header_right]], colWidths=[110 * mm, 76 * mm])

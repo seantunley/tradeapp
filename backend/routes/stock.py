@@ -91,7 +91,7 @@ from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import owns, visible_dealerships
 from core.deals import _sanitise_deal_int
-from core.util import now_utc
+from core.util import SAST, now_utc
 
 
 router = APIRouter()
@@ -695,7 +695,7 @@ async def export_stock_csv(current: dict = Depends(get_current_user)):
             line.append(row.get("dealership_name") or "")
         writer.writerow([_csv_cell(v) for v in line])
     csv_bytes = buf.getvalue().encode("utf-8")
-    filename = f"stock-{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    filename = f"stock-{datetime.now(SAST).strftime('%Y%m%d')}.csv"  # the SAST date (#671)
     return Response(
         content=csv_bytes,
         media_type="text/csv",

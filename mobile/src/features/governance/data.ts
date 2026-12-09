@@ -3,6 +3,7 @@
  * the filters offer, and the CSV download. Nothing here swallows an error: a failed load is returned to the panel,
  * which shows it, and apiFetch has already reported a server failure (#290).
  */
+import { sastDayStart, sastLocaleString, sastParts, sastStartOfDay } from "@/src/utils/sast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { apiFetch } from "@/src/api";
@@ -32,21 +33,25 @@ export function rangeBounds(range: Range, now = new Date()): { since: string; un
   if (range.key === "24h") return { since: back(24 * 3600e3), until: "" };
   if (range.key === "7d") return { since: back(7 * 24 * 3600e3), until: "" };
   if (range.key === "30d") return { since: back(30 * 24 * 3600e3), until: "" };
-  if (range.key === "today") return { since: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(), until: "" };
+  if (range.key === "today") return { since: sastStartOfDay(now).toISOString(), until: "" }; // today in SAST (#671)
   if (range.key === "custom") {
     const day = (text: string, end: boolean) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text.trim());
       if (!m) return "";
-      const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + (end ? 1 : 0));
-      return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+      const [y, mo, dd] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const start = sastDayStart(y, mo, dd); // a real calendar day only: "2027-02-31" is no day, not 3 March (#672)
+      const p = sastParts(start);
+      if (Number.isNaN(start.getTime()) || p.year !== y || p.month + 1 !== mo || p.day !== dd) return "";
+      return sastDayStart(y, mo, dd + (end ? 1 : 0)).toISOString(); // SAST days (#671)
     };
     return { since: day(range.from, false), until: day(range.to, true) };
   }
   return { since: "", until: "" };
 }
 
-export const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefined, {
-  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
+/** A stored time in SAST; "" when it isn't one (never the raw value, #672 re-review). */
+export const when = (iso?: string | null) =>
+  sastLocaleString(iso, undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 type Page<T> = { items: T[]; next_before?: number | null };
 type Loaded<T> = { key: string; items: T[]; next: number | null; error: string | null };

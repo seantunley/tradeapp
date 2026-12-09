@@ -2,6 +2,7 @@
  * Home (#477, prototype app.js `vHome`, `homeDesk`, `vSince`): the to-do list, the counts, the covers that are new
  * since the last visit and the recent activity, worked out from the dealer's cars, the cover queue and the covers given.
  */
+import { parseTime, sastMonth } from "@/src/utils/sast";
 import { carName } from "@/src/utils/carName";
 import { feedUntil, STATUS, statusOf } from "../carStatus";
 import { ago, rand } from "../format";
@@ -118,7 +119,7 @@ export const when = (at: number, now = Date.now()) => ago(new Date(at).toISOStri
 
 /** This month: cars submitted, deals done and covers given. */
 export function month(mine: Row[], given: Row[] | null, now = new Date()) {
-  const same = (iso: unknown) => { const d = new Date(String(iso ?? "")); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); };
+  const same = (iso: unknown) => { const d = parseTime(iso); return !!d && sastMonth(d) === sastMonth(now); }; // SAST months (#671)
   return {
     submitted: mine.filter((s) => same(s.created_at)).length,
     done: mine.filter((s) => s.deal?.done === true && same(s.deal?.sold_at ?? s.deal?.purchased_at ?? s.deal?.updated_at)).length,

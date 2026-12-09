@@ -8,6 +8,7 @@
  */
 
 import { dialog } from "@/src/components/feedback/dialog";
+import { parseTime, sastLocaleDateString } from "@/src/utils/sast";
 
 /**
  * Pick a photo out of a `{key: base64/url}` map, falling back to a
@@ -40,13 +41,13 @@ export function formatMV(v: number | null | undefined): string {
 export function formatFetched(iso: string | Date | null | undefined): string {
   if (!iso) return "";
   try {
-    const d = typeof iso === "string" ? new Date(iso) : iso;
+    const d = typeof iso === "string" ? parseTime(iso) ?? new Date(NaN) : iso; // no zone = UTC (#672)
     if (Number.isNaN(d.getTime())) return "";
     const diffSec = Math.max(0, (Date.now() - d.getTime()) / 1000);
     if (diffSec < 60) return "just now";
     if (diffSec < 3600) return `${Math.floor(diffSec / 60)} min ago`;
     if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} hr ago`;
-    return d.toLocaleDateString("en-ZA");
+    return sastLocaleDateString(d, "en-ZA");
   } catch {
     return "";
   }

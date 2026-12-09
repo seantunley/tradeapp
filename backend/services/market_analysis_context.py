@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from core.sast import in_sast, sast_date  # every time shown is SAST (#671)
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -40,7 +41,8 @@ def _zar(n: Optional[float]) -> str:
 
 def _read_at(epoch) -> str:
     try:
-        return datetime.fromtimestamp(float(epoch), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        at = in_sast(float(epoch))  # SAST (#671)
+        return at.strftime("%Y-%m-%d %H:%M SAST") if at else "an unknown time"
     except (TypeError, ValueError, OverflowError, OSError):
         return "an unknown time"
 
@@ -310,7 +312,7 @@ def _market_analysis_context(sub: dict, live: Optional[list] = None) -> str:
 
     # -- TransUnion values (the lookup the car is valued at) ---------------
     if sub.get("tu_values_trade") or sub.get("tu_values_retail"):
-        when = f" (looked up {str(sub['tu_values_fetched_at'])[:10]})" if sub.get("tu_values_fetched_at") else ""
+        when = f" (looked up {sast_date(sub['tu_values_fetched_at'])})" if sub.get("tu_values_fetched_at") else ""
         lines.append(f"- TransUnion values{when}: trade {_zar(sub.get('tu_values_trade'))}, "
                      f"retail {_zar(sub.get('tu_values_retail'))}")
 

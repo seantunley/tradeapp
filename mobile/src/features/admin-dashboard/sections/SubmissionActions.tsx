@@ -1,6 +1,7 @@
 import { View, Text } from "react-native";
 import { fmtZar, valuationSource } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** The valuation (read-only) and price history on narrower screens. */
 export function SubmissionActions({ screen }: { screen: WebAdminDashboardVM }) {
@@ -56,7 +57,7 @@ export function SubmissionActions({ screen }: { screen: WebAdminDashboardVM }) {
                       </View>
                       <View>
                         <Text style={styles.offerMeta}>
-                          {p.at ? new Date(p.at).toLocaleString("en-ZA") : "—"}
+                          {p.at ? sastLocaleString(p.at, "en-ZA") : "—"}
                         </Text>
                         {p.admin_name ? (
                           <Text style={styles.offerMeta}>{p.admin_name}</Text>

@@ -1,3 +1,4 @@
+import { sastDay } from "@/src/utils/sast";
 import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
@@ -104,7 +105,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
             <Text style={styles.submittedByText}>
               Submitted by <Text style={styles.submittedByBold}>{sub.submitted_by_name}</Text>
               {sub.submitted_by_job_title ? ` · ${sub.submitted_by_job_title}` : ""}
-              {sub.submitted_at ? ` · ${(sub.submitted_at || "").slice(0, 10)}` : ""}
+              {sub.submitted_at ? ` · ${sastDay(sub.submitted_at)}` : ""}
             </Text>
           </View>
         ) : null}

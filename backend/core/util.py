@@ -53,6 +53,7 @@ def parse_iso(ts: Optional[str]) -> Optional[datetime]:
 SAST = timezone(timedelta(hours=2), "SAST")
 
 
+
 def month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
     """A calendar month in SAST, as [start, end)."""
     start = datetime(year, month, 1, tzinfo=SAST)

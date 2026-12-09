@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from core.sast import sast_datetime  # every time shown is SAST (#671)
 from core.pdf_support import tradeapp_logo  # the logo in the header (#677)
 from typing import Any
 
@@ -92,7 +93,7 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     ordered_at = (order.get("ordered_at") or "")
     if hasattr(ordered_at, "isoformat"):
         ordered_at = ordered_at.isoformat()
-    ordered_at_display = str(ordered_at)[:19].replace("T", " ")
+    ordered_at_display = sast_datetime(ordered_at, str(ordered_at)[:19].replace("T", " "))  # SAST (#671)
     cost = int(order.get("cost_zar") or 0)
     cost_display = f"R{cost}" if cost > 0 else "Free"
     meta = [

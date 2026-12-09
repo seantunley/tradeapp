@@ -36,6 +36,7 @@ import { findAttempt, sendAttempt, type Attempt, type Outcome } from "@/src/rede
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 import { withoutSource } from "@/src/utils/dataSources";
 import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
+import { sastLocaleString } from "@/src/utils/sast";
 
 type ReportEntry = {
   id: string;
@@ -300,7 +301,7 @@ function VinReportsNewScreen() {
                 <View style={styles.kvRow}>
                   <Text style={styles.kvLabel}>Ordered</Text>
                   <Text style={styles.kvValue}>
-                    {viewOrder.ordered_at ? new Date(viewOrder.ordered_at).toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short" } as any) : "—"}
+                    {viewOrder.ordered_at ? sastLocaleString(viewOrder.ordered_at, "en-ZA", { dateStyle: "medium", timeStyle: "short" } as any) : "—"}
                   </Text>
                 </View>
               </View>

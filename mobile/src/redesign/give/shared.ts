@@ -1,3 +1,4 @@
+import { parseTime, sastParts } from "@/src/utils/sast";
 import type { Ping } from "./SavedSearches";
 import type { GiveCar } from "./filters";
 import type { Give, Tab } from "./useGiveCover";
@@ -13,6 +14,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /** "Mon 1 Dec, 16:40" */
 export function lastOpened(iso: string) {
-  const d = new Date(iso);
-  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const d = sastParts(parseTime(iso) ?? new Date(NaN)); // SAST (#671)
+  return `${DAYS[d.weekday]} ${d.day} ${MONTHS[d.month]}, ${String(d.hours).padStart(2, "0")}:${String(d.minutes).padStart(2, "0")}`;
 }

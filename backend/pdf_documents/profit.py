@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.car_name import model_label
+from core.sast import sast_date, sast_datetime  # every time shown is SAST (#671)
 import asyncio
 from datetime import datetime, timezone
 from typing import Optional
@@ -182,11 +183,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
     def _dt(iso):
         if not iso:
             return "—"
-        try:
-            dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-            return dt.strftime("%d %b %Y")
-        except Exception:  # silent-ok: display fallback for a value that won't format
-            return "—"
+        return sast_date(iso, "—")  # SAST (#671)
 
     story.append(Paragraph("Deal Summary", h2))
     tbl_rows = [
@@ -252,7 +249,7 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
     story.append(KeepTogether(profit_tbl))
     story.append(Spacer(1, 10))
 
-    now_str = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
+    now_str = sast_datetime(datetime.now(timezone.utc)).replace(" at ", " ")  # SAST (#671)
     story.append(Paragraph(
         f"Issued {now_str} · TradeAPP · Confidential — for the "
         "submitting dealership and TradeAPP admin only.",

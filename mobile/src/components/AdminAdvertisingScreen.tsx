@@ -27,6 +27,7 @@ import { apiFetch, listImageUri } from "@/src/api";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
+import { sastLocaleDateString } from "@/src/utils/sast";
 
 // -----------------------------------------------------------------------------
 // Types
@@ -87,7 +88,7 @@ const pills = (colors: CockpitPalette) => ({
 const fmtDate = (iso?: string | null) => {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleDateString("en-ZA", { day: "2-digit", month: "short", year: "numeric" });
+    return sastLocaleDateString(iso, "en-ZA", { day: "2-digit", month: "short", year: "numeric" });
   } catch { return iso; }
 };
 

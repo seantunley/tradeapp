@@ -3,7 +3,6 @@ carries no offer, cover or summary figures: the valuation comes first and drives
 from __future__ import annotations
 
 from core.car_name import car_name
-from datetime import datetime
 
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.styles import ParagraphStyle
@@ -102,12 +101,8 @@ def add_header(ctx: PdfContext) -> None:
     # A PDF asked for after the submission moved to the archive is a snapshot of historical data: say so.
     if ctx.expired:
         archived_iso = sub.get("archived_at") or sub.get("priced_at") or sub.get("submitted_at") or ""
-        try:
-            archived_display = (
-                datetime.fromisoformat(str(archived_iso).replace("Z", "+00:00")).strftime("%d %b %Y")
-            ) if archived_iso else ""
-        except Exception:  # silent-ok: display fallback for a value that won't format
-            archived_display = str(archived_iso or "")
+        from core.sast import sast_date
+        archived_display = sast_date(archived_iso, str(archived_iso or ""))  # SAST (#671)
         banner(
             '<font name="Helvetica-Bold" size="9" color="#FFFFFF">'
             "SUBMISSION EXPIRED — Snapshot of the record as it was at archival"

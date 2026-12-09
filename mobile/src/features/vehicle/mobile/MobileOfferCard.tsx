@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { CoverOfferTermsButton } from "@/src/components/CoverOfferTerms";
 import { formatZAR } from "@/src/utils/format";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** TradeAPP's offer and its price history (phone). */
 export function MobileOfferCard({ view }: { view: VehicleDetailView }) {
@@ -82,7 +83,7 @@ export function MobileOfferCard({ view }: { view: VehicleDetailView }) {
                                 {h.action === "update" ? "PRICE UPDATED" : "INITIAL OFFER"}
                               </Text>
                               <Text style={styles.priceHistoryDate}>
-                                {new Date(h.at).toLocaleString()}
+                                {sastLocaleString(h.at)}
                               </Text>
                             </View>
                             <View style={styles.priceHistoryPriceRow}>
@@ -136,7 +137,7 @@ export function MobileOfferCard({ view }: { view: VehicleDetailView }) {
               </Text>
               {sub.declined_at ? (
                 <Text style={styles.declinedMeta}>
-                  {new Date(sub.declined_at).toLocaleString()}
+                  {sastLocaleString(sub.declined_at)}
                 </Text>
               ) : null}
             </View>

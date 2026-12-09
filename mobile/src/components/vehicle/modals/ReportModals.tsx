@@ -16,6 +16,7 @@
 // keeps the extraction reversible and the parent's `useEffect` /
 // state machine intact.
 // -----------------------------------------------------------------------------
+import { sastDay } from "@/src/utils/sast";
 import React from "react";
 import { View, Text, Modal, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
@@ -136,7 +137,7 @@ export function ViewReportModal({
               </Text>
               <Text style={styles.viewReportTitle}>{report?.name}</Text>
               <Text style={styles.viewReportMeta}>
-                VIN {report?.vin} · Delivered {(report?.delivered_at || report?.ordered_at || "").slice(0, 10)}
+                VIN {report?.vin} · Delivered {sastDay(report?.delivered_at || report?.ordered_at)}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} testID="close-report-viewer" accessibilityRole="button" accessibilityLabel="Close">

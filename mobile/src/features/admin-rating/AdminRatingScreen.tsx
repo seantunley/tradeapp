@@ -8,6 +8,7 @@ import { Text, View } from "react-native";
 import Gauge from "lucide-react-native/icons/gauge";
 import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { sastLocaleDateString } from "@/src/utils/sast";
 import {
   AdminPage, Badge, Card, EmptyState, PageHeader, Table, sortRows, useAdminUi, type Column, type Sort, type Tone,
 } from "@/src/features/admin-shell/ui";
@@ -39,7 +40,7 @@ const TIER: Record<Row["tier"], [string, Tone]> = {
   A: ["A", "ok"], B: ["B", "info"], C: ["C", "warn"], under_review: ["Under review", "danger"], new: ["New", "neutral"],
 };
 const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const day = (iso: string) => sastLocaleDateString(iso, undefined, { day: "numeric", month: "short", year: "numeric" });
 const daysBetween = (from: string, to: string) => Math.min(365, Math.max(1, Math.ceil((Date.parse(to) - Date.parse(from)) / 86400000)));
 
 export default function AdminRatingScreen() {

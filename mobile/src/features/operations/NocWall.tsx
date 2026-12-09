@@ -13,6 +13,7 @@ import { useInsight } from "./noc/useInsight";
 import type { OperationsData } from "./useOperationsData";
 import { PaletteOverride, StatusMark, tint, useLayout, useOpsStyles } from "./ui";
 import { nodeLevel } from "./views/TopologyView";
+import { sastLocaleTimeString } from "@/src/utils/sast";
 
 const ROTATE_MS = 15000;
 const PANELS = ["Services", "Database", "Data flows"] as const;
@@ -33,7 +34,7 @@ function Clock() {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
-  return <Text style={[s.number, { fontSize: 28, fontWeight: "800", color: c.text }]}>{now.toLocaleTimeString([], { hour12: false })}</Text>;
+  return <Text style={[s.number, { fontSize: 28, fontWeight: "800", color: c.text }]}>{sastLocaleTimeString(now, [], { hour12: false })}</Text>;
 }
 
 function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {

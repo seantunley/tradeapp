@@ -1,3 +1,4 @@
+import { parseTime, sastParts } from "@/src/utils/sast";
 /** Display formats from the design (README §4): money "R 338 000" / "R 338k", "86 000 km", short dates and ages. */
 
 const group = (n: number) => Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -14,21 +15,24 @@ export const signed = (n: number, short = false) => `${n >= 0 ? "+" : "−"}${sh
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const dayMonth = (iso?: string | null) => {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : "—";
+  const d = parseTime(iso); // a stored time: UTC when it has no zone (#671)
+  if (!d || Number.isNaN(d.getTime())) return "—";
+  const { day, month } = sastParts(d); // SAST (#671)
+  return `${day} ${MONTHS[month]}`;
 };
 
 /** "3 Dec 2026" */
 export const dayMonthYear = (iso?: string | null) => {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? `${dayMonth(iso)} ${d.getFullYear()}` : "—";
+  const d = parseTime(iso); // a stored time: UTC when it has no zone (#671)
+  return d && !Number.isNaN(d.getTime()) ? `${dayMonth(iso)} ${sastParts(d).year}` : "—";
 };
 
 /** "28 Nov · 11:02" */
 export const dayMonthTime = (iso?: string | null) => {
-  const d = iso ? new Date(iso) : null;
+  const d = parseTime(iso); // a stored time: UTC when it has no zone (#671)
   if (!d || Number.isNaN(d.getTime())) return "—";
-  return `${dayMonth(iso)} · ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const { hours, minutes } = sastParts(d);
+  return `${dayMonth(iso)} · ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 };
 
 const HOUR = 3_600_000;

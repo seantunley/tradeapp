@@ -55,6 +55,7 @@ Thresholds are starting values, at the top of this file, to tune against real tr
 from __future__ import annotations
 
 import collections
+from core.util import SAST  # every time shown is SAST (#671)
 import hashlib
 import html
 import logging
@@ -337,7 +338,7 @@ def _late_note(p: Pass, end: datetime, window: timedelta) -> str:
     running at the time."""
     if end >= p.now - window:
         return ""
-    return (f" The window ended at {end.strftime('%Y-%m-%d %H:%M')} UTC: its events reached the trail late, or scans "
+    return (f" The window ended at {end.astimezone(SAST):%Y-%m-%d %H:%M} SAST: its events reached the trail late, or scans "
             "were not running then.")
 
 
@@ -556,7 +557,7 @@ async def errors(p: Pass) -> list[dict]:
         average = week / (7 * 24)
         if len(es) > ERROR_RISE_FACTOR * max(average, 1.0):
             out.append(_finding("error_rise", "system", "high", _bucket(end, 1), f"Errors are up: {len(es)} in an hour",
-                                f"{len(es)} errors in the hour to {end.strftime('%H:%M')} UTC against an hourly average of "
+                                f"{len(es)} errors in the hour to {end.astimezone(SAST):%H:%M} SAST against an hourly average of "
                                 f"{average:.1f} over the 7 days before." + _late_note(p, end, hour),
                                 last_hour=len(es), hourly_average=round(average, 1), window_end=_iso(end)))
     client_flt = {"scope": {"$in": ["client.web", "client.ios", "client.android"]}}
@@ -818,7 +819,7 @@ async def queue_notices(db, now: datetime) -> dict:
                 f"<td>{html.escape(f['title'])}{' (already acknowledged)' if f.get('status') != 'open' else ''}<br>"
                 f"<small>{html.escape(f['detail'][:300])}</small></td></tr>" for f in part)
             payload = {"subject": f"TradeAPP: {len(part)} serious finding(s) in the logs"[:120],
-                       "html": f"<p>The log scan at {now.strftime('%Y-%m-%d %H:%M')} UTC found:</p><table cellpadding='6'>{rows}</table>"
+                       "html": f"<p>The log scan at {now.astimezone(SAST):%Y-%m-%d %H:%M} SAST found:</p><table cellpadding='6'>{rows}</table>"
                                "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
             key = (f"finding-digest:{hashlib.sha256('|'.join(sorted(f['id'] for f in part)).encode()).hexdigest()[:20]}:"
                    f"{hashlib.sha256(address.encode()).hexdigest()[:12]}")

@@ -21,6 +21,7 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
+import { sastLocaleString } from "@/src/utils/sast";
 
 /** Dealers only ever get the Car Feed screen (#623, #622): the list, the order form and the report sheet. Admins keep
  * the classic screen below. */
@@ -86,7 +87,7 @@ function VinReportsScreen() {
       o.status === "completed" ? colors.success :
       o.status === "failed"    ? colors.danger  :
       colors.warning;
-    const dateStr = o.ordered_at ? new Date(o.ordered_at).toLocaleString("en-ZA", {
+    const dateStr = o.ordered_at ? sastLocaleString(o.ordered_at, "en-ZA", {
       dateStyle: "medium", timeStyle: "short",
     } as any) : "";
     return (
