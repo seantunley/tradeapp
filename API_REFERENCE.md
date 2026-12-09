@@ -360,8 +360,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/operations/alerts/replay-failed` | security operator, recent step-up | Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator only, with a reason; recorded with who and why in th |
-| GET | `/api/operations/database` | admin | Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables, replication, and size against the plan limit (OPS_D |
 | POST | `/api/operations/client-performance` | signed in | Accept bounded sampled client performance measurements without raw URLs or identifying fields. |
+| GET | `/api/operations/database` | admin | Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables, replication, and size against the plan limit (OPS_D |
 | GET | `/api/operations/deployments` | admin |  |
 | GET | `/api/operations/encryption` | admin | What is encrypted, checked from here: the database connection's TLS, keys present (never their values), and certificate expiry for the public hosts. At-rest enc |
 | GET | `/api/operations/endpoints` | admin | Every API route seen in the window: rate, 4xx, 5xx, error rate, p50/p95/p99, last server error. With `key`, that route's per-minute series for the drill-down. |

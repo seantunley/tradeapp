@@ -6,7 +6,7 @@ import { clock, PERF_ENABLED, recordPerf, type Target } from "./clientPerformanc
 
 export function useScreenPerformance(target: Target, ready: boolean, failed = false) {
   const latest = useRef({ ready, failed });
-  latest.current = { ready, failed };
+  useEffect(() => { latest.current = { ready, failed }; }, [ready, failed]);
   const active = useRef<{ at: number; generation: number; warm: boolean; done: boolean } | null>(null);
   const settle = useCallback(() => {
     const f = active.current;
