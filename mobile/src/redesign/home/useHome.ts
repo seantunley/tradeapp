@@ -13,7 +13,7 @@ import { storage } from "@/src/utils/storage";
 import { statusOf } from "../carStatus";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
-import { useSessionList, cutOf } from "../useSessionLists";
+import { useSessionList, useSessionHomeCore, homeCoreEnabled, homeCoreOrLegacy, cutOf, type ListReply } from "../useSessionLists";
 import { readyCars, todo, type Row } from "./model";
 
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
@@ -106,7 +106,7 @@ type HomeData = {
   mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean; covers: Record<string, Cover[]>;
   unread: number; mineCut: boolean; queueCut: boolean; at: number;
   mineR: import("../useSessionLists").ListReply; queueR: import("../useSessionLists").ListReply | null;
-  detailsPending: boolean; givenFailed?: boolean;
+  detailsPending: boolean; givenFailed?: boolean; source: "core" | "legacy";
 };
 
 export function useHome() {
@@ -116,36 +116,50 @@ export function useHome() {
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
   const mineResource = useSessionList("/api/submissions/my");
   const queueResource = useSessionList("/api/cover/submissions");
+  const coreResource = useSessionHomeCore();
+  const coreOn = homeCoreEnabled();
   const { data: loadedData, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
-    const givenPromise = (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
+    const loadGiven = () => (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
       .then((value) => ({ value, error: null as unknown }), (error: unknown) => ({ value: null, error }));
-    const [mineR, queueR] = await Promise.all([
-      mineResource.read(signal, !auto),
-      agent ? queueResource.read(signal, !auto) : null,
+    const legacy = (): Promise<[ListReply, ListReply | null]> => Promise.all([
+      mineResource.read(signal, !auto), agent ? queueResource.read(signal, !auto) : null,
     ]);
+    // With the purpose-built API, the first HTTP request is exclusively for the usable dashboard.
+    const backgroundGiven = coreOn ? null : loadGiven();
+    const coreReply = coreOn
+      ? await homeCoreOrLegacy(() => coreResource.read(signal, !auto), legacy, agent, coreResource.invalidate)
+      : await legacy().then(([mineR, queueR]) => ({ source: "legacy" as const, mineR, queueR }));
+    const { source, mineR, queueR } = coreReply;
+    if (signal.aborted) throw new Error("Cancelled");
+    const givenPromise = backgroundGiven ?? loadGiven();
     const mine = list(mineR).filter((s) => !s.retracted);
     const allReady = readyCars(mine);
     const ready = allReady.slice(0, COVER_READS);
-    const core = { mine, queue: agent ? list(queueR) : [], mineCut: cutOf(mineR), queueCut: cutOf(queueR), at, mineR, queueR };
+    const core = { mine, queue: agent ? list(queueR) : [], mineCut: cutOf(mineR), queueCut: cutOf(queueR), at, mineR, queueR, source };
     if (signal.aborted) throw new Error("Cancelled");
     if (agent || ready.length) publishInitial({ ...core, given: null, givenCut: false, covers: {},
       unread: allReady.length, detailsPending: true });
     const [covers, givenResult] = await Promise.all([readHomeCovers(ready.map((row) => row.id), signal), givenPromise]);
     return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
       unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
-  }, { watch: true, skipUnchanged: !mineResource.enabled });
+  }, { watch: true, skipUnchanged: !mineResource.enabled && !coreOn });
 
-  const mineCached = mineResource.snapshot, queueCached = queueResource.snapshot;
+  const cachedCore = coreOn ? coreResource.snapshot : null;
+  const mineCached = cachedCore ? { value: cachedCore.value.mine, at: cachedCore.at } : mineResource.snapshot;
+  const queueCached = cachedCore ? (cachedCore.value.queue ? { value: cachedCore.value.queue, at: cachedCore.at } : null) : queueResource.snapshot;
+  const source = cachedCore ? "core" : "legacy";
   const mine = mineCached ? list(mineCached.value).filter((s) => !s.retracted) : null;
   const coreReady = !!mine && (!agent || !!queueCached);
-  // Only reuse optional detail if it belongs to the same authorized list snapshots.
-  const matches = loadedData && loadedData.mineR === mineCached?.value && (!agent || loadedData.queueR === queueCached?.value);
-  const data: HomeData | null = !mineResource.enabled ? loadedData : !coreReady || !mine || !mineCached ? null : matches ? loadedData : {
-    mine, queue: agent ? list(queueCached?.value) : [], given: null, givenCut: false, covers: {} as Record<string, Cover[]>,
-    unread: readyCars(mine).length, mineCut: cutOf(mineCached.value), queueCut: cutOf(queueCached?.value),
-    at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null, detailsPending: true,
-  };
+  const matches = loadedData && loadedData.source === source && loadedData.mineR === mineCached?.value && (!agent || loadedData.queueR === queueCached?.value);
+  // A denied/expired dedicated resource cannot fall back to previously retained legacy rows.
+  const eligible = !coreOn || !!cachedCore || loadedData?.source === "legacy";
+  const data: HomeData | null = !mineResource.enabled && !coreResource.enabled ? loadedData :
+    !eligible || !coreReady || !mine || !mineCached ? null : matches ? loadedData : {
+      mine, queue: agent ? list(queueCached?.value) : [], given: null, givenCut: false, covers: {} as Record<string, Cover[]>,
+      unread: readyCars(mine).length, mineCut: cutOf(mineCached.value), queueCut: cutOf(queueCached?.value),
+      at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null, detailsPending: true, source,
+    };
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
   const items = data ? todo(data.mine, data.queue, data.covers, since) : [];

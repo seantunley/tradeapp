@@ -6,13 +6,13 @@ import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { SessionReadStore, readCancelled } from "./sessionReadStore";
+import { SessionReadStore, readCancelled, type ReadSnapshot } from "./sessionReadStore";
 import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
 type Path = "/api/submissions/my" | "/api/cover/submissions";
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
-const store = new SessionReadStore<ListReply>();
+const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
 
 export function readScope(user: User | null, acting: string | null, generation: number) {
@@ -24,24 +24,71 @@ export function useReadScope() {
   const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
   return { scope: readScope(user, acting, generation), generation, authenticated: !!user?.id && user.active !== false };
 }
-export function useSessionList(path: Path) {
-  const { scope, generation, authenticated } = useReadScope();
-  const enabled = sharedListsEnabled() && authenticated;
-  const key = JSON.stringify([scope, path]);
-  const get = useCallback(() => enabled ? store.peek(key) : null, [enabled, key]);
-  const snapshot = useSyncExternalStore(store.subscribe, get, get);
-  const read = useCallback((signal?: AbortSignal, force = false): Promise<ListReply> => {
-    if (!authenticated && sharedListsEnabled()) return Promise.reject(readCancelled());
-    if (!enabled) return apiFetch(path, { signal, generation });
-    if (generation !== authGeneration()) return Promise.reject(readCancelled());
-    return store.read(key, async (s) => {
-      const result = await apiFetch(path, { signal: s, generation });
-      if (s.aborted || generation !== authGeneration()) throw readCancelled();
-      if (!Array.isArray(result) && !Array.isArray(result?.submissions)) throw new Error("Invalid list response");
-      return result;
-    }, signal, force);
-  }, [enabled, authenticated, key, path, generation]);
-  return { enabled, snapshot, read, scope, generation };
+type CoreReply = {
+  as_of: string;
+  mine: ListReply;
+  queue: ListReply | null;
+  coverage: { submissions_truncated: boolean; queue_truncated: boolean | null; cover_details_pending: boolean; history_complete: boolean };
+};
+function parseList(value: any): ListReply {
+  if (!Array.isArray(value) && !Array.isArray(value?.submissions)) throw new Error("Invalid list response");
+  return value;
 }
+export function parseHomeCore(value: any): CoreReply {
+  if (!value || typeof value.as_of !== "string" || !Number.isFinite(Date.parse(value.as_of)) ||
+      !value.coverage || typeof value.coverage.submissions_truncated !== "boolean" ||
+      typeof value.coverage.cover_details_pending !== "boolean" || typeof value.coverage.history_complete !== "boolean" ||
+      (value.coverage.queue_truncated !== null && typeof value.coverage.queue_truncated !== "boolean")) {
+    throw new Error("Invalid Home core response");
+  }
+  const mine = parseList(value.mine);
+  const queue = value.queue === null ? null : parseList(value.queue);
+  if (cutOf(mine) !== value.coverage.submissions_truncated ||
+      (queue === null ? value.coverage.queue_truncated !== null : cutOf(queue) !== value.coverage.queue_truncated)) {
+    throw new Error("Inconsistent Home coverage");
+  }
+  return { as_of: value.as_of, mine, queue, coverage: value.coverage };
+}
+export const homeCoreEnabled = () => process.env.EXPO_PUBLIC_HOME_CORE === "true";
+
+/** Different projections have different keys, even when they contain some of the same vehicles. */
+function useResource<T>(path: Path | "/api/dashboard/home", parse: (value: any) => T, active = true) {
+  const { scope, generation, authenticated } = useReadScope();
+  const enabled = sharedListsEnabled() && authenticated && active;
+  const key = JSON.stringify([scope, path]);
+  const get = useCallback(() => enabled ? store.peek(key) as ReadSnapshot<T> | null : null, [enabled, key]);
+  const snapshot = useSyncExternalStore(store.subscribe, get, get);
+  const read = useCallback(async (signal?: AbortSignal, force = false): Promise<T> => {
+    if (!authenticated && (sharedListsEnabled() || path === "/api/dashboard/home")) throw readCancelled();
+    const fetchValue = async (s?: AbortSignal) => {
+      const value = await apiFetch(path, { signal: s, generation });
+      if (s?.aborted || generation !== authGeneration()) throw readCancelled();
+      return parse(value);
+    };
+    if (!enabled) return fetchValue(signal);
+    if (generation !== authGeneration()) throw readCancelled();
+    return store.read(key, fetchValue, signal, force) as Promise<T>;
+  }, [enabled, authenticated, key, path, generation, parse]);
+  const invalidate = useCallback(() => store.invalidate(key), [key]);
+  return { enabled, snapshot, read, scope, generation, invalidate };
+}
+export function useSessionList(path: Path) { return useResource(path, parseList); }
+export function useSessionHomeCore() { return useResource("/api/dashboard/home", parseHomeCore, homeCoreEnabled()); }
 export const rowsOf = (r: ListReply | null | undefined) => Array.isArray(r) ? r : r?.submissions ?? [];
 export const cutOf = (r: ListReply | null | undefined) => !Array.isArray(r) && !!r?.truncated;
+
+export async function homeCoreOrLegacy(
+  read: () => Promise<CoreReply>, fallback: () => Promise<[ListReply, ListReply | null]>,
+  agent: boolean, unsupported: () => void,
+): Promise<{ source: "core" | "legacy"; mineR: ListReply; queueR: ListReply | null }> {
+  try {
+    const result = await read();
+    if (agent && result.queue === null) throw Object.assign(new Error("Cover access changed; refresh your session."), { status: 403 });
+    return { source: "core", mineR: result.mine, queueR: agent ? result.queue : null };
+  } catch (error: any) {
+    if (error?.status !== 404 && error?.status !== 405) throw error;
+    unsupported();
+    const [mineR, queueR] = await fallback();
+    return { source: "legacy", mineR, queueR };
+  }
+}

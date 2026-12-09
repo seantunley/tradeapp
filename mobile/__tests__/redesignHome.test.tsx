@@ -1,5 +1,5 @@
 /** Home (#477): the to-do list, new covers since the last visit, the activity, and the counts (never a failure as zero). */
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
@@ -118,6 +118,8 @@ async function answer(mine: number, queue: number, cut = false) {
   if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
 }
 
+const previousCore = process.env.EXPO_PUBLIC_HOME_CORE;
+afterEach(() => { if (previousCore === undefined) delete process.env.EXPO_PUBLIC_HOME_CORE; else process.env.EXPO_PUBLIC_HOME_CORE = previousCore; });
 beforeEach(() => {
   mockPending = [];
   mockApiFetch.mockClear();
@@ -126,6 +128,36 @@ beforeEach(() => {
 });
 
 describe("Home screen", () => {
+  it("dedicated Home uses one core call before optional history and batch reads", async () => {
+    process.env.EXPO_PUBLIC_HOME_CORE = "true";
+    await render(<HomeRedesign />);
+    expect(mockPending.map((p) => p.path)).toEqual(["/api/dashboard/home"]);
+    await act(async () => { mockPending.shift()!.resolve({
+      as_of: new Date().toISOString(), mine: { submissions: [car("core-car", 1)] }, queue: { submissions: [] },
+      coverage: { submissions_truncated: false, queue_truncated: false, cover_details_pending: true, history_complete: false },
+    }); });
+    expect(screen.getByTestId("home-row-core-car")).toBeTruthy();
+    expect(mockPending.map((p) => p.path).sort()).toEqual(["/api/cover/mine?all=1&page=0&limit=200", "/api/cover/received-batch?ids=core-car"]);
+    await act(async () => { mockPending.splice(0).forEach((p) => p.resolve(p.path.startsWith("/api/cover/received-batch?") ? batchReply(p.path) : { submissions: [], has_more: false })); });
+  });
+
+  it("does not fall back to old lists on a core access denial", async () => {
+    process.env.EXPO_PUBLIC_HOME_CORE = "true";
+    await render(<HomeRedesign />);
+    await act(async () => { mockPending.shift()!.reject(Object.assign(new Error("Forbidden"), { status: 403 })); });
+    expect(mockPending).toHaveLength(0);
+    expect(screen.getByText("Couldn't load your Home (Forbidden).")).toBeTruthy();
+  });
+
+  it("older backend's unsupported core route falls back to the old contracts", async () => {
+    process.env.EXPO_PUBLIC_HOME_CORE = "true";
+    await render(<HomeRedesign />);
+    await act(async () => { mockPending.shift()!.reject(Object.assign(new Error("Not found"), { status: 404 })); });
+    expect(mockPending.map((p) => p.path).sort()).toEqual(["/api/cover/submissions", "/api/submissions/my"]);
+    await answer(0, 0);
+    expect(screen.getByText("Queue clear")).toBeTruthy();
+  });
+
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
