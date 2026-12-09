@@ -323,7 +323,7 @@ app.add_middleware(
     # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport", "X-Session-Family"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;

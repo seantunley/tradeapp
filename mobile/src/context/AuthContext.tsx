@@ -47,6 +47,9 @@ type AuthContextType = {
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
+  /** The session ended without the person choosing it (idle, after the warning): back to the sign-in screen with the
+   *  reason. The same ending as a 401 mid-use. */
+  expireSession: (reason: string) => void;
   refreshUser: () => Promise<void>;
 };
 
@@ -123,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { user: data.user };
       } catch (e: any) {
         if (e?.status === 401) {
-          await endSession();
+          try { await endSession(); } catch (e: any) { return { notice: e?.message || "Could not clear your sign-in." }; }
           // Cookie mode: a first visit has no session either, so that is not news to report.
           return { notice: token ? e?.message || null : null };
         }
@@ -140,7 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
     setUnauthorizedHandler((reason) => {
-      void endSession();
+      void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
       setNotice(reason || null);
       setUser(null);
     });
@@ -200,10 +203,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
     if (Platform.OS === "web") await unsubscribeWebPush();
-    await endSession();
-    await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
-    await clearPendingPush(); // nor a kept notification tap: signing out on purpose drops it
-    setUser(null);
+    try {
+      await endSession();
+    } catch (e: any) {
+      setNotice(e?.message || "Could not clear your sign-in.");
+    } finally {
+      setUser(null);
+      await endScanSession(); // a scanned disc and its photo never pass to the next account on this device (#240)
+      await clearPendingPush(); // nor a kept notification tap: signing out on purpose drops it
+    }
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -217,9 +225,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // One stable object, so screens that read the session re-render only when it changes, not every time this
   // provider's parent renders.
+  const expireSession = useCallback((reason: string) => {
+    void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
+    setNotice(reason);
+    setUser(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, refreshUser],
+    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser }),
+    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser],
   );
 
   return (

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import login_guard, mfa
-from core.auth import current_session, password_version, recent_session, verify_password
+from core.auth import current_session, password_version, recent_session, session_key, verify_password
 from core.db import db
 from routes.auth import check_can_sign_in, issue_session
 
@@ -56,7 +56,7 @@ async def renewed(session: tuple[dict, dict], mark: int) -> str:
     password the session was signed in with (its pwv, never simply the latest), refused (401) if the password
     changed, the role now needs a factor it lacks, or the sessions were ended again since."""
     user, claims = session
-    token, _ = await mfa.issue_token(user["id"], epoch_was=mark, pwv=claims.get("pwv"),
+    token, _ = await mfa.issue_token(user["id"], epoch_was=mark, pwv=claims.get("pwv"), fid=claims.get("fid"), from_sid=claims.get("sid"),
                                      amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
                                      refused=SIGNED_OUT)
     return token
@@ -67,7 +67,7 @@ SIGNED_OUT = mfa.SIGNED_OUT
 
 def _setup_owner(session_claims: Optional[dict] = None, ticket: Optional[str] = None) -> str:
     """Who started an authenticator-app set-up: this session (its random sid) or this sign-in ticket."""
-    return f"session:{session_claims['sid']}" if session_claims else f"ticket:{mfa._hash(ticket or '')}"
+    return f"session:{session_key(session_claims)}" if session_claims else f"ticket:{mfa._hash(ticket or '')}"
 
 
 def _ticket_claims(ticket: dict) -> dict:
@@ -161,6 +161,7 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
     # session's own): a sign-out or password change racing this step-up ends the new token too.
     token, _ = await mfa.issue_token(
         user["id"], epoch_was=claims["sv"], refused=SIGNED_OUT, amr=[*(claims.get("amr") or ()), method],
+        fid=claims.get("fid"), from_sid=claims.get("sid"),
         pwv=claims.get("pwv") if has_totp else password_version(rec.get("password_hash")))
     return {"token": token}
 

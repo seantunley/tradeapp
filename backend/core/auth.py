@@ -12,7 +12,7 @@ import bcrypt
 import governance
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core import jwt_keys
+from core import jwt_keys, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
@@ -89,13 +89,21 @@ def password_version(password_hash: Optional[str]) -> str:
     return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
 
 
+def session_key(claims: dict) -> str:
+    """What a pending factor or passkey set-up is bound to: the session's stable family id (`fid`), so a quiet renewal of
+    the token doesn't break a set-up in progress (#714 review); a token without one (issued before renewals) by its own id."""
+    return claims.get("fid") or claims.get("sid") or ""
+
+
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
                amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
-               epoch: int = 0, ttl: Optional[int] = None) -> str:
+               epoch: int = 0, ttl: Optional[int] = None, fid: Optional[str] = None, sid: Optional[str] = None) -> str:
     """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
     last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
     session generation at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token).
-    `sid` is random per token: what a pending factor set-up is bound to (never the issue time, which can repeat)."""
+    `sid` is random per token (a renewal gives a new one); `fid` is the session family the token belongs to, the same
+    through every renewal (core.session_family): what a renewal is checked against and a sign-out revokes. `sid` is given
+    only to sign the family's CURRENT token again (a second tab renewing with the previous one)."""
     import secrets
     now = datetime.now(timezone.utc)
     payload = {
@@ -105,7 +113,7 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         "iat": now.timestamp(),  # compared with the user's sessions_valid_from (end_sessions); sub-second
         "exp": now + timedelta(seconds=ttl or JWT_EXPIRES_IN),  # ttl: shorter for admins (core.mfa.issue_token)
         "sv": epoch,
-        "sid": secrets.token_urlsafe(16),
+        "sid": sid or secrets.token_urlsafe(16),
         "amr": sorted(set(amr)),
         "auth_time": auth_time or now.timestamp(),
     }
@@ -113,6 +121,8 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         payload["pwv"] = password_version(password_hash)
     if pwv is not None:
         payload["pwv"] = pwv
+    if fid:
+        payload["fid"] = fid
     return jwt_keys.encode(payload)
 
 
@@ -192,8 +202,9 @@ def sign_download_grant(user_id: str, path: str, session: dict, user: dict) -> s
     now = datetime.now(timezone.utc)
     payload = {"sub": user_id, "typ": "download", "path": path, "iat": session.get("iat", now.timestamp()),
                "sv": session["sv"], "exp": now + timedelta(seconds=DOWNLOAD_GRANT_SECONDS)}
-    if session.get("pwv"):
-        payload["pwv"] = session["pwv"]
+    for k in ("pwv", "fid"):  # fid: the grant ends with its sign-in's family (core.session_family), not only on expiry
+        if session.get(k):
+            payload[k] = session[k]
     return jwt_keys.encode(payload)
 
 
@@ -208,11 +219,14 @@ def sign_photo_grant(path: str, session: dict, user: dict) -> str:
     dealership the session read the car under (a group manager), so the photo is checked in the same scope."""
     period = PHOTO_GRANT_HOURS * 3600
     exp = (int(time.time()) // period + 2) * period
-    if isinstance(session.get("exp"), (int, float)):
+    # A grant of a family session is stable all period (the browser keeps the photo) and ends with the family: a sign-out,
+    # a replay, or its idle deadline (checked on every use). Capping it at the token's own end would change the link at
+    # every renewal. An older token (no family) still caps it.
+    if isinstance(session.get("exp"), (int, float)) and not session.get("fid"):
         exp = min(exp, int(session["exp"]))
     payload = {"sub": user["id"], "typ": "download", "path": path, "iat": session.get("iat", 0), "sv": session["sv"],
                "exp": exp}
-    for k in ("pwv", "acting"):
+    for k in ("pwv", "acting", "fid"):
         if session.get(k):
             payload[k] = session[k]
     return jwt_keys.encode(payload)
@@ -268,7 +282,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     user = await _user_for_claims(decoded, acting, writing)
     governance.set_actor(user)
     if decoded.get("typ") != "download":
-        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
+        live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
     return user, decoded
 
 
@@ -307,6 +321,15 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
         raise HTTPException(401, "You were signed out. Please sign in again.")
     if decoded.get("pwv") and decoded["pwv"] != password_version(password_hash):
         raise HTTPException(401, "Your password was changed. Please sign in again.")
+    # The sign-in's family (core.session_family): a signed-out or replayed one authorizes nothing, whatever its token's
+    # expiry; a download grant also ends at the family's idle deadline (its own expiry can be hours away).
+    if decoded.get("fid"):
+        # A request that writes asks the database every time; a read may trust a live answer for a few seconds.
+        await session_family.check_live(decoded["fid"], decoded.get("sub"), "You were signed out. Please sign in again.",
+                                        fresh=writing)
+    elif session_family.REQUIRE_FAMILY:
+        # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
+        raise HTTPException(401, "You were signed out. Please sign in again.")
     amr = set(decoded.get("amr") or ())
     if TEST_AMR in amr and not test_session_ok(decoded, user.get("email")):  # switch off, unlisted, or turned on since
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
@@ -320,7 +343,7 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
     # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
                         "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
-                        "path": decoded.get("path"), "acting": acting, "writing": writing}
+                        "path": decoded.get("path"), "acting": acting, "writing": writing, "fid": decoded.get("fid")}
     return user
 
 
@@ -363,19 +386,28 @@ def end_sessions(update: Optional[dict] = None) -> dict:
 
 
 async def current_session(request: Request, authorization: Optional[str] = Header(None),
-                          x_dealership_id: Optional[str] = Header(None)) -> tuple[dict, dict]:
+                          x_dealership_id: Optional[str] = Header(None),
+                          x_session_family: Optional[str] = Header(None)) -> tuple[dict, dict]:
     """The user and the session token's claims. A group manager's app names the dealership it is working in
-    (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored."""
+    (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored. The app names the sign-in its
+    screen belongs to (X-Session-Family) on every change: if the browser's shared token is now another sign-in's (the person
+    signed in again in another window), the change is refused (409) rather than done under the new sign-in from a stale screen."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
-    return await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                     writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+    session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
+                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+    # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
+    expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
+    if expected_family and expected_family != session[1].get("fid"):
+        raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
+    return session
 
 
 async def get_current_user(request: Request, authorization: Optional[str] = Header(None),
-                           x_dealership_id: Optional[str] = Header(None)) -> dict:
+                           x_dealership_id: Optional[str] = Header(None),
+                           x_session_family: Optional[str] = Header(None)) -> dict:
     """The signed-in user (see current_session)."""
-    return (await current_session(request, authorization, x_dealership_id))[0]
+    return (await current_session(request, authorization, x_dealership_id, x_session_family))[0]
 
 
 async def recent_session(session: tuple[dict, dict] = Depends(current_session)) -> tuple[dict, dict]:

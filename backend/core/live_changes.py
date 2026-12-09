@@ -81,13 +81,18 @@ def fence() -> int:
     return _fence["n"]
 
 
-def remember(user: dict, epoch: int, fenced_at: int) -> None:
+def remember(user: dict, epoch: int, fenced_at: int, fid: str | None = None) -> None:
     """A normal request authenticated this user (core.auth): keep what /api/changes needs to answer them."""
     if not user.get("id") or fenced_at != _fence["n"]:
         return  # something was dropped since this request read the user: no copy from it
-    _profiles.pop(user["id"], None)
+    # The sign-ins (families) this copy answers for: those that made an ordinary request since the copy was last dropped. A
+    # revoke drops the copy (core.session_family.revoke), so another live sign-in of the same person can never keep
+    # answering for a revoked one (version_for needs the caller's own family in the set).
+    fids = set((_profiles.pop(user["id"], None) or {}).get("fids", ()))
+    if fid:
+        fids.add(fid)
     _profiles[user["id"]] = {"scopes": scopes_of_user(user), "valid_from": user.get("sessions_valid_from") or 0,
-                             "sv": epoch, "at": time.monotonic()}
+                             "sv": epoch, "at": time.monotonic(), "fids": set(list(fids)[-20:])}
     while len(_profiles) > PROFILE_MAX:
         _profiles.popitem(last=False)
 
@@ -113,6 +118,8 @@ def version_for(claims: dict) -> str | None:
         _profiles.pop(uid, None)
         p = None
     if not p or claims.get("sv") != p["sv"] or (p["valid_from"] and claims.get("iat", 0) <= p["valid_from"]):
+        return None
+    if claims.get("fid") and claims["fid"] not in p.get("fids", ()):  # not a sign-in this copy has seen live (revoked, or new)
         return None
     state = ",".join(f"{s}={_counts.get(s, 0)}" for s in sorted(p["scopes"]))
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"
