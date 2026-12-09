@@ -112,3 +112,22 @@ def test_history_over_1000_canonical_offers_and_noncanonical_car_fallback(monkey
         data = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
         assert data["legacy"] and not data["complete"] and data["count"] is None
     run(monkeypatch, scenario)
+
+
+def test_history_set_join_ignores_unrelated_legacy_and_falls_back_for_matching_array(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.cover_offers.insert_one({
+            "id": "own-cover", "submission_id": "sub-b", "agent_user_id": "ua",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        await db.submissions.insert_many([
+            {"id": ["unrelated"], "dealer_id": "ub", "dealership_id": "DB"},
+            {"id": "unrelated-raw", "make_name": "legacy" + chr(0) + "value"},
+        ])
+        good = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
+        assert good["complete"] and good["count"] == 1
+        await db.submissions.insert_one({"id": ["sub-b", "other"], "dealer_id": "ub", "dealership_id": "DB"})
+        legacy = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
+        assert legacy["legacy"] and not legacy["complete"] and legacy["count"] is None
+    run(monkeypatch, scenario)

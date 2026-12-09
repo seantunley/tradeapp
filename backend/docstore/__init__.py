@@ -1152,12 +1152,8 @@ class Collection:
               SELECT DISTINCT ON (coalesce(c.doc->>'id', c.doc->>'submission_id'))
                 c.doc AS offer, s.doc AS car
               FROM {self._tbl} c
-              JOIN LATERAL (
-                SELECT doc FROM {cars._tbl}
-                WHERE doc @> jsonb_build_object('id', c.doc->>'submission_id')
-                  AND jsonb_typeof(doc->'id') = 'string'
-                ORDER BY seq DESC LIMIT 1
-              ) s ON true
+              JOIN {cars._tbl} s ON jsonb_typeof(s.doc->'id') = 'string'
+                AND (s.doc->>'id') COLLATE "C" = (c.doc->>'submission_id') COLLATE "C"
               WHERE c.doc @> jsonb_build_object('agent_user_id', $1::text)
               ORDER BY coalesce(c.doc->>'id', c.doc->>'submission_id'),
                        (c.doc->>'created_at') COLLATE "C" DESC NULLS LAST, (c.doc->>'id') COLLATE "C" DESC NULLS LAST, c.seq ASC
@@ -1188,23 +1184,30 @@ class Collection:
             # Only cars mentioned by this agent are candidates. Docstore equality
             # may also match a legacy array; raw_only can differ from JSONB. Duplicate
             # car IDs have page-dependent legacy selection and cannot be certified.
-            # The GIN lookup is restricted to distinct scoped submission IDs, not a
-            # scan/transfer of other dealers' full records.
+            # Collect the scoped IDs once. A correlated containment/aggregate scan
+            # per wanted ID took 29 seconds on the representative fixture.
+            # Inspect matching scalar and array IDs in one set-based pass. Preserve
+            # duplicate and raw-only fallback before using the typed equijoin.
             car_args = [agent_id]
             car_whole = _read_whole_sql(cars._flags_tbl, car_args)
             ambiguous = await conn.fetchval(f"""
-                WITH wanted AS (
+                WITH wanted AS MATERIALIZED (
                     SELECT DISTINCT doc->>'submission_id' AS sid FROM {self._tbl}
                     WHERE doc @> jsonb_build_object('agent_user_id', $1::text)
-                )
-                SELECT 1 FROM wanted w JOIN LATERAL (
-                    SELECT count(*) AS n,
-                        bool_or(({car_whole}) OR jsonb_typeof(doc->'id') IS DISTINCT FROM 'string') AS odd
+                ), candidate AS MATERIALIZED (
+                    SELECT (doc->>'id') COLLATE "C" AS sid,
+                           jsonb_typeof(doc->'id') AS id_type,
+                           ({car_whole}) AS raw_legacy
                     FROM {cars._tbl}
-                    WHERE doc @> jsonb_build_object('id', w.sid)
-                       OR doc @> jsonb_build_object('id', jsonb_build_array(w.sid))
-                ) s ON true
-                WHERE s.n > 1 OR s.odd LIMIT 1
+                    WHERE (jsonb_typeof(doc->'id') = 'string'
+                           AND (doc->>'id') COLLATE "C" = ANY(ARRAY(SELECT sid FROM wanted)))
+                       OR (jsonb_typeof(doc->'id') = 'array'
+                           AND (doc->'id') ?| ARRAY(SELECT sid FROM wanted))
+                )
+                SELECT 1 FROM candidate WHERE raw_legacy OR id_type IS DISTINCT FROM 'string'
+                UNION ALL
+                SELECT 1 FROM candidate GROUP BY sid HAVING count(*) > 1
+                LIMIT 1
             """, *car_args)
             if ambiguous:
                 return {"count": None, "complete": False, "recent": [], "legacy": True}
