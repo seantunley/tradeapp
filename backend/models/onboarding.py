@@ -79,6 +79,8 @@ class OnboardingDetails(BaseModel):
 
     def normalized(self) -> dict:
         data = self.model_dump()
+        if self.entity_type == "sole_proprietor":
+            data["company_reg_no"] = ""
         if self.vat_registered != "yes":
             data["vat_no"] = ""
         if self.same_registered_address:

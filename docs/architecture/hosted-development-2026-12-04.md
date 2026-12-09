@@ -105,3 +105,8 @@ flowchart TD
 ```
 
 No DNS movement in development. The HA proposal in [ha-target.md](ha-target.md) is a future extension, conditional on explicit approval, tested fencing, recovery evidence and commercial need. In line with the design principle, each production step (a paid Cloudflare plan or managed WAF, a second backend, separate production services) is taken when the business needs it, with its cost stated next to what it buys.
+
+
+## Proposed dealer onboarding extension (draft PR #701)
+
+See [Dealer onboarding architecture](dealer-onboarding.md) for the proposed public route, encrypted short-lived drafts in the existing access-request collection, manual approval, website integration and remaining launch gates. This is a branch implementation, not a change to the deployed environment.

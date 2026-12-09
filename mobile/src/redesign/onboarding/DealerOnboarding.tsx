@@ -6,7 +6,7 @@ import { apiFetch } from "@/src/api";
 import { FontGate, useWide } from "../auth/parts";
 import { Btn, Panel } from "../ui";
 import { PublicBar } from "../support/PublicBar";
-import { TYPE, body } from "../fonts";
+import { TYPE } from "../fonts";
 import { C, LAYOUT } from "../tokens";
 import { draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability } from "./draft";
 import { DESCRIPTIONS, firstInvalidStep, Form, Key, STEPS, STEP_KEYS, submission, validate } from "./model";
@@ -105,6 +105,7 @@ function Wizard() {
       ...(key === "vat_registered" && value !== "yes" ? { vat_no: "" } : {}),
       ...(key === "entity_type" && value === "sole_proprietor" ? { company_reg_no: "" } : {}) }));
     setError("");
+    setSaveError("");
   };
   const mark = (k: Key) => setTouched((prev) => new Set([...prev, k]));
   const go = (n: number) => { setStep(n); setReveal(false); setError(""); scroll.current?.scrollTo({ y: 0, animated: false }); };

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { Button } from "@/src/features/admin-shell/ui";
 import { useTheme } from "@/src/theme/ThemeContext";
@@ -30,7 +30,7 @@ export function DealerApplications() {
     <Button label={open ? "Close dealer applications" : "Dealer applications"} disabled={busy}
       onPress={() => { if (open) { setOpen(false); setDetail(null); setRows([]); setError(""); } else void load(); }} />
     {error && <Text accessibilityRole="alert" style={{ color: colors.text }}>{error}</Text>}
-    {open && <>
+    {open && <ScrollView style={{ maxHeight: 400 }} contentContainerStyle={{ gap: 12, paddingBottom: 12 }} nestedScrollEnabled>
       <Text style={{ color: colors.text, fontWeight: "600" }}>Applications awaiting verification</Text>
       <Text style={{ color: colors.text }}>Review the application and verify the dealership. Create the dealership and its user using the existing admin process. No account has been created automatically.</Text>
       <Button label="Refresh applications" disabled={busy} onPress={load} />
@@ -47,6 +47,6 @@ export function DealerApplications() {
         </View>)}
         <Button label="Close details" onPress={() => setDetail(null)} />
       </View>}
-    </>}
+    </ScrollView>}
   </View>;
 }
