@@ -161,6 +161,41 @@
    "S 89",
    "BRV S 89 SC 2.8TD S/C P/U",
    "2015 Brandt BRV S 89 SC 2.8TD S/C P/U"
+  ],
+  [
+   2022,
+   "Audi",
+   "Q3 (F3)",
+   "RS Q3 2.5 TFSI",
+   "2022 Audi Q3 (F3) RS Q3 2.5 TFSI"
+  ],
+  [
+   2023,
+   "BMW",
+   "X3 (G01)",
+   "X3 xDRIVE 20 (G45)",
+   "2023 BMW X3 (G01) xDRIVE 20 (G45)"
+  ],
+  [
+   2020,
+   "Volkswagen",
+   "GOLF (LIMITED EDITION)",
+   "GOLF 1.4 TSI",
+   "2020 Volkswagen GOLF (LIMITED EDITION) 1.4 TSI"
+  ],
+  [
+   2021,
+   "Land Rover",
+   "RANGE  ROVER",
+   "VOGUE RANGE ROVER 4.4",
+   "2021 Land Rover VOGUE RANGE ROVER 4.4"
+  ],
+  [
+   2021,
+   "Citroën",
+   "C3",
+   "C3É 1.2",
+   "2021 Citroën C3É 1.2"
   ]
  ]
 }

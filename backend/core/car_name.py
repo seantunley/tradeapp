@@ -33,6 +33,13 @@ def model_label(model: Optional[str], derivative: Optional[str] = None, make: Op
     return m
 
 
+def _names_inside(text: str, model: str) -> bool:
+    """The model appears in the text as whole words (ASCII word edges, as the app's JS regex sees them; any run of
+    spaces between its words)."""
+    words = r"\s+".join(re.escape(w) for w in model.split())
+    return bool(re.search(rf"(?:^|[^A-Za-z0-9_-]){words}(?=$|[^A-Za-z0-9_-])", text, re.I))
+
+
 def _starts_with_word(text: str, word: str) -> bool:
     return bool(word) and (text.upper() == word.upper() or text.upper().startswith(word.upper() + " "))
 
@@ -63,8 +70,10 @@ def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] 
             m = ""
         elif base != m and _starts_with_word(d, base):  # a derivative that is only the model goes: "C-CLASS (W205)"
             d = d[len(base):].strip()  # "X1 (F48)" and "X1 SDRIVE18I": the model keeps its code, said once (#705)
-        elif len(base) >= 2 and re.search(rf"(?:^|[^\w-]){re.escape(base)}(?=$|[^\w-])", d, re.I):
+        elif base == m and "/" not in m and len(m) >= 2 and _names_inside(d, m):
             m = ""  # the derivative names the model inside it: "Q3" and "RS Q3 2.5 TFSI" -> "RS Q3 2.5 TFSI" (#705)
+            # Only a plain model: one with a code in brackets ("Q3 (F3)") or two alternatives is kept whole, so no
+            # generation or qualifier is ever lost (#706 review: when unsure, the model stays).
         else:
             words = m.split()
             for k in range(len(words) - 1, 0, -1):  # the longest end of the model the derivative starts with
