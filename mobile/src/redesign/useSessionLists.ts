@@ -6,7 +6,7 @@ import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { SessionReadStore, readCancelled, type ReadSnapshot } from "./sessionReadStore";
+import { SessionReadStore, readCancelled, DETAIL_MAX_ENTRY_BYTES, type ReadSnapshot } from "./sessionReadStore";
 import { resourceAffected, subscribeListInvalidation } from "./listInvalidation";
 import { readPermissions } from "@/src/context/readPermissions";
 
@@ -24,25 +24,46 @@ function parsePreview(value: any): { submission: Record<string, any> } {
   if (!value?.submission || typeof value.submission.id !== "string") throw new Error("Invalid preview");
   return value;
 }
+// Mirror the server's explicit preview projection. Never retain unexpected
+// full-detail fields or nested media/action grants under a speculative key.
+const COVER_PREVIEW_KEYS = new Set(["id", "reference", "make_name", "model_name", "derivative_name",
+  "year_registered", "year_of_production", "mileage", "fuel_type", "transmission", "service_history",
+  "overall_condition", "mechanical_condition", "cosmetic_condition", "interior_condition",
+  "extras_fitted", "marked_panels", "reconditioning_total_zar"]);
+const previewScalar = (v: unknown) => (typeof v === "string" && v.length <= 160)
+  || (typeof v === "number" && Number.isFinite(v));
+export function parseCoverPreview(value: any, id: string) {
+  const { submission } = parsePreview(value);
+  const valid = (k: string, v: any) => {
+    if (!COVER_PREVIEW_KEYS.has(k)) return false;
+    if (k === "extras_fitted") return Array.isArray(v) && v.length <= 100 && v.every((x: unknown) => typeof x === "string" && x.length <= 160);
+    if (k === "marked_panels") return Array.isArray(v) && v.length <= 100 && v.every((x: any) =>
+      x && typeof x === "object" && !Array.isArray(x) && Object.entries(x).every(([key, val]) =>
+        key === "microns" ? typeof val === "number" && Number.isFinite(val) :
+          (key === "panel" || key === "state") && typeof val === "string" && val.length <= 160));
+    return previewScalar(v);
+  };
+  if (submission.id !== id || !id || Object.entries(submission).some(([k, v]) => !valid(k, v)) ||
+      JSON.stringify(submission).length * 2 > DETAIL_MAX_ENTRY_BYTES) throw new Error("Invalid cover preview");
+  return { submission };
+}
 export function readCoverPreview(scope: string, generation: number, id: string, signal: AbortSignal) {
   if (!previewEnabled() || !id || generation !== authGeneration()) return Promise.reject(readCancelled());
   const path = previewPath(id);
   return store.read(JSON.stringify([scope, path]), async (s) => {
     try {
-      const result = parsePreview(await apiFetch(path, { signal: s, generation }));
+      const result = parseCoverPreview(await apiFetch(path, { signal: s, generation }), id);
       if (result.submission.id !== id || s.aborted || generation !== authGeneration()) throw readCancelled();
       return result;
     } catch (error: any) {
-      if (!s.aborted && generation === authGeneration() && error?.status === 404) store.invalidate(JSON.stringify([scope, path]));
+      if (!s.aborted && generation === authGeneration() && [401, 403, 404].includes(error?.status)) store.invalidate(JSON.stringify([scope, path]));
       throw error;
     }
   }, signal);
 }
 export function useSessionCoverPreview(id: string | null) {
   const parse = useCallback((value: any) => {
-    const result = parsePreview(value);
-    if (result.submission.id !== id) throw readCancelled();
-    return result;
+    return parseCoverPreview(value, id ?? "");
   }, [id]);
   return useResource(previewPath(id ?? ""), parse, !!id && previewEnabled());
 }
@@ -74,7 +95,7 @@ export function useSessionOwnerPreview(id: string | null) {
   return useResource(ownerPreviewPath(id ?? ""), parse, !!id && previewEnabled());
 }
 export type MonthSummary = { month: string; as_of: string; submitted: number | null; done: number | null };
-export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean; month_summary?: MonthSummary } | Record<string, any>[];
+export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean; limit?: number; month_summary?: MonthSummary } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
 subscribeListInvalidation((mode, hint) => mode === "clear" ? store.clear() : store.markStale((key) => resourceAffected(key, hint)));
@@ -166,7 +187,10 @@ export function parseBoard(value: any): ListReply {
     }
     return out;
   });
-  return Array.isArray(raw) ? submissions : { submissions, truncated: raw.truncated };
+  if (Array.isArray(raw)) return submissions;
+  if (raw.truncated !== undefined && typeof raw.truncated !== "boolean") throw new Error("Invalid board coverage");
+  if (raw.limit !== undefined && (!Number.isSafeInteger(raw.limit) || raw.limit <= 0)) throw new Error("Invalid board limit");
+  return { submissions, truncated: raw.truncated, limit: raw.limit };
 }
 export function useSessionList(path: Path) { return useResource(path, parseList); }
 export function useSessionBoard() {
