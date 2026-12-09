@@ -19,8 +19,8 @@ jest.mock("expo-router", () => {
 
 const reply = (version: unknown) => () => Promise.resolve({ version });
 
-function Watcher({ onChange }: { onChange: () => void }) {
-  useChangeWatch(onChange);
+function Watcher({ onChange, local = false }: { onChange: () => void; local?: boolean }) {
+  useChangeWatch(onChange, true, local);
   return null;
 }
 
@@ -53,7 +53,8 @@ describe("reading the version", () => {
 
   it("null right after a version reloads once (the server dropped this session's copy); more nulls don't", () => {
     const seen = fresh();
-    expect(changed(seen, null)).toBe(false); // no signal yet
+    expect(changed(seen, null)).toBe(true); // first missing signal reauthorizes once
+    expect(changed(seen, null)).toBe(false);
     changed(seen, "e1.aa");
     expect(changed(seen, null)).toBe(true);
     expect(changed(seen, null)).toBe(false);
@@ -138,4 +139,23 @@ describe("the shared watcher", () => {
     await poll();
     expect(mockApiFetch).not.toHaveBeenCalled();
   });
+});
+
+it("initial missing signal clears once and overdue authorization retries even if polls fail", async () => {
+  jest.useFakeTimers();
+  const jitter = jest.spyOn(Math, "random").mockReturnValue(0.5);
+  resetChangeWatch();
+  (AppState as any).currentState = "active";
+  try {
+    const onChange = jest.fn();
+    answers = [reply(null), reply(null), ...Array.from({ length: 30 }, () => () => Promise.reject(new Error("offline")))];
+    const view = await render(<Watcher onChange={onChange} local />);
+    await poll(); await poll();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 18; i++) await poll();
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await view.unmount();
+  } finally {
+    resetChangeWatch(); jitter.mockRestore(); jest.useRealTimers();
+  }
 });

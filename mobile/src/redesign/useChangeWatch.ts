@@ -26,7 +26,7 @@ export const WATCH_MS = 5000;
 const MAX_EPOCHS = 4;
 /** A baseline per server epoch (several servers alternate without reloading every check), and whether the last
  * reading had a version at all. */
-type Seen = { digests: Map<string, string>; signal: boolean };
+type Seen = { digests: Map<string, string>; signal: boolean; missing?: boolean };
 const fresh = (): Seen => ({ digests: new Map(), signal: false });
 
 /** True when this reading means "reload" (updates `seen`):
@@ -37,12 +37,15 @@ const fresh = (): Seen => ({ digests: new Map(), signal: false });
 export function changed(seen: Seen, version: unknown): boolean {
   const m = typeof version === "string" ? /^([0-9a-f]+)\.([0-9a-f]+)$/.exec(version) : null;
   if (!m) {
-    const lost = version === null && seen.signal;
+    if (version !== null) return false;
+    const lost = !seen.missing; // including the first poll: reauthorize once, not on every null
     seen.signal = false;
+    seen.missing = true;
     if (lost) seen.digests.clear();
     return lost;
   }
   seen.signal = true;
+  seen.missing = false;
   const before = seen.digests.get(m[1]);
   seen.digests.delete(m[1]);
   seen.digests.set(m[1], m[2]);
@@ -63,8 +66,16 @@ const wait = new ChangeWait();
 function waitEnabled() { return Platform.OS === "web" && process.env.EXPO_PUBLIC_CHANGE_WAIT === "true" && !manualMonitoring(); }
 
 function visible(): boolean {
-  if (Platform.OS === "web") return typeof document === "undefined" || document.visibilityState !== "hidden";
+  if (Platform.OS === "web") return (typeof document === "undefined" || document.visibilityState !== "hidden") &&
+    (typeof navigator === "undefined" || navigator.onLine !== false);
   return AppState.currentState === "active";
+}
+
+function reauthorizeDue(g: number) {
+  const due = [...refreshDue].filter(([, at]) => at <= Date.now());
+  if (!due.length) return;
+  invalidateListReads("clear", g); // failed signal may mean revocation; discard before rechecking
+  due.forEach(([fn]) => fn());
 }
 
 function schedule() {
@@ -93,12 +104,19 @@ async function tick() {
           invalidateListReads(version === null ? "clear" : "stale", g);
             subscribers.forEach((fn) => fn());
           } else {
-            const now = Date.now();
-            refreshDue.forEach((due, fn) => { if (due <= now) fn(); });
+            reauthorizeDue(g);
           }
         }
-      } catch {
-        // offline or signed out: the next tick tries again; the screens report their own load errors
+      } catch (error: any) {
+        if (g === authGeneration() && mine === visit && subscribers.size && visible()) {
+          if ([401, 403].includes(error?.status)) {
+            invalidateListReads("clear", g);
+            if (changed(seen, null)) subscribers.forEach((fn) => fn());
+          } else {
+            // The 90-second authorization deadline is independent of transport success.
+            reauthorizeDue(g);
+          }
+        }
       }
     }
   } finally {
@@ -132,18 +150,18 @@ export function useChangeWatch(onChange: () => void, on = true, localWrites = fa
     if (localWrites) refreshDue.set(fn, Date.now() + FULL_REFRESH_MS);
     subscribers.add(fn);
     const unsub = localWrites ? subscribeLocalListRefresh(fn) : undefined;
-    const cancel = () => { wait.reset(); };
-    const authUnsub = waitEnabled() ? subscribeAuthGeneration(cancel) : undefined;
-    const onVisibility = () => { if (!visible()) cancel(); };
-    const documentListener = waitEnabled() && typeof document !== "undefined" && typeof document.addEventListener === "function" && typeof document.removeEventListener === "function";
-    const windowListener = waitEnabled() && typeof window !== "undefined" && typeof window.addEventListener === "function" && typeof window.removeEventListener === "function";
+    const cancel = () => { wait.reset(); visit += 1; };
+    const authUnsub = subscribeAuthGeneration(cancel);
+    const onVisibility = () => { if (!visible()) cancel(); else schedule(); };
+    const documentListener = Platform.OS === "web" && typeof document !== "undefined" && typeof document.addEventListener === "function" && typeof document.removeEventListener === "function";
+    const windowListener = Platform.OS === "web" && typeof window !== "undefined" && typeof window.addEventListener === "function" && typeof window.removeEventListener === "function";
     if (documentListener) document.addEventListener("visibilitychange", onVisibility);
-    if (windowListener) window.addEventListener("offline", cancel);
+    if (windowListener) { window.addEventListener("offline", cancel); window.addEventListener("online", onVisibility); }
     schedule();
     return () => {
       unsub?.(); authUnsub?.();
       if (documentListener) document.removeEventListener("visibilitychange", onVisibility);
-      if (windowListener) window.removeEventListener("offline", cancel);
+      if (windowListener) { window.removeEventListener("offline", cancel); window.removeEventListener("online", onVisibility); }
       subscribers.delete(fn);
       refreshDue.delete(fn);
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time

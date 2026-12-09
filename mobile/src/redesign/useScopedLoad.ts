@@ -45,14 +45,14 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
     setState((old) => old.scope === scope ? old : { scope: null, data: null, error: null });
   }, [scope]);
   useEffect(() => {
-    if (!watchLocalWrites) return;
+    if (!watchLocalWrites && !watch) return;
     return subscribeListInvalidation((mode) => {
       if (mode !== "clear") return;
       flight.current?.abort(); flight.current = null; reconcile.current = false;
       loadedKey.current = null;
       setState({ scope, data: null, error: "Access must be rechecked." });
     });
-  }, [scope, watchLocalWrites]);
+  }, [scope, watchLocalWrites, watch]);
 
   const refresh = useCallback(function runRefresh(auto: boolean) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
