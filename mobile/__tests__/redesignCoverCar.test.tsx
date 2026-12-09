@@ -106,7 +106,7 @@ describe("the covering dealer's car page (#621)", () => {
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
     for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
-    for (const owner of [/Record a sale/, /No deal/, /Deal done/, /Sell to/, /Buy-in/i, /Trust Report/, /Change outcome/, /Order/]) {
+    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Trust Report/, /Change outcome/, /Order/]) {
       expect(screen.queryByText(owner)).toBeNull();
     }
   });

@@ -31,7 +31,7 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
 # Keep the application directory and all code root-owned and non-writable.
 # The mutable catalogue and its backups live in a dedicated data directory.
 COPY backend/ /app/backend/
-COPY mobile/assets/images/logo-tradeapp.png /app/mobile/assets/images/logo-tradeapp.png
+COPY mobile/assets/images/logo-tradeapp.png mobile/assets/images/logo-tradeapp-on-light.png /app/mobile/assets/images/
 COPY mobile/assets/make-icons/ /app/mobile/assets/make-icons/
 COPY mobile/assets/make-logos/ /app/mobile/assets/make-logos/
 RUN install -d -m 0750 -o tradeapp -g tradeapp /var/lib/tradeapp \

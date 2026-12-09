@@ -91,7 +91,7 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.stage === "await") {
     return <Callout tone="dim" lead="Awaiting valuation">Waiting for the TransUnion trade value. Covers show here as dealers place them, and we notify you.</Callout>;
   }
-  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. Sell to any dealer below, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
+  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
 /** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal
@@ -102,7 +102,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   if (buyInLocked(x.sub?.deal)) {
     return (
       <View style={[s.buyin, !inline && { justifyContent: "space-between" }]} testID="buy-in-locked">
-        <Text style={sand}>Buy-in</Text>
+        <Text style={sand}>My offer</Text>
         <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(b.saved)}</Text>
         <Text style={sand}>Locked: the deal is done</Text>
       </View>
@@ -111,7 +111,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const save = <Btn small label={b.flash ? "Saved" : "Save"} onPress={b.save} disabled={!x.canEdit || x.outcome.saving || !b.dirty} testID="save-buy-in" />;
   const field = (
     <Field testID="buy-in" prefix="R" value={b.text.replace(/^R\s*/, "")} onChangeText={(t) => b.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="Buy-in price" style={inline ? { fontSize: 14 } : null} />
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My offer" style={inline ? { fontSize: 14 } : null} />
   );
   if (!inline) {
     return (
@@ -123,8 +123,8 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   }
   return (
     <View style={s.buyin}>
-      <Text style={sand}>Buy-in</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="About the buy-in" accessibilityHint={TIP}
+      <Text style={sand}>My offer</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         onPress={() => setTip((v) => !v)} style={{ padding: 2 }}>
         <NavIcon name="info" size={16} color={C.sand} />
@@ -135,7 +135,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
     </View>
   );
 }
-const TIP = "What you paid for this car. Private to your dealership: no other dealer sees it.";
+const TIP = "Your offer for this car. Private to your dealership: no other dealer sees it.";
 
 /** "Where the covers sit": the gauge against the TransUnion trade value, with its band and the retail value. */
 export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
@@ -158,7 +158,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
   );
 }
 
-/** Record a sale (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
+/** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
 export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;

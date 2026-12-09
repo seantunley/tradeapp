@@ -61,10 +61,11 @@ const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 beforeEach(() => { mockDesk = true; mockPending = []; });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
-  it("Sell to, a changed price, then a resize both ways: the dialog, buyer and price are kept", async () => {
+  it("Deal done, a buyer chosen, a changed price, then a resize both ways: the dialog, buyer and price are kept", async () => {
     const v = view();
     const r = await render(<VehicleRedesign view={v} />);
-    await fireEvent.press(screen.getByTestId("sell-to-b"));
+    await fireEvent.press(screen.getByTestId("record-sale"));
+    await fireEvent.press(screen.getByTestId("buyer-b"));
     await fireEvent.changeText(screen.getByTestId("agreed-price"), "299 000");
     mockDesk = false;
     await r.rerender(<VehicleRedesign view={v} />);
@@ -90,7 +91,8 @@ describe("My car: a resize keeps the outcome dialog and its draft (#506 review)"
   it("a save in flight during a resize is sent once and closes the dialog when it answers", async () => {
     const v = view();
     const r = await render(<VehicleRedesign view={v} />);
-    await fireEvent.press(screen.getByTestId("sell-to-a"));
+    await fireEvent.press(screen.getByTestId("record-sale"));
+    await fireEvent.press(screen.getByTestId("buyer-a"));
     await fireEvent.press(screen.getByTestId("save-outcome")); // the PATCH is answered below
     await act(async () => {});
     expect(patches().length).toBe(1);
@@ -110,6 +112,17 @@ describe("My car: a resize keeps the outcome dialog and its draft (#506 review)"
 describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layout", (_name, desk) => {
   beforeEach(() => { mockDesk = desk as boolean; });
 
+  it("no Sell to or Decline on a cover; Deal done records who covered it, nobody chosen first (owner, 9 Dec)", async () => {
+    await render(<VehicleRedesign view={view()} />);
+    expect(screen.queryByTestId("sell-to-a")).toBeNull();
+    expect(screen.queryByTestId("decline-cover-a")).toBeNull();
+    await fireEvent.press(screen.getAllByTestId("record-sale")[0]);
+    expect(screen.getByText("Choose who bought it")).toBeTruthy();
+    expect(screen.getByTestId("save-outcome")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("buyer-b"));
+    expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
+  });
+
   it("a done deal: a recorded buy-in is locked, and no cover can be sold to or declined", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 280000, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } } })} />);
     expect(screen.getByTestId("buy-in-locked")).toBeTruthy();
@@ -126,9 +139,10 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getByTestId("buy-in")).toBeTruthy();
   });
 
-  it("off the live feed the open covers can still be sold to (covers never expire)", async () => {
+  it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
-    expect(screen.getByTestId("sell-to-a")).toBeTruthy();
+    await fireEvent.press(screen.getAllByTestId("record-sale")[0]);
+    expect(screen.getByTestId("buyer-a")).toBeTruthy();
     expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
   });
 

@@ -142,7 +142,19 @@ jobs:
               # of writing; a make without one keeps its white icon).
               icon = _resolve_make_logo_path("Toyota")
               assert icon, "No colour make logo for Toyota"
-              assert len(list(Path("/app/mobile/assets/make-logos").glob("*.png"))) >= 70
+              logos = Path("/app/mobile/assets/make-logos")
+              listed = dict(reversed(line.split("  ", 1)) for line in (logos / "MANIFEST.sha256").read_text().splitlines())
+              assert set(listed) == {p.name for p in logos.glob("*.png")} and len(listed) >= 70, "make logos and manifest differ"
+              import hashlib
+              for name, digest in listed.items():  # every logo ships intact and decodes fully (#686 review)
+                  assert hashlib.sha256((logos / name).read_bytes()).hexdigest() == digest, name
+                  with Image.open(logos / name) as im:
+                      im.load()
+              assert (logos / "LICENSE").is_file(), "the make logos' licence notice must ship with them"
+              # A make that isn't a plain slug, or has no logo, never becomes a path or a logo: the report falls back.
+              for bad in ("../make-icons/toyota", "/etc/passwd", "toyota\x00", "Zorbo Motors", ""):
+                  assert _resolve_make_logo_path(bad) is None, bad
+              assert _resolve_make_icon_path("BAW") and _resolve_make_logo_path("BAW") is None  # white icon fallback
               with Image.open(logo) as img:
                   logo_size = img.size
               with Image.open(icon) as img:
@@ -157,6 +169,16 @@ jobs:
                   assert len(images) >= 2, "Missing branding in valuation PDF"
                   sizes = {tuple(image["srcsize"]) for image in images}
                   assert logo_size in sizes and icon_size in sizes, sizes
+              # Both logos ship (#680 review): the profit PDF prints the light one on its white page.
+              from pdf_documents.profit import _build_profit_pdf
+              with Image.open(Path("/app/mobile/assets/images/logo-tradeapp-on-light.png")) as img:
+                  light_size = img.size
+              profit = await _build_profit_pdf({"id": "ci-profit", "reference": "TA-CI", "year": 2019,
+                                                "make_name": "Toyota", "model_name": "Corolla", "photos": {}},
+                                               {"purchase_price": 170000, "sold_price": 185000})
+              with pdfplumber.open(io.BytesIO(profit)) as doc:
+                  sizes = {tuple(image["srcsize"]) for image in doc.pages[0].images}
+                  assert light_size in sizes, ("Missing the logo in the profit PDF", sizes)
               # The image seals: the report verifies, a changed copy does not, and with no certificate the
               # commercial service refuses to build one at all.
               import os

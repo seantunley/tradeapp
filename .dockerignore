@@ -6,10 +6,14 @@
 !mobile/assets/
 !mobile/assets/images/
 !mobile/assets/images/logo-tradeapp.png
+!mobile/assets/images/logo-tradeapp-on-light.png
 !mobile/assets/make-icons/
 !mobile/assets/make-icons/*.png
 !mobile/assets/make-logos/
 !mobile/assets/make-logos/*.png
+!mobile/assets/make-logos/LICENSE
+!mobile/assets/make-logos/MANIFEST.sha256
+!mobile/assets/make-logos/SOURCE.md
 
 # Never include environment files, host-local credentials, state or tests.
 **/.env

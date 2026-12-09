@@ -73,11 +73,12 @@ _BACKEND = Path(__file__).resolve().parent.parent
 # The artwork the builders draw counts too (#445 review): a new logo rebuilds every stored copy. The valuation PDF's
 # header draws the logo (pdf_valuation/render.py; the image ships beside the backend, backend/Dockerfile).
 LOGO = _BACKEND.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png"
+LOGO_LIGHT = LOGO.with_name("logo-tradeapp-on-light.png")  # the profit PDF's (#677)
 BUILDER_FILES = sorted([
     *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
     _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "report_catalog.py",
     _BACKEND / "pdf_safety.py", _BACKEND / "services" / "cartrust_ownership.py",  # the cleaner the reports print through
-    *([LOGO] if LOGO.exists() else []),
+    *([LOGO] if LOGO.exists() else []), *([LOGO_LIGHT] if LOGO_LIGHT.exists() else []),
     *sorted((_BACKEND.parent / "mobile" / "assets" / "make-logos").glob("*.png")),  # the reports' make logos (#685)
 ])
 BUILDER_CODE = hashlib.sha256(b"".join(p.read_bytes() for p in BUILDER_FILES)).hexdigest()[:16]

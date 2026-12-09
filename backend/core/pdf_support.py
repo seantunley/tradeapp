@@ -70,15 +70,50 @@ def _resolve_make_icon_path(make_name: str | None) -> str | None:
     return path
 
 
+_LOGO_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # ASCII words joined by single hyphens: no dot, slash, NUL or space
+
+
 def _resolve_make_logo_path(make_name: str | None) -> str | None:
     """The make's full-colour logo for a report (drawn on white), when we hold one; else None, and the report uses the
-    white icon on charcoal (_resolve_make_icon_path) or none. Every file here is a real logo (no stand-in labels), so
-    MAKE_ICON_WHITELIST, which keeps the white pack's placeholders out, doesn't apply."""
+    white icon on charcoal (_resolve_make_icon_path) or none. The make comes from a dealer's submission, so it is
+    never trusted as a path (#686 review): it must be a plain ASCII slug, and the file a regular file directly inside
+    MAKE_LOGO_DIR (a link or anything else resolving elsewhere is refused). Every file there is a real logo (no stand-in
+    labels), so MAKE_ICON_WHITELIST, which keeps the white pack's placeholders out, doesn't apply."""
     slug = _normalise_make_key(make_name)
-    if not slug:
+    if not slug or len(slug) > 40 or not _LOGO_SLUG.fullmatch(slug):
         return None
-    path = MAKE_LOGO_DIR / f"{slug}.png"
-    return str(path) if path.exists() else None
+    try:
+        real = (MAKE_LOGO_DIR / f"{slug}.png").resolve(strict=True)
+        folder = MAKE_LOGO_DIR.resolve(strict=True)
+    except (OSError, ValueError):
+        return None
+    return str(real) if real.parent == folder and real.is_file() else None
+
+
+# The TradeApp logo for PDF headers (owner, 8 Dec 2026, #677): the green kit's lockups, as the app ships them.
+_LOGO_DIR = ROOT_DIR.parent / "mobile" / "assets" / "images"
+TRADEAPP_LOGOS = {"dark": _LOGO_DIR / "logo-tradeapp.png", "light": _LOGO_DIR / "logo-tradeapp-on-light.png"}
+
+
+def tradeapp_logo(height_mm: float, on: str = "dark"):
+    """The TradeApp logo as a ReportLab image `height_mm` high, for a dark header band ("dark") or a light page
+    ("light"); None when the file is missing or can't be read (logged), and the PDF then names TradeAPP in text as
+    before: a bad logo never stops a report."""
+    from reportlab.lib.units import mm
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image
+    path = TRADEAPP_LOGOS[on]
+    if not path.exists():
+        logger.warning("PDF logo missing: %s", path.name)
+        return None
+    try:
+        iw, ih = ImageReader(str(path)).getSize()
+    except Exception:  # a damaged file: the report is built with the name in text
+        logger.exception("PDF logo can't be read: %s", path.name)
+        return None
+    img = Image(str(path), width=iw * height_mm * mm / ih, height=height_mm * mm)
+    img.hAlign = "LEFT"
+    return img
 
 
 # ============ Valuation PDF ============
