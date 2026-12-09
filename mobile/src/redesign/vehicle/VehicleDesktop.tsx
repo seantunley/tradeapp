@@ -44,8 +44,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const o = x.outcome;
-  const { sell, record, noDeal } = x.sheet;
-  const open = !x.committed && x.canEdit;
+  const { record, noDeal } = x.sheet;
   const deal = x.sub?.deal;
   const best = bestCoverId(x.covers, deal);
   const photos = photoList(x.sub);
@@ -59,12 +58,9 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
     { key: "status", label: x.committed ? "Result" : "Status", width: 150, align: "right", render: (c) => <StatusCell c={c} deal={deal} /> },
     { key: "vs", label: "Vs trade value", width: 110, align: "right", render: (c) => (x.valuation != null ? (c.price_zar === x.valuation ? "at valuation" : signed(c.price_zar - x.valuation)) : "—") },
     { key: "cover", label: "Cover", width: 100, align: "right", render: (c) => <Text style={s.fig}>{rand(c.price_zar)}</Text> },
-    { key: "act", label: "", width: 250, align: "right", render: (c) => (
-      <View style={s.act}>
-        <Contact name={c.agent_name || "the dealer"} phone={c.agent_phone} />
-        {open && isOpen(c) ? <Btn kind="primary" small label="Sell to" onPress={() => sell(c)} testID={`sell-to-${c.id}`} accessibilityLabel={`Sell to ${c.agent_name || "this dealer"}`} /> : null}
-        {open && isOpen(c) ? <Btn small label="Decline" onPress={() => void o.decline(c)} disabled={o.saving} testID={`decline-cover-${c.id}`} accessibilityLabel={`Decline ${c.agent_name || "this dealer"}'s cover`} /> : null}
-      </View>
+    // Contact only (owner, 9 Dec 2026): no Sell to or Decline per cover; Deal done records who covered it.
+    { key: "act", label: "", width: 120, align: "right", render: (c) => (
+      <View style={s.act}><Contact name={c.agent_name || "the dealer"} phone={c.agent_phone} /></View>
     ) },
   ];
 
@@ -74,7 +70,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         {openN ? `${openN} cover${openN > 1 ? "s" : ""} · ${range}` : "No open covers yet"}
       </Text>
       <Text style={[sand, { textAlign: "right", maxWidth: 300 }]}>
-        {[openN ? "Choose any cover below and press Sell to. Covers stay open until you record the outcome." : "Dealers in the network see this car and place covers without seeing each other's.", feedLine(x.sub)].filter(Boolean).join(" ")}
+        {[openN ? "When you sell, press Deal done and choose the dealer who covered it. Covers stay open until you record the outcome." : null, feedLine(x.sub)].filter(Boolean).join(" ")}
       </Text>
       {x.canEdit ? (
         <View style={s.btns}>

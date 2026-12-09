@@ -91,7 +91,7 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.stage === "await") {
     return <Callout tone="dim" lead="Awaiting valuation">Waiting for the TransUnion trade value. Covers show here as dealers place them, and we notify you.</Callout>;
   }
-  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. Sell to any dealer below, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
+  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
 /** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal

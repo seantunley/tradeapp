@@ -142,7 +142,8 @@ export function buyerOptions(covers: Cover[]): BuyerOption[] {
   ];
 }
 
-/** The chosen buyer (the highest open cover unless another was picked) and the agreed price (its cover unless typed).
+/** The chosen buyer (only one the owner picked: nothing is pre-chosen, owner 9 Dec 2026, so Deal done always records
+ *  who covered it) and the agreed price (its cover unless typed).
  *  A picked buyer that is no longer offered (declined, closed or expired since) is never swapped for another: `stale`
  *  is set, nothing is chosen and nothing can be saved until the owner chooses again (#443 review). */
 export function resolveDraft(draft: Draft, options: BuyerOption[]) {
@@ -150,7 +151,7 @@ export function resolveDraft(draft: Draft, options: BuyerOption[]) {
   // The same cover re-priced or changed since it was chosen counts as gone too: the owner confirms it again.
   const picked = found && draft.version && found.version && found.version !== draft.version ? null : found;
   const stale = !!draft.buyer && !picked;
-  const chosen = draft.buyer ? picked : options[0] ?? null;
+  const chosen = draft.buyer ? picked : null;
   const final = stale ? null : draft.final ?? chosen?.price ?? null;
   const canSave = draft.outcome === "done" ? !!final && !!chosen : draft.outcome === "nodeal" ? !!draft.reason : false;
   return { chosen, final, canSave, stale };

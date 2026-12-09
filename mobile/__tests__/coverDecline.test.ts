@@ -43,9 +43,12 @@ describe("declined and closed covers", () => {
     expect(resolveDraft(chosenNow, options)).toMatchObject({ stale: false, final: 118000, canSave: true });
   });
 
-  test("with nothing picked, the highest open cover is the default", () => {
+  test("with nothing picked, nobody is chosen: Deal done records who covered it (owner, 9 Dec 2026, #683)", () => {
     const r = resolveDraft({ ...EMPTY_DRAFT, outcome: "done" }, buyerOptions(covers));
-    expect(r.chosen?.key).toBe("c2");
-    expect(r.final).toBe(120000);
+    expect(r.chosen).toBeNull();
+    expect(r.canSave).toBe(false);
+    const picked = resolveDraft({ ...EMPTY_DRAFT, outcome: "done", buyer: "c2" }, buyerOptions(covers));
+    expect(picked.chosen?.key).toBe("c2"); // the highest open cover, once chosen
+    expect(picked.final).toBe(120000);
   });
 });
