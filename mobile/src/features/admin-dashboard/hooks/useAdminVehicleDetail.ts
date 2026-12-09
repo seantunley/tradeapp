@@ -119,13 +119,13 @@ export function useAdminVehicleDetail(scope: string, generation: number, id: str
   const setSelected = useCallback((value: SubmissionFull | null) => {
     if (!isDetailCurrent() || (value && value.id !== selection.id)) return;
     if (!value) { clear(); return; }
-    setDetail(prev => prev?.grant === authorized ? { ...prev, record: value } : prev);
+    setDetail(prev => prev && authorized && prev.grant === authorized ? { ...prev, record: value } : prev);
   }, [isDetailCurrent, authorized, selection, clear]);
   const setVinMatches = useCallback((value: any[]) => {
-    if (isDetailCurrent()) setDetail(prev => prev?.grant === authorized ? { ...prev, matches: value } : prev);
+    if (isDetailCurrent()) setDetail(prev => prev && authorized && prev.grant === authorized ? { ...prev, matches: value } : prev);
   }, [isDetailCurrent, authorized]);
   const setCoverOffers = useCallback((value: CoverOffer[]) => {
-    if (isDetailCurrent()) setDetail(prev => prev?.grant === authorized ? { ...prev, covers: value } : prev);
+    if (isDetailCurrent()) setDetail(prev => prev && authorized && prev.grant === authorized ? { ...prev, covers: value } : prev);
   }, [isDetailCurrent, authorized]);
   const setVinCompareOpen = useCallback((open: boolean) => {
     if (isDetailCurrent()) setCompare(open ? authorized! : null);
