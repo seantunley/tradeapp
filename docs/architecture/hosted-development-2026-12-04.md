@@ -105,3 +105,6 @@ flowchart TD
 ```
 
 No DNS movement in development. The HA proposal in [ha-target.md](ha-target.md) is a future extension, conditional on explicit approval, tested fencing, recovery evidence and commercial need. In line with the design principle, each production step (a paid Cloudflare plan or managed WAF, a second backend, separate production services) is taken when the business needs it, with its cost stated next to what it buys.
+
+## Proposed regional permission layer
+See [Regional permission architecture](regional-permissions.md). Additive role and scoped reads in the existing FastAPI/PostgreSQL topology; no deployment or infrastructure change.

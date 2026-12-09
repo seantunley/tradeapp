@@ -2,6 +2,7 @@
 answers the same way and wider access (dealer groups) is added here, not in each route.
 
 - TradeAPP admins: every dealership (scope None).
+- Regional managers: explicit union of assigned groups, provinces and dealerships, read-only.
 - Dealer users: their own dealership.
 - Group managers (a dealer user with dealer_group_id): their own dealership plus every dealership in the group.
   They act for one of them at a time (the app's X-Dealership-Id header, checked in attach_group), so records
@@ -23,10 +24,87 @@ def live(d: Optional[dict]) -> bool:
     return d is not None and d.get("active") is not False and not d.get("archived_at") and not d.get("deleted_at")
 
 
+REGIONAL_ROLE = "regional_manager"
+REGIONAL_SCOPE_LIMIT = 10000
+REGIONAL_DEALERSHIP_FIELDS = {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}
+
+
+def is_regional(user: dict) -> bool:
+    return user.get("role") == REGIONAL_ROLE
+
+
+async def regional_scope(user: dict) -> frozenset[str]:
+    """Resolve current assignments, without caching across requests or trusting an acting header."""
+    from core.db import db
+    from models.registration import PROVINCES
+    group_ids = user.get("managed_group_ids") or []
+    direct = set(user.get("managed_dealership_ids") or [])
+    provinces = [p for p in (user.get("managed_provinces") or []) if p in PROVINCES]
+    if group_ids:
+        async for g in db.dealer_groups.find({"id": {"$in": group_ids}}, {"_id": 0, "dealership_ids": 1, "deleted_at": 1, "archived_at": 1}):
+            if not g.get("deleted_at") and not g.get("archived_at"):
+                direct.update(g.get("dealership_ids") or [])
+    clauses = []
+    if direct:
+        clauses.append({"id": {"$in": sorted(direct)}})
+    if provinces:
+        clauses.append({"province": {"$in": provinces}})
+    if not clauses:
+        return frozenset()
+    ids = set()
+    async for d in db.dealerships.find({"$or": clauses}, REGIONAL_DEALERSHIP_FIELDS):
+        if live(d):
+            ids.add(d["id"])
+            if len(ids) > REGIONAL_SCOPE_LIMIT:
+                raise HTTPException(503, "Regional scope exceeds the current service limit. Contact TradeAPP.")
+    return frozenset(ids)
+
+
+async def attach_regional(user: dict, acting: Optional[str], writing: bool) -> None:
+    ids = await regional_scope(user)
+    if acting not in (None, "", "all") and acting not in ids:
+        raise HTTPException(403, "That dealership is outside your assigned scope.")
+    user.update(dealership_ids=sorted(ids), view_all=True, _writing=writing, _regional_attached=True)
+    # A retained historical home dealership never grants authority.
+    user.pop("dealership_id", None)
+    user.pop("home_dealership_id", None)
+
+
+def capabilities(user: dict) -> dict:
+    """UI hints only; routes and tenancy remain the authority."""
+    admin = user.get("role") == "admin"
+    regional = is_regional(user)
+    return {"dealer_directory_read": admin or regional, "dealer_directory_write": admin,
+            "hierarchy_manage": admin, "read_only": regional}
+
+
+# Explicitly allow only reviewed regional business reads and own-account security operations.
+REGIONAL_REQUESTS = frozenset({
+    ("GET", "/api/auth/me"), ("GET", "/api/auth/mfa"), ("GET", "/api/auth/passkeys"),
+    ("POST", "/api/auth/step-up"), ("POST", "/api/auth/change-password"),
+    ("POST", "/api/auth/mfa/totp/setup"), ("POST", "/api/auth/mfa/totp/confirm"),
+    ("DELETE", "/api/auth/mfa/totp"),
+    ("POST", "/api/auth/passkeys/register/options"), ("POST", "/api/auth/passkeys/register/verify"),
+    ("GET", "/api/admin/dealer-directory"), ("GET", "/api/admin/dealer-directory/hierarchy"),
+})
+
+
+def check_regional_request(user: dict, method: Optional[str], path: Optional[str]) -> None:
+    if not is_regional(user):
+        return
+    if (method, path) in REGIONAL_REQUESTS:
+        return
+    if method == "DELETE" and path and path.startswith("/api/auth/passkeys/") and len(path.split("/")) == 5:
+        return
+    raise HTTPException(403, "Regional Manager access is read-only and limited to the regional workspace.")
+
+
 async def dealership_scope(user: dict) -> Optional[frozenset[str]]:
     """None means every dealership. Otherwise the dealerships this user acts for (possibly none)."""
     if user.get("role") == "admin":
         return None
+    if is_regional(user):
+        return frozenset(user["dealership_ids"]) if user.get("_regional_attached") else await regional_scope(user)
     if user.get("dealership_ids"):
         return frozenset(user["dealership_ids"])
     own = await _get_user_dealership_id(user)
@@ -36,6 +114,8 @@ async def dealership_scope(user: dict) -> Optional[frozenset[str]]:
 async def visible_dealerships(user: dict):
     """The `dealership_id` value for a list query: the acting dealership, or all of a group manager's dealerships
     when they view them together. Admins are handled by the caller (no filter)."""
+    if is_regional(user):
+        return {"$in": sorted(await dealership_scope(user))}
     if user.get("view_all") and user.get("dealership_ids"):
         return {"$in": list(user["dealership_ids"])}
     return await _get_user_dealership_id(user)
@@ -80,6 +160,10 @@ async def owns(user: dict, record: dict, write: Optional[bool] = None) -> bool:
 
     write: does the caller change anything (a write, a charge, a vendor lookup)? By default a request that isn't
     GET/HEAD/OPTIONS is a write; a read with a side effect passes write=True for that side effect."""
+    if is_regional(user):
+        if user.get("_writing") if write is None else write:
+            return False
+        return await in_scope(user, record)
     scope = await dealership_scope(user)
     if scope is None:
         return True
@@ -143,6 +227,8 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
     each other in a cycle. The user's home dealership is read before it is locked; if the account changed between
     that read and the user's lock, the write is refused (409) rather than checked against the wrong dealership."""
     from core.db import db
+    if is_regional(user):
+        raise HTTPException(403, "Regional Manager access is read-only.")
     if user.get("view_all"):
         raise HTTPException(400, ALL_REFUSED)
     seen = await db.users.find_one({"id": user.get("id")}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
@@ -154,6 +240,8 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
         raise HTTPException(409, "Your account changed while this was being saved. Try again.")
     if me.get("role") == "admin":  # the role as it is now, not as the session says
         return
+    if is_regional(me):
+        raise HTTPException(403, "Regional Manager access is read-only.")
     if not dealership_id:
         raise HTTPException(400, "Your account has no dealership. Please contact TradeAPP.")
     if (me.get("dealer_group_id") or user.get("dealership_ids")) and dealership_id != user.get("dealership_id"):

@@ -233,6 +233,8 @@ api_router.include_router(changes_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)
+from routes.regional_managers import router as regional_managers_router  # noqa: E402
+api_router.include_router(regional_managers_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)

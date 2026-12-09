@@ -1,0 +1,59 @@
+"""Real API boundaries for the additive regional role."""
+from test_api_core import auth, pytestmark, run  # noqa: F401
+
+
+def test_regional_scope_and_default_deny(monkeypatch):
+    async def scenario(api, tokens, db):
+        import server
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        from core.tenancy import dealership_scope, owns, visible_dealerships
+        await db.dealerships.insert_many([{"id": "DC", "name": "C Motors", "province": "Western Cape"},
+                                          {"id": "DD", "name": "D Motors", "active": False, "province": "Western Cape"},
+                                          {"id": "DE", "name": "E Motors"}])
+        admin = auth(tokens["admin"])
+        group = (await api.post("/api/admin/dealer-groups", headers=admin,
+                                json={"name": "North", "dealership_ids": ["DA", "DB"]})).json()["group"]
+        assigned = await api.put("/api/admin/users/ua/regional-scope", headers=admin,
+                                 json={"group_ids": [group["id"]], "dealership_ids": ["DB"], "provinces": ["Western Cape"]})
+        assert assigned.status_code == 200, assigned.text
+        assert (await api.get("/api/auth/me", headers=auth(tokens["a"]))).status_code == 401
+        fresh = await db.users.find_one({"id": "ua"})
+        from core.auth import _epoch
+        token = server.sign_token("ua", fresh["email"], "regional_manager", amr=("pwd", "otp"), epoch=_epoch(fresh))
+        headers = auth(token)
+        me = await api.get("/api/auth/me", headers=headers)
+        assert me.status_code == 200, me.text
+        assert me.json()["user"]["capabilities"]["read_only"]
+        assert me.json()["user"]["dealership_ids"] == ["DA", "DB", "DC"]
+        route = "/api/admin/dealer-directory"
+        page = await api.get(route, headers=headers, params={"limit": 2})
+        assert page.status_code == 200, page.text
+        rows = page.json()["dealerships"]
+        assert [r["id"] for r in rows] == ["DA", "DB"]
+        assert "bank_account_no" not in str(rows)
+        page2 = await api.get(route, headers=headers, params={"after": page.json()["next_after"]})
+        assert [r["id"] for r in page2.json()["dealerships"]] == ["DC"]
+        assert (await api.get(route, headers={**headers, "X-Dealership-Id": "DE"})).status_code == 403
+        for method, path, body in [
+            ("GET", "/api/admin/dealers", None), ("GET", "/api/admin/audit", None),
+            ("POST", "/api/admin/dealerships", {"name": "Forbidden"}),
+            ("PATCH", "/api/admin/dealerships/DA", {"name": "Forbidden"}),
+            ("POST", "/api/suppliers", {"name": "Forbidden"}),
+            ("PUT", "/api/admin/users/ub/regional-scope", {"dealership_ids": ["DA"]}),
+        ]:
+            assert (await api.request(method, path, headers=headers, json=body)).status_code == 403, path
+        assert await dealership_scope(fresh) == frozenset({"DA", "DB", "DC"})
+        assert await owns(fresh, {"dealership_id": "DB"}, write=False)
+        assert not await owns(fresh, {"dealership_id": "DB"}, write=True)
+        assert not await owns(fresh, {"dealership_id": "DE"}, write=False)
+        await db.dealer_groups.update_one({"id": group["id"]}, {"$set": {"dealership_ids": ["DB"]}})
+        assert (await api.get(route, headers=headers)).json()["dealerships"][0]["id"] == "DB"
+        assert (await api.put("/api/admin/users/ua/regional-scope", headers=admin, json={})).status_code == 200
+        assert (await api.get(route, headers=headers)).status_code == 401
+        fresh = await db.users.find_one({"id": "ua"})
+        assert await dealership_scope(fresh) == frozenset()
+        assert await visible_dealerships(fresh) == {"$in": []}
+        assert fresh["role"] == "regional_manager"
+        assert (await api.get(route, headers=auth(tokens["b"]))).status_code == 403
+    run(monkeypatch, scenario)
