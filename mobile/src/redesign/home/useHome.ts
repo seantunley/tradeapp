@@ -51,9 +51,8 @@ export function useLastVisit(scope: string) {
   return seen[scope] ?? null;
 }
 
-/** Covers are read for at most this many cars ready to sell (one request each), soonest out of the feed first; the
- * screen says how many cars it couldn't check (beyond this, or a read that failed).
- * ponytail: one request per car; a single "covers on my cars" endpoint if dealers carry many cars at once. */
+/** Covers are read for at most this many cars ready to sell, soonest out of the feed first; the
+ * screen says how many cars it couldn't check (beyond this, or a read that failed). */
 export const COVER_READS = 12;
 
 /** The covers this dealer gave, newest first, from the full record (`/api/cover/mine?all=1`, #464): pages of 200 until
@@ -82,6 +81,27 @@ export async function givenThisMonth(signal: AbortSignal, now: Date) {
 
 const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
+/** One bounded batch, with the legacy route available during independent frontend/backend rollouts.
+ * Missing entries are deliberately not treated as empty successful reads. */
+export async function readHomeCovers(ids: string[], signal: AbortSignal): Promise<Record<string, Cover[]>> {
+  if (!ids.length || signal.aborted) return {};
+  const wanted = new Set(ids);
+  try {
+    const params = ids.map((id) => `ids=${encodeURIComponent(id)}`).join("&");
+    const r: any = await apiFetch(`/api/cover/received-batch?${params}`, { signal });
+    if (signal.aborted || !Array.isArray(r?.rows)) return {};
+    return Object.fromEntries(r.rows
+      .filter((row: any) => wanted.has(row?.submission_id) && Array.isArray(row?.covers))
+      .map((row: any) => [row.submission_id, row.covers]));
+  } catch (e: any) {
+    if (signal.aborted || (e?.status !== 404 && e?.status !== 405)) return {};
+    // Older backend only: keep the old request contract until the batch route is deployed.
+    const read = await Promise.all(ids.map((id) => apiFetch(`/api/submissions/${id}/covers`, { signal })
+      .then((r: any) => Array.isArray(r?.covers) ? r.covers as Cover[] : undefined).catch(() => undefined)));
+    return signal.aborted ? {} : Object.fromEntries(ids.flatMap((id, i) => read[i] ? [[id, read[i]!]] : []));
+  }
+}
+
 export function useHome() {
   const { user } = useAuth();
   const acting = useActingDealership();
@@ -96,10 +116,7 @@ export function useHome() {
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
     const ready = readyCars(mine).slice(0, COVER_READS);
-    const read = await Promise.all(ready.map((s) => apiFetch(`/api/submissions/${s.id}/covers`, { signal })
-      .then((r: any) => (r?.covers ?? []) as Cover[]).catch(() => undefined))); // a car whose covers fail shows its top cover
-    const covers: Record<string, Cover[]> = {};
-    ready.forEach((s, i) => { if (read[i]) covers[s.id] = read[i]!; });
+    const covers = await readHomeCovers(ready.map((s) => s.id), signal);
     return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
       unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };

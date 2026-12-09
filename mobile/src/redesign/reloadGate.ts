@@ -6,7 +6,8 @@
  * (user, acting dealership), less than FRESH_MS ago. No version (none yet, or the check failed) never skips, and a
  * reload the person asks for, or one a change signal starts, always loads.
  */
-import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { readChangeVersion } from "./readChangeVersion";
 
 /** At most this long between full loads while nothing changed: a change made on another server, or a car leaving the
  *  live feed or archiving with time (no write), shows within it. */
@@ -15,8 +16,9 @@ export const FRESH_MS = 5 * 60_000;
 /** This session's change version, or null when there is none. */
 async function changeVersion(): Promise<string | null> {
   try {
-    const r: any = await apiFetch("/api/changes");
-    return typeof r?.version === "string" ? r.version : null;
+    const g = authGeneration();
+    const version = await readChangeVersion(g);
+    return g === authGeneration() && typeof version === "string" ? version : null;
   } catch {
     return null;
   }
