@@ -5,6 +5,7 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { ESTIMATE_LINE, ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { dayMonthTime, rand } from "../format";
@@ -12,7 +13,7 @@ import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
-import { Btn, Row, Rows } from "../ui";
+import { Btn, Row, Rows, Tag } from "../ui";
 import { countText, type SiteSummary } from "./useMarket";
 
 export type TabKey = "market" | "recon" | "photos" | "reports" | "history";
@@ -53,18 +54,31 @@ export function SiteButtons({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (
   );
 }
 
-export function MarketTab({ trade, retail, note, previous, sites, onOpen }: {
+export function MarketTab({ trade, retail, note, previous, estimate, sites, onOpen }: {
   trade: number | null; retail?: number | null; sites: SiteSummary[]; onOpen: (s: SiteSummary) => void;
   // TransUnion's latest answer had no price: its note, and the older price labelled as such (#571)
   note?: string | null; previous?: string | null;
+  // trade and retail are the estimate by M&M code, year and model, not TransUnion's (#704)
+  estimate?: boolean;
 }) {
   return (
     <View>
-      <Rows>
-        <Row label="TransUnion trade" value={<Text testID="market-tu-trade" style={s.fig}>{rand(trade)}</Text>} />
-        <Row label="TransUnion retail" value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
-      </Rows>
-      {note ? <Text style={[sand, { marginTop: 8 }]} testID="market-tu-note">{note}</Text> : null}
+      {estimate ? (
+        <>
+          <View style={{ alignSelf: "flex-start", marginBottom: 8 }}><Tag label={ESTIMATE_TAG} tone="amber" /></View>
+          <Rows>
+            <Row label={valueLabel("trade", true)} value={<Text testID="market-estimate-trade" style={s.fig}>{rand(trade)}</Text>} />
+            <Row label={valueLabel("retail", true)} value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
+          </Rows>
+          <Text style={[sand, { marginTop: 8 }]} testID="market-estimate-note">{ESTIMATE_LINE}</Text>
+        </>
+      ) : (
+        <Rows>
+          <Row label="TransUnion trade" value={<Text testID="market-tu-trade" style={s.fig}>{rand(trade)}</Text>} />
+          <Row label="TransUnion retail" value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
+        </Rows>
+      )}
+      {note && !estimate ? <Text style={[sand, { marginTop: 8 }]} testID="market-tu-note">{note}</Text> : null}
       {previous ? <Text style={[sand, { marginTop: 4 }]} testID="market-tu-previous">{previous}</Text> : null}
       <Text style={[sand, { marginTop: 16, marginBottom: 8 }]}>Live listings</Text>
       <SiteButtons sites={sites} onOpen={onOpen} />

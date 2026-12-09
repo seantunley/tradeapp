@@ -6,6 +6,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { parseRand, rand } from "../format";
 import { TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
@@ -35,8 +36,8 @@ export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean })
 export function CoverBox({ d, label, onGive, onDecline, compact }: {
   d: CarDetail; label: string; onGive: () => void; onDecline: () => void; compact?: boolean;
 }) {
-  const sub = d.sub;
-  const g = coverGauge(sub?.tu_values_trade, sub?.tu_values_retail, d.val);
+  const v = carValues(d.sub); // TransUnion's, or the estimate (its label is the hint's, #704)
+  const g = coverGauge(v.trade, v.retail, d.val);
   if (compact) {
     return (
       <View style={s.bar}>
@@ -54,7 +55,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact }: {
       <View style={s.two}>
         <View style={{ width: 200 }}>
           {g ? (
-            <Gauge compact width={200} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={sub?.tu_values_trade} amount={d.val ?? sub?.tu_values_trade}
+            <Gauge compact width={200} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} amount={d.val ?? v.trade ?? 0}
               title="Your cover" caption={d.val ? d.hint : "Type your cover"} />
           ) : null}
         </View>

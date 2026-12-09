@@ -727,7 +727,12 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     # If a pricing agent (from a different dealership) is reading the
     # submission via the standard endpoint, strip the TradeAPP admin
     # offer/pricing so their cover isn't anchored by our number.
-    if await _agent_view(current, sub):
+    agent = await _agent_view(current, sub)
+    # Estimated trade and retail when TransUnion has none (#704): its own field, never the TransUnion ones. A cover
+    # agent's view carries no latest TransUnion answer, so theirs goes by the stored TransUnion values.
+    from core.value_estimate import estimate
+    sub["value_estimate"] = estimate(sub, latest=not agent)
+    if agent:
         sub = _sanitise_sub_for_pricing_agent(sub, current.get("id"))  # price, owner's data, other covers
     else:
         # Non-pricing-agent path (owner dealership member OR admin).

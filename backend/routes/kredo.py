@@ -45,6 +45,7 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.util import now_utc
+from core.value_estimate import guide_current, guide_inputs
 from services.kredo_support import _kredo_502
 
 
@@ -284,8 +285,10 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
     can render them, and the endpoint the caller was serving stays fast.
     """
     existing = sub.get("market_values") or {}
-    # Already have a good snapshot.
-    if isinstance(existing, dict) and existing.get("status") == "ok":
+    # Already have a good snapshot for the car's details as they are now. One priced for details since corrected
+    # (make, model, derivative, year or mileage) is fetched again: it is the car's estimate when TransUnion has no
+    # value (#704), so it must be for this car (core.value_estimate.guide_current).
+    if isinstance(existing, dict) and existing.get("status") == "ok" and guide_current(sub, existing):
         return existing
 
     # If a fetch is currently in-flight (loading placeholder recently set),
@@ -415,6 +418,7 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
             "resolved_model": k_model,
             "resolved_year": k_year,
             "resolved_derivative": k_derivative,
+            "inputs": guide_inputs(sub),  # the car's details it was priced for (#704: guide_current)
         }
     except ValueError as e:  # the vehicle couldn't be mapped to Kredo's vocabulary
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc(), "unresolvable": True}

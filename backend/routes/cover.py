@@ -119,6 +119,9 @@ _LIST_FIELDS = {
     "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1, "overall_condition": 1,
     # the TransUnion values the car's detail already shows a cover agent: Give cover's Trade and Retail columns (#615)
     "tu_values_trade": 1, "tu_values_retail": 1,
+    # read for the estimated trade and retail when TransUnion has none (#704, core.value_estimate); the row gets only
+    # the estimate, never the guide itself
+    "market_values": 1,
     # read for core.deals.open_for_cover only; list_card keeps none of them
     "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1,
 }
@@ -159,7 +162,10 @@ async def _list_cards(subs: list) -> dict:
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
-    return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
+    from core.value_estimate import estimate  # a cover agent's: by the stored TransUnion values (#704)
+    return {s["id"]: {**cover_view.list_card({**{k: v for k, v in s.items() if k != "market_values"},
+                                              "value_estimate": estimate(s, latest=False),
+                                              "dealership_province": province.get(s.get("dealership_id")),
                                               "open_until": feed_until(s)}),
                       "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]]} for s in subs}
 

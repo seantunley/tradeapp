@@ -7,6 +7,7 @@ import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
 import { extrasText, panelsText } from "@/src/features/submit/options";
+import { carValues, ESTIMATE_LINE, ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono } from "../fonts";
 import { TransUnionLogo } from "../TransUnionLogo";
@@ -189,14 +190,19 @@ export function Reports({ reports }: { reports: any[] }) {
 
 /** The TransUnion strip: the logo, then the M&M code, list price, trade and retail values. */
 export function TuValues({ sub }: { sub: any }) {
+  const v = carValues(sub); // TransUnion's, or the estimate, labelled as one (#704)
   const rows: [string, string, boolean][] = [["M&M code", sub?.tu_values_mm_code ?? "—", true], ["New list price", rand(sub?.tu_values_list_price), false],
-    ["Trade value", rand(sub?.tu_values_trade), false], ["Retail value", rand(sub?.tu_values_retail), false]];
+    [valueLabel("trade", v.estimate), rand(v.trade), false], [valueLabel("retail", v.estimate), rand(v.retail), false]];
   return (
     <Panel>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <TransUnionLogo height={20} color={C.white} />
         <Text style={[body(400), s.l13, { color: C.sand }]}>{sub?.tu_values_fetched_at ? `Vehicle values · updated ${dayMonth(sub.tu_values_fetched_at)}` : "Vehicle values"}</Text>
       </View>
+      {v.estimate ? <View style={{ gap: 6, marginTop: 8 }} testID="tu-values-estimate">
+        <View style={{ alignSelf: "flex-start" }}><Tag label={ESTIMATE_TAG} tone="amber" /></View>
+        <Text style={[body(400), s.l13, { color: C.sand }]}>{ESTIMATE_LINE}</Text>
+      </View> : null}
       <Rows>
         {rows.map(([k, v, code]) => (
           <Row key={k} label={k} value={<Text style={code ? [mono, { fontSize: 18, lineHeight: 24, color: C.white }] : [heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{v}</Text>} />
@@ -234,10 +240,13 @@ export function Listings({ sites }: { sites: SiteSummary[] }) {
   );
 }
 
-export const facts = (sub: any, closes: string) => [
-  ["Trade", rand(sub?.tu_values_trade)], ["Retail", rand(sub?.tu_values_retail)],
-  ["Recon est.", rand(reconTotal(sub))], ["Closes", closes || "—"],
-];
+export const facts = (sub: any, closes: string) => {
+  const v = carValues(sub); // the estimate, when it stands in, is labelled as one (#704)
+  return [
+    [v.estimate ? "Est. trade" : "Trade", rand(v.trade)], [v.estimate ? "Est. retail" : "Retail", rand(v.retail)],
+    ["Recon est.", rand(reconTotal(sub))], ["Closes", closes || "—"],
+  ];
+};
 
 export { km };
 

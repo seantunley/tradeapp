@@ -45,10 +45,38 @@ export function previousLine(p: TuPrevious, money: (n: number) => string): strin
   return `${p.label}: ${parts.filter(Boolean).join(" · ")}`;
 }
 
-/** The trade and retail values to show as this car's current TransUnion values, and, when the latest answer had no
- *  price, its note and the older price as a labelled line. */
+// The estimate's words (owner, 9 Dec 2026, #704), the same in the Trust Report (pdf_valuation/market.py).
+export const ESTIMATE_TAG = "Estimate · not TransUnion's value";
+export const ESTIMATE_LINE =
+  "TransUnion couldn't value this VIN and registration. This estimate is based on the M&M code, year and model only.";
+
+/** The server's estimated trade and retail (`value_estimate`, backend core/value_estimate.py), when it sent one with a
+ *  figure in it: only when the car has no current TransUnion trade and retail. */
+function estimateOf(sub: any): { trade: number | null; retail: number | null } | null {
+  const e = sub?.value_estimate;
+  const trade = num(e?.trade), retail = num(e?.retail);
+  return trade !== null || retail !== null ? { trade, retail } : null;
+}
+
+/** The trade and retail values to show as this car's current values, and, when the latest answer had no price, its
+ *  note and the older price as a labelled line. With no TransUnion trade and retail, the server's estimate stands in,
+ *  flagged `estimate` so every place labels it as one and never as TransUnion's (#704). */
 export function tuFigures(sub: any, money: (n: number) => string) {
   const latest = latestNoPrice(sub);
-  if (!latest) return { trade: num(sub?.tu_values_trade), retail: num(sub?.tu_values_retail), note: null, previous: null };
-  return { trade: null, retail: null, note: latest.note, previous: latest.previous ? previousLine(latest.previous, money) : null };
+  const base = latest
+    ? { trade: null, retail: null, note: latest.note, previous: latest.previous ? previousLine(latest.previous, money) : null }
+    : { trade: num(sub?.tu_values_trade), retail: num(sub?.tu_values_retail), note: null, previous: null };
+  const est = base.trade === null && base.retail === null ? estimateOf(sub) : null;
+  return est ? { ...base, trade: est.trade, retail: est.retail, estimate: true } : { ...base, estimate: false };
 }
+
+/** A car's trade and retail as every screen shows them (the owner's and a covering dealer's): TransUnion's, or the
+ *  estimate, flagged. Labels: "Estimated trade" / "Estimated retail" for an estimate (valueLabel). */
+export function carValues(sub: any): { trade: number | null; retail: number | null; estimate: boolean } {
+  const f = tuFigures(sub, String);
+  return { trade: f.trade, retail: f.retail, estimate: f.estimate };
+}
+
+/** "Trade value" / "Retail value", or "Estimated trade" / "Estimated retail" for an estimate (#704). */
+export const valueLabel = (what: "trade" | "retail", estimate: boolean) =>
+  estimate ? `Estimated ${what}` : what === "trade" ? "Trade value" : "Retail value";

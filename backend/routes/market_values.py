@@ -18,6 +18,7 @@ from core.db import db
 from core.tenancy import owns
 from core.licence_disc_parser import _parse_license_disk_string
 from core.util import now_utc
+from core.value_estimate import GUIDE_INPUTS, guide_current
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from services import tu_valuation
 from services.kredo_support import log_supplier_failure
@@ -42,13 +43,14 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     returns the cached snapshot with `locked: true`. Loading placeholders
     and previously-errored snapshots can still be retried.
     """
-    sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values"))  # the fetch reads its own (#555)
+    # the fetch reads its own (#555); the car's details tell whether the snapshot is still for this car (#704)
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values", *GUIDE_INPUTS))
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
     existing = sub.get("market_values") or {}
-    if isinstance(existing, dict) and existing.get("status") == "ok":
+    if isinstance(existing, dict) and existing.get("status") == "ok" and guide_current(sub, existing):
         return {"market_values": existing, "locked": True}
     await db.submissions.update_one({"id": sub_id}, {"$unset": {"market_values": ""}})
     sub.pop("market_values", None)

@@ -143,15 +143,17 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
   const amounts = x.covers.map((c) => c.price_zar);
   const g = x.covers.length ? gaugeFigures(trade, retail, amounts) : null;
   if (!g || trade == null) return <Text style={sand}>Covers show here against the trade value as they land.</Text>;
+  const est = x.tu.estimate; // measured against the estimated trade, labelled as one (#704)
   return (
     <View style={compact ? s.gaugeRow : { gap: 8 }}>
       <View style={compact ? { width: 180 } : { alignItems: "center" }}>
-        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} dots={amounts} amount={trade} title="TransUnion trade value" caption="Each dot is a cover" />
+        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} dots={amounts} amount={trade}
+          title={est ? "Estimated trade value" : "TransUnion trade value"} caption={est ? "Estimate · each dot is a cover" : "Each dot is a cover"} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Rows>
-          <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}><Text style={{ color: C.green }}>■ </Text>Close to the trade value</Text><Text style={s.fig}>{`${rand(g.lo)}–${rand(g.hi)}`}</Text></View></Row>
-          <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}>Retail value</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View></Row>
+          <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}><Text style={{ color: C.green }}>■ </Text>{est ? "Close to the estimated trade value" : "Close to the trade value"}</Text><Text style={s.fig}>{`${rand(g.lo)}–${rand(g.hi)}`}</Text></View></Row>
+          <Row><View><Text style={[TYPE.textMd, { color: C.sand }]}>{est ? "Estimated retail" : "Retail value"}</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View></Row>
         </Rows>
       </View>
     </View>
