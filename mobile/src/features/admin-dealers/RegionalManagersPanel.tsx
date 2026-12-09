@@ -37,11 +37,16 @@ export function RegionalManagersPanel({ onClose }: { onClose: () => void }) {
     setGroups(prev => offset ? [...prev, ...r.groups.filter((x: Group) => !prev.some(y => y.id === x.id))] : r.groups || []);
     setNextGroup(r.next_offset ?? null);
   }, []);
-  useEffect(() => { void Promise.all([loadManagers(), loadGroups()]).catch(report); }, [loadManagers, loadGroups]);
-  useEffect(() => { const id = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(id); }, [query]);
   useEffect(() => {
     let alive = true;
-    setDealers([]); setNextDealer(null);
+    void Promise.all([apiFetch("/api/admin/regional-managers?offset=0"), apiFetch("/api/admin/dealer-directory/hierarchy?offset=0")]).then(([m, g]) => {
+      if (alive) { setManagers(m.managers || []); setNextManager(m.next_offset ?? null); setGroups(g.groups || []); setNextGroup(g.next_offset ?? null); }
+    }).catch(e => { if (alive) report(e); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => { const id = setTimeout(() => { if (query.trim() !== search) { setDealers([]); setNextDealer(null); setSearch(query.trim()); } }, 300); return () => clearTimeout(id); }, [query, search]);
+  useEffect(() => {
+    let alive = true;
     apiFetch("/api/admin/dealer-directory?" + new URLSearchParams({ q: search, status: "active" }).toString()).then((r: any) => {
       if (alive) { setDealers(r.dealerships || []); setNextDealer(r.next_after ?? null); }
     }).catch(e => { if (alive) report(e); });
