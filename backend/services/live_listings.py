@@ -465,6 +465,37 @@ def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
     return " ".join(words), " ".join(engine + rest)
 
 
+def _trim_key(words: list[str]) -> str:
+    """Trim words as a key, in trim()'s form: the engine size first, then the other words, each in order."""
+    engine = sorted(w for w in words if _ENGINE.fullmatch(w))
+    return " ".join(engine + sorted(w for w in words if not _ENGINE.fullmatch(w)))
+
+
+def _fold(words: list[str], other: set[str]) -> list[str]:
+    """One trim's words with neighbouring words joined wherever the other trim writes them as one word."""
+    out, i = [], 0
+    while i < len(words):
+        for n in (3, 2):  # the longest join first
+            piece = words[i:i + n]
+            if (len(piece) == n and "".join(piece) in other and not any(_ENGINE.fullmatch(w) for w in piece)):
+                out.append("".join(piece))
+                i += n
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return out
+
+
+def folded_keys(advert_label: str, our_label: str) -> tuple[str, str]:
+    """(advert key, our key) with words that one side writes apart and the other joins read the same way: the sites
+    write "M Sport" and our catalogue "M-SPORT" (a hyphen is ignored, so "MSPORT"), "X Line" and "X-Line", "S Line" and
+    "S-Line". Without this the same trim was never the same words (BMW X1 sDrive18i M Sport: 0 of ~30 matched, #712).
+    Only joins that the other side actually writes, and never an engine size, so no two different trims meet."""
+    ad, ours = advert_label.lower().split(), our_label.lower().split()
+    return _trim_key(_fold(ad, set(ours))), _trim_key(_fold(ours, set(ad)))
+
+
 def same_trim(advert_key: str, our_key: str) -> bool:
     """An advert's trim key (trim()) names our car's: the same engine size, every trim word it states is one of ours
     (the catalogue often says more: "B4 DISC", "VVTI"), and at least one of them is a real trim word, not only an
@@ -491,7 +522,7 @@ def same_trim_unsized(advert_key: str, our_key: str) -> bool:
 def matches_derivative(variant: str, derivative: str, make: str = "", model: str = "") -> bool:
     """The advert names our derivative's trim (same_trim). The same advertised trim only: an exact match also needs
     the fuel and gearbox confirmed and nothing stated that differs (with_trim)."""
-    return same_trim(trim(variant, make, model)[1], trim(derivative, make, model)[1])
+    return same_trim(*folded_keys(trim(variant, make, model)[0], trim(derivative, make, model)[0]))
 
 
 def catalogue_drive(code: Optional[str]) -> Optional[str]:
@@ -758,11 +789,12 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
     label, key = trim(x.get("variant") or "", make, model)
     got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
     match, unconfirmed = None, []
-    unsized = not same_trim(key, car["trim_key"]) and same_trim_unsized(key, car["trim_key"])
+    akey, okey = folded_keys(label, car["trim"])  # "M Sport" and "M-SPORT" are one trim word (#712)
+    unsized = not same_trim(akey, okey) and same_trim_unsized(akey, okey)
     # A fuel or gearbox the advert states and that differs from ours is another car, never "not stated" (#663 review).
     fuel, box = normalise_fuel(x.get("fuel")), normalise_transmission(x.get("transmission"))
     contradicts = bool((c.fuel and fuel and fuel != c.fuel) or (c.transmission and box and box != c.transmission))
-    if ((same_trim(key, car["trim_key"]) or unsized) and not contradicts
+    if ((same_trim(akey, okey) or unsized) and not contradicts
             and not any(car[a] and got[a] and car[a] != got[a] for a in got)):
         unconfirmed = [name for name, ok in (
             ("engine", not unsized),
