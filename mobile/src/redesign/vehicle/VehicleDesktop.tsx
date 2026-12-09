@@ -70,10 +70,10 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
 
   const action = x.committed || x.stage === "await" ? <StateCallout x={x} /> : (
     <>
-      <Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white, textAlign: "right" }]}>
+      <Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white, textAlign: "left" }]}>
         {openN ? `${openN} cover${openN > 1 ? "s" : ""} · ${range}` : "No open covers yet"}
       </Text>
-      <Text style={[sand, { textAlign: "right", maxWidth: 300 }]}>
+      <Text style={[sand, { textAlign: "left" }]}>
         {[openN ? "When you sell, press Deal done and choose the dealer who covered it. Covers stay open until you record the outcome." : null, feedLine(x.sub)].filter(Boolean).join(" ")}
       </Text>
       {x.canEdit ? (
@@ -88,8 +88,17 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   return (
     <Page style={{ paddingTop: 16, gap: 12 }}>
       <Back label="Submissions" onPress={() => router.push("/(app)/submissions" as never)} testID="back" />
-      <Panel style={s.head}>
-        {photos.length ? <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+      <View style={{ minWidth: 0, gap: 8 }}>
+          <Text accessibilityRole="header" numberOfLines={2} style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
+          <View style={s.line}>
+            <Tag label={x.stageLabel} tone={STAGE_TONE[x.stage]} />
+            {plate ? <Plate small text={plate} /> : null}
+            <Text style={[TYPE.textMd, { color: C.sand }]}>{[x.condition, x.reference].filter(Boolean).join(" · ")}</Text>
+          </View>
+        </View>
+      <View style={{ flexDirection: width >= 1280 ? "row" : "column", gap: 12, alignItems: "stretch" }}>
+        <Panel style={{ flex: 1, minWidth: 0 }}>
+        {photos.length ? <View style={{ minWidth: 0, gap: 8 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <Btn small icon="back" label="Previous" disabled={current === 0} onPress={() => setPhotoIndex(current - 1)} />
             <Text style={sand}>{current + 1} / {photos.length}</Text>
@@ -106,21 +115,16 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
             {photos.map((uri, index) => <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}`} accessibilityState={{ selected: index === current }} onPress={() => setPhotoIndex(index)} style={{ width: 64, height: 44, borderRadius: 8, overflow: "hidden", borderWidth: 2, borderColor: index === current ? C.white : C.mist }}><Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /></Pressable>)}
           </ScrollView>
         </View> : null}
-        <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-          <Text accessibilityRole="header" numberOfLines={2} style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
-          <View style={s.line}>
-            <Tag label={x.stageLabel} tone={STAGE_TONE[x.stage]} />
-            {plate ? <Plate small text={plate} /> : null}
-            <Text style={[TYPE.textMd, { color: C.sand }]}>{[x.condition, x.reference].filter(Boolean).join(" · ")}</Text>
-          </View>
-          <View style={{ marginTop: 6 }}><Timeline track={x.track} /></View>
-        </View>
+          <Timeline track={x.track} />
+        </Panel>
+        <Panel style={{ flex: width >= 1280 ? 0.72 : undefined, minWidth: 0 }}>
         <View style={s.actBlock}>
           {action}
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
           <BuyIn x={x} inline />
         </View>
-      </Panel>
+        </Panel>
+      </View>
       <Panel style={[s.specs, { zIndex: 5 }]}>
         <View style={s.dl}>
           {stripItems(x.specs, x.sub).map((sp) => (
@@ -186,10 +190,10 @@ const s = StyleSheet.create({
   thumb: { width: "100%", aspectRatio: 1.8, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate, borderWidth: 2, borderColor: "transparent", justifyContent: "flex-end", padding: 6 },
   count: { ...TYPE.textXs, alignSelf: "flex-start", color: C.white, backgroundColor: "rgba(10,10,10,0.7)", paddingVertical: 3, paddingHorizontal: 8, borderRadius: 999, overflow: "hidden" },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  actBlock: { alignItems: "flex-end", gap: 10, maxWidth: 340 },
-  btns: { flexDirection: "row", gap: 10 },
+  actBlock: { alignItems: "stretch", gap: 10 },
+  btns: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   btn: { minWidth: 130 },
-  specs: { flexDirection: "row", alignItems: "center", gap: 20, paddingTop: 12, paddingBottom: 12, paddingHorizontal: 20 },
+  specs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 20, paddingTop: 12, paddingBottom: 12, paddingHorizontal: 20 },
   dl: { flex: 1, flexDirection: "row", flexWrap: "wrap", rowGap: 6, columnGap: 22 },
   tu: { flexDirection: "row", alignItems: "center", gap: 22, paddingHorizontal: 22, borderLeftWidth: 1, borderRightWidth: 1, borderColor: C.mist },
   fig: { ...heading(600), fontSize: 18, lineHeight: 24, color: C.white },

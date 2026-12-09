@@ -14,3 +14,19 @@ Baseline 7f4dd8cc5cb00583186e71567c43f6e9a03ce164. Mockups guide positioning; th
 ## Verification gate
 
 Before merge: run typecheck, existing mobile tests and visual/keyboard QA at 960/1280/1440/1920 and short heights. Exercise every filter, sort, view, search, scan state, contact, photo, outcome, report, permission, missing data and error; audit all remaining routes individually. No browser or CI result is claimed here.
+
+## Extended implementation (PR #796)
+
+The scope has expanded since the initial mapping above. The following changes are committed:
+
+- Give cover: existing queue sorting, filters and open detail retained; grid/list using live cells; responsive inline and standalone details. Covers received: thumbnail and wrapping header.
+- History and deal outcomes: existing tables and actions retained; alternate grid using live records. Since: responsive cards.
+- VIN reports: shared heading, responsive columns. Rewards: compact layout. Profile: narrower navigation and two-column panels. Suppliers: full available width. More: desktop navigation tiles.
+- Submission wizard: existing steps, fields and validation retained; responsive form, summary and rail. Scan: bounded controls. Get cover: scan tiles, recommendation, scanner stage, manual form and current covers.
+- Owner detail: title above gallery and actions, thumbnail selection on desktop and mobile, existing valuation/report/cover table/tabs retained. Home: grid pagination and responsive supporting panels; mobile search. Submissions: mobile search and new submission action.
+- Authentication/public: sign-in, forgot/reset password, request access, support/privacy, and Why TradeAPP layout adjustments.
+- Admin: scrollable navigation, common page gutters/header, overview metrics and attention queue, submission list/detail layout, shared operations card/segmented control adjustments. Individual admin module internals have not all been separately redesigned or visually verified.
+
+## Release status
+
+The initial implementation passed GitHub CI and container validation. Subsequent commits require fresh checks. A local browser build could not be run because repository access from the local environment failed; pixel comparison and comprehensive route/field parity are not verified. Keep draft until current-head checks and desktop/mobile/admin visual acceptance are completed. Do not infer full screen-by-screen completion from shared shell changes. Preserve role-specific routes and all state/validation behaviors when finishing remaining standalone layouts.

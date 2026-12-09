@@ -200,7 +200,7 @@ function GetCover() {
         <View style={s.gsIn}>
           <StageText title="Scan the barcode on the disc" labelFor="wedge-label"
             text="Any USB or Bluetooth 2D barcode scanner that types into the page works. Click the box, then scan." />
-          <View style={{ alignSelf: "stretch", minWidth: 360, marginTop: 8 }}>
+          <View style={{ alignSelf: "stretch", width: "100%", marginTop: 8 }}>
             <Field value={wedge} onChangeText={(v) => { setWedge(v); deskRead.clear(); }} autoFocus autoCapitalize="none" autoCorrect={false}
               placeholder="Waiting for the scanner…" accessibilityLabel="Scan the barcode on the disc"
               onSubmitEditing={() => deskRead.fromScanner(wedge)} editable={!deskRead.busy} testID="wedge-input" />
@@ -288,6 +288,7 @@ function GetCover() {
               {MODES.map(([k, l, i]) => <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: mode === k }} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} style={[s.scanTile, mode === k && { borderColor: C.white, backgroundColor: C.slate }]}>
                 <NavIcon name={i} size={22} color={mode === k ? C.white : C.sand} />
                 <Text style={[TYPE.textSm, { color: C.white, textAlign: "center" }]}>{l}</Text>
+                {k === "phone" ? <Text style={[TYPE.textXs, { color: C.sand }]}>Recommended</Text> : null}
               </Pressable>)}
             </Chips>
           </View>
@@ -324,7 +325,7 @@ const s = StyleSheet.create({
   scan: { minWidth: 0 },
   stage: { minHeight: 220, borderRadius: 14, overflow: "hidden", justifyContent: "center", backgroundColor: "#17191D", marginBottom: 10,
     ...(Platform.OS === "web" ? ({ backgroundImage: "radial-gradient(80% 90% at 50% 45%,#22262E 0%,#141518 70%)" } as object) : {}) },
-  gsIn: { gap: 8, alignItems: "flex-start", paddingVertical: 28, paddingHorizontal: 32, maxWidth: 520 },
+  gsIn: { gap: 8, alignItems: "flex-start", paddingVertical: 24, paddingHorizontal: 24, maxWidth: 520, width: "100%" },
   gsBtn: { marginTop: 8 },
   gsRow: { flexDirection: "row", gap: 10, marginTop: 8, flexWrap: "wrap" },
   vring: { position: "absolute", right: 56, top: "50%", width: 200, height: 200, marginTop: -100, borderRadius: 100, borderWidth: 2, borderColor: C.white, opacity: 0.5 },
