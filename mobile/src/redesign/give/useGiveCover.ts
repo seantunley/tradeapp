@@ -25,6 +25,10 @@ export async function loadGive(signal: AbortSignal, visit: boolean, reads?: Feed
     reads ? reads.given(signal, affects(hint, ["given"])) : apiFetch("/api/cover/mine", { signal }),
     reads ? reads.declined(signal, affects(hint, ["declined"])) : apiFetch("/api/cover/declined-submissions", { signal }),
   ]);
+  return composeGive(all, started);
+}
+/** Pure validation is shared by network responses and an already authorized warm composite. */
+export function composeGive(all: any[], started: number) {
   const lists = {} as Record<Tab, GiveCar[]>;
   const cut = {} as Record<Tab, number | null>; // the server's row limit, when the list was cut at it
   TAB_LIST.forEach((k, i) => {
@@ -48,9 +52,17 @@ export function useGiveCover() {
   const waiting = useSessionList("/api/cover/submissions");
   const given = useSessionList("/api/cover/mine");
   const declined = useSessionList("/api/cover/declined-submissions");
-  const { data, error, loading, reload } = useScopedLoad((signal, visit, _publish, hint) => loadGive(signal, visit,
+  const { data: loaded, error, loading, reload } = useScopedLoad((signal, visit, _publish, hint) => loadGive(signal, visit,
     waiting.enabled ? { waiting: waiting.read, given: given.read, declined: declined.read } : undefined, hint),
     { watch: true, watchLocalWrites: waiting.enabled, projections: FEED_PROJECTIONS, expiresAt: waiting.enabled ? (value) => value.expiresAt : undefined }); // preserve visit semantics and focused reconciliation
+  const warm = useMemo(() => {
+    if (!waiting.enabled || !waiting.snapshot || !given.snapshot || !declined.snapshot) return null;
+    const all = [waiting.snapshot, given.snapshot, declined.snapshot];
+    try { return composeGive(all.map((x) => x.value), Math.min(...all.map((x) => x.at))); }
+    catch { return null; } // the primary loader reports malformed/partial responses
+  }, [waiting.enabled, waiting.snapshot, given.snapshot, declined.snapshot]);
+  // Never substitute a cached composite for a refused, expired or failed primary result.
+  const data = loaded ?? (!error ? warm : null);
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");
@@ -63,7 +75,7 @@ export function useGiveCover() {
   const base = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
-  const savedCars = useSavedCars(data?.saved ?? null, data?.started ?? null); // cars saved for later (#687)
+  const savedCars = useSavedCars(data?.saved ?? null, data?.started ?? null, waiting.enabled); // cars saved for later (#687)
   const [savedOnly, setSavedOnly] = useState(false); // the Saved filter, on top of the others
   const isSaved = (c: GiveCar) => savedCars.has(c.id);
   const savedN = base.res.filter(isSaved).length;
@@ -79,7 +91,7 @@ export function useGiveCover() {
     setSideShut(false); setSavedOnly(false); setFlashText(null);
   }
   return {
-    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
+    loading: loading && !lists, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
     savedOnly, setSavedOnly, savedN, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
     cut: data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),

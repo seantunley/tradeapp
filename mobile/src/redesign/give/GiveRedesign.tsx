@@ -6,8 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { toast } from "@/src/components/feedback/toast";
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useReadScope } from "../useSessionLists";
 import { useDesk } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
 import type { GiveCar } from "./filters";
@@ -21,9 +20,7 @@ export function GiveRedesign() {
   const g = useGiveCover();
   const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+  const { scope } = useReadScope();
   // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
   const [openCar, setOpenCar] = useState<GiveCar | null>(null);
   // The car open under its row in the desktop table, and the car in the phone's Place cover sheet.
