@@ -81,6 +81,10 @@ def test_two_independent_api_processes_share_committed_versions(monkeypatch):
     monkeypatch.setenv("CHANGE_WAIT_ENABLED", "true")
     monkeypatch.setenv("APP_ECONOMY_MODE", "false")
 
+    # api_run creates fixture users before our scenario prepares the durable table.
+    # A prior governance test may have installed the process-global change hook.
+    monkeypatch.setattr(docstore, "CHANGE_HOOK", None)
+
     # The subprocess helper is intentionally not a production route. Its IPC
     # accepts only test commands, signed synthetic sessions and synthetic rows.
     helper = str(Path(__file__).with_name("shared_change_process.py"))
