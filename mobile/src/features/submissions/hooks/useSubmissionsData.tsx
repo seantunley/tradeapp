@@ -196,9 +196,9 @@ export function useSubmissionsData() {
   // (non-archived) items which are already filtered server-side.
   // Base list — admins are already scoped by stage bucket, dealers see
   // every non-archived submission (server-filtered).
-  const baseItems = isAdmin
+  const baseItems = useMemo(() => isAdmin
     ? items.filter((s) => (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) === bucket)
-    : items;
+    : items, [isAdmin, items, bucket]);
   // Roll-up counts across ALL items so the tile counts don't jump
   // around as the user clicks between filter tiles.
   const dealCounts = useMemo(() => {
@@ -206,7 +206,7 @@ export function useSubmissionsData() {
     baseItems.forEach((s) => { c[computeDealBucket(s)] += 1; });
     return c;
   }, [baseItems]);
-  const visibleItems = baseItems.filter((s) => computeDealBucket(s) === dealFilter);
+  const visibleItems = useMemo(() => baseItems.filter((s) => computeDealBucket(s) === dealFilter), [baseItems, dealFilter]);
   // Change 20d — sorted list used ONLY by the web desktop table
   // branch. Pure client-side sort of the already-loaded `visibleItems`
   // array; no new API calls. All comparator reads are defensive so a
