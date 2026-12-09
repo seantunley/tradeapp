@@ -93,6 +93,7 @@ LABELS = [
 # must be a route that exists (a stale one stops the generator). Values: "access" and/or "summary" (replaces it).
 STEP_UP = " Needs a recent step-up (428)."
 OVERRIDES = {
+    ("GET", "/api/changes/wait"): {"access": "signed in"},
     ("POST", "/api/kredo/cartrust/callback"): {"access": "signed webhook (HMAC, checked in the handler)"},
     ("POST", "/api/auth/register"): {"access": "no session",
                                      "summary": "Public self-registration is closed: always refused (403)."},

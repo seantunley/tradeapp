@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import asyncio
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -388,8 +389,18 @@ def _warn_if_capped(rows: list, cap: int, what: str) -> None:
 MY_CAP = 1000
 
 
+# Core-only projection: do not read VIN, contact details, reports, reconditioning or vendor payloads for Home.
+_HOME_FIELDS = {**_BUCKET_FIELDS, **dict.fromkeys((
+    "reference", "year", "year_registered", "make_name", "model_name", "derivative_name",
+    "mileage", "deal", "resubmit_in_progress", "thumbnail"), 1)}
+
+
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
+    return await _read_my_submissions(current)
+
+
+async def _read_my_submissions(current: dict, home_core: bool = False):
     # Fetch full docs so we can pluck just the front photo for the list card,
     # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -411,9 +422,11 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # the recon items only for the total's fallback.
     dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
-    subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
-                                     {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
-        "created_at", -1).to_list(MY_CAP + 1) if shown else []
+    projection = _HOME_FIELDS if home_core else {**_LIST_FIELDS, "reconditioning_items": 1}
+    cursor = db.submissions.find({"$and": [query, {"id": {"$in": shown}}]}, projection).sort("created_at", -1)
+    if home_core:
+        cursor.limit(MY_CAP + 1)
+    subs = await cursor.to_list(MY_CAP + 1) if shown else []
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
     _warn_if_capped(subs, MY_CAP, "My Evaluations")
@@ -427,6 +440,16 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
         bucket = compute_bucket(s)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)
+        if home_core:
+            # Home counts and status need outcome and its dates, not sale amounts or buyer identity.
+            deal = s.get("deal")
+            if isinstance(deal, dict):
+                s["deal"] = {k: deal[k] for k in ("done", "sold_at", "purchased_at", "updated_at") if k in deal}
+            else:
+                s.pop("deal", None)
+            if bucket not in ("archived", "retracted"):
+                visible.append(s)
+            continue
         # Rev C (Feb 2026) — additive alias fields so the new web
         # dealer-desktop submissions table can render recon totals +
         # condition component tiles without a per-row fetch. All five
@@ -456,8 +479,31 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # Enrich with the highest cover offer + total count so the list UI
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
-    await _enrich_submissions_with_covers(visible)
+    if home_core:
+        from core.deals import enrich_home_cover_summary
+        await enrich_home_cover_summary(visible)
+    else:
+        await _enrich_submissions_with_covers(visible)
     return {"submissions": visible, "truncated": truncated, "limit": MY_CAP}
+
+
+@router.get("/dashboard/home")
+async def dashboard_home(response: Response, current: dict = Depends(get_current_user)):
+    """Read the authorized Home core lists without waiting for cover history or detailed offers."""
+    from routes.cover import _read_cover_submissions, require_pricing_agent
+    response.headers["Cache-Control"] = "private, no-store"
+    if is_cover_agent(current):
+        agent = await require_pricing_agent(current)
+        mine, queue = await asyncio.gather(
+            _read_my_submissions(current, home_core=True),
+            _read_cover_submissions(agent, home_core=True),
+        )
+    else:
+        mine, queue = await _read_my_submissions(current, home_core=True), None
+    return {"as_of": datetime.now(timezone.utc).isoformat(), "mine": mine, "queue": queue,
+            "coverage": {"submissions_truncated": mine["truncated"],
+                         "queue_truncated": queue["truncated"] if queue is not None else None,
+                         "cover_details_pending": True, "history_complete": False}}
 
 
 def _match_search(sub: dict, q: str) -> bool:

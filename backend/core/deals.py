@@ -355,6 +355,35 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
             s["dealer_offer_at"] = deal.get("dealer_offer_at")
 
 
+async def enrich_home_cover_summary(subs: list) -> None:
+    """Home needs counts and the highest open price, not agent names or full offers.
+
+    Same standing rule as the full list (legacy absent status is active). One projected read, no
+    per-car queries and no agent lookup. SQL aggregation is a separate measured follow-up.
+    """
+    ids = [s["id"] for s in subs if s.get("id")]
+    counts = {sid: [0, 0, None] for sid in ids}
+    if ids:
+        rows = await db.cover_offers.find(
+            {"submission_id": {"$in": ids}},
+            {"_id": 0, "submission_id": 1, "status": 1, "price_zar": 1},
+        ).to_list(None)
+        for row in rows:
+            count = counts.get(row.get("submission_id"))
+            if count is None:
+                continue
+            count[0] += 1
+            if (row.get("status") or "active") == "active":
+                count[1] += 1
+                price = row.get("price_zar")
+                if isinstance(price, (int, float)) and not isinstance(price, bool):
+                    count[2] = price if count[2] is None else max(count[2], price)
+    for sub in subs:
+        all_count, open_count, top = counts.get(sub.get("id"), [0, 0, None])
+        sub.update(cover_count=all_count, open_cover_count=open_count, top_cover_zar=top,
+                   feed_until=feed_until(sub), can_place_cover=open_for_cover(sub))
+
+
 def _sanitise_deal_int(value, field: str) -> Optional[int]:
     """Coerce a client-supplied price / cost input into a non-negative int
     ZAR value. Accepts int, float or numeric strings; strips whitespace,
