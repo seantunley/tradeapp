@@ -5,6 +5,10 @@ import WebAdminDashboard from "@/src/components/WebAdminDashboard";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { useSyncExternalStore } from "react";
+import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
+import { startVisibleRefresh } from "./visibleRefresh";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import { storage } from "@/src/utils/storage";
@@ -40,6 +44,8 @@ export function AdminShell() {
   const router = useRouter();
   const pathname = usePathname() || "/";
   const { user, logout } = useAuth();
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
+  const scope = JSON.stringify([generation, user?.id, user?.role]);
   const onGovernance = pathname.startsWith("/governance");
   const params = useLocalSearchParams<{ view?: string }>();
   const view = useMemo<CockpitView>(
@@ -51,8 +57,11 @@ export function AdminShell() {
     [router],
   );
   const [collapsed, setCollapsed] = useState(false);
-  const [incoming, setIncoming] = useState(0);
-  const [findings, setFindings] = useState(0);
+  const [incomingState, setIncomingState] = useState({ scope, count: 0 });
+  const [findingsState, setFindingsState] = useState({ scope, count: 0 });
+  const incoming = incomingState.scope === scope ? incomingState.count : 0;
+  const findings = findingsState.scope === scope ? findingsState.count : 0;
+  const setIncoming = useCallback((count: number) => { if (generation === authGeneration()) setIncomingState({ scope, count }); }, [scope, generation]);
 
   // Open findings from the log scans, beside "Audit and logs" on every admin screen (#293). Read on each navigation,
   // and each minute while the screen stays open. In economy mode (hosted development, where the database is meant
@@ -60,15 +69,27 @@ export function AdminShell() {
   // nothing. A failed read keeps the last count; apiFetch has reported it if the server failed.
   useEffect(() => {
     if (user?.role !== "admin") return;
-    let live = true;
-    const read = () => apiFetch("/api/admin/findings/summary")
-      .then((s: any) => { if (live && typeof s?.open === "number") setFindings(s.open); })
-      .catch((e: any) => console.warn("[admin] open findings not read", e?.message));
-    read();
+    const controller = new AbortController();
+    const read = () => apiFetch("/api/admin/findings/summary", { signal: controller.signal, generation })
+      .then((s: any) => { if (!controller.signal.aborted && generation === authGeneration() && typeof s?.open === "number") setFindingsState({ scope, count: s.open }); })
+      .catch((e: any) => { if (!controller.signal.aborted) console.warn("[admin] open findings not read", e?.message); });
     const every = findingsRefreshMs();
-    const id = every === null ? null : setInterval(read, every);
-    return () => { live = false; if (id) clearInterval(id); };
-  }, [user?.role, pathname]);
+    const stop = startVisibleRefresh(read, every, () =>
+      isAppVisible() && (typeof document === "undefined" || document.visibilityState !== "hidden") &&
+      (typeof navigator === "undefined" || navigator.onLine !== false),
+      (resume) => {
+        const off = onAppVisible(resume);
+        const visible = () => { if (document.visibilityState === "visible") resume(); };
+        if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
+        if (typeof window !== "undefined") window.addEventListener("online", resume);
+        return () => {
+          off();
+          if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
+          if (typeof window !== "undefined") window.removeEventListener("online", resume);
+        };
+      });
+    return () => { stop(); controller.abort(); };
+  }, [user?.role, user?.id, pathname, scope, generation]);
 
   useEffect(() => {
     void storage.getItem<boolean>(COLLAPSED_KEY, false).then((v) => setCollapsed(!!v));
