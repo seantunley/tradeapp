@@ -51,6 +51,7 @@ class AccessRequestIn(BaseModel):
 
     onboarding: Optional[OnboardingDetails] = None
     draft_token: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    draft_revision: Optional[int] = Field(default=None, ge=0, le=10000)
 
     @field_validator("first_name", "surname", "dealership")
     @classmethod
@@ -75,7 +76,7 @@ async def request_access(body: AccessRequestIn, request: Request):
             raise HTTPException(422, problem)
         if len([c for c in body.mobile if c.isdigit()]) < 9:
             raise HTTPException(422, "Enter a valid mobile number.")
-    doc = {**body.model_dump(exclude={"onboarding", "draft_token"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
+    doc = {**body.model_dump(exclude={"onboarding", "draft_token", "draft_revision"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
            "id": str(uuid.uuid4()), "ip": ip, "created_at": now.isoformat(), "status": "new",
            "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat()}
     doc["email_outbox_id"] = OUTBOX_PREFIX + doc["id"]
@@ -91,6 +92,8 @@ async def request_access(body: AccessRequestIn, request: Request):
         draft = await find_draft(body.draft_token) if body.draft_token else None
         if draft and draft["status"] != "draft":
             return {"ok": True, "reference": draft["id"]}
+        if draft and body.draft_revision != draft["draft_revision"]:
+            raise HTTPException(409, "This draft changed in another window. Reload it before submitting.")
         submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
         if await db.access_requests.count_documents({**submitted, "ip": ip}) >= PER_ADDRESS_PER_DAY \
                 or await db.access_requests.count_documents({**submitted, "email": email}) >= PER_EMAIL_PER_DAY:

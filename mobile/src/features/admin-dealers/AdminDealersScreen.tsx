@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { DealerApplications } from "./DealerApplications";
 import Archive from "lucide-react-native/icons/archive";
 import Plus from "lucide-react-native/icons/plus";
 import { useDealers } from "@/src/features/dealers/useDealers";
@@ -57,6 +58,7 @@ export default function AdminDealersScreen() {
           </>
         }
       />
+      <DealerApplications />
       <View style={{ flex: 1, marginHorizontal: -16 }}>
         <DealersBody view={view} />
       </View>
