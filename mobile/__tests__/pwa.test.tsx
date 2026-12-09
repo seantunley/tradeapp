@@ -76,6 +76,37 @@ describe("installable", () => {
     expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
   });
 
+  test("the loading screen (#747) turns the logo in 3D and rotates one-liners, in pure CSS, quiet for screen readers and reduced motion", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    const boot = html.slice(html.indexOf('<div class="boot"'), html.indexOf("</body>"));
+    expect(html).toMatch(/perspective: \d+px/);
+    expect(html).toMatch(/@keyframes boot-turn/);
+    expect(html).toMatch(/@keyframes boot-line/);
+    expect(boot).toContain('<span class="sr">Loading TradeAPP</span>');
+    expect(boot).toContain('<div class="lines" aria-hidden="true">');
+    expect(boot).toContain('<div class="stage" aria-hidden="true">');
+    expect(boot).toContain('src="/icons/icon-192.png" width="104" height="104" alt=""');
+    const lines = boot.match(/<div class="lines" aria-hidden="true">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    expect([...lines.matchAll(/<span>(.*?)<\/span>/g)].map((m) => m[1])).toEqual([
+      "Loading TradeAPP…", "Kicking the tyres…", "Haggling with the numbers…",
+      "Polishing the bonnet…", "Checking the spare wheel…", "Warming up the showroom…",
+    ]);
+    expect(boot).not.toMatch(/\sstyle=/); // no inline style attributes required
+    expect(html).toMatch(/\.boot \.lines \{ display: grid; width: 100%; max-width: 300px;/);
+    expect(html).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; animation-delay: -\.33s; \}/);
+    expect(html).toContain("--accent: #22C78A");
+    expect(html).toContain("--accent: #087A53");
+    expect(html).toContain("background: var(--accent)");
+    const reduced = html.slice(html.indexOf("prefers-reduced-motion: reduce) {"));
+    expect(reduced).toMatch(/\.boot \.tile, \.boot \.tile::after, \.boot \.floor \{ animation: none; \}/);
+    expect(reduced).toMatch(/\.boot \.bar::after \{ animation: none; transform: translateX\(75%\); \}/);
+    expect(reduced).toMatch(/\.boot \.lines span \{ animation: none; \}/);
+    expect(reduced).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; \}/);
+    expect(boot).not.toMatch(/\b(AI|OpenAI|Claude|Kredo|OutVIN|CarTrust|TransUnion)\b/);               // nothing a dealer shouldn't see
+    expect(html).not.toMatch(/<script|@import|url\(http/);                                              // no extra requests, no scripts
+    expect(Buffer.byteLength(html)).toBeLessThan(10_000);                                               // it exists to cover the bundle's load: keep it tiny
+  });
+
   test("the web polish ships in the page the build uses (app/+html.tsx was ignored by the single-page build)", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<style id="web-polish">');
