@@ -14,17 +14,59 @@ export function canPrefetch() {
   return true;
 }
 
-/** One bounded speculative read, after required content and its optional work have completed. */
-export function scheduleListPrefetch(read: (signal: AbortSignal) => Promise<unknown>, eligible: () => boolean, delay = 1500) {
-  const controller = new AbortController();
-  const generation = authGeneration();
-  const cancel = () => { clearTimeout(timer); controller.abort(); };
-  const timer = setTimeout(() => {
-    if (!controller.signal.aborted && generation === authGeneration() && eligible()) {
-      void read(controller.signal).catch(() => {});
-    }
+type Priority = "idle" | "intent";
+type Candidate = {
+  priority: Priority; controller: AbortController; ready: boolean;
+  generation: number; eligible: () => boolean; read: (signal: AbortSignal) => Promise<unknown>;
+  timer?: ReturnType<typeof setTimeout>;
+};
+let queued: Candidate | undefined;
+let running: Candidate | undefined;
+
+function cancelCandidate(candidate: Candidate) {
+  if (candidate.timer !== undefined) clearTimeout(candidate.timer);
+  if (queued === candidate) queued = undefined;
+  candidate.controller.abort();
+}
+
+function pump() {
+  if (running || !queued?.ready) return;
+  const candidate = queued;
+  queued = undefined;
+  if (candidate.controller.signal.aborted || candidate.generation !== authGeneration() || !candidate.eligible()) {
+    cancelCandidate(candidate);
+    return;
+  }
+  running = candidate;
+  // The slot is held until the consumer actually settles, even if cancellation is slow.
+  const release = () => {
+    if (running === candidate) running = undefined;
+    pump();
+  };
+  try { void Promise.resolve(candidate.read(candidate.controller.signal)).then(release, release); }
+  catch { release(); }
+}
+
+/** One shared speculative slot across idle lists and deliberate row intent; user navigation is not speculative. */
+export function scheduleListPrefetch(
+  read: (signal: AbortSignal) => Promise<unknown>, eligible: () => boolean, delay = 1500, priority: Priority = "idle",
+) {
+  if (priority === "idle" && (queued?.priority === "intent" || running?.priority === "intent")) return () => {};
+  // A deliberate candidate supersedes idle work and an older row; never queue an unbounded backlog.
+  if (queued) cancelCandidate(queued);
+  if (running) {
+    if (priority === "idle" && !running.controller.signal.aborted) return () => {};
+    cancelCandidate(running);
+  }
+  const candidate: Candidate = {
+    priority, controller: new AbortController(), generation: authGeneration(), ready: false, eligible, read,
+  };
+  queued = candidate;
+  candidate.timer = setTimeout(() => {
+    candidate.ready = true;
+    pump();
   }, delay);
-  return cancel;
+  return () => cancelCandidate(candidate);
 }
 
 export function useIdleListPrefetch(ready: boolean, read: (signal?: AbortSignal, force?: boolean) => Promise<unknown>) {

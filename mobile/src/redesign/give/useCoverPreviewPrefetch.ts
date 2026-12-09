@@ -21,7 +21,7 @@ export function useCoverPreviewPrefetch() {
     if (pending.current?.id === id) return;
     cancel();
     if (!eligible()) return;
-    pending.current = { id, stop: scheduleListPrefetch((signal) => readCoverPreview(scope, generation, id, signal), eligible, 350) };
+    pending.current = { id, stop: scheduleListPrefetch((signal) => readCoverPreview(scope, generation, id, signal), eligible, 350, "intent") };
   };
   useFocusEffect(useCallback(() => {
     if (!enabled) return;
