@@ -28,3 +28,24 @@ def test_preview_requires_cover_agent_permission(monkeypatch):
     async def scenario(api, tokens, db):
         return await api.get("/api/cover/submissions/sub-b/preview", headers=auth(tokens["a"]))
     assert run(monkeypatch, scenario).status_code == 403
+
+
+def test_focused_revalidate_is_canonical_light_read_without_vendor_claim(monkeypatch):
+    from routes import submissions
+    calls = []
+    async def vendor(sub):
+        calls.append(sub["id"])
+    monkeypatch.setattr(submissions, "_ensure_market_values", vendor)
+
+    async def scenario(api, tokens, db):
+        path = "/api/submissions/sub-b?light=1&revalidate=1"
+        allowed = await api.get(path, headers=auth(tokens["b"]))
+        refused = await api.get(path, headers=auth(tokens["a"]))
+        assert allowed.status_code == 200
+        assert allowed.json()["submission"]["id"] == "sub-b"
+        assert refused.status_code == 403
+        assert calls == []
+        opened = await api.get("/api/submissions/sub-b?light=1", headers=auth(tokens["b"]))
+        assert opened.status_code == 200
+        assert calls == ["sub-b"]
+    run(monkeypatch, scenario)

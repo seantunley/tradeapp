@@ -203,3 +203,28 @@ describe("Give cover detail writes", () => {
     expect(mockApiFetch.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
   });
 });
+
+
+it("enabled mounted cover detail drops action data on a lost permission signal", async () => {
+  const old = process.env.EXPO_PUBLIC_SHARED_LISTS;
+  process.env.EXPO_PUBLIC_SHARED_LISTS = "true";
+  const { invalidateListReads } = require("@/src/redesign/listInvalidation");
+  const { authGeneration } = require("@/src/context/authGeneration");
+  try {
+    const view = await renderHook(() => useCarDetail("b", "s1"));
+    await answer("/api/cover/submissions/b", detail("b"));
+    expect(view.result.current.sub?.id).toBe("b");
+    await act(async () => { invalidateListReads("clear", authGeneration()); });
+    expect(view.result.current.sub).toBeNull();
+    expect(view.result.current.canPlace).toBe(false);
+    expect(await view.result.current.decline()).toBe(false);
+    const denied = mockPending.find(p => p.path === "/api/cover/submissions/b")!;
+    expect(denied).toBeDefined();
+    await act(async () => { denied.reject(Object.assign(new Error("denied"), { status: 403 })); });
+    expect(view.result.current.sub).toBeNull();
+    await view.unmount();
+  } finally {
+    if (old === undefined) delete process.env.EXPO_PUBLIC_SHARED_LISTS;
+    else process.env.EXPO_PUBLIC_SHARED_LISTS = old;
+  }
+});

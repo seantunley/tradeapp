@@ -1,10 +1,11 @@
 import { measurePhase } from "@/src/utils/performancePhases";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useMountedDetailLease } from "@/src/redesign/useMountedDetailLease";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
-import { useReadScope, useSessionOwnerPreview } from "@/src/redesign/useSessionLists";
+import { sharedListsEnabled, useReadScope, useSessionOwnerPreview } from "@/src/redesign/useSessionLists";
 import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
@@ -61,6 +62,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [authorizedAt, setAuthorizedAt] = useState<number | null>(null);
+  const permissionFence = useRef(0);
   // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
   // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
   // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
@@ -73,6 +76,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     setSub((prev: any) => sameCar(prev, s));
     setLoading(false);
     if (s?.id) setMediaLoad((n) => n + 1);
+    setLoadError(null); setExpired(false);
   }, []);
   // The latest record's media, for this car, user and acting dealership only: a newer load, another car or a change of
   // user or dealership aborts the request in flight, and an aborted answer is never applied. 401/403 clears the
@@ -90,13 +94,19 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     );
     return () => c.abort();
   }, [mediaId, mediaLoad, scope, generation, setSub]);
+  const clearDetail = useCallback(() => {
+    permissionFence.current += 1;
+    mediaFlight.current?.abort(); invalidate();
+    setSub(null); setAuthorizedAt(null); setCoverOffers([]); setKredoHistory(null); setCartrust(null); setCoverMeta(null);
+    setCoverOffersOpen(false); setPriceHistoryOpen(false);
+  }, [invalidate, setSub, setCoverOffers, setKredoHistory, setCartrust, setCoverMeta, setCoverOffersOpen, setPriceHistoryOpen]);
   const failSub = useCallback((e: any) => {
     // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
     // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
     // the flag so the UI can render the "file expired" page, which says it all (no toast on top, #621).
     const msg: string = (e?.message || "").toLowerCase();
     const is404 = e?.status === 404 || msg.includes("not found") || msg.includes("404") || msg.includes("submission not found");
-    if (is404 || [401, 403].includes(e?.status)) invalidate();
+    if (is404 || [401, 403].includes(e?.status)) clearDetail();
     if (is404) {
       setSub(null);
       setExpired(true);
@@ -105,17 +115,19 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       setLoadError(e?.message || "Could not load this vehicle.");
     }
     setLoading(false);
-  }, [invalidate]);
+  }, [clearDetail]);
   // Reset all sub-scoped state when the route id, user or acting dealership changes, so the previously-viewed vehicle
   // (or this one as another scope saw it, photos included) can never bleed into the current render (this used to
   // briefly show FB-000140 when the user navigated to an expired FB-000105, until the fetch completed and the 404 was
   // swallowed).
   const view = `${id}|${scope}`;
   const [seenView, setSeenView] = useState(view);
+  useLayoutEffect(() => { permissionFence.current += 1; return () => { permissionFence.current += 1; }; }, [view]);
   if (view !== seenView) {
     setSeenView(view);
     if (id) {
       setSub(null);
+      setAuthorizedAt(null); setKredoHistory(null); setCartrust(null); setCoverMeta(null);
       setCoverOffers([]);
       setCoverOffersOpen(false);
       setPriceHistoryOpen(false);
@@ -131,20 +143,22 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
   // (State is set only in the .then callbacks, as in the media effect above: the lint counts an async body as synchronous.)
-  const readSub = useCallback((): Promise<void> => {
+  const readSub = useCallback((background = false): Promise<void> => {
+    if (background && flight.current && !flight.current.signal.aborted) return Promise.resolve();
     flight.current?.abort();
     mediaFlight.current?.abort();
     if (!id) return Promise.resolve();
     const c = new AbortController();
     flight.current = c;
-    return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal, generation }).then(
+    const started = Date.now(), fence = permissionFence.current;
+    return apiFetch(`/api/submissions/${id}?light=1${background ? "&revalidate=1" : ""}`, { signal: c.signal, generation }).then(
       (r: any) => {
-        if (c.signal.aborted || generation !== authGeneration()) return;
+        if (c.signal.aborted || generation !== authGeneration() || fence !== permissionFence.current) return;
         if (r?.submission?.id !== id) { failSub(new Error("Invalid vehicle response")); return; }
-        applySub(r.submission);
+        applySub(r.submission); setAuthorizedAt(started);
       },
-      (e: any) => { if (!c.signal.aborted && generation === authGeneration()) failSub(e); },
-    );
+      (e: any) => { if (!c.signal.aborted && generation === authGeneration() && fence === permissionFence.current) failSub(e); },
+    ).finally(() => { if (flight.current === c) flight.current = null; });
   }, [id, generation, applySub, failSub]);
   const loadSub = useCallback(() => {
     setLoadError(null);
@@ -155,15 +169,20 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     void readSub();
     return () => flight.current?.abort();
   }, [readSub, scope]);
+  useMountedDetailLease(sharedListsEnabled() && !!id, view, authorizedAt, () => { void readSub(true); }, () => {
+    flight.current?.abort(); flight.current = null; clearDetail(); setLoadError("Access must be rechecked."); setLoading(false);
+  });
   // Auto-load cached Kredo VIN history for admins on mount. `cache_only`
   // means we NEVER hit Kredo on page load — only surface a previously
   // fetched result. The user has to click the button to make a fresh call.
   useEffect(() => {
     if (!isAdmin || !sub?.id || !sub.vin) return;
     if (sub.vin.trim().toUpperCase() === "TBC") return;
+    const c = new AbortController(), fence = permissionFence.current;
     (async () => {
       try {
         const r = await apiFetch("/api/kredo/vin-history", {
+          signal: c.signal, generation,
           method: "POST",
           body: JSON.stringify({
             vin: sub.vin!.trim().toUpperCase(),
@@ -171,13 +190,14 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
             cache_only: true,
           }),
         });
-        if (r?.result) setKredoHistory(r as KredoHistory);
+        if (r?.result && !c.signal.aborted && fence === permissionFence.current && generation === authGeneration()) setKredoHistory(r as KredoHistory);
       } catch {
         // Silent — the manual "Fetch" button remains available in the UI.
       }
     })();
+    return () => c.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin, sub?.id, sub?.vin]);
+  }, [isAdmin, sub?.id, sub?.vin, scope, generation]);
   // Load CarTrust status on mount (dealer + admin), then poll while
   // either the report itself OR the NaTIS ownership feed is still
   // pending. When the NaTIS query flips from pending → populated we
@@ -187,8 +207,10 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const cartrustSubId = sub?.id;
   const loadCartrustStatus = useCallback(async () => {
     if (!cartrustSubId) return;
+    const fence = permissionFence.current;
     try {
-      const r = await apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`);
+      const r = await apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`, { generation });
+      if (fence !== permissionFence.current || generation !== authGeneration()) return;
       const next = (r?.report as CartrustReport | null) || null;
       // Detect NaTIS pending → populated transition.
       const prev = cartrustPrevRef.current;
@@ -206,7 +228,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     } catch {
       // Silent — the polling loop will try again on the next tick.
     }
-  }, [cartrustSubId]);
+  }, [cartrustSubId, scope, generation]);
   useEffect(() => {
     if (!sub?.id) return;
     loadCartrustStatus();
@@ -235,21 +257,25 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const coverSubId = sub?.id;
   const loadCoverOffers = useCallback(async () => {
     if (!coverSubId) return;
+    const fence = permissionFence.current;
     try {
-      const r = await apiFetch(`/api/submissions/${coverSubId}/covers`);
+      const r = await apiFetch(`/api/submissions/${coverSubId}/covers`, { generation });
+      if (fence !== permissionFence.current || generation !== authGeneration()) return;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
     } catch {
       // 403s expected for non-owners; ignore.
     }
-  }, [coverSubId]);
+  }, [coverSubId, scope, generation]);
   useEffect(() => {
     loadCoverOffers();
   }, [loadCoverOffers]);
   // Cover-mode: pull my own cover from the cover endpoint.
   const loadCoverMeta = useCallback(async () => {
     if (!coverSubId || !isCoverMode) return;
+    const fence = permissionFence.current;
     try {
-      const r = await apiFetch(`/api/cover/submissions/${coverSubId}`);
+      const r = await apiFetch(`/api/cover/submissions/${coverSubId}`, { generation });
+      if (fence !== permissionFence.current || generation !== authGeneration()) return;
       setCoverMeta({
         my_cover: r?.my_cover || null,
         can_place: r?.can_place_cover !== false, // #454
@@ -258,7 +284,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       // Non-agents will get 403 — leave meta null so the bottom bar
       // stays hidden.
     }
-  }, [coverSubId, isCoverMode]);
+  }, [coverSubId, isCoverMode, scope, generation]);
   useEffect(() => {
     loadCoverMeta();
   }, [loadCoverMeta]);
