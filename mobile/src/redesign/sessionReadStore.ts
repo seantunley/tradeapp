@@ -6,8 +6,9 @@ export const READ_FRESH_MS = 15_000;
 export const READ_MAX_AGE_MS = 120_000;
 export const READ_MAX_ENTRIES = 8;
 // Conservative serialized UTF-16 storage estimate, not JS heap measurement.
-export const READ_MAX_ENTRY_BYTES = 512 * 1024;
-export const READ_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+export const READ_MAX_ENTRY_BYTES = 8 * 1024 * 1024;
+export const READ_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
+export const DETAIL_MAX_ENTRY_BYTES = 512 * 1024;
 function retainedBytes(value: unknown): number {
   try { return (JSON.stringify(value)?.length ?? Infinity) * 2; } catch { return Infinity; }
 }
@@ -21,6 +22,7 @@ export function readCancelled() {
 
 export class SessionReadStore<T> {
   private entries = new Map<string, Entry<T>>();
+  constructor(private readonly entryLimit = READ_MAX_ENTRY_BYTES, private readonly totalLimit = READ_MAX_TOTAL_BYTES) {}
   private listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -37,16 +39,23 @@ export class SessionReadStore<T> {
     this.clearSnapshot(e);
     const bytes = retainedBytes(value);
     const age = Date.now() - started;
-    if (bytes > READ_MAX_ENTRY_BYTES || age >= READ_MAX_AGE_MS) return;
+    if (bytes > this.entryLimit || bytes > this.totalLimit) {
+      this.notify();
+      throw new Error("Response exceeds the safe retained-data limit. Narrow the view or retry.");
+    }
+    if (age >= READ_MAX_AGE_MS) {
+      this.notify();
+      throw readCancelled();
+    }
     let total = [...this.entries.values()].reduce((n, entry) => n + (entry.bytes ?? 0), 0);
     for (const [other, entry] of this.entries) {
-      if (total + bytes <= READ_MAX_TOTAL_BYTES) break;
+      if (total + bytes <= this.totalLimit) break;
       if (other === key || !entry.snapshot) continue;
       total -= entry.bytes ?? 0;
       this.clearSnapshot(entry); // do not cancel another consumer's pending request
       if (!entry.flight) this.entries.delete(other);
     }
-    if (total + bytes > READ_MAX_TOTAL_BYTES) return;
+    if (total + bytes > this.totalLimit) throw new Error("Read retention capacity exceeded. Retry.");
     e.bytes = bytes;
     e.snapshot = { value, at: started };
     e.expiry = setTimeout(() => {

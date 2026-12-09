@@ -1,5 +1,5 @@
 import { afterEach, expect, jest, test } from "@jest/globals";
-import { SessionReadStore, READ_MAX_AGE_MS, READ_MAX_ENTRIES, READ_FRESH_MS, READ_MAX_ENTRY_BYTES, READ_MAX_TOTAL_BYTES } from "@/src/redesign/sessionReadStore";
+import { SessionReadStore, READ_MAX_AGE_MS, READ_MAX_ENTRIES, READ_FRESH_MS } from "@/src/redesign/sessionReadStore";
 afterEach(() => { jest.useRealTimers(); });
 
 function deferred<T>() {
@@ -76,13 +76,14 @@ test("LRU is bounded and distinct resource keys are never merged", async () => {
   store.clear();
 });
 
-test("oversized primary results are returned but never retained; aggregate budget evicts older snapshots", async () => {
-  const store = new SessionReadStore<string>();
-  const oversized = "x".repeat(READ_MAX_ENTRY_BYTES);
-  await expect(store.read("large", async () => oversized)).resolves.toBe(oversized);
+test("oversized primary results fail explicitly without retention; aggregate budget evicts older snapshots", async () => {
+  const limit = 128, total = 384;
+  const store = new SessionReadStore<string>(limit, total);
+  const oversized = "x".repeat(limit);
+  await expect(store.read("large", async () => oversized)).rejects.toThrow("safe retained-data limit");
   expect(store.peek("large")).toBeNull();
-  const value = "x".repeat(READ_MAX_ENTRY_BYTES / 2 - 10);
-  const count = Math.floor(READ_MAX_TOTAL_BYTES / READ_MAX_ENTRY_BYTES);
+  const value = "x".repeat(limit / 2 - 2);
+  const count = Math.floor(total / limit);
   for (let i = 0; i <= count; i++) await store.read(String(i), async () => value);
   expect(store.peek("0")).toBeNull();
   expect(store.peek(String(count))?.value).toBe(value);
