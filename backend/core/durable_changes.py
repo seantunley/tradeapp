@@ -19,6 +19,7 @@ CHUNK = 100
 MAX_KEYS = 100_000
 WATCHED = live_changes.WATCHED | {"saved_cars"}
 GLOBAL_AUTH = "auth:global"
+EPOCH_KEY = "meta:epoch"
 
 
 def enabled() -> bool:
@@ -56,22 +57,25 @@ async def prepare(db) -> None:
         await conn.execute(f"""CREATE TABLE IF NOT EXISTS {_table(db)} (
             key text PRIMARY KEY, token text NOT NULL, touched_at timestamptz NOT NULL DEFAULT now()
         )""")
+        # A durable, opaque, shared epoch and digest key across replicas; retained on restarts.
+        await conn.execute(f"INSERT INTO {_table(db)} (key, token) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                           EPOCH_KEY, secrets.token_hex(32))
 
 
 def _strings(values) -> set[str]:
     return {v for v in values if isinstance(v, str) and v and len(v) <= 512}
 
 
-async def _dealerships(db, conn, collection: str, ids: set[str]) -> dict[str, str]:
+async def _identities(db, conn, collection: str, ids: set[str]) -> dict[str, dict]:
     """Reuse the canonical exact filter/projection on the write connection; bounded ID sets, no media."""
     result = {}
     ordered = sorted(ids)
     for offset in range(0, len(ordered), CHUNK):
         rows = await db[collection]._select({"id": {"$in": ordered[offset:offset + CHUNK]}}, conn=conn,
-                                            proj={"_id": 0, "id": 1, "dealership_id": 1})
+                                            proj={"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1})
         for _, row in rows:
-            if row.get("id") in ids and isinstance(row.get("dealership_id"), str) and row["dealership_id"]:
-                result[row["id"]] = row["dealership_id"]
+            if isinstance(row.get("id"), str) and row["id"] in ids:
+                result[row["id"]] = row
     return result
 
 
@@ -94,9 +98,9 @@ async def record(db, conn, collection: str, op: str, pairs: list) -> None:
         owners = {}
         agents = {}
         if collection == "cover_offers":
-            owners = await _dealerships(db, conn, "submissions", _strings(d.get("submission_id") for d in documents))
+            owners = await _identities(db, conn, "submissions", _strings(d.get("submission_id") for d in documents))
         if collection in {"cover_offers", "cover_declines"}:
-            agents = await _dealerships(db, conn, "users", _strings(d.get("agent_user_id") for d in documents))
+            agents = await _identities(db, conn, "users", _strings(d.get("agent_user_id") for d in documents))
         for before, after in pairs:
             scopes = live_changes.scopes_of_write(collection, before, after) if collection in live_changes.WATCHED else set()
             for row in (before or {}, after or {}):
@@ -104,11 +108,21 @@ async def record(db, conn, collection: str, op: str, pairs: list) -> None:
                     uid = row.get("agent_user_id")
                     if isinstance(uid, str) and uid:
                         scopes.add("u:" + uid)
-                        if uid in agents:
-                            scopes.add("d:" + agents[uid])
+                        dealership = agents.get(uid, {}).get("dealership_id")
+                        if isinstance(dealership, str) and dealership:
+                            scopes.add("d:" + dealership)
                     sid = row.get("submission_id")
                     if collection == "cover_offers" and isinstance(sid, str) and sid in owners:
-                        scopes.add("d:" + owners[sid])
+                        owner = owners[sid]
+                        dealership, dealer = owner.get("dealership_id"), owner.get("dealer_id")
+                        if isinstance(dealership, str) and dealership:
+                            scopes.add("d:" + dealership)
+                        elif isinstance(dealer, str) and dealer:
+                            scopes.add("u:" + dealer)
+                elif collection == "submissions":
+                    dealer = row.get("dealer_id")
+                    if not row.get("dealership_id") and isinstance(dealer, str) and dealer:
+                        scopes.add("u:" + dealer)  # legacy own-user records
                 elif collection == "saved_cars":
                     uid = row.get("user_id")
                     if isinstance(uid, str) and uid:

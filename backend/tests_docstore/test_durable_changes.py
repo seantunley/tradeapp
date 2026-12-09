@@ -55,3 +55,26 @@ def test_user_and_group_fences_are_durable_and_scope_specific(monkeypatch):
         assert (await durable.profile_fence(db, "b"))[0] != b[0]
 
     run(monkeypatch, scenario)
+
+
+def test_legacy_owner_and_user_only_saved_hint(monkeypatch):
+    monkeypatch.setenv("DURABLE_CHANGE_ENABLED", "true")
+
+    async def scenario(db, governance):
+        keys = set(durable.scope_keys("u:old-owner"))
+        other = set(durable.scope_keys("u:other"))
+        await db.submissions.insert_one({"id": "old", "dealer_id": "old-owner", "status": "declined"})
+        first = await durable.read_versions(db, keys | other)
+        assert keys & first.keys() and not other & first.keys()
+        await db.cover_offers.insert_one({"id": "cover", "submission_id": "old", "agent_user_id": "other"})
+        second = await durable.read_versions(db, keys | other)
+        assert {k: second.get(k) for k in keys} != {k: first.get(k) for k in keys}
+        await db.saved_cars.insert_one({"user_id": "other", "submission_id": "old"})
+        third = await durable.read_versions(db, keys | other)
+        assert {k: third.get(k) for k in keys} == {k: second.get(k) for k in keys}
+        assert {k: third.get(k) for k in other} != {k: second.get(k) for k in other}
+        epoch = await durable.read_versions(db, {durable.EPOCH_KEY})
+        await durable.prepare(db)
+        assert await durable.read_versions(db, {durable.EPOCH_KEY}) == epoch
+
+    run(monkeypatch, scenario)
