@@ -298,6 +298,14 @@ def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypa
     from test_api_core import run as api_run
     from routes import client_errors
 
+    # Isolate process-global refusal throttling from earlier tests; use a fixed
+    # clock only in the client-error module so the minute boundary cannot race.
+    from types import SimpleNamespace
+    monkeypatch.setattr(client_errors, "_dropped", {"count": 0, "said_at": 0.0})
+    monkeypatch.setattr(client_errors, "time", SimpleNamespace(time=lambda: 120.0, monotonic=lambda: 120.0))
+    monkeypatch.setattr(client_errors, "_by_address", client_errors.OrderedDict())
+    monkeypatch.setattr(client_errors, "_server", [0, 0])
+
     async def scenario(api, tokens, db):
         import docstore
         import governance
