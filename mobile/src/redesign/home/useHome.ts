@@ -13,6 +13,7 @@ import { storage } from "@/src/utils/storage";
 import { statusOf } from "../carStatus";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
+import { useSessionList, cutOf } from "../useSessionLists";
 import { readyCars, todo, type Row } from "./model";
 
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
@@ -87,11 +88,13 @@ export function useHome() {
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
-  const { data, error, loading, reload } = useScopedLoad(async (signal) => {
+  const mineResource = useSessionList("/api/submissions/my");
+  const queueResource = useSessionList("/api/cover/submissions");
+  const { data: loadedData, error, loading, reload } = useScopedLoad(async (signal, auto) => {
     const at = Date.now();
     const [mineR, queueR, givenR] = await Promise.all([
-      apiFetch("/api/submissions/my", { signal }),
-      agent ? apiFetch("/api/cover/submissions", { signal }) : null,
+      mineResource.read(signal, !auto),
+      agent ? queueResource.read(signal, !auto) : null,
       agent ? givenThisMonth(signal, new Date(at)) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
@@ -102,9 +105,19 @@ export function useHome() {
     ready.forEach((s, i) => { if (read[i]) covers[s.id] = read[i]!; });
     return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
       unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
-      mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
-  }, { watch: true, skipUnchanged: true }); // new cars and covers show without a refresh (#332); unchanged: not read again (#556)
+      mineCut: cutOf(mineR), queueCut: cutOf(queueR), at, mineR, queueR };
+  }, { watch: true, skipUnchanged: !mineResource.enabled }); // new cars and covers show without a refresh (#332); unchanged: not read again (#556)
 
+  const mineCached = mineResource.snapshot, queueCached = queueResource.snapshot;
+  const mine = mineCached ? list(mineCached.value).filter((s) => !s.retracted) : null;
+  const coreReady = !!mine && (!agent || !!queueCached);
+  // Only reuse optional detail if it belongs to the same authorized list snapshots.
+  const matches = loadedData && loadedData.mineR === mineCached?.value && (!agent || loadedData.queueR === queueCached?.value);
+  const data = !mineResource.enabled ? loadedData : !coreReady || !mine || !mineCached ? null : matches ? loadedData : {
+    mine, queue: agent ? list(queueCached?.value) : [], given: null, givenCut: false, covers: {} as Record<string, Cover[]>,
+    unread: readyCars(mine).length, mineCut: cutOf(mineCached.value), queueCut: cutOf(queueCached?.value),
+    at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null,
+  };
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
   const items = data ? todo(data.mine, data.queue, data.covers, since) : [];
@@ -114,10 +127,10 @@ export function useHome() {
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
-    dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
+    dealership: dealershipLabel(user, acting), agent, since, data, error, loading: loading && !data, reload, items, now,
     calls, gives, valuing,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
-    unreadLine: data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
+    unreadLine: data?.unread && mineResource.enabled && !matches ? "Checking cover details…" : data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
     /** The page's sub line, in parts: the ready count (amber when there are any), the queue and awaiting valuation. */
     readyLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} ready to sell` : data.mineCut ? "Cars incomplete — open Submissions" : "No cars ready to sell",
     waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",

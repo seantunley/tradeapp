@@ -4,8 +4,8 @@ import { useFocusEffect } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useSessionList, rowsOf, cutOf } from "../useSessionLists";
+import { authGeneration } from "@/src/context/authGeneration";
 import { reloadGate } from "../reloadGate";
 import { useChangeWatch } from "../useChangeWatch";
 import { card, type Row } from "./board";
@@ -13,40 +13,46 @@ import { card, type Row } from "./board";
 /** Rows belong to the user and acting dealership they were loaded for: another context shows nothing until its own
  * list arrives, and answers meant for an old context are dropped (#236). */
 export function useBoard() {
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const ctx = `${user?.id ?? ""}|${acting ?? ""}`;
+  const resource = useSessionList("/api/submissions/my");
+  const { scope: ctx, enabled, snapshot, read, generation } = resource;
   const ctxRef = useRef(ctx);
   const [held, setHeld] = useState<{ ctx: string; rows: Row[]; cut?: boolean } | null>(null);
-  const rows = held && held.ctx === ctx ? held.rows : null;
+  const rows = useMemo(() => enabled ? (snapshot ? rowsOf(snapshot.value).filter((s: Row) => !s.retracted) : null) : held && held.ctx === ctx ? held.rows : null, [enabled, snapshot, held, ctx]);
   const [q, setQ] = useState("");
   const loads = useRef(0);
+  const flight = useRef<AbortController | null>(null);
 
   const [gate] = useState(reloadGate);
   /** `auto` (on focus): skipped while nothing changed since the last good load (#556). */
   const load = useCallback((auto = false) => {
     const at = ctxRef.current;
-    void gate.check(at).then((g) => {
+    const requested = loads.current;
+    if (auto && flight.current) return;
+    void (enabled ? Promise.resolve({ v: null, fresh: false }) : gate.check(at)).then((g) => {
+      if (requested !== loads.current || at !== ctxRef.current || generation !== authGeneration()) return;
       // Skipped before it takes a turn, so a skipped focus load never cancels a load under way (#574 review).
       if (auto && g.fresh) return;
       const n = ++loads.current;
-      apiFetch("/api/submissions/my")
+      flight.current?.abort();
+      const controller = new AbortController();
+      flight.current = controller;
+      (enabled ? read(controller.signal, !auto) : apiFetch("/api/submissions/my", { signal: controller.signal, generation }))
         .then((r: any) => {
-          if (n === loads.current && at === ctxRef.current) {
+          if (!controller.signal.aborted && generation === authGeneration() && n === loads.current && at === ctxRef.current) {
             gate.loaded(at, g.v);
             setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
           }
         })
         .catch((e: any) => {
-          if (n !== loads.current || at !== ctxRef.current) return;
+          if (controller.signal.aborted || generation !== authGeneration() || n !== loads.current || at !== ctxRef.current) return;
           gate.loaded(at, null);
-          setHeld((h) => (h && h.ctx === at ? h : { ctx: at, rows: [] }));
+          setHeld((h) => (e?.status === 401 || e?.status === 403 ? null : h && h.ctx === at ? h : { ctx: at, rows: [] }));
           toast.error("Couldn't load your submissions", e);
-        });
+        }).finally(() => { if (flight.current === controller) flight.current = null; });
     });
-  }, [gate]);
+  }, [gate, enabled, read, generation]);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
-  useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; }; }, [load]));
+  useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; flight.current?.abort(); flight.current = null; }; }, [load]));
   useChangeWatch(load); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {
@@ -56,7 +62,7 @@ export function useBoard() {
 
   const cards = useMemo(() => (rows ?? []).map((s) => card(s)), [rows]);
   /** The server listed only its newest cars (MY_CAP): the counts are "at least", and the screen says so. */
-  const cut = !!(held && held.ctx === ctx && held.cut);
+  const cut = enabled ? cutOf(snapshot?.value) : !!(held && held.ctx === ctx && held.cut);
   return { loading: rows === null, cards, q, setQ, cut };
 }
 
