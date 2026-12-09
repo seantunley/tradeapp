@@ -449,3 +449,11 @@ HA-05 should generalise these rather than add a new mechanism.
 5. The production process model: the number of Uvicorn workers and replicas. Nothing in the repository sets it.
 6. Platform-provided identity variables (Railway replica and region, Vercel region), for HA-02.
 7. Tenant scoping on every endpoint. A pattern search was done, not a per-endpoint audit.
+
+
+#### Session-family security hardening (PR #717)
+
+- The common authenticated dependency forwards the expected family header, including through the ordinary user dependency; CORS permits the header.
+- A predecessor may recover a quiet renewal only with identical authentication assurance. A step-up never grants its newer authentication time or methods to an earlier credential. The immediate predecessor of a step-up is refused with 409, without revoking the confirmed session.
+- Only signed session tokens (not download grants) may prove a logout. Expired session proofs may revoke their own family.
+- Cookie renewal remains unsupported; bearer-mode deployment and cross-tab/session acceptance must be verified before rollout.

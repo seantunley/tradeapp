@@ -205,6 +205,10 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
         if fid:  # a renewal: the family decides under its lock whether this is a rotation or the same token again
             same = await session_family.decide(fid, user_id, from_sid, refused, renewal=renewal)
         reissue = same["mode"] == "reissue"
+        # Grace is only for a quiet rotation with identical authentication assurance. Never
+        # transfer a more recent step-up or stronger methods to a previously issued token.
+        if reissue and (set(same["amr"]) != set(amr or ()) or same["auth_time"] != auth_time):
+            raise HTTPException(409, "Your session was confirmed in another request. Please reload.")
         # The current token signed again is built from the family's OWN record of how it signed in, never from the older
         # token that asked: an older step-up cannot overwrite a newer one.
         token = sign_token(user_id, user["email"], user["role"], amr=same["amr"] if reissue else amr,
@@ -215,7 +219,7 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
         if not fid:
             await session_family.begin(family, user_id, claims["sid"], ttl, claims["amr"], claims["auth_time"])
         elif not reissue:
-            await session_family.rotate(fid, same["current_sid"], claims["sid"], ttl, claims["amr"], claims["auth_time"])
+            await session_family.rotate(fid, same["current_sid"], claims["sid"], ttl, claims["amr"], claims["auth_time"], renewal=renewal)
     return token, user
 
 

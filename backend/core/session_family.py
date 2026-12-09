@@ -82,7 +82,8 @@ def _may_renew(row: Optional[dict], from_sid: Optional[str], now: float) -> bool
     if not from_sid or not _live_enough(row, now):
         return False
     return from_sid == row.get("current_sid") or (
-        from_sid == row.get("prev_sid") and now - float(row.get("rotated_at") or 0) <= GRACE_S)
+        row.get("prev_renewable") is True and from_sid == row.get("prev_sid")
+        and now - float(row.get("rotated_at") or 0) <= GRACE_S)
 
 
 async def guard(fid: str, user_id: str, from_sid: Optional[str], refused: str) -> None:
@@ -93,6 +94,10 @@ async def guard(fid: str, user_id: str, from_sid: Optional[str], refused: str) -
     now = _now()
     if not _live_enough(row, now):
         raise HTTPException(401, refused)
+    if from_sid and from_sid == row.get("prev_sid") and row.get("prev_renewable") is not True:
+        # A token from before a step-up cannot inherit its assurance. A benign in-flight request
+        # should retry with the current credential, not revoke the newly confirmed session.
+        raise HTTPException(409, "Your session was confirmed in another request. Please reload.")
     if not _may_renew(row, from_sid, now):
         await revoke(fid, "replay", strict=True)
         raise HTTPException(401, refused)
@@ -119,13 +124,13 @@ async def decide(fid: str, user_id: str, from_sid: Optional[str], refused: str, 
             "amr": row.get("amr") or ["pwd"], "auth_time": row.get("auth_time")}
 
 
-async def rotate(fid: str, current_sid: str, new_sid: str, ttl: int, amr, auth_time: float) -> None:
+async def rotate(fid: str, current_sid: str, new_sid: str, ttl: int, amr, auth_time: float, *, renewal: bool) -> None:
     """After `decide` said "rotate": the new token becomes the current, the presented one the grace predecessor, and the
     family records how the new token was signed in (a step-up moves it forward; a renewal keeps it)."""
     now = _now()
     await db.session_families.update_one({"id": fid}, {"$set": {
         "prev_sid": current_sid, "current_sid": new_sid, "rotated_at": now, "last_renewed_at": now, "deadline": now + ttl,
-        "amr": sorted(set(amr)), "auth_time": auth_time}})
+        "amr": sorted(set(amr)), "auth_time": auth_time, "prev_renewable": renewal}})
 
 
 async def revoke(fid: Optional[str], reason: str, *, strict: bool = False, user_id: Optional[str] = None) -> None:

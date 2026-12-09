@@ -553,7 +553,8 @@ async def logout(authorization: Optional[str] = Header(None)):
             proof = jwt_keys.decode(authorization[7:], verify_exp=False)
         except Exception:  # noqa: BLE001  silent-ok: not our token: there is nothing it could ever authorize or renew
             proof = {}
-        await session_family.revoke(proof.get("fid"), "logout", strict=True, user_id=proof.get("sub"))
+        if not proof.get("typ") and not proof.get("type") and proof.get("sub") and proof.get("fid"):
+            await session_family.revoke(proof["fid"], "logout", strict=True, user_id=proof["sub"])
     await business_events.emit("auth.logout", "Signed out" if who or session == "none" else f"Signed out; session {session}",
                                "users", (who or {}).get("id"), dealership_id=(who or {}).get("dealership_id"), session=session)
     return {"ok": True}

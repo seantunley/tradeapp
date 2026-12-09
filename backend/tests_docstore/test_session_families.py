@@ -60,18 +60,50 @@ def test_a_change_never_trusts_a_cached_live_answer_but_a_read_may_for_a_few_sec
     assert run(monkeypatch, scenario) == (200, 401, 401)          # a write asks the database every time
 
 
-def test_the_previous_token_is_answered_from_the_familys_own_record_not_its_own_claims(monkeypatch):
+def test_pre_step_up_token_cannot_inherit_newer_assurance(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import mfa
+        clock = Clock(monkeypatch)
+        t0 = await sign_in(api, db)
+        c0 = claims(t0)
+        clock.advance(3)
+        t1, _ = await mfa.issue_token("ua", epoch_was=c0["sv"], pwv=c0.get("pwv"),
+                                      amr=c0["amr"], auth_time=c0["auth_time"] + 1,
+                                      fid=c0["fid"], from_sid=c0["sid"])
+        old = await renew(api, t0)
+        live = await api.get("/api/auth/me", headers=auth(t1))
+        return old.status_code, live.status_code, claims(t1)["auth_time"] > c0["auth_time"]
+
+    assert run(monkeypatch, scenario) == (409, 200, True)
+
+
+def test_quiet_predecessor_cannot_inherit_changed_assurance(monkeypatch):
     async def scenario(api, tokens, db):
         clock = Clock(monkeypatch)
         t0 = await sign_in(api, db)
         clock.advance(3)
-        t1 = (await renew(api, t0)).json()["token"]
-        # a newer step-up is the family's record: the current token carries it (here written straight into the record)
-        await db.session_families.update_one({"id": claims(t0)["fid"]}, {"$set": {"amr": ["pwd", "otp", "hwk"], "auth_time": 4242.0}})
-        again = (await renew(api, t0)).json()["token"]                           # the older token asks: it gets the record, not its own
-        return claims(t1)["sid"] == claims(again)["sid"], claims(again)["amr"], claims(again)["auth_time"]
+        await renew(api, t0)
+        await db.session_families.update_one({"id": claims(t0)["fid"]},
+                                             {"$set": {"auth_time": claims(t0)["auth_time"] + 1}})
+        return (await renew(api, t0)).status_code
 
-    assert run(monkeypatch, scenario) == (True, ["hwk", "otp", "pwd"], 4242.0)
+    assert run(monkeypatch, scenario) == 409
+
+
+def test_get_current_user_checks_family_header_and_accepts_omitted_header(monkeypatch):
+    async def scenario(api, tokens, db):
+        Clock(monkeypatch)
+        token = await sign_in(api, db)
+        fid = claims(token)["fid"]
+        results = []
+        for expected in (None, fid, "another-family"):
+            headers = auth(token)
+            if expected:
+                headers = {**headers, "X-Session-Family": expected}
+            results.append((await api.get("/api/auth/me", headers=headers)).status_code)
+        return results
+
+    assert run(monkeypatch, scenario) == [200, 200, 409]
 
 
 def test_a_step_up_with_the_previous_token_is_refused_not_answered_with_an_older_step_up(monkeypatch):

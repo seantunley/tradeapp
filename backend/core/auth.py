@@ -396,15 +396,18 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
         raise HTTPException(401, SESSION_ENDED)
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
                                         writing=request.method not in ("GET", "HEAD", "OPTIONS"))
-    if x_session_family and session[1].get("fid") and x_session_family != session[1]["fid"]:
+    # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
+    expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
+    if expected_family and expected_family != session[1].get("fid"):
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     return session
 
 
 async def get_current_user(request: Request, authorization: Optional[str] = Header(None),
-                           x_dealership_id: Optional[str] = Header(None)) -> dict:
+                           x_dealership_id: Optional[str] = Header(None),
+                           x_session_family: Optional[str] = Header(None)) -> dict:
     """The signed-in user (see current_session)."""
-    return (await current_session(request, authorization, x_dealership_id))[0]
+    return (await current_session(request, authorization, x_dealership_id, x_session_family))[0]
 
 
 async def recent_session(session: tuple[dict, dict] = Depends(current_session)) -> tuple[dict, dict]:
