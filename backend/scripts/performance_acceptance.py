@@ -125,6 +125,7 @@ async def run(args):
     async def snapshot(page):
         return await page.evaluate("""() => ({
           t: performance.now(),
+          origin: performance.timeOrigin,
           api: performance.getEntriesByType('resource').filter(x => {
             const u = new URL(x.name); return u.origin === location.origin && u.pathname.startsWith('/api/');
           }).length,
@@ -145,7 +146,14 @@ async def run(args):
             await ready()
             await paint(page)
             after = await snapshot(page)
+            if before is not None and before["origin"] != after["origin"]:
+                # Warm navigation must not reload the document. Fail rather than subtract
+                # two unrelated monotonic time origins or mislabel a second cold load.
+                failed_checks.append({"journey": name, "unexpected_document_reload": True})
+                raise RuntimeError("Unexpected document navigation")
             before = before or {"t": 0, "api": 0, "bytes": 0, "longTasks": 0, "heap": None}
+            if after["t"] < before["t"]:
+                raise RuntimeError("Invalid monotonic timing")
             samples[name].append({
                 "outcome": "ok", "ms": round(after["t"] - before["t"], 2),
                 "api_completed": max(0, after["api"] - before["api"]),

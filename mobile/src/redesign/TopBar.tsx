@@ -70,8 +70,8 @@ function HoverLink({ href, style, children, ...rest }: {
 }) {
   const [hover, setHover] = useState(false);
   return (
-    <Link href={href as never} asChild onPress={() => { if (!rest.accessibilityState?.selected) beginNavigation(href); }}>
-      <Pressable {...rest} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} style={StyleSheet.flatten(style(hover))}>
+    <Link href={href as never} asChild>
+      <Pressable {...rest} onPressIn={() => { if (!rest.accessibilityState?.selected) beginNavigation(href); }} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} style={StyleSheet.flatten(style(hover))}>
         {children(hover)}
       </Pressable>
     </Link>

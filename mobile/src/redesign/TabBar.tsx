@@ -22,8 +22,8 @@ export function TabBar() {
         const on = i.key === active;
         const color = on ? C.white : C.dusk;
         return (
-          <Link key={i.key} href={i.to as never} asChild onPress={() => { if (!on) beginNavigation(i.to); }}>
-            <Pressable style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
+          <Link key={i.key} href={i.to as never} asChild>
+            <Pressable onPressIn={() => { if (!on) beginNavigation(i.to); }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
               <NavIcon name={i.icon} size={22} color={color} />
               <Text style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>
             </Pressable>
