@@ -689,6 +689,8 @@ class AggCursor(Cursor):
 # Every insert, update and delete calls it and stores what it returns in AUDIT_COLLECTION on the same
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
+# Optional app-installed async transactional change hint hook; never an after-commit write.
+CHANGE_HOOK = None
 AUDIT_COLLECTION = "audit_events"
 # A field a collection works out from other fields of its document (#556), registered by the app with derive():
 # {collection name: fn(document) -> {field: value}}. This layer sets it on every insert, update and replace. Other
@@ -710,7 +712,7 @@ def _derived(name: str, doc: dict) -> dict:
 
 
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
-NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
+NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass", "tradeapp_change_versions"))
 PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
@@ -1166,7 +1168,11 @@ class Collection:
 
     async def _record(self, conn, op: str, pairs: list) -> None:
         """Store the audit entries for a write, on the write's own connection and transaction."""
-        if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
+        if not pairs or self.name == AUDIT_COLLECTION:
+            return
+        if CHANGE_HOOK is not None:
+            await CHANGE_HOOK(self.database, conn, self.name, op, pairs)
+        if AUDIT_HOOK is None:
             return
         audit = self.database[AUDIT_COLLECTION]
         for entry in AUDIT_HOOK(self.name, op, pairs):

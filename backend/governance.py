@@ -708,6 +708,9 @@ async def start(db) -> list[asyncio.Task]:
                                             partialFilterExpression={"id": {"$type": "string"}})
     from core import audit_integrity
     await audit_integrity.install_guard(db)  # append-only at the database (#284); a failure is logged and shown
+    from core import durable_changes
+    await durable_changes.prepare(db)
+    docstore.CHANGE_HOOK = durable_changes.record
     docstore.AUDIT_HOOK = change_entries
     _handler.queue, _handler.loop = asyncio.Queue(), asyncio.get_running_loop()
     attach_log_handlers()
@@ -734,6 +737,8 @@ async def run_script(name: str, main):
         who = getpass.getuser()
     except Exception:  # silent-ok: no user database in a container; the script name still identifies the run
         who = "unknown"
+    from core import durable_changes
+    docstore.CHANGE_HOOK = durable_changes.record  # table must already have been prepared before an enabled maintenance writer
     docstore.AUDIT_HOOK = change_entries
     token = _system_actor.set(f"script:{name} (run by {who})")
     try:
