@@ -110,3 +110,30 @@ test("authenticated Home startup shares the real resource, and a deep link or un
     }
   }
 });
+
+test("enabled Home accepts the actual monthly summary from the dashboard API, including zero and unknown", async () => {
+  const old = process.env.EXPO_PUBLIC_HOME_CORE;
+  process.env.EXPO_PUBLIC_HOME_CORE = "true";
+  try {
+    const home = await renderHook(() => useSessionHomeCore());
+    const stamp = "2026-12-09T10:00:00Z";
+    const reply = { as_of: stamp, mine: { submissions: [{ id: "car" }], truncated: true,
+      month_summary: { month: "2026-12", as_of: stamp, submitted: 1250, done: 0 } }, queue: null,
+      coverage: { submissions_truncated: true, queue_truncated: null, cover_details_pending: false, history_complete: false } };
+    let read!: Promise<unknown>;
+    await act(async () => { read = home.result.current.read(); });
+    await act(async () => { mockPending[0].resolve(reply); await read; });
+    expect(home.result.current.snapshot?.value.mine).toEqual(reply.mine);
+    let next!: Promise<unknown>;
+    await act(async () => { next = home.result.current.read(undefined, true); });
+    const invalid = next.catch(e => e);
+    await act(async () => {
+      mockPending[1].resolve({ ...reply, mine: { ...reply.mine, month_summary: { ...reply.mine.month_summary, month: "2026-13" } } });
+      expect(await invalid).toEqual(new Error("Invalid Home month summary"));
+    });
+    await home.unmount();
+  } finally {
+    if (old === undefined) delete process.env.EXPO_PUBLIC_HOME_CORE;
+    else process.env.EXPO_PUBLIC_HOME_CORE = old;
+  }
+});

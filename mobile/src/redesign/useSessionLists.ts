@@ -107,7 +107,7 @@ export function parseHomeCore(value: any): CoreReply {
   }
   const mine = parseList(value.mine);
   const summary = !Array.isArray(mine) ? mine.month_summary : undefined;
-  if (summary !== undefined && (!summary || !/^\\d{4}-\\d{2}$/.test(summary.month) || summary.as_of !== value.as_of ||
+  if (summary !== undefined && (!summary || !/^\d{4}-(0[1-9]|1[0-2])$/.test(summary.month) || summary.as_of !== value.as_of ||
       ![summary.submitted, summary.done].every((v) => v === null || (Number.isSafeInteger(v) && v >= 0)))) {
     throw new Error("Invalid Home month summary");
   }

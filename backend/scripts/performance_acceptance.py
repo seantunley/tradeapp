@@ -119,6 +119,8 @@ async def run(args):
                                "vehicle_detail", "board_filter")}
     browser_version = None
     errors = 0
+    api_outcomes = {}
+    failed_checks = []
 
     async def snapshot(page):
         return await page.evaluate("""() => ({
@@ -153,6 +155,9 @@ async def run(args):
             })
         except Exception:
             # Do not save screenshots, exception strings, page contents or traces.
+            failed_checks.append({"journey": name, "home_page_visible": await page.get_by_test_id("home-page").is_visible(),
+                                  "home_primary_visible": await page.get_by_test_id("home-open-" + PRIMARY).is_visible(),
+                                  "submissions_visible": await page.get_by_test_id("subs-table").is_visible()})
             samples[name].append({"outcome": "failed"})
             raise RuntimeError("Synthetic journey failed: " + name) from None
 
@@ -197,6 +202,14 @@ async def run(args):
                             nonlocal errors
                             errors += 1
                         page.on("pageerror", error)
+                        def response(res):
+                            path = urlsplit(res.url).path
+                            if not path.startswith("/api/"):
+                                return
+                            route = path if path in {"/api/auth/me", "/api/dashboard/home", "/api/submissions/my", "/api/cover/submissions", "/api/changes", "/api/cover/home-history"} else "other_api"
+                            key = route + ":" + str(res.status // 100) + "xx"
+                            api_outcomes[key] = api_outcomes.get(key, 0) + 1
+                        page.on("response", response)
                         async def home_ready():
                             await page.get_by_test_id("home-open-" + PRIMARY).wait_for(state="visible")
                         await measure(page, "cold_authenticated_home",
@@ -238,10 +251,11 @@ async def run(args):
             "method": "Playwright action to visible authorized content plus two animation frames; includes automation overhead; not a direct GPU paint measure",
             "service_worker": "blocked; PWA/offline acceptance separate", "http_cache": "disabled by Playwright request interception; application memory still exercised",
             "tls": "ephemeral self-signed loopback only", "page_errors": errors,
-            "blocked_external_server_calls": denied_external,
+            "blocked_external_server_calls": denied_external, "api_outcomes": api_outcomes, "failed_checks": failed_checks,
             "journeys": {k: summary(v) for k, v in samples.items()},
         }
         Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps({"api_outcomes": api_outcomes, "failed_checks": failed_checks, "page_errors": errors}), flush=True)
         uv.should_exit = True
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(server_task, 10)
