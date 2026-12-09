@@ -18,6 +18,7 @@ import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink 
 import { titleOf } from "../vehicle/model";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
@@ -342,6 +343,7 @@ function PhoneCars({ h }: { h: Home }) {
 
 export function HomeRedesign() {
   const h = useHome();
+  useScreenPerformance("home", !!h.data, !!h.error);
   return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
 }
 
