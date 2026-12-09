@@ -1,6 +1,6 @@
 # Performance and capacity architecture
 
-**Living reference — v2.2 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Latency model
@@ -68,6 +68,48 @@ Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligi
 
 See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
 
+## 4. Consistency-aware fast path
+
+[Live change signal](../../backend/core/live_changes.py) watches submissions, cover_offers and cover_declines. Audience set is computed from before/after dealership ownership, agent dealership, all (admin), and queue when a submission is/was cover-open. Cover routes separately signal car owner. Ordinary successful authentication records scoped audiences, session generation and session-valid-from cutoff. The change poll verifies token and checks cached profile; no DB read. Profile expires after 900 s, maximum 5,000 profiles ordered by recency. Changes to user/tenant/group forget profiles (group/dealer change clears all). A monotonically incremented fence prevents an in-flight pre-invalidation authentication from re-inserting stale authorization. Version is random process epoch and first 16 hex chars of salted digest of audience counters. Null means reload through ordinary authenticated list, not unauthorized access or a promise of no changes.
+
+```mermaid
+sequenceDiagram
+ participant C as Screen
+ participant A as Authenticated API
+ participant D as Database
+ participant P as Scoped change profile
+ C->>A: Load list
+ A->>D: Verify current scope and fetch
+ A->>P: Remember scope with fence
+ A-->>C: List and current data
+ C->>A: Poll changes
+ A->>P: Verify token generation and profile
+ alt Profile valid
+   P-->>C: Opaque epoch and digest
+ else Invalid or expired
+   P-->>C: Null
+   C->>A: Reload normal authenticated list
+ end
+ D->>P: Committed mutation bumps scope or invalidates profile
+```
+
+Process epoch prevents mistaking restart for unchanged state; each replica has independent counters and cannot report writes on another replica. Do not increase replica count for commercial traffic without shared invalidation and multi-replica testing. Client scope/epoch changes invalidate UI baselines, aborted responses must not update a different tenant's screen; see [useScopedLoad](../../mobile/src/redesign/useScopedLoad.ts), [reloadGate](../../mobile/src/redesign/reloadGate.ts) and [PWA](pwa-architecture.md).
+
+## 5. Resource accounting and profiling
+
+| Work | Main bounded resource | Measurement / failure check |
+| --- | --- | --- |
+| Auth | bcrypt CPU slots; DB reservation | admission wait, hash duration, failed auth and refusal counts; never profile with real passwords |
+| List/cover | pool and candidate SQL; exact matching | rows scanned vs returned, projection bytes, index plan, response decode/render |
+| Media upload | 8 MiB request, processing queue, image transforms and R2 IO | uploaded/original/display byte counts, queue saturation, object write failure |
+| PDF | builder locks, worker capacity and document retention | queue wait, render duration, size, reused vs built, stale version retry |
+| Jobs | persistent outbox batch/lease, scheduler cadence | age of oldest due work, lease recovery, contention, retry cost |
+| Provider | request concurrency, quota, network and cache | per-service success/error latency, cache hit, cost and backoff |
+
+Begin with [bench_queries](../../backend/scripts/bench_queries.py), [measure_car_open](../../backend/scripts/measure_car_open.py), and [backfill_list_until](../../backend/scripts/backfill_list_until.py) source inspection. Benchmark against representative synthetic fixture volume, not production; backfill is a mutation, never a benchmarking prerequisite on live DB. Snapshot before/after query plans and exact commit/config, use warm and cold runs, separate client-visible time from backend duration. Compare percentiles with sample count and errors rather than averaging percentiles; account for excluded requests/timeouts. Verify scoped signals and no-store policy under concurrent users and tabs. Capture baseline on same browser/device/network and exercise first load, first authenticated dashboard, repeat navigation, search/filter, vehicle open, cover, report, media and idle/resume; distinguish network/cold compute from sequential client requests. Report trace timestamps, request IDs, counts and bytes without private payload. [Ops telemetry](operations-control-centre.md) explains aggregation, retention and missing-data semantics; its measures are not equivalent to real browser performance.
+
+Capacity budget: normal DB pool size 10 per process means 1 replica/1 worker at most 10 pooled application connections before separate ops/supplier/admin paths; 4 replicas/2 workers would demand up to 80 plus other clients. The observed PostgreSQL max_connections 901 is not a safe concurrency target. Neon CU scaling and Railway memory/CPU limit can dominate long before connection count. Use measured load curves, pool wait and CPU/memory headroom, not connection-limit arithmetic, to approve scaling. No performance target or baseline asserted measured. Recovery if regression: identify release and endpoint, preserve traces, compare plans and config, roll back only compatible revision, rerun synthetic scenario and record restored percentiles; do not disable security or use shared private response caches.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -76,3 +118,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |

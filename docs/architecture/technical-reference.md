@@ -1,6 +1,6 @@
 # TradeAPP living technical reference
 
-**Version 3.2 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+**Version 3.3 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
 
 This index is the entry point for maintainers. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
@@ -72,7 +72,7 @@ Do not equate a topic heading, line count, or generated inventory with completio
 
 ### Current review state
 
-This is an in-progress engineering library, not a complete rebuild/recovery certification. API, tenancy, background jobs, billing removal, deployment and testing received a source-depth pass v3.0; live DB catalog and Cloudflare source are detailed independent evidence. Audit, data governance and operations control centre have received a detailed source-level review v3.0, including current schema, controls, lifecycle and evidence gaps. Workflow, PWA, frontend, integrations, reporting and media also received a source-depth v3.0 pass; performance, security, DR, onboarding and roadmap require further source/operational review. Per-provider external contract details, all endpoint tests, live config, render and recovery checks remain distinct from code documentation. A date/commit on a file does not certify every claim or test. Recovery drills, runtime provider settings, deployed endpoint contracts, Mermaid rendering and link/anchor checks after latest edits remain outstanding. Update the review state as evidence is obtained; do not claim all docs complete until the gate is met.
+All core engineering topics have received an expanded documentation pass; this is not a complete rebuild/recovery certification. API, tenancy, background jobs, billing removal, deployment and testing received a source-depth pass v3.0; live DB catalog and Cloudflare source are detailed independent evidence. Audit, data governance and operations control centre have received a detailed source-level review v3.0, including current schema, controls, lifecycle and evidence gaps. Workflow, PWA, frontend, integrations, reporting and media also received a source-depth v3.0 pass; performance, security, DR, onboarding and roadmap now also have expanded source and operational contracts; the collection register reconciles all 77 observed tables. Per-provider external contract details, all endpoint tests, live config, render and recovery checks remain distinct from code documentation. A date/commit on a file does not certify every claim or test. Recovery drills, runtime provider settings, deployed endpoint contracts, Mermaid rendering and final link/anchor checks remain outstanding. Source-depth coverage does not prove exhaustive module or field-level completeness. Update the review state as evidence is obtained; do not claim all docs complete until the gate is met.
 
 
 ## Maintenance contract
@@ -108,3 +108,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 3.0 | Source-depth review of API, tenancy, background, billing, deployment and testing; completion criteria and remaining gaps |
 | 2026-12-09 | 3.1 | Detailed audit, data governance and operations centre engineering references; corrected stale WIP claims |
 | 2026-12-09 | 3.2 | Expanded workflow, media, reporting, integrations, PWA and frontend with source evidence |
+| 2026-12-09 | 3.3 | Expanded remaining security, capacity, recovery, onboarding and roadmap references; reconciled all 77 observed tables |

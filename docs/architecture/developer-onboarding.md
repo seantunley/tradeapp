@@ -1,6 +1,6 @@
 # Developer onboarding and maintenance
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## First contribution
@@ -44,10 +44,44 @@ Ownership: dealership_id tenant; dealer_id historical submitting user; submitted
 | Release | Conventional commit, PR checks, documentation update, actual deployment verification |
 Version numbers shared across backend/app_version.py, mobile/app.json, mobile/package.json, root package.json; release-please handles version PRs. PR should reference issue, explain changes and test evidence, identify docs, migration and rollback impact. Do not merge unreviewed security-sensitive changes. For test variables see configuration register; no live secrets or customer data in repo.
 
+## 4. Reproducible change workflow and safe data setup
+
+```mermaid
+flowchart TD
+ I[Issue and architecture impact] --> L[Local disposable database]
+ L --> C[Code and migration changes]
+ C --> T[Unit integration and negative tests]
+ T --> D[Architecture source references and diagrams]
+ D --> P[Pull request and independent review]
+ P --> B[CI and release evidence]
+ B --> V[Deployment verification]
+ V --> H[Update dated configuration snapshot]
+```
+
+Read the [technical reference](technical-reference.md) and relevant subsystem docs before touching code. Start from current main, create short-lived branch, inspect open PRs for overlap. Pin dependency versions through requirements and yarn lock; check Node major against CI, not just local build. Local server uses [scripts/dev.mjs](../../scripts/dev.mjs) and isolated Postgres; use example configuration, populate local-only keys, never copy provider URLs/tokens from production. Tests use disposable schemas; verify connection target before running any import, migration, backfill or seed. Treat [import_mongo_export](../../backend/scripts/import_mongo_export.py), [seed_test_dealers](../../backend/scripts/seed_test_dealers.py), [purge_test_dealers](../../backend/scripts/purge_test_dealers.py) and [fix_duplicate_references](../../backend/scripts/fix_duplicate_references.py) as data-mutating utilities. Read source first and use synthetic data; no real customer exports. No universal dry-run flag is assumed.
+
+| Area | First source to inspect | Required proof |
+| --- | --- | --- |
+| Routing and dependencies | backend/server.py, backend/routes/ | Router mounted, contract generated, authorization and validation tests |
+| Document access | backend/docstore/, backend/core/db.py | Correct transaction, locking, raw/doc consistency, index/query behavior |
+| Business | backend/core/, backend/services/ | State transitions, side effects, retries, provider boundaries |
+| Client | mobile/app/, mobile/src/ | Route/role scope, UI stale-response handling and loading/error states |
+| Jobs | backend/core/job_loop.py, background workers | Lease, idempotency, cancellation, retry, error reporting |
+| Audit | backend/governance.py, audit/security modules | Named and generic event coverage, secret redaction, transaction coupling |
+| Operations | operations routes/store and cockpit | Threshold semantics, action authorization, history and degraded states |
+
+Regenerate [API reference](../../API_REFERENCE.md) using [gen_api_reference.py](../../backend/scripts/gen_api_reference.py) according to its source/CI invocation. Run npm run test:backend and applicable mobile tests in a clean isolated environment, verify backend and mobile checks and secrets scan; review [CI workflow](../../.github/workflows/ci.yml), [container workflow](../../.github/workflows/container.yml) and [release workflow](../../.github/workflows/release-please.yml). Do not assume a successful test-file presence or GitHub status means the live deployment passed. Use [testing reference](testing-and-quality.md) for exact suite inventory and failure triage. Reproduction evidence: baseline SHA, local runtime/dependency versions, sanitized config differences, command, exit code, failed test names, reproduction scenario.
+
+## 5. Maintenance handoff
+
+For each PR record route/schema/interface changes, affected consumers, data compatibility, new/changed variables with default/type/secret classification, privilege and audit effects, rollback conditions, test evidence and impacted architecture docs. For a new module add its reference to the index, diagram inputs/outputs/state, map data and API fields, security, failure/retry/recovery and monitoring. The PR checklist is not itself a blocking automated governance gate. The separately specified documentation governance implementation requires actual CI and protected-branch enforcement before it can guarantee mechanical compliance.
+
+Deploy only after approved merge, check actual Railway/Vercel release revision and Worker compatibility, review readiness and logs, verify synthetic end-to-end operation; document observed provider state separately. If rollback is necessary, check schema compatibility and media cutover flags first. Do not run destructive data reversal as a code rollback. Update [roadmap](technical-roadmap.md) and [DR](disaster-recovery.md) with any discovered unknown or recovery requirement. Never expose private account names, secrets, raw reports or customer records in the public repository.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
+| 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |

@@ -1,6 +1,6 @@
 # Disaster recovery and restoration runbook
 
-**Living reference — v2.2 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 **Runbook draft — not a completed recovery drill.** Existing [HA plan](ha-plan.md) and [hosted record](hosted-development-2026-12-04.md) remain authoritative for known infrastructure.
@@ -29,7 +29,7 @@ flowchart TD
 
 | Evidence required before claiming DR ready | Status |
 | --- | --- |
-| Provider backup retention, PITR and R2 recovery coverage | Unverified |
+| Provider backup retention, PITR and R2 recovery coverage | Neon 6 h history observed; independent backups and R2 coverage unverified |
 | Offline key escrow and authorized recovery access | Unverified |
 | Measured RPO/RTO and restore exercise | Unverified |
 | Reconciliation of database and object recovery points | Unverified |
@@ -89,7 +89,7 @@ flowchart TD
 | Edge | Direct-origin denial where configured; valid health/public routes |
 | Cutover | Confirm DNS/Worker routes, provider IDs and rollback plan |
 
-Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Missing access: Neon backup policy and Cloudflare R2/edge snapshot.
+Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Neon history and deployed Worker source inspected; independent backup, direct bucket configuration and runtime origin enforcement remain unverified.
 
 
 ## R2 recovery dependency
@@ -100,6 +100,53 @@ EU-jurisdiction destination corroborated by 11 sealed migration verification rec
 
 See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
 
+## 5. Observed recovery starting point and explicit gaps
+
+| Component | 2026-12-09 observation | Recovery consequence |
+| --- | --- | --- |
+| Neon development | PG18.7, Frankfurt, one writer, history 21,600 s, no scheduled snapshots returned | 6 hours of retained history is not independent backup; earlier loss or provider account loss may be unrecoverable |
+| Application schema | 77 tables, 342 valid indexes, 84 noninternal triggers | Restore all tables, functions, sequences, trigger and privilege state; not only documents |
+| R2 | tradeapp-dev-media EU destination corroborated by 11 sealed copy verification marks | Current full coverage, lifecycle, access and recoverable versions unknown; database and object rollback must be coordinated |
+| Railway | one API replica, Amsterdam; deployment environment configuration names observed | No demonstrated regional failover or alternate running origin |
+| Vercel / Worker | frontend and actual Worker v12 inspected | Preserve matched application version, bindings, origin protection and caches |
+| Ops database | separate store supported; not present in inspected business schema | Independent operations storage/backup not demonstrated |
+| Keys | environment names observed only | Escrow and recovery not demonstrated; losing encryption keys can defeat otherwise successful restore |
+
+Replace earlier generic statements about unverified Neon retention with this dated evidence, not a claim of measured RPO. See [Neon catalog](neon-live-catalog-2026-12-09.md), [Worker and R2](cloudflare-live-configuration-2026-12-09.md), [hosting](hosting-configuration-2026-12-09.md).
+
+## 6. Isolated recovery drill: dependency order and verification
+
+```mermaid
+flowchart TD
+ F[Freeze incident evidence and write boundary] --> R[Select timestamp and restore into isolated DB]
+ R --> K[Restore matching private key generations]
+ R --> M[Enumerate referenced media and report keys]
+ M --> O[Recover corresponding encrypted objects]
+ K --> V[Validate decryption and audit anchor]
+ O --> V
+ R --> V
+ V --> A[Deploy compatible API with external effects disabled]
+ A --> T[Synthetic tenant and workflow tests]
+ T --> G{Approve measured loss and downtime}
+ G -->|Yes| C[Controlled cutover and monitor]
+ G -->|No| I[Keep isolated and choose another point]
+```
+
+1. Incident commander records last healthy observation, suspected write boundary, actual service/deployment identifiers and operator approvals. Freeze application mutations and background side effects using an explicitly approved operational procedure; no blanket maintenance switch is assumed implemented. Preserve affected database and object inventory, do not overwrite evidence.
+2. Choose a recovery timestamp within available retained history or verified independent backup. Restore into a new isolated project/branch, using authorized provider controls. Do not reset the live branch. Preserve schema owner, functions, triggers and audit bypass history. Confirm expected source version and migration flags before starting an API; startup can migrate data.
+3. With a read-only role on restored DB, compare physical catalog, primary and unique indexes, raw/doc consistency, counter continuity, tenant ownership invariants and audit seal/checkpoint sequence. Use the dated inventory as reference, not a replayable SQL migration. Compare against the independently retained signed anchor, not a checkpoint trusted solely because it was restored with the same data.
+4. Enumerate manifests for active and trash records, user photos, uploads and stored PDFs, obtain matching encrypted object inventory from EU backup or verified DB copies; confirm object name, size, digest, key generation and authenticated decrypt. Read-only validation first; missing objects must be recorded, not silently dropped. Treat R2 migration markers as historical checks, not evidence current objects exist.
+5. Restore key material from private approved escrow. Use same necessary field/MFA/audit/PDF key generations for historical artifacts, but isolate environment credentials and rotate exposed signing/access credentials before any public cutover. Do not send restored notifications, paid supplier requests or AI jobs to real endpoints. Use synthetic identities or approved isolated fixtures; prevent outbound callbacks/real webhooks from reaching the drill.
+6. Deploy exact compatible API and web revisions, validate readiness and health, auth and revoked-account behavior, tenant isolation, submission/cover/deal/stock state, report and PDF signature, object access and audit event/seal production. Reconcile all outbox and callback states against external evidence before replay. A restored event may already have caused an external side effect after the recovery timestamp; at-least-once semantics require investigation.
+7. Record actual restore point, latest recoverable committed business write, incident start, containment, restore, test and cutover timestamps. RPO observed = elapsed time between disruption boundary and latest consistently recovered state; RTO observed = elapsed time from service disruption until approved service recovery. Include lost/unreconciled writes and objects explicitly; targets require owner approval. If any integrity or isolation check fails, keep recovery isolated.
+8. Controlled cutover only after owner accepts loss interval and verification. Fence old writer and old background jobs, update origins/variables privately and test direct-origin refusal. Monitor success/error, lag and audit/ops state. Never run simultaneous independent writers against inconsistent databases.
+
+Repository utilities [r2_copy](../../backend/scripts/r2_copy.py), [r2_back_to_postgres](../../backend/scripts/r2_back_to_postgres.py), [r2_drop_postgres_copies](../../backend/scripts/r2_drop_postgres_copies.py), [photos_cutover](../../backend/scripts/photos_cutover.py), [photos_back_on_records](../../backend/scripts/photos_back_on_records.py) are migration/reversal tools, not a certified backup system. Review source and dry-run/confirmation requirements before use. Do not execute deletion or reverse migration on live data to prove DR. [Media migration](media-architecture.md) defines proof and compatibility constraints.
+
+## 7. Evidence packet and escalation criteria
+
+Private drill record: source and destination IDs, timestamp/backup generation, approved credential custody, schema/index diff, count and invariant checks, manifest reconciliation counts (missing, mismatched, verified), key/decrypt coverage, independently verified audit anchor, synthetic workflow outcomes, external-side-effect reconciliation, elapsed RTO/RPO, failed checks and signed owner decision. Public architecture doc receives sanitized summary, not dump or secrets. Separate schedule for database/object copies and key escrow, retention and independent account/access boundary must be agreed and verified. No recovery drill, backup creation, provider setting changes or key retrieval performed here.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -108,3 +155,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |

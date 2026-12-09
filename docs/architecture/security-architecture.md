@@ -1,6 +1,6 @@
 # Security and data protection
 
-**Living reference — v2.2 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## 1. Boundaries
@@ -158,6 +158,66 @@ Deployed Worker v12 source confirms fixed HTTPS origins, destination-specific se
 
 See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
 
+## 9. Threat response, operator authorization and security state
+
+The security cockpit is not merely a log viewer. [Threat middleware](../../backend/core/threat.py) classifies signals and [operator routes](../../backend/routes/security_operators.py) and [security operations](../../backend/routes/security_ops.py) apply separately authorized administrative decisions. Observe is the default, enforce is explicit, and test mode disables normal threat enforcement unless a test enables it. Source defaults: 300 s observation window; 300 s throttle; 3600 s anonymous address block; 15 min corroborated account hold; 90-day event retention. Signal counters, throttles and anonymous blocks are process-local; account holds persist. Bounded tracking: 20,000 keys, 60 ordinary event writes/minute, 600 urgent writes/minute. A user-agent signature alone never restricts an account. Treat detection as an evidence signal, not proof of a malicious individual.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Observed
+  Observed --> Recorded: observe mode
+  Observed --> Restricted: enforce and qualifying evidence
+  Restricted --> Expired: temporary restriction expires
+  Restricted --> Reviewed: authorized operator decision
+  Recorded --> Reviewed: operator investigates
+  Reviewed --> [*]: disposition recorded
+```
+
+Operator privileges are not implicit in every admin session. A different administrator grants/removes the security_operator flag, with reason; self-grant is refused. Operator actions require recent strong authentication (OTP or hardware/passkey factor, within 600 s), not a password-only fallback. An action targeting another administrator requires a second distinct operator approval bound to actor, target and action; approval is single use, expires after 600 s, and the approving session must remain current. Account-changing actions take the security advisory lock and lock relevant actor/target rows; refuse self-lock or removing the last usable administrator. The transaction rechecks current actor/target state before mutation, not only JWT claims. Cockpit overview bounds history to 1–2160 hours, list cap 200; investigate via audited views rather than downloading indiscriminate personal data.
+
+```mermaid
+sequenceDiagram
+  participant A as Acting operator
+  participant B as Second operator
+  participant S as Security API
+  participant D as PostgreSQL
+  A->>S: Request privileged action and reason
+  S->>D: Resolve current operator and recent factor
+  opt Another administrator is target
+    B->>S: Authorize actor target action
+    S->>D: Store short-lived approval
+  end
+  A->>S: Execute approved action
+  S->>D: Lock and recheck actor target approval
+  alt Preconditions satisfied
+    S->>D: Apply action and consume approval
+    S-->>A: Result and audit evidence
+  else Stale or forbidden
+    S-->>A: Refuse without unauthorized mutation
+  end
+```
+
+Login admission ([login guard](../../backend/core/login_guard.py)) uses database-backed reservation before password hashing: key/address locks prevent parallel requests from bypassing account limits. Pending as well as failed attempts count within the 15-minute window; successful/failed attempts finalize the reservation. Per-process hashing concurrency and admission limits additionally bound CPU work. Do not treat process-local caps as a global rate limit. [MFA](../../backend/core/mfa.py) stores factor records separately from login challenges; recovery codes are hashed, not stored in recoverable plaintext. [Passkeys](../../backend/core/passkeys.py) bind ceremonies to configured RP/origin, require user verification, and check signature counters when provided by the authenticator. Factor enrollment, removal and recovery paths recheck the session generation under lock. Lost key or unavailable factor requires a deliberate recovery path, not disabling authentication for everyone.
+
+## 10. Encryption envelope and rotation protocol
+
+| Asset | Representation / boundary |
+| --- | --- |
+| JWT | HS256; kid = first 8 hexadecimal chars of SHA-256 of signing secret; current and previous keys selected by kid; legacy no-kid tokens use current key only |
+| Sensitive DB field | fe1:<8-hex-key-id>:base64(12-byte nonce plus ciphertext/tag); field name is authenticated associated data |
+| Private R2 object | Binary envelope, same field key ring, authenticated object name; moving ciphertext to another name is not transparent |
+| MFA secret | Versioned Fernet envelope; separate key and factor recovery boundary |
+| Audit integrity | Separate HMAC key and key ID; independently verify seal chain/checkpoint and anchor |
+| PDF | Signing certificate/private key separate from field encryption and public-link signing |
+
+Field-key values must decode to 32 bytes; comma-separated ring first key encrypts, other keys remain eligible for decrypt. Production requires explicit key; development HKDF fallback is not a production escrow design. Source migration protects users.sa_id_number, users.dealer_info.id_number and dealerships.bank_account_no (last four may remain masked metadata). Verify migration coverage and old backup generations separately. Rotating a field key without retaining previous keys makes old data and objects unreadable. Procedure: inventory protected generations, escrow old/new keys privately, stage overlap, validate synthetic old/new reads, re-encrypt only through approved migration, prove recovery against retained snapshots, retire only when no retained data depends on key. For compromised JWT keys do not overlap trust unnecessarily; revoke sessions and assess impact. Never log plaintext credentials, recovery codes, ciphertext or secrets.
+
+## 11. Origin trust and security measurement
+
+[OriginGuardMiddleware](../../backend/core/origin_guard.py) validates the single server credential with constant-time comparison, removes both private headers before downstream handling, and only accepts visitor IP metadata when that credential verifies (including off mode during migration). Enforce mode fails startup on invalid configuration; secret must be 32–512 printable ASCII chars without spaces. Invalid visitor metadata falls back to proxy-based identity, and is counted separately from origin denial. The only unauthenticated origin exceptions are exact GET/HEAD live and ready health paths; WebSockets reject unauthorized origin with 1008. Server-to-server gate does not authorize users. Diagnostic health uses a 300 s freshness window for authenticated metadata; lifetime refusal counts include untrusted claims and cannot by themselves prove a Worker failure. Unknown or stale samples are not OK measurements. Review worker and backend changes together.
+
+Operational acceptance: verify negative origin test, signed-in allowed route, cross-tenant denial, MFA recovery and invalidation, challenge expiry/replay, two-operator action/approval race, audit integrity under attempted mutation, field and R2 decryption with previous key, no credential leakage in logs. Evidence must include exact deployed revision and sanitized output; tests on isolated database only. See [audit implementation](audit-and-logging.md), [governance](data-governance.md) and [operations controls](operations-control-centre.md). No runtime tests executed by this review.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -166,3 +226,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
