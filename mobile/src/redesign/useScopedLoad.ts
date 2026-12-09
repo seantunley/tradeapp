@@ -123,7 +123,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
       reconcile.current = false;
     };
   }, [refresh]));
-  useChangeWatch((hint) => refresh(false, hint), watch, watchLocalWrites, projections);
+  useChangeWatch(() => refresh(false), watch, watchLocalWrites, projections, (hint) => refresh(false, hint));
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;

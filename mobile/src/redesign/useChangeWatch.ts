@@ -138,9 +138,10 @@ export function resetChangeWatch() {
   running = false;
 }
 
-export function useChangeWatch(onChange: (hint?: MutationHint) => void, on = true, localWrites = false, projections?: readonly Projection[]) {
+export function useChangeWatch(onChange: () => void, on = true, localWrites = false, projections?: readonly Projection[], onLocal?: (hint?: MutationHint) => void) {
   const latest = useRef(onChange);
-  useEffect(() => { latest.current = onChange; });
+  const local = useRef(onLocal);
+  useEffect(() => { latest.current = onChange; local.current = onLocal; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
     const fn = () => {
@@ -150,7 +151,7 @@ export function useChangeWatch(onChange: (hint?: MutationHint) => void, on = tru
     if (localWrites) refreshDue.set(fn, Date.now() + FULL_REFRESH_MS);
     subscribers.add(fn);
     const unsub = localWrites ? subscribeLocalListRefresh((hint) => {
-      if (affects(hint, projections)) latest.current(hint); // local writes do not extend the full authorization deadline
+      if (affects(hint, projections)) (local.current ?? latest.current)(hint); // local writes do not extend the full authorization deadline
     }) : undefined;
     const cancel = () => { wait.reset(); visit += 1; };
     const authUnsub = subscribeAuthGeneration(cancel);

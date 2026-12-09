@@ -148,7 +148,7 @@ it("enabled feed shows complete retained ordinary lists immediately but still re
     const view = await renderHook(() => useGiveCover());
     expect(view.result.current.hasData).toBe(true);
     expect(view.result.current.loading).toBe(false);
-    expect(view.result.current.res.map((c) => c.id)).toEqual(["warm-w"]);
+    expect(view.result.current.res.map((c: { id: string }) => c.id)).toEqual(["warm-w"]);
     expect(mockReplies.some((r) => r.path === "/api/cover/submissions?visit=1")).toBe(true);
     expect(mockReplies.some((r) => r.path === "/api/cover/submissions")).toBe(false);
     await answer("visit");
