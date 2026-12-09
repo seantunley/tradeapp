@@ -150,7 +150,7 @@ def _open_for_cover_query(not_dealerships: list) -> dict:
 WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
 
 
-async def _list_cards(subs: list) -> dict:
+async def _list_cards(subs: list, home_core: bool = False) -> dict:
     """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
     (`open_until`, the car's time left), whether a cover can be given or changed now (`can_place_cover`, #454) and
     how many covers stand on it (`open_cover_count`, Give cover's Covers column, #615): a count only, never whose or
@@ -160,6 +160,11 @@ async def _list_cards(subs: list) -> dict:
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
+    if home_core:
+        # Home shows mileage, province and feed expiry, not other agents' cover counts or market values.
+        return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
+                                                 "open_until": feed_until(s)}),
+                           "can_place_cover": open_for_cover(s)} for s in subs}
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
@@ -278,11 +283,24 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     are also hidden — unless they've placed a cover on it since (in
     which case the decline is auto-cleared server-side).
     """
+    return await _read_cover_submissions(current, visit=visit)
+
+
+_HOME_QUEUE_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "reference", "make_name", "model_name", "derivative_name", "year_of_production", "year_registered",
+    "mileage", "status", "thumbnail", "created_at", "priced_at", "declined_at", "dealership_id",
+    "retracted", "resubmit_in_progress", "deal", "submitted_at"), 1)}
+
+
+async def _read_cover_submissions(current: dict, visit: bool = False, home_core: bool = False):
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
+    projection = _HOME_QUEUE_FIELDS if home_core else _LIST_FIELDS
     cursor = db.submissions.find(
         _open_for_cover_query(my_dealerships),
-        _LIST_FIELDS,
+        projection,
     ).sort("created_at", -1)
+    if home_core:
+        cursor.limit(WAITING_CAP + 1)
     subs = await cursor.to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than the newest WAITING_CAP read: the client says so
     subs = subs[:WAITING_CAP]
@@ -295,10 +313,10 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
             {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(my_dealerships)},
-            _LIST_FIELDS).to_list(len(redo_ids))
+            projection).to_list(len(redo_ids))
     subs = [s for s in subs if open_for_cover(s)]  # the query is this rule; this is its last word
     ids = [s["id"] for s in subs]
-    cards = await _list_cards(subs)
+    cards = await _list_cards(subs, home_core=home_core)
     # This agent's declines and covers on these cars only, so no separate cap can hide one.
     declined_docs = await db.cover_declines.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
@@ -325,7 +343,7 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
         if c:
-            if sid in declined_ids:
+            if sid in declined_ids and not home_core:
                 # Auto-clear a lingering decline for a now-covered sub.
                 try:
                     await db.cover_declines.delete_one(
@@ -342,6 +360,8 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
+    if home_core:
+        return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
         {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
