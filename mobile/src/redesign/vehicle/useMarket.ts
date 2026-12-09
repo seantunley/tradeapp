@@ -25,8 +25,9 @@ type Found = { price: number | null; count: number | null; unstated: number | nu
  *  gearbox (#712): never a bare 0 while adverts to compare with exist. */
 export function countText(x: SiteSummary): string {
   const n = x.count ?? 0;
-  if (!n && (x.close || x.similar)) return ["0 exact", x.close ? `${x.close} close` : "", x.similar ? `${x.similar} similar` : ""].filter(Boolean).join(" · ");
-  return `${n} exact match${n === 1 ? "" : "es"}`;
+  const similar = x.similar ? `${x.similar} similar` : "";
+  if (!n && (x.close || similar)) return ["0 exact", x.close ? `${x.close} close` : "", similar].filter(Boolean).join(" · ");
+  return [`${n} exact match${n === 1 ? "" : "es"}`, similar].filter(Boolean).join(" · "); // similar is said beside exact too
 }
 
 /** Same criteria as the listings popup: the derivative's production years, fuel and gearbox, and the car itself

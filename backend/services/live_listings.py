@@ -804,6 +804,8 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
         match = "wider" if {"engine", "fuel", "gearbox"} & set(unconfirmed) else "exact"
     similar = match is None and similar_trim(akey, okey, x, c, car, got)
+    if similar:  # what a similar advert leaves unstated (a generation, drive or body), said as for an exact one
+        unconfirmed = [a for a in _REQUIRED if not (car[a] and got[a])]
     return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
             "exact": match == "exact", "similar": similar}
 
@@ -823,11 +825,21 @@ def similar_trim(akey: str, okey: str, x: dict, c: Criteria, car: dict, got: dic
     if not okey or not akey:  # a car or an advert with no trim words has nothing to be similar by
         return False
     engine = lambda key: sorted(w for w in key.split() if _ENGINE.fullmatch(w))  # noqa: E731
-    if engine(akey) != engine(okey) or _designations(akey) != _designations(okey):
+    tech = lambda key: {w for w in key.split() if w in _TECH}  # noqa: E731
+    a_eng, o_eng, a_des, o_des = engine(akey), engine(okey), _designations(akey), _designations(okey)
+    # An affirmative engine identity, stated by both: the same engine size or the same designation. Two cars that
+    # state neither ("GLX" and "GL") say nothing about their engines, so are not similar (#713 review).
+    if not ((o_eng and a_eng == o_eng) or (o_des and a_des == o_des)):
+        return False
+    if a_eng != o_eng or a_des != o_des:  # and neither may state an engine size or designation the other doesn't
+        return False
+    if tech(akey) != tech(okey):  # contradictory (or one-sided) engine technology: TSI is not MPI, turbo is not not
         return False
     if any(car[a] and got[a] and car[a] != got[a] for a in got):
         return False
-    return criteria_verified(x, c)  # the fuel and gearbox we searched, each stated and the same
+    # Both the fuel and the gearbox we searched, stated by the advert and the same: nothing missing counts as the same.
+    return bool(c.fuel and c.transmission and normalise_fuel(x.get("fuel")) == c.fuel
+                and normalise_transmission(x.get("transmission")) == c.transmission)
 
 
 async def comparables(source: str, make: str, model: str, derivative: str, year: int, c: Criteria, *,

@@ -260,7 +260,7 @@ export function LiveListingsResults({
           {f.match === "wider"
             ? "Wider view: adverts of this trim that don't state their fuel or gearbox are included, so these figures are not this car's exact value."
             : f.match === "similar"
-              ? "Similar trims: other trims of this model with the same engine, fuel and gearbox are included, for comparison. These figures are not this car's exact value."
+              ? "Similar trims view: the exact matches, the same trim with details not confirmed (labelled SAME TRIM, NOT CONFIRMED), and other trims of this model with the same engine, fuel and gearbox (labelled SIMILAR TRIM), for comparison. These figures are not this car's exact value."
               : "Wider view: all adverts read, other trims and vehicles included, so these figures are not this car's value."}
         </Text>
       ) : null}
@@ -344,7 +344,7 @@ function ListingCard({ l, title, site, styles, colors }: {
           {[l.seller, l.location].filter(Boolean).join(" · ")}
         </Text>
         {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
-        {l.match && l.unconfirmed?.length ? (
+        {(l.match || l.similar) && l.unconfirmed?.length ? (
           <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.map((u) => (u === "engine" ? "engine size" : u.replace("_", " "))).join(", ")}`}</Text>
         ) : null}
       </View>
