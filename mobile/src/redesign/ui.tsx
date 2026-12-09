@@ -70,6 +70,7 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
       style={({ hovered, pressed }: any) => [
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
+          borderRadius: desk ? 8 : radius.pill,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
           borderColor: kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white,
           backgroundColor: filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent",

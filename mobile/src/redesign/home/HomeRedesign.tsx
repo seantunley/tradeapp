@@ -17,7 +17,7 @@ import { C, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
-import { WorkspaceControls, WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
+import { WorkspaceControls, type ViewMode } from "../WorkspaceControls";
 import { statusOf } from "../carStatus";
 import { useNow } from "../useNow";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
@@ -71,18 +71,41 @@ function NewBanner({ h }: { h: Home }) {
   const n = groups.reduce((a, g) => a + g.fresh.length, 0);
   if (!n) return h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null;
   return (
-    <Callout tone="ok" testID="home-new">
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-        <Text style={[heading(700), { fontSize: 40, lineHeight: 40, color: C.green }]}>{n}</Text>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.green }]}>{`New cover${n > 1 ? "s" : ""} since your last visit`}</Text>
-          <Text style={sand}>{`On ${groups.length} of your car${groups.length > 1 ? "s" : ""}. Any cover can be chosen.`}</Text>
-          {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
-        </View>
-        <Btn kind="primary" small label="See what's new" onPress={() => router.push("/since" as never)} testID="home-since" />
+    <View style={s.newBanner} testID="home-new">
+      <Text style={[body(700), { fontSize: 24, color: C.green }]}>{n}</Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[body(700), { color: C.white, fontSize: 16 }]}>{`New cover${n > 1 ? "s" : ""} since your last visit · on ${groups.length} car${groups.length > 1 ? "s" : ""}`}</Text>
+        <Text style={sand}>Any cover can be chosen.</Text>
+        {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
       </View>
-    </Callout>
+      <TextLink label="See what's new →" onPress={() => router.push("/since" as never)} testID="home-since" style={{ color: C.green }} />
+    </View>
   );
+}
+
+/** Home's dedicated photo-first card. Do not reuse desktop table cells as a grid. */
+function HomeCar({ t, h, now, open, width }: { t: Todo; h: Home; now: number; open: () => void; width: "32%" | "48.5%" }) {
+  const name = titleOf(t.s), uri = photo(t.s), state = feedState(t, now);
+  const label = t.k === "call" ? "Ready to sell" : t.k === "give" ? "Cover needed" : mineLabel(t.s);
+  const color = t.k === "call" ? C.green : t.k === "give" ? C.amber : C.sand;
+  const count = t.s.open_cover_count ?? t.s.cover_count ?? 0;
+  const action = t.k === "call" ? "Choose a cover" : t.k === "give" ? "Give cover" : "Open";
+  return <View style={[s.homeCard, { width }]} testID={`home-card-${t.id}`}>
+    <Pressable accessibilityRole="link" accessibilityLabel={`Open ${name}`} onPress={open} style={s.cardPhoto}>
+      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><NavIcon name="gallery" size={24} color={C.fog} /></View>}
+      <View style={s.photoBadges}>
+        <View style={s.timer}><NavIcon name="clock" size={15} color={C.amber} /><Text style={[body(700), { color: C.amber, fontSize: 14 }]}>{state === "in" ? left(t.at, now) : state === "out" ? "Out of the feed" : "—"}</Text></View>
+        <View style={[s.status, { backgroundColor: color }]}><Text style={[body(700), { fontSize: 12, color: C.void }]}>{label}</Text></View>
+      </View>
+    </Pressable>
+    <View style={s.cardBody}>
+      <Text style={[body(700), { fontSize: 16, lineHeight: 21, color: C.white }]}>{name}</Text>
+      <Text style={sand}>{[t.s.reference, t.s.mileage != null ? km(t.s.mileage) : null, t.k === "give" ? t.s.dealership_province : null].filter(Boolean).join(" · ")}</Text>
+      {t.k === "call" ? <View style={s.valueLine}><Text style={[body(700), { fontSize: 14, color: C.white }]}>{`${count} cover${count === 1 ? "" : "s"}`}</Text><Text style={sand}>|</Text><Text style={[TYPE.textSm, { color: C.white }]}>{coverRange(t.s, h.data?.covers[t.id])}</Text>{t.isNew ? <Tag label="New covers" tone="green" /> : null}</View> : t.k === "mine" ? <Text style={sand}>{`Covers: ${coversLine(t.s)}`}</Text> : t.declined != null ? <Tag label={`Declined ${rand(t.declined)} · give another price`} tone="amber" /> : null}
+      {state === "out" ? <Text style={sand}>covers stay open</Text> : state === "in" ? <Text style={[TYPE.textXs, { color: C.sand }]}>left in the feed</Text> : null}
+      <Btn small block kind={t.k === "call" ? "primary" : "ghost"} label={action} onPress={open} accessibilityLabel={t.k === "call" ? `Choose a cover for ${name}` : t.k === "give" ? `Give cover on ${name}` : `Open ${name}`} testID={`home-${t.k === "call" ? "choose" : t.k === "give" ? "give" : "open"}-${t.id}`} style={{ borderRadius: 7, marginTop: "auto" }} />
+    </View>
+  </View>;
 }
 
 function ToDo({ h }: { h: Home }) {
@@ -93,6 +116,7 @@ function ToDo({ h }: { h: Home }) {
   const [mode, setMode] = useState<ViewMode>("grid");
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [reverse, setReverse] = useState(false);
+  const [page, setPage] = useState(0);
   const now = useNow(); // the list's times tick while Home is open (#676 review)
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const matches = (key: TodoFilter | "await", t: Todo) => key === "await" ? t.k === "mine" && statusOf(t.s) === "await" : inFilter(key, t, now);
@@ -157,26 +181,27 @@ function ToDo({ h }: { h: Home }) {
       : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
   ];
   const empty = h.items.length
-    ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => { setF("all"); setQuery(""); }} /></Empty>
+    ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => { setF("all"); setQuery(""); setPage(0); }} /></Empty>
     : <Empty text={h.data ? "No open cars right now. New cars and covers show here." : h.error ? "Couldn't load your cars." : "Checking…"} />;
   return (
-    <Panel title={reverse ? "Cars, latest first" : "Cars, soonest first"} style={{ paddingBottom: 12 }} testID="home-todo" right={
+    <Panel flat style={{ gap: 10 }} testID="home-todo"> 
+      <NewBanner h={h} />
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}><Text style={[body(600), { color: C.sand, fontSize: 14 }]}>{reverse ? "Cars, latest first" : "Cars, soonest first"}</Text>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions" as never)} />
         {h.agent ? <Text style={sand}>{" · "}</Text> : null}
         {h.agent ? <TextLink label="Cover queue" size={14} onPress={() => router.push("/cover" as never)} /> : null}
       </View>
-    }>
-      <NewBanner h={h} />
-      <WorkspaceControls query={query} onQuery={setQuery} placeholder="Search vehicles or reference" filtersOpen={filtersOpen} onFilters={() => setFiltersOpen(v => !v)} sortLabel={reverse ? "Latest first" : "Soonest first"} onSort={() => setReverse(v => !v)} mode={mode} onMode={setMode} searchID="home-search" />
+      </View>
+      <WorkspaceControls query={query} onQuery={v => { setQuery(v); setPage(0); }} placeholder="Search vehicles or reference" filtersOpen={filtersOpen} onFilters={() => setFiltersOpen(v => !v)} sortLabel={reverse ? "Latest first" : "Soonest first"} onSort={() => { setReverse(v => !v); setPage(0); }} mode={mode} onMode={setMode} searchID="home-search" />
       {filtersOpen ? <View role="group" accessibilityLabel="Filter the to-do list">
         <Chips>
-          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => matches(x.key, t)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-f-${x.key}`} />)}
-          <Chip label={`Awaiting valuation · ${h.items.filter(t => matches("await", t)).length}`} on={f === "await"} onPress={() => setF("await")} testID="home-f-await" />
+          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => matches(x.key, t)).length}`} on={f === x.key} onPress={() => { setF(x.key); setPage(0); }} testID={`home-f-${x.key}`} />)}
+          <Chip label={`Awaiting valuation · ${h.items.filter(t => matches("await", t)).length}`} on={f === "await"} onPress={() => { setF("await"); setPage(0); }} testID="home-f-await" />
         </Chips>
       </View> : null}
       <CutNote h={h} />
-      {mode === "grid" ? <WorkspaceGrid rows={shown} rowKey={t => `${t.k}-${t.id}`} columns={cols} photo={t => photo(t.s)} onOpen={open} empty={empty} /> : <DTable flat style={{ height: 460, flex: 0 }} label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />}
+      {mode === "grid" ? (shown.length ? <><View style={s.cardGrid}>{shown.slice(Math.min(page, Math.max(0, Math.ceil(shown.length / 12) - 1)) * 12, (Math.min(page, Math.max(0, Math.ceil(shown.length / 12) - 1)) + 1) * 12).map(t => <HomeCar key={`${t.k}-${t.id}`} t={t} h={h} now={now} open={() => open(t)} width={width >= 1280 ? "32%" : "48.5%"} />)}</View>{shown.length > 12 ? <View style={s.valueLine}><Btn small label="Previous" disabled={page <= 0} onPress={() => setPage(p => Math.max(0, p - 1))} /><Text style={sand}>{`${Math.min(page + 1, Math.ceil(shown.length / 12))} / ${Math.ceil(shown.length / 12)}`}</Text><Btn small label="Next" disabled={page + 1 >= Math.ceil(shown.length / 12)} onPress={() => setPage(p => p + 1)} /></View> : null}</> : empty) : <DTable flat style={{ height: 460, flex: 0 }} label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />}
     </Panel>
   );
 }
@@ -188,13 +213,13 @@ function RailPanels({ h }: { h: Home }) {
   const n = (v: number | null | undefined) => (v == null ? "–" : String(v));
   return (
     <View style={s.summaryGrid}>
-      <Panel style={s.summaryPanel} title="This month" testID="home-month">
-        <Rows>
-          <Row label="Cars submitted" value={n(m?.submitted)} />
-          <Row label="Deals done" value={n(m?.done)} />
-          {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
-        </Rows>
-      </Panel>
+      <View style={s.monthStrip} testID="home-month">
+        <Text style={[body(700), { fontSize: 14, color: C.white }]}>This month:</Text>
+        <Text style={sand}>Cars submitted  <Text style={{ color: C.white }}>{n(m?.submitted)}</Text></Text>
+        <Text style={sand}>Deals done  <Text style={{ color: C.white }}>{n(m?.done)}</Text></Text>
+        {h.agent ? <Text style={sand}>Covers given  <Text style={{ color: C.white }}>{`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`}</Text></Text> : null}
+        <View style={{ flex: 1 }} /><TextLink label="Recent activity →" onPress={() => router.push("/history" as never)} style={{ color: C.green }} />
+      </View>
       <Panel style={s.summaryPanel} title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
         {acts.length ? (
           <Rows>
@@ -362,6 +387,16 @@ export function HomeRedesign() {
 
 
 const s = StyleSheet.create({
+  newBanner: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.greenTint, borderColor: C.green, borderWidth: 1, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 6 },
+  cardGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 10 },
+  homeCard: { borderWidth: 1, borderColor: C.mist, borderRadius: 10, overflow: "hidden", backgroundColor: C.ink },
+  cardPhoto: { aspectRatio: 3.35, backgroundColor: C.slate },
+  photoBadges: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 8, gap: 6 },
+  timer: { flexDirection: "row", gap: 5, alignItems: "center", backgroundColor: C.void, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3 },
+  status: { paddingVertical: 3, paddingHorizontal: 8, borderRadius: 8 },
+  cardBody: { paddingHorizontal: 12, paddingVertical: 8, gap: 3, flex: 1 },
+  valueLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  monthStrip: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.mist, paddingVertical: 10, gap: 20 },
   summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "flex-start" },
   summaryPanel: { flexBasis: 300, flexGrow: 1, minWidth: 0 },
   act: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 8 },

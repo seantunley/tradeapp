@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { NavIcon } from "./NavIcon";
 import { Btn, Field } from "./ui";
 import { C, radius } from "./tokens";
 import { TYPE } from "./fonts";
@@ -12,12 +13,12 @@ export function WorkspaceControls({ query, onQuery, placeholder, filtersOpen, on
   sortLabel: string; onSort: () => void; mode: ViewMode; onMode: (v: ViewMode) => void; searchID: string;
 }) {
   return <View style={s.toolbar}>
-    <Field value={query} onChangeText={onQuery} placeholder={placeholder} accessibilityLabel={placeholder} autoCorrect={false} testID={searchID} style={{ flex: 1, minWidth: 160 }} />
+    <View style={s.search}><NavIcon name="search" size={20} color={C.void} /><Field value={query} onChangeText={onQuery} placeholder={placeholder} accessibilityLabel={placeholder} autoCorrect={false} testID={searchID} placeholderTextColor={C.fog} style={{ flex: 1, minWidth: 0, color: C.void, borderWidth: 0, backgroundColor: C.white, minHeight: 36, paddingHorizontal: 6 }} /></View>
     <Btn small icon="filter" label="Filter" on={filtersOpen} onPress={onFilters} testID={searchID + "-filter"} />
     <Btn small icon="down" label={sortLabel} onPress={onSort} testID={searchID + "-sort"} />
     <View style={s.views}>
-      <Btn small label="Grid" on={mode === "grid"} onPress={() => onMode("grid")} testID={searchID + "-grid"} />
-      <Btn small label="List" on={mode === "list"} onPress={() => onMode("list")} testID={searchID + "-list"} />
+      <Btn small icon="grid" label="" accessibilityLabel="Grid view" style={{ borderRadius: 6 }} on={mode === "grid"} onPress={() => onMode("grid")} testID={searchID + "-grid"} />
+      <Btn small icon="list" label="" accessibilityLabel="List view" style={{ borderRadius: 6 }} on={mode === "list"} onPress={() => onMode("list")} testID={searchID + "-list"} />
     </View>
   </View>;
 }
@@ -60,6 +61,7 @@ export function WorkspaceGrid<T>({ rows, rowKey, columns, photo, onOpen, empty }
   </View> : null}</View>;
 }
 const s = StyleSheet.create({
+  search: { flex: 1, minWidth: 200, flexDirection: "row", alignItems: "center", backgroundColor: C.white, borderRadius: 8, paddingLeft: 12 },
   toolbar: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
   views: { flexDirection: "row", gap: 4 },
   grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start", gap: 12 },

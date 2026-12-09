@@ -40,14 +40,14 @@ const initials = (u: User | null) => {
 };
 
 /** Help (`.pill`, to Support) and the profile button (`.round`): 44 on the phone, 36 on desktop. */
-export function HeaderActions() {
+export function HeaderActions({ sidebar = false }: { sidebar?: boolean } = {}) {
   const desk = useDesk();
   const { user } = useAuth();
   const h = desk ? 36 : 44;
   return (
-    <View style={s.actions}>
+    <View style={sidebar ? s.sideActions : s.actions}>
       <HoverLink href="/support" accessibilityLabel="Help and FAQs"
-        style={(hover) => [s.pill, { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
+        style={(hover) => sidebar ? [s.sideFooter, hover && { backgroundColor: C.slate }] : [s.pill, { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
         {() => (
           <>
             <NavIcon name="help" size={22} color={C.white} />
@@ -55,8 +55,8 @@ export function HeaderActions() {
           </>
         )}
       </HoverLink>
-      <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, hover && { borderColor: C.sand }]}>
-        {() => <Text style={[body(600), s.small]}>{initials(user)}</Text>}
+      <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => sidebar ? [s.sideFooter, hover && { backgroundColor: C.slate }] : [s.round, { width: h, height: h }, hover && { borderColor: C.sand }]}>
+        {() => sidebar ? <><View style={s.sideAvatar}><Text style={[body(700), { color: C.void }]}>{initials(user)}</Text></View><Text numberOfLines={2} style={[body(600), s.small, { flex: 1 }]}>{user?.dealership?.name || user?.name || "Profile"}</Text><NavIcon name="down" size={14} color={C.white} /></> : <Text style={[body(600), s.small]}>{initials(user)}</Text>}
       </HoverLink>
     </View>
   );
@@ -103,15 +103,18 @@ export function TopBar({ sidebar = false }: { sidebar?: boolean } = {}) {
             );
           })}
         </ScrollView>
-        <HeaderActions />
+        <HeaderActions sidebar={sidebar} />
       </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  sideActions: { borderTopWidth: 1, borderTopColor: C.mist, gap: 2 },
+  sideFooter: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: C.mist },
+  sideAvatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   sideWrap: { width: 204, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderRightColor: C.mist },
-  sideBar: { flex: 1, padding: 16, gap: 20 },
+  sideBar: { flex: 1, padding: 12, gap: 14 },
   sideMenu: { flex: 1, minHeight: 0 },
   sideMenuContent: { gap: 4 },
   menuContent: { flexGrow: 1, flexDirection: "row", alignItems: "stretch", gap: 2 },

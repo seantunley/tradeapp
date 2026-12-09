@@ -8,7 +8,7 @@ import React from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { heading, TYPE } from "./fonts";
+import { body, heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
@@ -25,7 +25,7 @@ type PageProps = {
 export function Page({ children, fit, head = true, style, testID }: PageProps) {
   const desk = useDesk();
   const { height, width } = useWindowDimensions();
-  const gutter = width >= 1440 ? { paddingHorizontal: 24 } : null;
+  const gutter = width >= 1280 ? { paddingHorizontal: 24, paddingTop: 18 } : null;
   if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, gutter, s.fit, style]}>{children}</View>;
   if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, gutter, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
   return (
@@ -53,7 +53,7 @@ export function Main({ children, style }: { children: React.ReactNode; style?: S
 
 export function Rail({ children, width }: { children: React.ReactNode; width?: number }) {
   const w = useWindowDimensions().width;
-  return <ScrollView style={[s.rail, { width: width ?? railWidth(w >= 1440 ? w - 204 : w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
+  return <ScrollView style={[s.rail, { width: width ?? railWidth(w >= 1280 ? w - 204 : w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
 }
 
 /** `.mhead`: the phone's logo bar, with Help and the profile button. */
@@ -75,7 +75,7 @@ export function PageHead({ title, sub, right, style }: { title: string; sub?: Re
   return (
     <View style={[desk ? s.headDesk : s.headPhone, style]}>
       <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <Text accessibilityRole="header" style={[heading(700), { fontSize: 40, lineHeight: 39, color: C.white }]}>{title}</Text>
+        <Text accessibilityRole="header" style={[desk ? body(700) : heading(700), { fontSize: desk ? 28 : 40, lineHeight: desk ? 34 : 39, color: C.white }]}>{title}</Text>
         {sub == null ? null : typeof sub === "string"
           ? <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{sub}</Text>
           : <View style={{ marginTop: 6 }}>{sub}</View>}

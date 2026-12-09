@@ -26,7 +26,7 @@ export default function AppLayout() {
   const redesign = isDealer;
   const isWebDealerWide =
     Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
-  const sidebar = isWebDealerWide && width >= 1440;
+  const sidebar = isWebDealerWide && width >= 1280;
   const t = useTokens();
   const fontsReady = useRedesignAssets(redesign);
   useToastPill(redesign); // the redesign's toast look while a dealer is in it
