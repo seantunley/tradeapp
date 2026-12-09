@@ -6,12 +6,14 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 const mockStore = new Map<string, string>();
+let mockFailSet = "";
+let mockFailRemove = "";
 const tokenNow = () => mockStore.get("app.auth.token") ?? "";
 jest.mock("@/src/utils/storage", () => ({
   storage: {
     secureGet: async (k: string) => mockStore.get(k) ?? "",
-    secureSet: async (k: string, v: string) => { mockStore.set(k, v); return true; },
-    secureRemove: async (k: string) => { mockStore.delete(k); return true; },
+    secureSet: async (k: string, v: string) => { if (k === mockFailSet) return false; mockStore.set(k, v); return true; },
+    secureRemove: async (k: string) => { if (k === mockFailRemove) return false; mockStore.delete(k); return true; },
   },
 }));
 jest.mock("expo-file-system/legacy", () => ({}));
@@ -23,14 +25,15 @@ const { authGeneration } = require("@/src/context/authGeneration");
 const { lastActivityAt, markActivity } = require("@/src/features/session/activity");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-let replies: ((status?: number) => void)[] = [];
+let replies: ((status?: number, body?: unknown) => void)[] = [];
 (globalThis as any).fetch = jest.fn(() => new Promise((resolve) => {
-  replies.push((status = 200) => resolve({ ok: status < 400, status, text: async () => "{}" }));
+  replies.push((status = 200, body: unknown = {}) => resolve({ ok: status < 400, status, text: async () => JSON.stringify(body) }));
 }));
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const MIN = 60_000;
 
 beforeEach(async () => {
+  mockFailSet = ""; mockFailRemove = "";
   replies = [];
   await api.keepSession("tokA");
   await flush();
@@ -40,6 +43,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {                                              // nothing left waiting when the test ends
+  mockFailSet = ""; mockFailRemove = "";
   replies.forEach((r) => r(200));
   replies = [];
   await flush();
@@ -248,5 +252,69 @@ describe("a different shared credential cannot take over an existing tab", () =>
     await flush();
     const call = (globalThis as any).fetch.mock.calls.find((c: any[]) => String(c[0]).endsWith("/api/auth/logout"));
     expect(call[1].headers.Authorization).toBe("Bearer tokA");
+  });
+});
+
+
+describe("credential commit receipts and failed storage", () => {
+  async function stepUp(token: string) {
+    const result = api.apiFetch("/api/auth/step-up", { method: "POST", body: "{}" });
+    await flush();
+    replies.shift()!(200, { token });
+    return result;
+  }
+
+  test("a successful step-up cannot be committed after another tab replaces the credential", async () => {
+    const answer = await stepUp("stepA");
+    mockStore.set("app.auth.token", "tokB");
+    await expect(api.keepSession(answer.token)).rejects.toMatchObject({ name: "SessionChanged" });
+    expect(tokenNow()).toBe("tokB");
+  });
+
+  test("a successful step-up cannot overwrite a later renewal or a later local sign-in", async () => {
+    const answer = await stepUp("stepA");
+    await api.renewSession("newA", authGeneration(), "tokA");
+    await expect(api.keepSession(answer.token)).rejects.toMatchObject({ name: "SessionChanged" });
+    expect(tokenNow()).toBe("newA");
+    await api.keepSession("tokA");
+    const second = await stepUp("stepB");
+    await api.keepSession("tokB");
+    await expect(api.keepSession(second.token)).rejects.toMatchObject({ name: "SessionChanged" });
+    expect(tokenNow()).toBe("tokB");
+  });
+
+  test("a credential is committed once only and storage failure is not success", async () => {
+    const answer = await stepUp("stepA");
+    const generation = authGeneration();
+    mockFailSet = "app.auth.token";
+    await expect(api.keepSession(answer.token)).rejects.toThrow("Could not securely");
+    expect(tokenNow()).toBe("tokA");
+    expect(authGeneration()).toBe(generation);
+    await expect(api.renewSession("renewA", generation, "tokA")).rejects.toThrow("Could not securely");
+    mockFailSet = "";
+    await api.keepSession(answer.token);
+    expect(tokenNow()).toBe("stepA");
+    await expect(api.keepSession(answer.token)).rejects.toMatchObject({ name: "SessionChanged" });
+  });
+
+  test("failed local token deletion is disclosed and the pending proof blocks authenticated use", async () => {
+    mockFailRemove = "app.auth.token";
+    await expect(api.endSession()).rejects.toThrow("Could not securely");
+    expect(tokenNow()).toBe("tokA");
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") || "[]")).toContain("tokA");
+    expect((await api.withSession()).headers.Authorization).toBeUndefined();
+    await flush();
+    replies.forEach((r) => r(500)); // do not acknowledge a failed server logout
+    await flush();
+    expect(JSON.parse(mockStore.get("app.auth.pendingLogout") || "[]")).toContain("tokA");
+  });
+
+  test("failed durable pending write is disclosed even though local credential is removed", async () => {
+    mockFailSet = "app.auth.pendingLogout";
+    await expect(api.endSession()).rejects.toThrow("Could not securely");
+    expect(tokenNow()).toBe("");
+    await flush();
+    expect((globalThis as any).fetch.mock.calls.some((c: any[]) =>
+      String(c[0]).endsWith("/api/auth/logout") && c[1].headers.Authorization === "Bearer tokA")).toBe(true);
   });
 });

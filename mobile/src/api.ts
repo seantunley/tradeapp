@@ -14,6 +14,25 @@ export const TOKEN_KEY = "app.auth.token";
 // last put in shared storage. Unverified JWT claims are used ONLY for local equality;
 // the server independently verifies the signature and family on every request.
 let tabToken: string | undefined;
+let locallyBlockedToken = "";
+// A token returned by an authentication mutation is not permission to overwrite
+// whatever credential is current when the caller eventually saves it.
+type CredentialReceipt = { generation: number; previous: string; at: number };
+const credentialReceipts = new Map<string, CredentialReceipt>();
+const consumedReceipts = new Set<string>();
+const RECEIPT_MS = 120_000;
+const PERSISTENCE_ERROR = "Could not securely save or clear your sign-in on this device. Check device storage and sign in again.";
+function requireStored(ok: boolean): void {
+  if (!ok) throw new Error(PERSISTENCE_ERROR);
+}
+function recordCredential(token: string, receipt: CredentialReceipt): void {
+  for (const [key, value] of credentialReceipts) {
+    if (receipt.at - value.at > RECEIPT_MS) credentialReceipts.delete(key);
+  }
+  consumedReceipts.delete(token);
+  credentialReceipts.set(token, receipt);
+  while (credentialReceipts.size > 32) credentialReceipts.delete(credentialReceipts.keys().next().value!);
+}
 function familyIdentity(token: string): string | null {
   try {
     const part = token.split(".")[1];
@@ -34,7 +53,18 @@ function changedInAnotherTab(): never {
 }
 async function boundToken(): Promise<string> {
   const stored = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
-  if (tabToken === undefined) tabToken = stored;
+  if (stored && (locallyBlockedToken && sameSignIn(locallyBlockedToken, stored))) return "";
+  if (tabToken === undefined) {
+    // A crash or failed delete after logout must not restore a credential whose
+    // revocation was durably queued. Send no authenticated request with it.
+    if (stored && (await pendingLogouts()).some((t) => sameSignIn(t, stored))) {
+      locallyBlockedToken = stored;
+      tabToken = "";
+      void retryPendingLogout();
+      return "";
+    }
+    tabToken = stored;
+  }
   if (!sameSignIn(tabToken, stored)) changedInAnotherTab();
   tabToken = stored; // quiet renewal of the SAME family may be shared across tabs
   return stored;
@@ -71,15 +101,36 @@ function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
 /** Keeps the session token an answer carried (sign-in, step-up, factor changes). In cookie mode there is none:
  *  the server already set the cookie. */
 export async function keepSession(token?: string | null) {
-  sessionFamily = null;  // until the keeper has read the new sign-in's id
-  const commit = token ? underCredentialLock(() => acrossTabs(async () => {
-    await storage.secureSet(TOKEN_KEY, token);
+  if (!token) { // retained for the existing cookie transport interface
+    sessionFamily = null;
+    bumpAuthGeneration();
+    return;
+  }
+  const receipt = credentialReceipts.get(token);
+  // Real session JWTs must originate from this API's authenticated response.
+  // Opaque tokens are supported by local fixture/legacy callers only.
+  if (!receipt && (token.split(".").length === 3 || consumedReceipts.has(token))) throw new SessionChanged();
+  const asked = receipt?.generation ?? authGeneration();
+  await underCredentialLock(() => acrossTabs(async () => {
+    if (asked !== authGeneration()) throw new SessionChanged();
+    if (receipt) {
+      if (credentialReceipts.get(token) !== receipt || Date.now() - receipt.at > RECEIPT_MS) throw new SessionChanged();
+      const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+      if (asked !== authGeneration() || current !== receipt.previous) throw new SessionChanged();
+      // Consume the receipt only after a durable successful write.
+    }
+    requireStored(await storage.secureSet(TOKEN_KEY, token));
+    credentialReceipts.delete(token);
+    if (receipt) {
+      consumedReceipts.add(token);
+      while (consumedReceipts.size > 32) consumedReceipts.delete(consumedReceipts.values().next().value!);
+    }
     tabToken = token;
-  })) : Promise.resolve();
-  // Publish the generation only after the credential commit is queued, so observers
-  // cannot read the previous credential during the new sign-in.
-  bumpAuthGeneration();
-  await commit;
+    locallyBlockedToken = "";
+    sessionFamily = null;
+    // The new credential is durable before observers learn of the generation.
+    bumpAuthGeneration();
+  }));
 }
 
 const PENDING_LOGOUT_KEY = "app.auth.pendingLogout";
@@ -99,20 +150,32 @@ async function pendingLogouts(): Promise<string[]> {
     return [];
   }
 }
+// A failed durable write must not silently discard a revoke proof while the app is open.
+const volatileLogouts = new Set<string>();
 const changePending = (change: (list: string[]) => string[]) => underCredentialLock(() => acrossTabs(async () => {
-  const next = change(await pendingLogouts());
-  if (next.length) await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(next));
-  else await storage.secureRemove(PENDING_LOGOUT_KEY);
+  const next = change([...new Set([...(await pendingLogouts()), ...volatileLogouts])]);
+  requireStored(next.length ? await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(next))
+    : await storage.secureRemove(PENDING_LOGOUT_KEY));
+  for (const token of volatileLogouts) if (!next.includes(token)) volatileLogouts.delete(token);
 }));
+async function confirmLogout(token: string): Promise<void> {
+  // If removal previously failed, leave the durable tombstone until the active
+  // credential is actually gone. Do not clear a replacement sign-in.
+  await underCredentialLock(() => acrossTabs(async () => {
+    const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+    if (current && sameSignIn(current, token)) requireStored(await storage.secureRemove(TOKEN_KEY));
+  }));
+  await changePending((l) => l.filter((t) => t !== token));
+}
 
 /** A sign-in change goes to the server one at a time, in this tab (the lock) and across the browser's tabs (Web Locks), so
  *  a late answer, above all a Set-Cookie, can never land after a newer sign-in's and put the old session back (review of
  *  PR #717). Sign-in, second-factor, step-up, renew and logout; not reads, not download grants. */
 const changesCredentials = (path: string, method: string) =>
   method !== "GET" && path.startsWith("/api/auth/") && !path.startsWith("/api/auth/download-grant");
-function acrossTabs<T>(step: () => Promise<T>): Promise<T> {
+function acrossTabs<T>(step: () => Promise<T>, name = "tradeapp-credential-storage"): Promise<T> {
   const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? (navigator as any).locks : undefined;
-  return locks?.request ? locks.request("tradeapp-credentials", step) : step();
+  return locks?.request ? locks.request(name, step) : step();
 }
 // A separate queue from the storage lock above, which every request waits on: a sign-in request on a bad connection must
 // hold up the OTHER sign-in changes, never every read. And a request that never answers lets go after this long.
@@ -126,7 +189,9 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
     const timer = setTimeout(() => stop.abort(), AUTH_REQUEST_MAX_MS);
     return send(stop.signal).finally(() => clearTimeout(timer));
   };
-  const run = authRequests.then(() => acrossTabs(bounded), () => acrossTabs(bounded));
+  // Separate lock names: network preparation awaits the storage queue. Sharing
+  // one lock could deadlock when a queued storage commit is ahead of the fetch.
+  const run = authRequests.then(() => acrossTabs(bounded, "tradeapp-auth-network"), () => acrossTabs(bounded, "tradeapp-auth-network"));
   authRequests = run.catch(() => undefined);
   return run;
 }
@@ -137,20 +202,24 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
  *  the cookie. Never held up by the network: the person is signed out here at once. */
 export async function endSession() {
   bumpAuthGeneration();
-  const sent = await underCredentialLock(() => acrossTabs(async () => {
+  const { sent, storageFailed } = await underCredentialLock(() => acrossTabs(async () => {
     const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
-    const own = tabToken === undefined ? current : tabToken;
+    const own = tabToken === undefined ? current : (tabToken || locallyBlockedToken);
+    let storageFailed = false;
     // Even if another tab signed in meanwhile, revoke ONLY this tab's old family.
     if (own) {
-      const list = [...(await pendingLogouts()).filter((t) => t !== own), own];
-      await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(list));
+      locallyBlockedToken = own;
+      volatileLogouts.add(own);
+      const list = [...new Set([...(await pendingLogouts()), ...volatileLogouts])];
+      if (!(await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(list)))) storageFailed = true;
     }
     if (sameSignIn(own, current)) {
-      await storage.secureRemove(TOKEN_KEY);
+      // Preserve the revoke proof even when disk deletion fails.
+      if (!(await storage.secureRemove(TOKEN_KEY))) storageFailed = true;
       clearShared();
     }
     tabToken = "";
-    return own;
+    return { sent: own, storageFailed };
   }));
   sessionFamily = null;
   if (!sent && !COOKIE_SESSION) return;
@@ -162,9 +231,10 @@ export async function endSession() {
   void oneAuthRequestAtATime((signal) => fetch(`${BASE_URL}/api/auth/logout`, { ...init, signal }))
     .then(async (res: Response) => {
       // Only the server's own "revoked" (200) confirms. Anything else (an error, a refusal) keeps it to be sent again.
-      if (res.ok && sent) await changePending((l) => l.filter((t) => t !== sent));
+      if (res.ok && sent) await confirmLogout(sent);
     })
     .catch(() => undefined);  // kept: sent again by retryPendingLogout when the server next answers
+  if (storageFailed) throw new Error(PERSISTENCE_ERROR);
 }
 
 let retryingLogout = false;
@@ -175,10 +245,10 @@ async function retryPendingLogout() {
   if (retryingLogout) return;
   retryingLogout = true;
   try {
-    for (const token of await pendingLogouts()) {
+    for (const token of new Set([...(await pendingLogouts()), ...volatileLogouts])) {
       try {
         const res = await fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "omit" });
-        if (res.ok) await changePending((l) => l.filter((t) => t !== token));
+        if (res.ok) await confirmLogout(token);
       } catch {
         /* still not confirmed: tried again at the next answer */
       }
@@ -282,7 +352,7 @@ export async function renewSession(token: string | null | undefined, generation:
     if (expected !== undefined && current !== expected) return false;
     if (token && familyIdentity(current) && !sameSignIn(current, token)) return false;
     if (token) {
-      await storage.secureSet(TOKEN_KEY, token);
+      requireStored(await storage.secureSet(TOKEN_KEY, token));
       tabToken = token;
     }
     return !!token || COOKIE_SESSION;
@@ -389,6 +459,12 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     // An opaque test/legacy token may have been quietly renewed in this tab; the
     // generation still fences sign-in changes, while signed JWTs identify real families.
     if (familyIdentity(responseToken) || tabToken !== (await storage.secureGet<string>(TOKEN_KEY, ""))) changedInAnotherTab();
+  }
+  // Record the exact dispatch credential, not the one a later UI callback happens to see.
+  if (asked !== authGeneration()) throw new SessionChanged();
+  if (path.startsWith("/api/auth/") && path !== "/api/auth/renew" && path !== "/api/auth/download-grant" &&
+      typeof data?.token === "string" && data.token) {
+    recordCredential(data.token, { generation: asked, previous: responseToken, at: Date.now() });
   }
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   void retryPendingLogout(); // and any sign-out it hadn't confirmed
