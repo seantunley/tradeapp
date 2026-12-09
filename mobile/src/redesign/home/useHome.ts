@@ -52,9 +52,7 @@ export function useLastVisit(scope: string) {
   return seen[scope] ?? null;
 }
 
-/** Covers are read for at most this many cars ready to sell (one request each), soonest out of the feed first; the
- * screen says how many cars it couldn't check (beyond this, or a read that failed).
- * ponytail: one request per car; a single "covers on my cars" endpoint if dealers carry many cars at once. */
+/** Covers are read in a bounded batch for at most this many cars ready to sell; the existing route remains a deployment fallback. */
 export const COVER_READS = 12;
 
 /** The covers this dealer gave, newest first, from the full record (`/api/cover/mine?all=1`, #464): pages of 200 until
@@ -83,6 +81,34 @@ export async function givenThisMonth(signal: AbortSignal, now: Date) {
 
 const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
+/** One bounded batch, with the legacy route available during independent frontend/backend rollouts.
+ * Missing entries are deliberately not treated as empty successful reads. */
+export async function readHomeCovers(ids: string[], signal: AbortSignal): Promise<Record<string, Cover[]>> {
+  if (!ids.length || signal.aborted) return {};
+  const wanted = new Set(ids);
+  try {
+    const params = ids.map((id) => `ids=${encodeURIComponent(id)}`).join("&");
+    const r: any = await apiFetch(`/api/cover/received-batch?${params}`, { signal });
+    if (signal.aborted || !Array.isArray(r?.rows)) return {};
+    return Object.fromEntries(r.rows
+      .filter((row: any) => wanted.has(row?.submission_id) && Array.isArray(row?.covers))
+      .map((row: any) => [row.submission_id, row.covers]));
+  } catch (e: any) {
+    if (signal.aborted || (e?.status !== 404 && e?.status !== 405)) return {};
+    // Older backend only: keep the old request contract until the batch route is deployed.
+    const read = await Promise.all(ids.map((id) => apiFetch(`/api/submissions/${id}/covers`, { signal })
+      .then((r: any) => Array.isArray(r?.covers) ? r.covers as Cover[] : undefined).catch(() => undefined)));
+    return signal.aborted ? {} : Object.fromEntries(ids.flatMap((id, i) => read[i] ? [[id, read[i]!]] : []));
+  }
+}
+
+type HomeData = {
+  mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean; covers: Record<string, Cover[]>;
+  unread: number; mineCut: boolean; queueCut: boolean; at: number;
+  mineR: import("../useSessionLists").ListReply; queueR: import("../useSessionLists").ListReply | null;
+  detailsPending: boolean; givenFailed?: boolean;
+};
+
 export function useHome() {
   const { user } = useAuth();
   const acting = useActingDealership();
@@ -90,33 +116,35 @@ export function useHome() {
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
   const mineResource = useSessionList("/api/submissions/my");
   const queueResource = useSessionList("/api/cover/submissions");
-  const { data: loadedData, error, loading, reload } = useScopedLoad(async (signal, auto) => {
+  const { data: loadedData, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
-    const [mineR, queueR, givenR] = await Promise.all([
+    const givenPromise = (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
+      .then((value) => ({ value, error: null as unknown }), (error: unknown) => ({ value: null, error }));
+    const [mineR, queueR] = await Promise.all([
       mineResource.read(signal, !auto),
       agent ? queueResource.read(signal, !auto) : null,
-      agent ? givenThisMonth(signal, new Date(at)) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
-    const ready = readyCars(mine).slice(0, COVER_READS);
-    const read = await Promise.all(ready.map((s) => apiFetch(`/api/submissions/${s.id}/covers`, { signal })
-      .then((r: any) => (r?.covers ?? []) as Cover[]).catch(() => undefined))); // a car whose covers fail shows its top cover
-    const covers: Record<string, Cover[]> = {};
-    ready.forEach((s, i) => { if (read[i]) covers[s.id] = read[i]!; });
-    return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
-      unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
-      mineCut: cutOf(mineR), queueCut: cutOf(queueR), at, mineR, queueR };
-  }, { watch: true, skipUnchanged: !mineResource.enabled }); // new cars and covers show without a refresh (#332); unchanged: not read again (#556)
+    const allReady = readyCars(mine);
+    const ready = allReady.slice(0, COVER_READS);
+    const core = { mine, queue: agent ? list(queueR) : [], mineCut: cutOf(mineR), queueCut: cutOf(queueR), at, mineR, queueR };
+    if (signal.aborted) throw new Error("Cancelled");
+    if (agent || ready.length) publishInitial({ ...core, given: null, givenCut: false, covers: {},
+      unread: allReady.length, detailsPending: true });
+    const [covers, givenResult] = await Promise.all([readHomeCovers(ready.map((row) => row.id), signal), givenPromise]);
+    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
+      unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
+  }, { watch: true, skipUnchanged: !mineResource.enabled });
 
   const mineCached = mineResource.snapshot, queueCached = queueResource.snapshot;
   const mine = mineCached ? list(mineCached.value).filter((s) => !s.retracted) : null;
   const coreReady = !!mine && (!agent || !!queueCached);
   // Only reuse optional detail if it belongs to the same authorized list snapshots.
   const matches = loadedData && loadedData.mineR === mineCached?.value && (!agent || loadedData.queueR === queueCached?.value);
-  const data = !mineResource.enabled ? loadedData : !coreReady || !mine || !mineCached ? null : matches ? loadedData : {
+  const data: HomeData | null = !mineResource.enabled ? loadedData : !coreReady || !mine || !mineCached ? null : matches ? loadedData : {
     mine, queue: agent ? list(queueCached?.value) : [], given: null, givenCut: false, covers: {} as Record<string, Cover[]>,
     unread: readyCars(mine).length, mineCut: cutOf(mineCached.value), queueCut: cutOf(queueCached?.value),
-    at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null,
+    at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null, detailsPending: true,
   };
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
@@ -130,7 +158,7 @@ export function useHome() {
     dealership: dealershipLabel(user, acting), agent, since, data, error, loading: loading && !data, reload, items, now,
     calls, gives, valuing,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
-    unreadLine: data?.unread && mineResource.enabled && !matches ? "Checking cover details…" : data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
+    unreadLine: data?.unread && data.detailsPending ? "Checking cover details…" : data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
     /** The page's sub line, in parts: the ready count (amber when there are any), the queue and awaiting valuation. */
     readyLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} ready to sell` : data.mineCut ? "Cars incomplete — open Submissions" : "No cars ready to sell",
     waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",

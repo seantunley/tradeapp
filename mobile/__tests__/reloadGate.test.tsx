@@ -6,6 +6,8 @@ import { act, renderHook } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
 import { FRESH_MS, reloadGate } from "@/src/redesign/reloadGate";
+import { readChangeVersion } from "@/src/redesign/readChangeVersion";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { useScopedLoad } from "@/src/redesign/useScopedLoad";
 
 let mockVersion: unknown = "e1.aa";
@@ -25,6 +27,32 @@ jest.mock("expo-router", () => {
 beforeEach(() => {
   mockVersion = "e1.aa";
   mockApiFetch.mockClear();
+});
+
+describe("shared in-flight version checks", () => {
+  it("coalesces concurrent gates without retaining a completed version", async () => {
+    const a = reloadGate(), b = reloadGate();
+    await Promise.all([a.check("u1|"), b.check("u1|")]);
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    mockVersion = "e1.bb";
+    expect(await readChangeVersion()).toBe("e1.bb");
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not join another session's pending read or retain a failed request", async () => {
+    let done: (value: { version: unknown }) => void = () => {};
+    mockApiFetch.mockImplementationOnce(() => new Promise((resolve) => { done = resolve; }));
+    const old = reloadGate().check("u1|");
+    bumpAuthGeneration();
+    mockVersion = "e2.bb";
+    expect(await readChangeVersion()).toBe("e2.bb");
+    done({ version: "e1.aa" });
+    expect(await old).toEqual({ v: null, fresh: false });
+    mockApiFetch.mockRejectedValueOnce(new Error("offline"));
+    await expect(readChangeVersion()).rejects.toThrow("offline");
+    expect(await readChangeVersion()).toBe("e2.bb");
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("the gate", () => {

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
-import { apiFetch } from "@/src/api";
+import { readChangeVersion } from "./readChangeVersion";
 import { authGeneration } from "@/src/context/authGeneration";
 
 export const WATCH_MS = 5000;
@@ -74,8 +74,8 @@ async function tick() {
       if (g !== session) { session = g; seen = fresh(); } // another sign-in: a fresh baseline
       const mine = visit;
       try {
-        const r: any = await apiFetch("/api/changes", { generation: g });
-        if (g === authGeneration() && mine === visit && subscribers.size && changed(seen, r?.version)) {
+        const version = await readChangeVersion(g);
+        if (g === authGeneration() && mine === visit && subscribers.size && changed(seen, version)) {
           subscribers.forEach((fn) => fn());
         }
       } catch {

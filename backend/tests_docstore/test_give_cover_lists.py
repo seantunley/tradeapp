@@ -122,3 +122,24 @@ def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_cov
     assert rows["sub-b"]["open_cover_count"] == 0 and rows["sub-c"]["open_cover_count"] == 2
     assert [(s["id"], s["open_cover_count"]) for s in given] == [("sub-c", 3)]  # the agent's own cover counts too
     assert "123457" not in json.dumps(waiting + given) and "uz" not in json.dumps(waiting + given)
+
+
+def test_received_cover_batch_reuses_individual_access_and_limits(monkeypatch):
+    """Owners receive the same rows; another ordinary dealer cannot read them through a batch."""
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": False, "is_pricing_agent": False}})
+        owner = auth(tokens["b"])
+        other = auth(tokens["a"])
+        single = await api.get("/api/submissions/sub-b/covers", headers=owner)
+        batch = await api.get("/api/cover/received-batch?ids=sub-b&ids=sub-b&ids=missing", headers=owner)
+        denied_single = await api.get("/api/submissions/sub-b/covers", headers=other)
+        denied = await api.get("/api/cover/received-batch?ids=sub-b", headers=other)
+        too_many = await api.get("/api/cover/received-batch?" + "&".join("ids=sub-b" for _ in range(13)), headers=owner)
+        return single, batch, denied_single, denied, too_many
+
+    single, batch, denied_single, denied, too_many = run(monkeypatch, scenario)
+    assert single.status_code == batch.status_code == 200
+    assert batch.json()["rows"] == [{"submission_id": "sub-b", "covers": single.json()["covers"]}]
+    assert denied_single.status_code == 403
+    assert denied.status_code == 200 and denied.json()["rows"] == []
+    assert too_many.status_code == 422

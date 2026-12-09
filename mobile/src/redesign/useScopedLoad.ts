@@ -19,7 +19,7 @@ import { reloadGate } from "./reloadGate";
 import { useChangeWatch } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
-export type Loader<T> = (signal: AbortSignal, auto: boolean) => Promise<T>;
+export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (value: T) => void) => Promise<T>;
 
 const SKIP = Symbol("skip");
 
@@ -53,7 +53,11 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
     const run = async () => {
       const g = skipUnchanged ? await gate.check(k) : null;
       if (!current() || (auto && g?.fresh)) return SKIP;
-      const data = await fn(c.signal, auto);
+      const data = await fn(c.signal, auto, (partial) => {
+        if (!current()) return;
+        setState((previous) => !c.signal.aborted && generation === authGeneration() &&
+          (previous.scope !== scope || previous.data === null) ? { scope, data: partial, error: null } : previous);
+      });
       if (g && current()) gate.loaded(k, g.v);
       return data;
     };

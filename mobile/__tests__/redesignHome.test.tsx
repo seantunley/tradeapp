@@ -103,11 +103,14 @@ describe("Home model", () => {
   });
 });
 
+const batchIds = (path: string) => path.split("?")[1].split("&").map((p) => decodeURIComponent(p.slice(4)));
+const batchReply = (path: string, omit = 0) => ({ rows: batchIds(path).slice(omit).map((submission_id) => ({ submission_id, covers: [] })) });
+
 /** Answer every request in flight: `mine` cars ready to sell (2 open covers each) and `queue` cars waiting for cover. */
 async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
-    batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+    batch.forEach((p) => p.resolve(p.path.startsWith("/api/cover/received-batch?") ? batchReply(p.path) : p.path === "/api/submissions/my"
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
       : p.path === "/api/cover/submissions" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path === "/api/cover/mine" ? { submissions: [] } : { covers: [] }));
@@ -132,6 +135,21 @@ describe("Home screen", () => {
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
   });
 
+  it("shows actionable core while monthly history and batched cover details are still pending", async () => {
+    await render(<HomeRedesign />);
+    const core = mockPending.filter((p) => p.path === "/api/submissions/my" || p.path === "/api/cover/submissions");
+    mockPending = mockPending.filter((p) => !core.includes(p));
+    await act(async () => { core.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+      ? { submissions: [car("fast-car", 1, { top_cover_zar: 250000 })] } : { submissions: [] })); });
+    expect(screen.getByText("1 car ready to sell")).toBeTruthy();
+    expect(screen.getByTestId("home-row-fast-car")).toBeTruthy();
+    expect(mockPending.some((p) => p.path.includes("/cover/mine"))).toBe(true);
+    expect(mockPending.some((p) => p.path.startsWith("/api/cover/received-batch?"))).toBe(true);
+    await act(async () => { mockPending.splice(0).forEach((p) => p.resolve(p.path.startsWith("/api/cover/received-batch?")
+      ? batchReply(p.path) : { submissions: [], has_more: false })); });
+    expect(screen.queryByText("Checking cover details…")).toBeNull();
+  });
+
   it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {
     await render(<HomeRedesign />);
     const now = Date.now();
@@ -147,7 +165,7 @@ describe("Home screen", () => {
           : { submissions: [], has_more: false }));
     });
     const covers = mockPending.splice(0);
-    await act(async () => { covers.forEach((p) => p.resolve({ covers: [] })); });
+    await act(async () => { covers.forEach((p) => p.resolve(batchReply(p.path))); });
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // no covers: listed (it wasn't before)
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
@@ -196,8 +214,9 @@ describe("Home screen", () => {
         : { submissions: [], has_more: false }));
     });
     const reads = mockPending.splice(0);
-    expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
-    await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
+    expect(reads.length).toBe(1);
+    expect(batchIds(reads[0].path)).toHaveLength(12); // 14 ready, at most 12 in one request
+    await act(async () => { reads[0].resolve(batchReply(reads[0].path, 1)); }); // one read failed
     expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
   });
 

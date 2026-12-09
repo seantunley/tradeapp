@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from core.car_name import car_name
 import uuid
+import asyncio
 from collections import Counter
 
 from pymongo.errors import DuplicateKeyError
@@ -852,6 +853,39 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     return {"covers": covers, "counts": counts}
 
 
+
+
+@router.get("/cover/received-batch")
+async def list_received_cover_batch(
+    ids: list[str] = Query(..., min_length=1, max_length=12),
+    current: dict = Depends(get_current_user),
+):
+    """Home's bounded cover reads in one HTTP request; exactly the existing per-car access policy.
+
+    A missing, forbidden or failed car is omitted (not an empty successful cover list).
+    Never return more than the existing per-car limit, or run more than three car reads at once.
+    """
+    if any(not sub_id or len(sub_id) > 128 for sub_id in ids):
+        raise HTTPException(422, "Invalid submission id")
+    unique = list(dict.fromkeys(ids))
+
+    async def one(sub_id: str):
+        try:
+            result = await list_covers_for_submission(sub_id, current)
+            return {"submission_id": sub_id, "covers": result["covers"]}
+        except HTTPException as exc:
+            if exc.status_code in (403, 404):
+                return None
+            raise
+        except Exception:
+            logger.exception("Home cover batch: a car's cover read failed")
+            return None
+
+    rows = []
+    for offset in range(0, len(unique), 3):
+        chunk = await asyncio.gather(*(one(sub_id) for sub_id in unique[offset:offset + 3]))
+        rows.extend(row for row in chunk if row is not None)
+    return {"rows": rows}
 
 
 class AdminCoverVehicle(BaseModel):
