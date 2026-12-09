@@ -179,7 +179,7 @@ function RailPanels({ h }: { h: Home }) {
         <Rows>
           <Row label="Cars submitted" value={n(m?.submitted)} />
           <Row label="Deals done" value={n(m?.done)} />
-          {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
+          {h.agent ? <Row label="Covers given" value={`${n(h.data?.givenCount ?? m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
           {h.agent && h.data?.givenFailed ? <Text style={sand}>Cover count unavailable.</Text> : null}
         </Rows>
       </Panel>

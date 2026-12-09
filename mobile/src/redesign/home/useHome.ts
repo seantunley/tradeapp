@@ -62,6 +62,23 @@ export const COVER_READS = 12;
  * across pages. `cut` when the pages ran out first.
  * ponytail: paged reads for a month's count; an aggregate endpoint if an agent gives thousands of covers a month. */
 const GIVEN_PAGES = 5;
+// Compact history is independently optional; legacy fallback is only for an older server or explicit legacy-date coverage.
+export async function homeGivenHistory(signal: AbortSignal, now: Date) {
+  try {
+    const r: any = await apiFetch('/api/cover/home-history', { signal });
+    if (r?.complete === true && Number.isSafeInteger(r.count) && r.count >= 0 && Array.isArray(r.recent)) {
+      const date = new Date(r.as_of);
+      if (Number.isFinite(date.getTime()) && sastMonth(date) === sastMonth(now)) {
+        return { rows: r.recent as Row[], cut: false, count: r.count as number };
+      }
+    }
+    if (r?.complete !== false) throw new Error('Invalid or outdated Home history');
+  } catch (e: any) {
+    if (signal.aborted || (e?.status !== 404 && e?.status !== 405)) throw e;
+  }
+  const legacy = await givenThisMonth(signal, now);
+  return { ...legacy, count: null };
+}
 export async function givenThisMonth(signal: AbortSignal, now: Date) {
   const start = sastMonthStart(sastMonth(now)).getTime(); // 00:00 SAST on the 1st (#671)
   const rows: Row[] = [];
@@ -104,7 +121,7 @@ export async function readHomeCovers(ids: string[], signal: AbortSignal): Promis
 }
 
 type HomeData = {
-  mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean; covers: Record<string, Cover[]>;
+  mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean; givenCount?: number | null; covers: Record<string, Cover[]>;
   unread: number; mineCut: boolean; queueCut: boolean; at: number;
   mineR: import("../useSessionLists").ListReply; queueR: import("../useSessionLists").ListReply | null;
   detailsPending: boolean; givenFailed?: boolean; source: "core" | "legacy";
@@ -121,7 +138,7 @@ export function useHome() {
   const coreOn = homeCoreEnabled();
   const { data: loadedData, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
-    const loadGiven = () => (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
+    const loadGiven = () => (agent ? (coreOn ? homeGivenHistory(signal, new Date(at)) : givenThisMonth(signal, new Date(at)).then(value => ({ ...value, count: null }))) : Promise.resolve(null))
       .then((value) => ({ value, error: null as unknown }), (error: unknown) => ({ value: null, error }));
     const legacy = (): Promise<[ListReply, ListReply | null]> => Promise.all([
       mineResource.read(signal, !auto), agent ? queueResource.read(signal, !auto) : null,
@@ -142,7 +159,7 @@ export function useHome() {
     if (agent || ready.length) publishInitial({ ...core, given: null, givenCut: false, covers: {},
       unread: allReady.length, detailsPending: true });
     const [covers, givenResult] = await Promise.all([readHomeCovers(ready.map((row) => row.id), signal), givenPromise]);
-    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
+    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, givenCount: givenResult.value?.count ?? null, covers,
       unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
   }, { watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, skipUnchanged: !mineResource.enabled && !coreOn });
 

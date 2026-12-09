@@ -137,8 +137,8 @@ describe("Home screen", () => {
       coverage: { submissions_truncated: false, queue_truncated: false, cover_details_pending: true, history_complete: false },
     }); });
     expect(screen.getByTestId("home-row-core-car")).toBeTruthy();
-    expect(mockPending.map((p) => p.path).sort()).toEqual(["/api/cover/mine?all=1&page=0&limit=200", "/api/cover/received-batch?ids=core-car"]);
-    await act(async () => { mockPending.splice(0).forEach((p) => p.resolve(p.path.startsWith("/api/cover/received-batch?") ? batchReply(p.path) : { submissions: [], has_more: false })); });
+    expect(mockPending.map((p) => p.path).sort()).toEqual(["/api/cover/home-history", "/api/cover/received-batch?ids=core-car"]);
+    await act(async () => { mockPending.splice(0).forEach((p) => p.resolve(p.path.startsWith("/api/cover/received-batch?") ? batchReply(p.path) : p.path === "/api/cover/home-history" ? { complete: true, count: 7, recent: [], as_of: new Date().toISOString() } : { submissions: [], has_more: false })); });
   });
 
   it("does not fall back to old lists on a core access denial", async () => {

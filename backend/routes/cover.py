@@ -35,7 +35,7 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
@@ -656,6 +656,19 @@ async def place_cover_offer(
         import logging
         logging.getLogger(__name__).warning(f"Cover push failed (non-blocking): {e}")
     return {"ok": True, "cover": fresh}
+
+
+@router.get("/cover/home-history")
+async def home_cover_history(response: Response, current: dict = Depends(require_pricing_agent)):
+    """Aggregate the agent's own SAST monthly covers and six recent activities without media."""
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(timezone.utc)
+    sast = timezone(timedelta(hours=2))
+    local = now.astimezone(sast)
+    start = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
+    result = await db.cover_offers.home_cover_history(current["id"], start, end, now)
+    return {**result, "month": start.strftime("%Y-%m"), "as_of": now.isoformat()}
 
 
 @router.get("/cover/mine")
