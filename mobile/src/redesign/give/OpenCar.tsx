@@ -1,3 +1,5 @@
+import { MeasuredImage } from "@/src/components/MeasuredImage";
+import { measureNavigation } from "@/src/utils/navigationPerformance";
 /**
  * A car opened in place under its row in the desktop table (Car Feed #478 / #615, app.js giveBody's `.xrow` and
  * exGallery, desktop.css `.ex`): the photo gallery, the facts with the link to the full car page, and the cover form
@@ -42,7 +44,7 @@ export function Gallery({ sub, title, height, thumbs = true, flat }: { sub: any;
   return (
     <View style={{ gap: 8 }}>
       <View style={box}>
-        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
+        <MeasuredImage target="cover_detail" source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
         {list.length > 1 ? (
           <>
             <Pressable onPress={() => nav(-1)} accessibilityRole="button" accessibilityLabel="Previous photo" style={[s.round, { left: 10, top: (height - 40) / 2 }]}><NavIcon name="back" size={18} color={C.white} /></Pressable>
@@ -149,15 +151,17 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const d = useCarDetail(car.id, session);
   const title = carTitle(car);
   const sub = d.sub;
+  // Preview only enriches read-only facts; CoverAction and gallery still require full detail.
+  const factsSub = sub ?? d.preview;
   const action = <CoverAction d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
     onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />;
   const facts: [string, string][] = [
     ["Condition", conditionLabel(car) || "—"],
-    ["Service history", serviceLabel(sub ?? car) || "—"],
+    ["Service history", serviceLabel(factsSub ?? car) || "—"],
     ["Gearbox · fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(" · ") || "—"],
-    ["Extras fitted", extrasText(sub) || "—"], // #631
-    ["Body panels", panelsText(sub) || "—"],
-    ["Recon estimate", sub ? rand(reconTotal(sub)) : "—"],
+    ["Extras fitted", extrasText(factsSub) || "—"], // #631
+    ["Body panels", panelsText(factsSub) || "—"],
+    ["Recon estimate", factsSub ? rand(reconTotal(factsSub)) : "—"],
     ["Where", car.dealership_province || "—"],
   ];
 
@@ -172,7 +176,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
       ))}
       <View style={{ paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <TextLink size={14} label="Details, reports and photos" testID="open-details"
-          onPress={() => router.push(`/cover/${car.id}` as never)} />
+          onPress={() => measureNavigation(`/cover/${car.id}`, () => router.push(`/cover/${car.id}` as never))} />
         {saved ? <TextLink size={14} label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
           onPress={() => void saved.toggle(car.id)} /> : null}
       </View>

@@ -61,9 +61,9 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
 
   return (
     <View style={{ gap: 16 }}>
-      {data.client_performance ? <Card title="Client responsiveness" hint={data.client_performance.scope}>
+      {data.client_performance ? <Card title="Client responsiveness" hint={`${data.client_performance.scope}. Percentiles use merged log buckets within this process; outcome and status family remain separate.`}>
         {!data.client_performance.enabled ? <Text style={s.meta}>Collection disabled.</Text> : null}
-        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key} value={`${r.requests} samples · P50 ${r.p50_ms ?? "—"} · P95 ${r.p95_ms ?? "—"} · P99 ${r.p99_ms ?? "—"} ms`} />) : <Text style={s.meta}>No sampled readings yet.</Text>}
+        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key} value={`${r.requests} samples · P50 ${r.p50_ms ?? "—"} · P95 ${r.requests >= 20 ? r.p95_ms ?? "—" : "insufficient"} · P99 ${r.requests >= 100 ? r.p99_ms ?? "—" : "insufficient"} ms`} />) : <Text style={s.meta}>No sampled readings yet.</Text>}
       </Card> : null}
       <LatencyChart
         history={ops.history}

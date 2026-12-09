@@ -4,6 +4,8 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
+import { useSessionList } from "@/src/redesign/useSessionLists";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
 type Reply = { resolve: (v: unknown) => void; reject: (e: unknown) => void; path: string };
 let mockReplies: Reply[] = [];
@@ -122,4 +124,38 @@ describe("Give cover refresh", () => {
     await act(() => result.current.setTab("given"));
     await waitFor(() => expect(result.current.cut).toBeNull());
   });
+});
+
+
+it("enabled feed shows complete retained ordinary lists immediately but still records a separate visit", async () => {
+  const prior = process.env.EXPO_PUBLIC_SHARED_LISTS;
+  process.env.EXPO_PUBLIC_SHARED_LISTS = "true";
+  bumpAuthGeneration();
+  try {
+    const seed = await renderHook(() => {
+      const waiting = useSessionList("/api/cover/submissions");
+      const given = useSessionList("/api/cover/mine");
+      const declined = useSessionList("/api/cover/declined-submissions");
+      return { waiting, given, declined };
+    });
+    let reads!: Promise<unknown>;
+    await act(async () => {
+      reads = Promise.all([seed.result.current.waiting.read(), seed.result.current.given.read(), seed.result.current.declined.read()]);
+    });
+    await answer("warm");
+    await reads;
+    await seed.unmount();
+    const view = await renderHook(() => useGiveCover());
+    expect(view.result.current.hasData).toBe(true);
+    expect(view.result.current.loading).toBe(false);
+    expect(view.result.current.res.map((c: { id: string }) => c.id)).toEqual(["warm-w"]);
+    expect(mockReplies.some((r) => r.path === "/api/cover/submissions?visit=1")).toBe(true);
+    expect(mockReplies.some((r) => r.path === "/api/cover/submissions")).toBe(false);
+    await answer("visit");
+    expect(view.result.current.res.map((c) => c.id)).toEqual(["visit-w"]);
+    await view.unmount();
+  } finally {
+    bumpAuthGeneration();
+    if (prior === undefined) delete process.env.EXPO_PUBLIC_SHARED_LISTS; else process.env.EXPO_PUBLIC_SHARED_LISTS = prior;
+  }
 });

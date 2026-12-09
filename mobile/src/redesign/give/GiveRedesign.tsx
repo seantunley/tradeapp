@@ -1,3 +1,4 @@
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 /**
  * Give cover (Car Feed #478). Desktop (web, 960 and wider): the trading table, a row opening in place under itself
  * with the cover form (#615); its "Details, reports and photos" goes to the full car page. Phone: the
@@ -6,8 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { toast } from "@/src/components/feedback/toast";
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useReadScope } from "../useSessionLists";
 import { useDesk } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
 import type { GiveCar } from "./filters";
@@ -16,14 +16,15 @@ import { GiveMobile } from "./GiveMobile";
 import { OpenCar, PlaceSheet } from "./OpenCar";
 import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
+import { useCoverPreviewPrefetch } from "./useCoverPreviewPrefetch";
 
 export function GiveRedesign() {
   const g = useGiveCover();
+  useScreenPerformance("cover_queue", g.hasData && !g.loading, !!g.error);
+  const prefetch = useCoverPreviewPrefetch();
   const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+  const { scope } = useReadScope();
   // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
   const [openCar, setOpenCar] = useState<GiveCar | null>(null);
   // The car open under its row in the desktop table, and the car in the phone's Place cover sheet.
@@ -96,7 +97,7 @@ export function GiveRedesign() {
   return (
     <>
       {wide ? (
-        <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select}
+        <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select} onIntent={(c) => prefetch.start(c.id)} onIntentEnd={(c) => prefetch.cancel(c.id)}
           renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.tab} session={session} onProcessed={processedRow} saved={g.savedCars} />} />
       ) : (
         <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />

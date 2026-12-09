@@ -26,7 +26,10 @@ jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/give/CarDetailView", () => ({ CarDetailView: () => null })); // its own tests: redesignGiveDetail
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 const mockPush = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (effect: React.EffectCallback) => jest.requireActual<typeof import("react")>("react").useEffect(effect, [effect]),
+}));
 jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");

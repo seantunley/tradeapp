@@ -7,8 +7,13 @@ const opaque = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{
 export class ChangeWait {
   private baseline: string | null = null;
   private retryAt = 0;
+  private failures = 0;
   private controller: AbortController | null = null;
-  reset() { this.cancel(); this.baseline = null; this.retryAt = 0; }
+  reset() { this.cancel(); this.baseline = null; this.retryAt = 0; this.failures = 0; }
+  private backoff() {
+    const ms = Math.min(300_000, WAIT_BACKOFF_MS * 2 ** Math.min(this.failures++, 3));
+    this.retryAt = Date.now() + ms * (1 + Math.random() * 0.2);
+  }
   cancel() { this.controller?.abort(); this.controller = null; }
   observe(value: unknown) { this.baseline = opaque(value) ? value : null; }
   eligible(now = Date.now()) { return this.baseline !== null && now >= this.retryAt; }
@@ -26,14 +31,14 @@ export class ChangeWait {
       if (reply?.version !== null && !opaque(reply?.version)) throw new Error("Invalid change signal");
       // A different server epoch cannot safely support this single-instance pilot.
       if (!reply.version || reply.version.split(".")[0] !== since.split(".")[0]) {
-        this.retryAt = Date.now() + WAIT_BACKOFF_MS;
-      }
+        this.backoff();
+      } else this.failures = 0;
       this.observe(reply.version);
       return reply.version;
     } catch (error) {
       if (this.controller === controller) {
         this.baseline = null;
-        this.retryAt = Date.now() + WAIT_BACKOFF_MS;
+        this.backoff();
       }
       throw error;
     } finally {

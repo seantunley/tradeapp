@@ -35,7 +35,7 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
@@ -454,15 +454,35 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     }
 
 
+# Explicit fields only: no photos/grants, VIN, vendor/report payloads or owner/agent identity.
+_PREVIEW_FIELDS = ("id", "reference", "make_name", "model_name", "derivative_name", "year_registered",
+                   "year_of_production", "mileage", "fuel_type", "transmission", "service_history",
+                   "overall_condition", "mechanical_condition", "cosmetic_condition", "interior_condition",
+                   "extras_fitted", "marked_panels", "reconditioning_total_zar")
+
+
+@router.get("/cover/submissions/{sub_id}/preview")
+async def cover_submission_preview(sub_id: str, response: Response, current: dict = Depends(require_pricing_agent)):
+    """Read an authorised vehicle preview without reports, media, vendor calls or write permissions."""
+    response.headers["Cache-Control"] = "private, no-store"
+    # Read the fields used by the actual detail route's access check with the preview in one query.
+    sub = await coverable_car(current, sub_id, _PREVIEW_FIELDS)
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    # Reuse field-level sanitization then narrow again: no extra fields or grant can slip through.
+    safe = cover_view.for_cover_agent({k: sub[k] for k in _PREVIEW_FIELDS if k in sub})
+    return {"submission": {k: safe[k] for k in _PREVIEW_FIELDS if k in safe}}
+
+
 MAX_SAVED_CARS = 300  # cars one agent can keep saved for later (routes/saved_cars.py, #687)
 
 
-async def coverable_car(current: dict, sub_id: str) -> Optional[dict]:
+async def coverable_car(current: dict, sub_id: str, extra_fields: tuple[str, ...] = ()) -> Optional[dict]:
     """The car, when this cover agent may see it as the cover page does (GET /cover/submissions/{id}): someone else's
     car still taking covers, or one they already covered. None for anything else (no such car, their own stock, out
     of the live feed with no cover from them), and the caller says the same thing for each: nothing about the record
     leaks. Used where a write must not reach a car the agent can't see (#687)."""
-    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
+    sub = await db.submissions.find_one({"id": sub_id}, {**_CAR_CHECK, **dict.fromkeys(extra_fields, 1)})
     if not sub or await in_scope(current, sub):
         return None
     if open_for_cover(sub):
@@ -656,6 +676,30 @@ async def place_cover_offer(
         import logging
         logging.getLogger(__name__).warning(f"Cover push failed (non-blocking): {e}")
     return {"ok": True, "cover": fresh}
+
+
+@router.get("/cover/home-history")
+async def home_cover_history(response: Response, current: dict = Depends(require_pricing_agent)):
+    """Aggregate the agent's own SAST monthly covers and six recent activities without media."""
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(timezone.utc)
+    sast = timezone(timedelta(hours=2))
+    local = now.astimezone(sast)
+    start = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
+    result = await db.cover_offers.home_cover_history(current["id"], start, end, now)
+    # Same typed display projection as the cover feed, no raw malformed labels or offer values.
+    recent = []
+    for row in result["recent"]:
+        card = cover_view.for_cover_agent({k: row.get(k) for k in ("id", "make_name", "model_name")})
+        if not card.get("id"):
+            continue
+        own = row["my_cover"]
+        price = own.get("price_zar")
+        recent.append({**card, "my_cover": {"id": own.get("id"),
+                      "price_zar": price if isinstance(price, (int, float)) and not isinstance(price, bool)
+                      and 0 <= price <= 100_000_000 else None, "created_at": own["created_at"]}})
+    return {**result, "recent": recent, "month": start.strftime("%Y-%m"), "as_of": now.isoformat()}
 
 
 @router.get("/cover/mine")

@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { SessionReadStore } from "@/src/redesign/sessionReadStore";
-import { invalidateListReads, listMutation, subscribeListInvalidation, subscribeLocalListRefresh } from "@/src/redesign/listInvalidation";
+import { invalidateListReads, listMutation, subscribeListInvalidation, subscribeLocalListRefresh, mutationHint, resourceAffected, affects } from "@/src/redesign/listInvalidation";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 describe("list invalidation", () => {
@@ -42,4 +42,20 @@ describe("list invalidation", () => {
     expect(read).toHaveBeenCalledTimes(1);
     store.clear();
   });
+});
+
+it("saved-car writes invalidate Waiting only, record writes do not invalidate another car preview", () => {
+  const save = mutationHint("/api/cover/saved-cars/a", "PUT");
+  const remove = mutationHint("/api/cover/saved-cars/a", "DELETE");
+  expect(save).toEqual(remove);
+  const k = (path: string) => JSON.stringify(["scope", path]);
+  expect(resourceAffected(k("/api/cover/submissions"), save)).toBe(true);
+  expect(resourceAffected(k("/api/dashboard/home"), save)).toBe(false);
+  expect(resourceAffected(k("/api/submissions/my"), save)).toBe(false);
+  expect(affects(save, ["home", "submissions"])).toBe(false);
+  const deal = mutationHint("/api/submissions/a/deal", "PATCH");
+  expect(resourceAffected(k("/api/submissions/a/preview"), deal)).toBe(true);
+  expect(resourceAffected(k("/api/submissions/b/preview"), deal)).toBe(false);
+  expect(resourceAffected(k("/api/cover/submissions/a/preview"), deal)).toBe(true);
+  expect(resourceAffected(k("/api/submissions/my"), deal)).toBe(true);
 });

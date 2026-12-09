@@ -358,12 +358,15 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
 async def enrich_home_cover_summary(subs: list) -> None:
     """Home needs counts and the highest open price, not agent names or full offers.
 
-    Same standing rule as the full list (legacy absent status is active). One projected read, no
-    per-car queries and no agent lookup. SQL aggregation is a separate measured follow-up.
+    Same standing rule as the former projected read (legacy falsy status is active).
+    Canonical records aggregate in SQL; explicit legacy representation falls back exactly.
     """
     ids = [s["id"] for s in subs if s.get("id")]
     counts = {sid: [0, 0, None] for sid in ids}
-    if ids:
+    aggregate = await db.cover_offers.home_cover_summary(ids) if ids else {}
+    if aggregate is not None:
+        counts.update(aggregate)
+    elif ids:
         rows = await db.cover_offers.find(
             {"submission_id": {"$in": ids}},
             {"_id": 0, "submission_id": 1, "status": 1, "price_zar": 1},

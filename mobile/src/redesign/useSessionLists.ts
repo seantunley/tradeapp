@@ -7,15 +7,76 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { SessionReadStore, readCancelled, type ReadSnapshot } from "./sessionReadStore";
-import { subscribeListInvalidation } from "./listInvalidation";
+import { resourceAffected, subscribeListInvalidation } from "./listInvalidation";
 import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
-type Path = "/api/submissions/my" | "/api/cover/submissions";
+type Path = "/api/submissions/my" | "/api/cover/submissions" | "/api/cover/mine" | "/api/cover/declined-submissions";
+const starts = new WeakMap<object, number>();
+export function listReadStarted(value: unknown, fallback: number) {
+  return value && typeof value === "object" ? starts.get(value) ?? fallback : fallback;
+}
+type PreviewPath = `/api/cover/submissions/${string}/preview` | `/api/submissions/${string}/preview`;
+const ownerPreviewPath = (id: string): PreviewPath => `/api/submissions/${encodeURIComponent(id)}/preview`;
+const previewPath = (id: string): PreviewPath => `/api/cover/submissions/${encodeURIComponent(id)}/preview`;
+const previewEnabled = () => sharedListsEnabled() && process.env.EXPO_PUBLIC_PERF_PREFETCH === "true";
+function parsePreview(value: any): { submission: Record<string, any> } {
+  if (!value?.submission || typeof value.submission.id !== "string") throw new Error("Invalid preview");
+  return value;
+}
+export function readCoverPreview(scope: string, generation: number, id: string, signal: AbortSignal) {
+  if (!previewEnabled() || !id || generation !== authGeneration()) return Promise.reject(readCancelled());
+  const path = previewPath(id);
+  return store.read(JSON.stringify([scope, path]), async (s) => {
+    try {
+      const result = parsePreview(await apiFetch(path, { signal: s, generation }));
+      if (result.submission.id !== id || s.aborted || generation !== authGeneration()) throw readCancelled();
+      return result;
+    } catch (error: any) {
+      if (!s.aborted && generation === authGeneration() && error?.status === 404) store.invalidate(JSON.stringify([scope, path]));
+      throw error;
+    }
+  }, signal);
+}
+export function useSessionCoverPreview(id: string | null) {
+  const parse = useCallback((value: any) => {
+    const result = parsePreview(value);
+    if (result.submission.id !== id) throw readCancelled();
+    return result;
+  }, [id]);
+  return useResource(previewPath(id ?? ""), parse, !!id && previewEnabled());
+}
+/** Explicit owner projection: never permit a full record, media grant or action field into speculative retention. */
+const OWNER_PREVIEW_KEYS = new Set(["id", "reference", "make_name", "model_name", "derivative_name", "year_registered", "year_of_production", "mileage"]);
+export function parseOwnerPreview(value: any, id: string) {
+  const { submission } = parsePreview(value);
+  if (submission.id !== id || Object.keys(submission).some((k) => !OWNER_PREVIEW_KEYS.has(k)) ||
+      Object.values(submission).some((v) => typeof v !== "string" && typeof v !== "number") ||
+      JSON.stringify(submission).length > 4096) throw new Error("Invalid owner preview");
+  return { submission };
+}
+export function readOwnerPreview(scope: string, generation: number, id: string, signal: AbortSignal) {
+  if (!previewEnabled() || !id || generation !== authGeneration()) return Promise.reject(readCancelled());
+  const path = ownerPreviewPath(id), key = JSON.stringify([scope, path]);
+  return store.read(key, async (s) => {
+    try {
+      const result = parseOwnerPreview(await apiFetch(path, { signal: s, generation }), id);
+      if (s.aborted || generation !== authGeneration()) throw readCancelled();
+      return result;
+    } catch (error: any) {
+      if (!s.aborted && generation === authGeneration() && [401, 403, 404].includes(error?.status)) store.invalidate(key);
+      throw error;
+    }
+  }, signal);
+}
+export function useSessionOwnerPreview(id: string | null) {
+  const parse = useCallback((value: any) => parseOwnerPreview(value, id ?? ""), [id]);
+  return useResource(ownerPreviewPath(id ?? ""), parse, !!id && previewEnabled());
+}
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
-subscribeListInvalidation((mode) => mode === "clear" ? store.clear() : store.markStale());
+subscribeListInvalidation((mode, hint) => mode === "clear" ? store.clear() : store.markStale((key) => resourceAffected(key, hint)));
 
 export function readScope(user: User | null, acting: string | null, generation: number) {
   return JSON.stringify([generation, acting, readPermissions(user)]);
@@ -54,7 +115,7 @@ export function parseHomeCore(value: any): CoreReply {
 export const homeCoreEnabled = () => process.env.EXPO_PUBLIC_HOME_CORE === "true";
 
 /** Different projections have different keys, even when they contain some of the same vehicles. */
-function useResource<T>(path: Path | "/api/dashboard/home", parse: (value: any) => T, active = true) {
+function useResource<T>(path: Path | PreviewPath | "/api/dashboard/home", parse: (value: any) => T, active = true) {
   const { scope, generation, authenticated } = useReadScope();
   const enabled = sharedListsEnabled() && authenticated && active;
   const key = JSON.stringify([scope, path]);
@@ -63,9 +124,12 @@ function useResource<T>(path: Path | "/api/dashboard/home", parse: (value: any) 
   const read = useCallback(async (signal?: AbortSignal, force = false): Promise<T> => {
     if (!authenticated && (sharedListsEnabled() || path === "/api/dashboard/home")) throw readCancelled();
     const fetchValue = async (s?: AbortSignal) => {
+      const started = Date.now();
       const value = await apiFetch(path, { signal: s, generation });
       if (s?.aborted || generation !== authGeneration()) throw readCancelled();
-      return parse(value);
+      const parsed = parse(value);
+      if (parsed && typeof parsed === "object") starts.set(parsed, started);
+      return parsed;
     };
     if (!enabled) return fetchValue(signal);
     if (generation !== authGeneration()) throw readCancelled();

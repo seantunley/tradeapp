@@ -263,12 +263,17 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
         raise HTTPException(401, SESSION_ENDED)
-    from core import live_changes
+    from core import live_changes, shared_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
+    durable_fence = None
+    if decoded.get("typ") != "download" and not writing and shared_changes.enabled():
+        durable_fence = await shared_changes.replica.before_auth(db, decoded)
     user = await _user_for_claims(decoded, acting, writing)
     governance.set_actor(user)
     if decoded.get("typ") != "download":
         live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
+        if durable_fence is not None and not writing and fenced_at == live_changes.fence():
+            shared_changes.replica.remember(token, acting, user, durable_fence)
     return user, decoded
 
 

@@ -689,6 +689,8 @@ class AggCursor(Cursor):
 # Every insert, update and delete calls it and stores what it returns in AUDIT_COLLECTION on the same
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
+# Optional app-installed async transactional change hint hook; never an after-commit write.
+CHANGE_HOOK = None
 AUDIT_COLLECTION = "audit_events"
 # A field a collection works out from other fields of its document (#556), registered by the app with derive():
 # {collection name: fn(document) -> {field: value}}. This layer sets it on every insert, update and replace. Other
@@ -710,7 +712,7 @@ def _derived(name: str, doc: dict) -> dict:
 
 
 # Collections Collection.drop refuses while the audit hook is installed: the trail, the system log and the trash.
-NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass",))
+NOT_COLLECTIONS = frozenset(("tradeapp_audit_bypass", "tradeapp_change_versions"))
 PROTECTED_FROM_DROP = frozenset((AUDIT_COLLECTION, "audit_seals", "audit_seal_checkpoint", "system_logs", "trash"))
 
 # ----------------------------------------------------------------------------- collection
@@ -1089,6 +1091,112 @@ class Collection:
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
 
+
+    async def home_cover_summary(self, ids: list[str]) -> dict | None:
+        """One aggregate row per authorized submission ID. None means legacy representation;
+        the caller must use its existing exact projected read, never substitute zero.
+        """
+        if self.name != "cover_offers":
+            raise ValueError("home_cover_summary requires cover_offers")
+        if not ids:
+            return {}
+        if any(not isinstance(sid, str) or not sid or "\x00" in sid for sid in ids):
+            return None
+        pool = await self._conn_pool()
+        # Exact legacy Mongo candidate superset; arrays and raw-only rows require the old path.
+        w = self._where()
+        candidate = w.filter({"submission_id": {"$in": list(dict.fromkeys(ids))}})
+        whole = _read_whole_sql(self._flags_tbl, w.args)
+        async with _acquire(pool) as conn, (conn.transaction() if _TX_CONN.get() is not None
+                                           else conn.transaction(isolation="repeatable_read", readonly=True)):
+            odd = await conn.fetchval(f"""SELECT 1 FROM {self._tbl} WHERE ({candidate}) AND (
+                ({whole}) OR jsonb_typeof(doc->'submission_id') IS DISTINCT FROM 'string'
+                OR coalesce(jsonb_typeof(doc->'status'), 'null') NOT IN ('string','null')
+                OR CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
+                         THEN abs((doc->>'price_zar')::numeric) > 1000000000000 ELSE false END
+            ) LIMIT 1""", *w.args)
+            if odd:
+                return None
+            rows = await conn.fetch(f"""SELECT doc->>'submission_id' AS id, count(*) AS n,
+                count(*) FILTER (WHERE coalesce(nullif(doc->>'status',''),'active') = 'active') AS opened,
+                max(CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
+                         AND coalesce(nullif(doc->>'status',''),'active') = 'active'
+                         THEN (doc->>'price_zar')::numeric END) AS top
+                FROM {self._tbl} WHERE doc->>'submission_id' = ANY($1::text[])
+                AND jsonb_typeof(doc->'submission_id') = 'string'
+                GROUP BY doc->>'submission_id'""", list(dict.fromkeys(ids)))
+        return {row["id"]: [row["n"], row["opened"],
+                None if row["top"] is None else float(row["top"])] for row in rows}
+
+    async def home_cover_history(self, agent_id: str, start, end, as_of) -> dict:
+        """Aggregate an agent's own cover history, excluding hard-deleted cars.
+        Legacy noncanonical dates use the existing paged fallback. No media or other
+        agent's rows leave the database.
+        """
+        if self.name != "cover_offers":
+            raise ValueError("home_cover_history requires cover_offers")
+        cars = self.database["submissions"]
+        pool = await self._conn_pool()
+        await cars._conn_pool()
+        common = f"""
+            WITH eligible AS (
+              SELECT DISTINCT ON (coalesce(c.doc->>'id', c.doc->>'submission_id'))
+                c.doc AS offer, s.doc AS car
+              FROM {self._tbl} c
+              JOIN LATERAL (
+                SELECT doc FROM {cars._tbl}
+                WHERE doc->>'id' = c.doc->>'submission_id'
+                ORDER BY seq DESC LIMIT 1
+              ) s ON true
+              WHERE c.doc @> jsonb_build_object('agent_user_id', $1::text)
+              ORDER BY coalesce(c.doc->>'id', c.doc->>'submission_id'),
+                       (c.doc->>'created_at') COLLATE "C" DESC NULLS LAST, (c.doc->>'id') COLLATE "C" DESC NULLS LAST, c.seq ASC
+            ), timed AS (
+              SELECT offer, car,
+                CASE WHEN jsonb_typeof(offer->'created_at') = 'string'
+                  AND (offer->>'created_at') ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}T[0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}([.][0-9]{{1,6}})?(Z|[+-][0-9]{{2}}:[0-9]{{2}})$'
+                  AND pg_input_is_valid(offer->>'created_at', 'timestamp with time zone')
+                THEN (offer->>'created_at')::timestamptz END AS at
+              FROM eligible
+            )
+        """
+        async with _acquire(pool) as conn, (conn.transaction() if _TX_CONN.get() is not None
+                                           else conn.transaction(isolation="repeatable_read", readonly=True)):
+            # The old paged reader uses typed raw documents and insertion-order tie breaks.
+            # Do not certify a precise aggregate when JSONB cannot reproduce that contract.
+            w = self._where()
+            where = w.filter({"agent_user_id": agent_id})
+            whole = _read_whole_sql(self._flags_tbl, w.args)
+            odd = await conn.fetchval(f"""SELECT 1 FROM {self._tbl} WHERE ({where}) AND (
+                ({whole}) OR jsonb_typeof(doc->'agent_user_id') IS DISTINCT FROM 'string'
+                OR jsonb_typeof(doc->'submission_id') IS DISTINCT FROM 'string'
+                OR coalesce(jsonb_typeof(doc->'id'), 'null') NOT IN ('string','null')
+            ) LIMIT 1""", *w.args)
+            if odd:
+                return {"count": None, "complete": False, "recent": [], "legacy": True}
+            count = await conn.fetchrow(common + """
+                SELECT count(*) FILTER (WHERE at >= $2 AND at < $3 AND at <= $4) AS n,
+                       count(*) FILTER (WHERE at IS NULL) AS unknown
+                FROM timed
+            """, agent_id, start, end, as_of)
+            if count["unknown"]:
+                return {"count": None, "complete": False, "recent": [], "legacy": True}
+            recent = await conn.fetch(common + """
+                SELECT car->>'id' AS id, car->'make_name' AS make_name,
+                       car->'model_name' AS model_name,
+                       offer->>'id' AS cover_id, offer->'price_zar' AS price,
+                       offer->>'created_at' AS created_at
+                FROM timed WHERE at <= $2
+                ORDER BY at DESC, offer->>'id' DESC LIMIT 6
+            """, agent_id, as_of)
+        return {"count": count["n"], "complete": True, "recent": [
+            {"id": row["id"], "make_name": json.loads(row["make_name"]) if isinstance(row["make_name"], str) else row["make_name"],
+             "model_name": json.loads(row["model_name"]) if isinstance(row["model_name"], str) else row["model_name"],
+             "my_cover": {"id": row["cover_id"],
+                          "price_zar": json.loads(row["price"]) if isinstance(row["price"], str) else row["price"],
+                          "created_at": row["created_at"]}} for row in recent
+        ]}
+
     async def content_checksum(self, filter=None, drop=()) -> tuple[int, str]:
         """(count, md5) of the documents matching `filter`, top-level `drop` fields left out, independent of row
         order. Computed inside Postgres, so only a few bytes leave the database whatever the collection's size.
@@ -1166,7 +1274,11 @@ class Collection:
 
     async def _record(self, conn, op: str, pairs: list) -> None:
         """Store the audit entries for a write, on the write's own connection and transaction."""
-        if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
+        if not pairs or self.name == AUDIT_COLLECTION:
+            return
+        if CHANGE_HOOK is not None:
+            await CHANGE_HOOK(self.database, conn, self.name, op, pairs)
+        if AUDIT_HOOK is None:
             return
         audit = self.database[AUDIT_COLLECTION]
         for entry in AUDIT_HOOK(self.name, op, pairs):

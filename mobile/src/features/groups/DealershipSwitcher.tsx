@@ -1,4 +1,4 @@
-import React, { useEffect, useSyncExternalStore } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { getActingDealership, setActingDealership, subscribeActingDealership } from "@/src/api";
 import { useAuth, type User } from "@/src/context/AuthContext";
@@ -13,16 +13,29 @@ export function useActingDealership() {
 }
 
 /** Restores a group manager's last choice (default: all of the group) and clears it for anyone else. */
-function useRestoreActing(user: User | null) {
+export function useRestoreActing(user: User | null, enabled = true) {
+  const group = user?.dealer_group;
+  const key = JSON.stringify([user?.id ?? null, group?.id ?? null, (group?.dealerships ?? []).map((d) => d.id).sort()]);
+  const [restored, setRestored] = useState<string | null>(null);
   useEffect(() => {
-    const group = user?.dealer_group;
+    if (!enabled) return;
+    let live = true;
     if (!group) {
+      // Guard completion just like a stored group choice; no previous scope can escape.
       setActingDealership(null);
-      return;
+      void Promise.resolve().then(() => { if (live) setRestored(key); });
+      return () => { live = false; };
     }
     const valid = new Set(["all", ...group.dealerships.map((d) => d.id)]);
-    storage.getItem(KEY, "all").then((saved) => setActingDealership(valid.has(String(saved)) ? String(saved) : "all"));
-  }, [user?.id, user?.dealer_group]); // eslint-disable-line react-hooks/exhaustive-deps
+    const apply = (saved: unknown) => {
+      if (!live) return;
+      setActingDealership(valid.has(String(saved)) ? String(saved) : "all");
+      setRestored(key);
+    };
+    void storage.getItem(KEY, "all").then(apply, () => apply("all"));
+    return () => { live = false; };
+  }, [key, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  return restored === key;
 }
 
 export function chooseDealership(id: string) {
@@ -31,9 +44,9 @@ export function chooseDealership(id: string) {
 }
 
 /** A strip of chips for group managers: All, then each dealership. Renders nothing for other users. */
-export function DealershipSwitcher() {
+export function DealershipSwitcher({ restore = true }: { restore?: boolean } = {}) {
   const { user } = useAuth();
-  useRestoreActing(user);
+  useRestoreActing(user, restore);
   const acting = useActingDealership();
   const group = user?.dealer_group;
   if (!group) return null;

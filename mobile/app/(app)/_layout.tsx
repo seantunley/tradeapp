@@ -1,21 +1,25 @@
-import { Tabs } from "expo-router";
+import { Tabs, usePathname } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
-import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { DealershipSwitcher, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { TopBar } from "@/src/redesign/TopBar";
 import { TabBar } from "@/src/redesign/TabBar";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
+import { useAuthenticatedHomePrefetch } from "@/src/redesign/useAuthenticatedHomePrefetch";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
   const colors = useThemeColors();
-  const { user, logout } = useAuth();
+  const { user, logout, loading } = useAuth();
+  const scopeReady = useRestoreActing(user);
+  const pathname = usePathname();
+  useAuthenticatedHomePrefetch(!loading && scopeReady && user?.role === "dealer", pathname);
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
   const { width } = useWindowDimensions();
   const isDealer = user?.role === "dealer";
@@ -41,7 +45,7 @@ export default function AppLayout() {
   }
 
   // The fonts are bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
-  if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (redesign && (!scopeReady || !fontsReady)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,
@@ -49,7 +53,7 @@ export default function AppLayout() {
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
-      <DealershipSwitcher />
+      <DealershipSwitcher restore={false} />
       {redesign ? <SkipLink /> : null}
       {redesign && isWebDealerWide ? <TopBar /> : null}
       <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>

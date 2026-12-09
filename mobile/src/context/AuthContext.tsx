@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { clock, PERF_ENABLED, recordPerf } from "@/src/utils/clientPerformance";
 import { authGeneration, bumpAuthGeneration } from "./authGeneration";
 import { readPermissions } from "./readPermissions";
 import { Platform } from "react-native";
@@ -114,6 +115,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // The saved session, checked once at launch. Only a rejected session (401) signs the user out. A network blip,
   // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
   const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
+    const start = PERF_ENABLED ? clock() : 0;
+    const generation = authGeneration();
     await releasePendingPush();
     const token = await storage.secureGet<string>(TOKEN_KEY, "");
     if (!token && !COOKIE_SESSION) return {};  // cookie mode: the page can't see the cookie, so ask the server
@@ -121,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
         const data = await apiFetch("/api/auth/me");
+        if (PERF_ENABLED && data.user) recordPerf("phase", "auth_bootstrap", "bootstrap", "ok", start, generation);
         registerForPush();
         return { user: data.user };
       } catch (e: any) {

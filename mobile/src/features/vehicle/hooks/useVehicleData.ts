@@ -1,9 +1,10 @@
+import { measurePhase } from "@/src/utils/performancePhases";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useReadScope, useSessionOwnerPreview } from "@/src/redesign/useSessionLists";
 import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
@@ -64,9 +65,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
   // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
   // under, api.ts); a change of any of them clears the record and its media at once and loads again (#514 review).
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+  const { scope, generation } = useReadScope();
+  const { invalidate } = useSessionOwnerPreview(id ?? null);
   const [mediaLoad, setMediaLoad] = useState(0); // one per applied record: each fetches its car's media afresh
   const applySub = useCallback((s: any) => {
     if (s === undefined) return;
@@ -84,18 +84,19 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     const c = new AbortController();
     mediaFlight.current = c;
     const put = (m: any) => setSub((p: any) => (p?.id === mediaId ? { ...p, ...mediaSnapshot(m) } : p));
-    apiFetch(`/api/submissions/${mediaId}/media`, { signal: c.signal }).then(
-      (r: any) => { if (!c.signal.aborted) put(r?.media); },
-      (e: any) => { if (!c.signal.aborted && (e?.status === 401 || e?.status === 403)) put(null); },
+    measurePhase("vehicle_media", "optional", c.signal, () => apiFetch(`/api/submissions/${mediaId}/media`, { signal: c.signal, generation })).then(
+      (r: any) => { if (!c.signal.aborted && generation === authGeneration()) put(r?.media); },
+      (e: any) => { if (!c.signal.aborted && generation === authGeneration() && [401, 403, 404].includes(e?.status)) put(null); },
     );
     return () => c.abort();
-  }, [mediaId, mediaLoad, scope, setSub]);
+  }, [mediaId, mediaLoad, scope, generation, setSub]);
   const failSub = useCallback((e: any) => {
     // 404 = the submission has been purged (retention window elapsed or an admin deleted it). Treat this as a soft
     // "expired" state: clear the stale sub so we can't accidentally show data from a previously-viewed vehicle, mark
     // the flag so the UI can render the "file expired" page, which says it all (no toast on top, #621).
     const msg: string = (e?.message || "").toLowerCase();
-    const is404 = msg.includes("not found") || msg.includes("404") || msg.includes("submission not found");
+    const is404 = e?.status === 404 || msg.includes("not found") || msg.includes("404") || msg.includes("submission not found");
+    if (is404 || [401, 403].includes(e?.status)) invalidate();
     if (is404) {
       setSub(null);
       setExpired(true);
@@ -104,7 +105,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       setLoadError(e?.message || "Could not load this vehicle.");
     }
     setLoading(false);
-  }, []);
+  }, [invalidate]);
   // Reset all sub-scoped state when the route id, user or acting dealership changes, so the previously-viewed vehicle
   // (or this one as another scope saw it, photos included) can never bleed into the current render (this used to
   // briefly show FB-000140 when the user navigated to an expired FB-000105, until the fetch completed and the 404 was
@@ -136,11 +137,15 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (!id) return Promise.resolve();
     const c = new AbortController();
     flight.current = c;
-    return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal }).then(
-      (r: any) => { if (!c.signal.aborted) applySub(r?.submission); },
-      (e: any) => { if (!c.signal.aborted) failSub(e); },
+    return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal, generation }).then(
+      (r: any) => {
+        if (c.signal.aborted || generation !== authGeneration()) return;
+        if (r?.submission?.id !== id) { failSub(new Error("Invalid vehicle response")); return; }
+        applySub(r.submission);
+      },
+      (e: any) => { if (!c.signal.aborted && generation === authGeneration()) failSub(e); },
     );
-  }, [id, applySub, failSub]);
+  }, [id, generation, applySub, failSub]);
   const loadSub = useCallback(() => {
     setLoadError(null);
     setExpired(false);

@@ -8,10 +8,12 @@ import { useSessionList, rowsOf, cutOf } from "../useSessionLists";
 import { authGeneration } from "@/src/context/authGeneration";
 import { reloadGate } from "../reloadGate";
 import { useChangeWatch } from "../useChangeWatch";
+import { subscribeListInvalidation } from "../listInvalidation";
 import { card, type Row } from "./board";
 
 /** Rows belong to the user and acting dealership they were loaded for: another context shows nothing until its own
  * list arrives, and answers meant for an old context are dropped (#236). */
+const BOARD_PROJECTIONS = ["submissions"] as const;
 export function useBoard() {
   const resource = useSessionList("/api/submissions/my");
   const { scope: ctx, enabled, snapshot, read, generation } = resource;
@@ -68,7 +70,12 @@ export function useBoard() {
   }, [gate, enabled, read, generation]);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
   useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; flight.current?.abort(); flight.current = null; reconcile.current = false; }; }, [load]));
-  useChangeWatch(load, true, enabled); // covers and changes show without a refresh (#332)
+  useEffect(() => subscribeListInvalidation((mode) => {
+    if (mode !== "clear") return;
+    loads.current++; flight.current?.abort(); flight.current = null; reconcile.current = false;
+    gate.loaded(ctx, null); setHeld(null);
+  }), [ctx, gate]);
+  useChangeWatch(() => load(false), true, enabled, BOARD_PROJECTIONS); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {
     if (seen.current) load(); // another user or acting dealership: the focus load above covered the first one

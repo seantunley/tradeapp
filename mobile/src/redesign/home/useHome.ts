@@ -7,6 +7,8 @@ import { sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
+import { affects } from "../listInvalidation";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
@@ -62,6 +64,23 @@ export const COVER_READS = 12;
  * across pages. `cut` when the pages ran out first.
  * ponytail: paged reads for a month's count; an aggregate endpoint if an agent gives thousands of covers a month. */
 const GIVEN_PAGES = 5;
+// Compact history is independently optional; legacy fallback is only for an older server or explicit legacy-date coverage.
+export async function homeGivenHistory(signal: AbortSignal, now: Date) {
+  try {
+    const r: any = await apiFetch('/api/cover/home-history', { signal });
+    if (r?.complete === true && Number.isSafeInteger(r.count) && r.count >= 0 && Array.isArray(r.recent)) {
+      const date = new Date(r.as_of);
+      if (Number.isFinite(date.getTime()) && sastMonth(date) === sastMonth(now)) {
+        return { rows: r.recent as Row[], cut: false, count: r.count as number };
+      }
+    }
+    if (r?.complete !== false) throw new Error('Invalid or outdated Home history');
+  } catch (e: any) {
+    if (signal.aborted || (e?.status !== 404 && e?.status !== 405)) throw e;
+  }
+  const legacy = await givenThisMonth(signal, now);
+  return { ...legacy, count: null };
+}
 export async function givenThisMonth(signal: AbortSignal, now: Date) {
   const start = sastMonthStart(sastMonth(now)).getTime(); // 00:00 SAST on the 1st (#671)
   const rows: Row[] = [];
@@ -104,12 +123,13 @@ export async function readHomeCovers(ids: string[], signal: AbortSignal): Promis
 }
 
 type HomeData = {
-  mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean; covers: Record<string, Cover[]>;
+  mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean; givenCount?: number | null; covers: Record<string, Cover[]>;
   unread: number; mineCut: boolean; queueCut: boolean; at: number;
   mineR: import("../useSessionLists").ListReply; queueR: import("../useSessionLists").ListReply | null;
   detailsPending: boolean; givenFailed?: boolean; source: "core" | "legacy";
 };
 
+const HOME_PROJECTIONS = ["home", "submissions"] as const;
 export function useHome() {
   const { user } = useAuth();
   const acting = useActingDealership();
@@ -119,17 +139,21 @@ export function useHome() {
   const queueResource = useSessionList("/api/cover/submissions");
   const coreResource = useSessionHomeCore();
   const coreOn = homeCoreEnabled();
-  const { data: loadedData, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
+  const { data: loadedData, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial, hint) => {
     const at = Date.now();
-    const loadGiven = () => (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
-      .then((value) => ({ value, error: null as unknown }), (error: unknown) => ({ value: null, error }));
+    const loadGiven = () => {
+      const end = agent ? startPhase("cover_home_history", "optional") : undefined;
+      return (agent ? (coreOn ? homeGivenHistory(signal, new Date(at)) : givenThisMonth(signal, new Date(at)).then(value => ({ ...value, count: null }))) : Promise.resolve(null))
+        .then((value) => { end?.(signal.aborted ? "cancelled" : value?.cut ? "failed" : "ok"); return { value, error: null as unknown }; },
+          (error: unknown) => { end?.(phaseOutcome(error, signal)); return { value: null, error }; });
+    };
     const legacy = (): Promise<[ListReply, ListReply | null]> => Promise.all([
-      mineResource.read(signal, !auto), agent ? queueResource.read(signal, !auto) : null,
+      mineResource.read(signal, !auto && affects(hint, ["submissions"])), agent ? queueResource.read(signal, !auto && affects(hint, ["waiting"])) : null,
     ]);
     // With the purpose-built API, the first HTTP request is exclusively for the usable dashboard.
     const backgroundGiven = coreOn ? null : loadGiven();
     const coreReply = coreOn
-      ? await homeCoreOrLegacy(() => coreResource.read(signal, !auto), legacy, agent, coreResource.invalidate)
+      ? await homeCoreOrLegacy(() => coreResource.read(signal, !auto && affects(hint, ["home"])), legacy, agent, coreResource.invalidate)
       : await legacy().then(([mineR, queueR]) => ({ source: "legacy" as const, mineR, queueR }));
     const { source, mineR, queueR } = coreReply;
     if (signal.aborted) throw new Error("Cancelled");
@@ -141,10 +165,15 @@ export function useHome() {
     if (signal.aborted) throw new Error("Cancelled");
     if (agent || ready.length) publishInitial({ ...core, given: null, givenCut: false, covers: {},
       unread: allReady.length, detailsPending: true });
-    const [covers, givenResult] = await Promise.all([readHomeCovers(ready.map((row) => row.id), signal), givenPromise]);
-    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
+    const finishCovers = ready.length ? startPhase("received_covers_batch", "optional") : undefined;
+    const coverPromise = readHomeCovers(ready.map((row) => row.id), signal).then((covers) => {
+      finishCovers?.(signal.aborted ? "cancelled" : Object.keys(covers).length === ready.length ? "ok" : "failed");
+      return covers;
+    }, (error) => { finishCovers?.(phaseOutcome(error, signal)); throw error; });
+    const [covers, givenResult] = await Promise.all([coverPromise, givenPromise]);
+    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, givenCount: givenResult.value?.count ?? null, covers,
       unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
-  }, { watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, skipUnchanged: !mineResource.enabled && !coreOn });
+  }, { performanceTarget: "home", watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, projections: HOME_PROJECTIONS, skipUnchanged: !mineResource.enabled && !coreOn });
 
   const cachedCore = coreOn ? coreResource.snapshot : null;
   const mineCached = cachedCore ? { value: cachedCore.value.mine, at: cachedCore.at } : mineResource.snapshot;

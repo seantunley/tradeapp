@@ -8,6 +8,7 @@ import React from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useScopedScroll } from "./useScopedScroll";
 import { heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
@@ -20,16 +21,19 @@ type PageProps = {
   head?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  scrollScope?: string;
+  scrollReady?: boolean;
 };
 
-export function Page({ children, fit, head = true, style, testID }: PageProps) {
+export function Page({ children, fit, head = true, style, testID, scrollScope, scrollReady = false }: PageProps) {
   const desk = useDesk();
   const { height } = useWindowDimensions();
+  const scroll = useScopedScroll(scrollScope, testID ? `page:${testID}` : undefined, scrollReady && !(desk && fit && height >= 640));
   if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, s.fit, style]}>{children}</View>;
-  if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
+  if (desk) return <ScrollView {...scroll} testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
-      <ScrollView testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
+      <ScrollView {...scroll} testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
         {head ? <PhoneHead /> : null}
         <View style={[s.phone, style]}>{children}</View>
       </ScrollView>

@@ -33,21 +33,22 @@ const historyCalls = () => mockApiFetch.mock.calls.map(([p]) => p).filter((p) =>
 beforeEach(() => { mockApiFetch.mockClear(); });
 
 describe("History reads by timeframe", () => {
-  it("this month first; all time reads everything once; going back reads nothing", async () => {
+  it("this month first with one baseline reconciliation; all time reads everything once; going back reads nothing", async () => {
     const { result } = await renderHook(() => useHistory());
     await act(async () => {});
-    expect(historyCalls()).toEqual([`/api/history?since=${encodeURIComponent(thisMonth.toISOString())}`]);
+    const monthPath = `/api/history?since=${encodeURIComponent(thisMonth.toISOString())}`;
+    expect(historyCalls()).toEqual([monthPath, monthPath]); // primary result, then one conservative baseline reconciliation
     expect(result.current.shown.map((r: any) => r.raw.id)).toEqual(["new"]);
 
     await act(async () => { result.current.setTf("all"); });
     await act(async () => {});
-    expect(historyCalls().slice(1)).toEqual(["/api/history"]);
+    expect(historyCalls().slice(2)).toEqual(["/api/history"]);
     expect(result.current.shown.map((r: any) => r.raw.id)).toEqual(["new", "old"]);
 
     await act(async () => { result.current.setTf("this"); });
     await act(async () => { result.current.setTf("year"); });
     await act(async () => {});
-    expect(historyCalls()).toHaveLength(2); // everything is loaded already
+    expect(historyCalls()).toHaveLength(3); // everything is loaded already
     expect(result.current.loading).toBe(false);
   });
 });

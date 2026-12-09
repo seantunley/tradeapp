@@ -17,7 +17,7 @@ jest.mock("@/src/api", () => ({ apiFetch: jest.fn(() => new Promise(() => {})), 
 const mockGuardedPdf = jest.fn((..._a: unknown[]) => Promise.resolve("done"));
 jest.mock("@/src/utils/guardedPdf", () => ({ openGuardedPdf: (...a: unknown[]) => mockGuardedPdf(...a) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockAuthLoading ? null : mockUser, loading: mockAuthLoading }) }));
-jest.mock("@/src/redesign/useScopeKey", () => ({ useScopeKey: () => `${(mockUser as any).id}|` }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/features/vehicle/useVehicleDetail", () => ({ useVehicleDetail: () => mockVm, deriveVehicleDetailView: () => ({}) }));
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, Redirect: ({ href }: { href: string }) => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");

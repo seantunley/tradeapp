@@ -12,6 +12,7 @@ import { useAuth, type User } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
 import { MENU, activeKey, shownWith } from "./nav";
+import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { NavIcon } from "./NavIcon";
 import { C, LAYOUT, useDesk } from "./tokens";
 
@@ -69,7 +70,7 @@ function HoverLink({ href, style, children, ...rest }: {
 }) {
   const [hover, setHover] = useState(false);
   return (
-    <Link href={href as never} asChild>
+    <Link href={href as never} asChild onPress={() => { if (!rest.accessibilityState?.selected) beginNavigation(href); }}>
       <Pressable {...rest} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} style={StyleSheet.flatten(style(hover))}>
         {children(hover)}
       </Pressable>

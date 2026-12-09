@@ -15,23 +15,21 @@
  *   as the next person, even when this screen unmounted at sign-out or the same user signed in again. The hook also
  *   checks that generation before sending and after the answer, and drops everything on a scope change or unmount.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useReadScope } from "../useSessionLists";
+import { subscribeListInvalidation } from "../listInvalidation";
 
 type Mark = { want: boolean; scope: string };
 /** ok: the server answered; failed: it refused or couldn't be reached; dropped: the session or scope changed, so it was
  *  never sent or its answer is ignored. */
 type Outcome = "ok" | "failed" | "dropped";
 
-export function useSavedCars(serverIds: string[] | null, loadStartedAt: number | null) {
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+export function useSavedCars(serverIds: string[] | null, loadStartedAt: number | null, localRefresh = false) {
+  const { scope, generation: auth } = useReadScope();
   const generation = useRef(0);
   const seq = useRef(new Map<string, number>()); // each car's newest press
   const chain = useRef(new Map<string, Promise<unknown>>()); // each car's writes, in order
@@ -50,22 +48,28 @@ export function useSavedCars(serverIds: string[] | null, loadStartedAt: number |
     seq.current.clear();
     chain.current.clear();
   }, []);
-  useEffect(() => fence, [scope, fence]);
+  useLayoutEffect(() => fence, [scope, fence]);
+  useEffect(() => subscribeListInvalidation((mode) => { if (mode === "clear") { fence(); poke(); } }), [fence, poke]);
+  useEffect(() => {
+    if (loadStartedAt === null) return;
+    for (const [id, mark] of settled.current) if (mark.at < loadStartedAt) settled.current.delete(id);
+  }, [loadStartedAt]);
 
   const mine = useMemo(() => new Set(serverIds ?? []), [serverIds]);
   const has = (id: string): boolean => {
     const p = pending.current.get(id);
     if (p && p.scope === scope) return p.want;
     const s = settled.current.get(id);
-    if (s && s.scope === scope && s.at > (loadStartedAt ?? 0)) return s.want; // no load since the answer: it is the truth
+    if (s && s.scope === scope && s.at >= (loadStartedAt ?? 0)) return s.want; // no load since the answer: it is the truth
     return mine.has(id);
   };
 
   /** One write, queued behind this car's earlier ones. `loud`: say so when it is the newest press and it works or fails
    *  (a single Save press; Remove-the-unavailable says one thing for all of them). */
   const write = (id: string, want: boolean, loud: boolean): Promise<Outcome> => {
+    if (auth !== authGeneration()) return Promise.resolve("dropped");
     const gen = generation.current;
-    const session = authGeneration(); // the session this press was decided under
+    const session = auth; // originating render, not a possibly newer credential
     const sc = scope;
     const mySeq = (seq.current.get(id) ?? 0) + 1;
     seq.current.set(id, mySeq);
@@ -100,6 +104,7 @@ export function useSavedCars(serverIds: string[] | null, loadStartedAt: number |
     };
     const next = (chain.current.get(id) ?? Promise.resolve()).then(run);
     chain.current.set(id, next);
+    void next.finally(() => { if (chain.current.get(id) === next) { chain.current.delete(id); seq.current.delete(id); } });
     return next;
   };
 
@@ -112,7 +117,7 @@ export function useSavedCars(serverIds: string[] | null, loadStartedAt: number |
     if (results.includes("dropped")) return; // not this person's or session's any more: nothing to say, nothing to reload
     if (results.includes("failed")) toast.error("Couldn't remove some saved cars");
     else toast.success("Removed from saved");
-    reload();
+    if (!localRefresh || results.includes("failed")) reload(); // successful shared writes already invalidated Waiting
   };
 
   return { has, toggle, forget };

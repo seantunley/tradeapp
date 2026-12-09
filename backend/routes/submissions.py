@@ -730,6 +730,27 @@ async def _agent_view(current: dict, sub: dict) -> bool:
     return current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub)
 
 
+# The speculative owner/admin projection never reads the full document or calls a vendor.
+_OWNER_PREVIEW_FIELDS = ("id", "reference", "make_name", "model_name", "derivative_name",
+                         "year_registered", "year_of_production", "mileage")
+
+
+@router.get("/submissions/{sub_id}/preview")
+async def owner_submission_preview(sub_id: str, response: Response, current: dict = Depends(get_current_user)):
+    """Display-only identity for an owned/admin car. The full record remains the only action-bearing read."""
+    from core.cover_view import for_cover_agent
+    response.headers["Cache-Control"] = "private, no-store"
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "dealership_id": 1, "dealer_id": 1, **dict.fromkeys(_OWNER_PREVIEW_FIELDS, 1),
+    })
+    if not sub or not await owns(current, sub):
+        raise HTTPException(404, "Submission not found")
+    card = for_cover_agent({k: sub[k] for k in _OWNER_PREVIEW_FIELDS if k in sub})
+    if card.get("id") != sub_id:
+        raise HTTPException(404, "Submission not found")
+    return {"submission": {k: card[k] for k in _OWNER_PREVIEW_FIELDS if k in card}}
+
+
 @router.get("/submissions/{sub_id}")
 async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
     # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
@@ -804,6 +825,32 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
             kct["has_certificate"] = cartrust_files.stored(kct, "certificate_b64")  # and the certificate (#471)
 
     return {"submission": sub}
+
+
+@router.get("/submissions/{sub_id}/original-photo/{slot}")
+async def inspect_original_photo(sub_id: str, slot: str, response: Response, current: dict = Depends(get_current_user)):
+    """Explicit owner/admin inspection of one original vehicle photo, with no shared cache or download grant."""
+    from core.cover_view import PHOTO_SLOTS
+    response.headers["Cache-Control"] = "private, no-store"
+    if slot not in (*PHOTO_SLOTS, "side_right", "side_left"):
+        raise HTTPException(404, "Photo not found")
+    # Do not load the other inline photos. Ownership is checked before accessing original media.
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1})
+    if not sub or not await owns(current, sub):
+        raise HTTPException(404, "Photo not found")
+    # In the legacy/overlap phase the inline field wins, even if it has fewer slots than the old manifest.
+    inline = await db.submissions.find_one({"id": sub_id, "photos": {"$exists": True}}, {"_id": 0, "id": 1, f"photos.{slot}": 1})
+    if inline is not None:
+        photo = (inline.get("photos") or {}).get(slot)
+        if not isinstance(photo, str) or len(photo) > ((photo_store.ORIGINAL_INSPECT_BYTES + 2) // 3) * 4 + 64:
+            raise HTTPException(404, "Photo not found")
+        if not re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}", photo):
+            raise HTTPException(404, "Photo not found")
+    else:
+        photo = await photo_store.original_slot(sub_id, slot)
+    if not photo:
+        raise HTTPException(404, "Photo not found")
+    return {"photo": photo}
 
 
 @router.get("/submissions/{sub_id}/media")

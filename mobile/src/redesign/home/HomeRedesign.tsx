@@ -1,3 +1,6 @@
+import { measureNavigation } from "@/src/utils/navigationPerformance";
+import { useCoverPreviewPrefetch } from "../give/useCoverPreviewPrefetch";
+import { useReadScope } from "../useSessionLists";
 /**
  * Home (#477), built from the prototype's `vHome` and `homeDesk` (app.js) and `.home-d`, `.dh-*`, `.todo*`, `.scanbig`,
  * `.queue`, `.tile` (styles.css, desktop.css). Desktop: the to-do table as the main column, with the new-covers banner
@@ -78,13 +81,13 @@ function NewBanner({ h }: { h: Home }) {
           <Text style={sand}>{`On ${groups.length} of your car${groups.length > 1 ? "s" : ""}. Any cover can be chosen.`}</Text>
           {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
         </View>
-        <Btn kind="primary" small label="See what's new" onPress={() => router.push("/since" as never)} testID="home-since" />
+        <Btn kind="primary" small label="See what's new" onPress={() => measureNavigation("/since", () => router.push("/since" as never))} testID="home-since" />
       </View>
     </Callout>
   );
 }
 
-function ToDo({ h }: { h: Home }) {
+function ToDo({ h, scope }: { h: Home; scope: string }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const [f, setF] = useState<TodoFilter>("all");
@@ -92,7 +95,8 @@ function ToDo({ h }: { h: Home }) {
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const shown = h.items.filter((t) => inFilter(f, t, now));
   const hot = (t: Todo) => feedState(t, now) === "in" && t.at! - now <= DAY;
-  const open = (t: Todo) => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never);
+  const prefetch = useCoverPreviewPrefetch("owner");
+  const open = (t: Todo) => measureNavigation((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`), () => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never));
   const cols: Col<Todo>[] = [
     ...(width >= 1100 ? [{ key: "photo", label: "", width: 72, render: (t: Todo) => <Thumb uri={photo(t.s)} w={72} h={48} r={8} /> }] : []),
     { key: "car", label: "Car", flex: 1.6, render: (t) => (
@@ -140,10 +144,10 @@ function ToDo({ h }: { h: Home }) {
       </View>
     ) },
     { key: "act", label: "", width: 150, align: "right", render: (t) => t.k === "call"
-      ? <Btn small label="Choose a cover" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
+      ? <Btn small label="Choose a cover" onPress={() => measureNavigation(`/vehicle/${t.id}`, () => router.push(`/vehicle/${t.id}` as never))} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
       : t.k === "mine"
-      ? <Btn small kind="ghost" label="Open" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Open ${titleOf(t.s)}`} testID={`home-open-${t.id}`} />
-      : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
+      ? <Btn small kind="ghost" label="Open" onPress={() => measureNavigation(`/vehicle/${t.id}`, () => router.push(`/vehicle/${t.id}` as never))} accessibilityLabel={`Open ${titleOf(t.s)}`} testID={`home-open-${t.id}`} />
+      : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => measureNavigation(`/cover/${t.id}`, () => router.push(`/cover/${t.id}` as never))} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
   ];
   const empty = h.items.length
     ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => setF("all")} /></Empty>
@@ -151,9 +155,9 @@ function ToDo({ h }: { h: Home }) {
   return (
     <Panel title="Cars, soonest first" style={{ flex: 1, minHeight: 0, paddingBottom: 8 }} testID="home-todo" right={
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions" as never)} />
+        <TextLink label="Submissions" size={14} onPress={() => measureNavigation("/submissions", () => router.push("/submissions" as never))} />
         {h.agent ? <Text style={sand}>{" · "}</Text> : null}
-        {h.agent ? <TextLink label="Cover queue" size={14} onPress={() => router.push("/cover" as never)} /> : null}
+        {h.agent ? <TextLink label="Cover queue" size={14} onPress={() => measureNavigation("/cover", () => router.push("/cover" as never))} /> : null}
       </View>
     }>
       <NewBanner h={h} />
@@ -163,7 +167,7 @@ function ToDo({ h }: { h: Home }) {
         </Chips>
       </View>
       <CutNote h={h} />
-      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />
+      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} onIntent={(t) => { if (t.k !== "give") prefetch.start(t.id); else prefetch.cancel(); }} onIntentEnd={(t) => prefetch.cancel(t.id)} empty={empty} testID="home-todo-table" scrollScope={scope} scrollReady={!!h.data && !h.error} scrollViewKey={f} />
     </Panel>
   );
 }
@@ -179,15 +183,15 @@ function RailPanels({ h }: { h: Home }) {
         <Rows>
           <Row label="Cars submitted" value={n(m?.submitted)} />
           <Row label="Deals done" value={n(m?.done)} />
-          {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
+          {h.agent ? <Row label="Covers given" value={`${n(h.data?.givenCount ?? m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
           {h.agent && h.data?.givenFailed ? <Text style={sand}>Cover count unavailable.</Text> : null}
         </Rows>
       </Panel>
-      <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
+      <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => measureNavigation("/history", () => router.push("/history" as never))} />} testID="home-activity">
         {acts.length ? (
           <Rows>
             {acts.map((a, i) => (
-              <Pressable key={i} onPress={() => router.push(a.to as never)} accessibilityRole="link" style={s.act}>
+              <Pressable key={i} onPress={() => measureNavigation(a.to, () => router.push(a.to as never))} accessibilityRole="link" style={s.act}>
                 {({ hovered }: any) => (
                   <>
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -236,15 +240,15 @@ function RailPanels({ h }: { h: Home }) {
   );
 }
 
-function Desktop({ h }: { h: Home }) {
+function Desktop({ h, scope }: { h: Home; scope: string }) {
   const router = useRouter();
   return (
-    <Page fit testID="home-page">
+    <Page fit testID="home-page" scrollScope={scope} scrollReady={!!h.data && !h.error}>
       <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
-        right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover" as never)} testID="home-get-cover" />} />
+        right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => measureNavigation("/get-cover", () => router.push("/get-cover" as never))} testID="home-get-cover" />} />
       <LoadError h={h} />
       <Columns style={{ gap: 48 }}>{/* `.dh-grid` gap */}
-        <Main><ToDo h={h} /></Main>
+        <Main><ToDo h={h} scope={scope} /></Main>
         <RailPanels h={h} />
       </Columns>
     </Page>
@@ -253,15 +257,15 @@ function Desktop({ h }: { h: Home }) {
 
 // ---------------------------------------------------------------- phone
 
-function Phone({ h }: { h: Home }) {
+function Phone({ h, scope }: { h: Home; scope: string }) {
   const router = useRouter();
   const waiting = h.items.filter((t) => t.k === "give");
   return (
-    <Page testID="home-page">
+    <Page testID="home-page" scrollScope={scope} scrollReady={!!h.data && !h.error}>
       <View>
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{h.dealership || "Home"}</Text>
         <View style={{ marginTop: 6 }}><SubLine h={h} phone /></View>
-        <Pressable onPress={() => router.push("/scan" as never)} accessibilityRole="button" testID="home-scan" style={({ pressed }) => [s.scanbig, pressed && { opacity: 0.9 }]}>
+        <Pressable onPress={() => measureNavigation("/scan", () => router.push("/scan" as never))} accessibilityRole="button" testID="home-scan" style={({ pressed }) => [s.scanbig, pressed && { opacity: 0.9 }]}>
           <View style={{ flex: 1 }}>
             <Text style={[TYPE.displayMd, { color: C.void }]}>Get cover</Text>
             <Text style={[TYPE.textSm, { color: C.void }]}>Scan the licence disc or upload a photo</Text>
@@ -272,7 +276,7 @@ function Phone({ h }: { h: Home }) {
       <LoadError h={h} />
       <View>
         <Sec title="Give cover" style={{ marginTop: 14 }} />
-        <Pressable onPress={() => router.push("/cover" as never)} disabled={!h.agent} accessibilityRole="button" testID="home-cover"
+        <Pressable onPress={() => measureNavigation("/cover", () => router.push("/cover" as never))} disabled={!h.agent} accessibilityRole="button" testID="home-cover"
           accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.queue, pressed && { opacity: 0.85 }]}>
           {h.agent && waiting.length ? (
             <View style={{ flexDirection: "row" }}>
@@ -323,7 +327,7 @@ function PhoneCars({ h }: { h: Home }) {
       {shown.length ? (
         <Rows>
           {shown.map((t) => (
-            <Pressable key={`${t.k}-${t.id}`} onPress={() => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never)}
+            <Pressable key={`${t.k}-${t.id}`} onPress={() => measureNavigation((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`), () => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never))}
               accessibilityRole="link" testID={`home-row-${t.id}`} style={s.act}>
               <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -337,7 +341,7 @@ function PhoneCars({ h }: { h: Home }) {
       ) : (
         <Panel>
           <Text style={[TYPE.textMd, { color: C.sand }]}>{!h.data ? (h.error ? "Couldn't load your cars." : "Checking…") : h.items.length ? "Nothing matches this filter." : "No open cars right now. New cars and covers show here."}</Text>
-          {h.data ? <Btn kind="link" label="See all submissions" onPress={() => router.push("/submissions" as never)} /> : null}
+          {h.data ? <Btn kind="link" label="See all submissions" onPress={() => measureNavigation("/submissions", () => router.push("/submissions" as never))} /> : null}
         </Panel>
       )}
     </View>
@@ -347,7 +351,8 @@ function PhoneCars({ h }: { h: Home }) {
 export function HomeRedesign() {
   const h = useHome();
   useScreenPerformance("home", !!h.data, !!h.error);
-  return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
+  const { scope } = useReadScope();
+  return useDesk() ? <Desktop key={scope} h={h} scope={scope} /> : <Phone key={scope} h={h} scope={scope} />;
 }
 
 

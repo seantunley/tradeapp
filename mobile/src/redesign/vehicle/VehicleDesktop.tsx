@@ -1,10 +1,11 @@
+import { MeasuredImage } from "@/src/components/MeasuredImage";
 /**
  * My car, desktop (Car Feed #479, app.js carDesk, desktop.css `.mc`): the header with photo, timeline and the action
  * block (covers and range, Deal done / No deal, the buy-in); the spec bar with the TransUnion values and the Trust
  * Report PDF; then the covers table beside the gauge and the tabs. Fills the window; each block scrolls inside itself.
  */
 import React from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { extrasText, panelsText } from "@/src/features/submit/options";
@@ -90,7 +91,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         {photos.length ? (
           <Pressable onPress={() => x.openPhoto(photos[0])} accessibilityRole="button" accessibilityLabel={`See ${photos.length} photo${photos.length === 1 ? "" : "s"}`}
             style={({ hovered }: any) => [s.thumb, hovered && { borderColor: C.sand }]}>
-            <Image source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <MeasuredImage target="vehicle" source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             <Text style={s.count}>{`${photos.length} photo${photos.length === 1 ? "" : "s"}`}</Text>
           </Pressable>
         ) : null}

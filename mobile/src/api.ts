@@ -148,7 +148,7 @@ export async function apiFetch(path: string, { generation, ...options }: Request
     throw e;
   }
   const text = await res.text().catch((e) => {
-    if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
+    if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked, res.status);
     throw e;
   });
   let data: any = null;
@@ -157,7 +157,7 @@ export async function apiFetch(path: string, { generation, ...options }: Request
   } catch {
     data = { raw: text };
   }
-  if (target) recordPerf("api", target, "network", res.ok ? "ok" : res.status >= 500 ? "failed" : "refused", start, asked);
+  if (target) recordPerf("api", target, "network", res.ok ? "ok" : res.status >= 500 ? "failed" : "refused", start, asked, res.status);
   if (!res.ok) {
     // Only the session this request was sent under can be ended by its 401: a late 401 from an old session must
     // never sign out whoever is signed in now.

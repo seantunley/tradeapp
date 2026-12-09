@@ -199,6 +199,7 @@ jobs:
             echo "$out" | tail -40; echo "tsc failed to run or couldn't read its configuration (exit $rc)"; exit 1
           fi
           echo "TypeScript errors: $n (allowed: $max)"
+          if [ "$n" -gt "$max" ]; then printf '%s\n' "$out" | tail -80; fi
           test "$n" -le "$max"
       - name: Screen smoke tests
         run: npx jest --ci

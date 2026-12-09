@@ -29,3 +29,30 @@ def test_client_performance_histogram_and_limits(monkeypatch):
     assert row["key"] == "web/screen/home/first/ok"
     assert row["requests"] == 3
     assert 122 <= row["p95_ms"] <= 128
+
+
+def test_normalized_api_status_and_screen_cohort_are_bounded(monkeypatch):
+    from core.ops_telemetry import Meter
+    monkeypatch.setattr(perf, "meter", Meter())
+    valid = {**event(), "kind": "api", "cohort": "network", "target": "cover_preview", "status_family": "4xx", "outcome": "refused"}
+    perf.record(perf.Batch(events=[valid]))
+    assert perf.meter.summary(15)[0]["key"] == "web/api/cover_preview/network/refused/4xx"
+    for invalid in ({"status_family": "403"}, {"cohort": "warm"}, {"target": "private-id"}):
+        with pytest.raises(ValidationError):
+            perf.Event(**{**valid, **invalid})
+    with pytest.raises(ValidationError):
+        perf.Event(**event(status_family="2xx"))
+    with pytest.raises(ValidationError):
+        perf.Event(**{**event(), "cohort": "network"})
+
+
+def test_navigation_frame_and_phase_dimensions(monkeypatch):
+    from core.ops_telemetry import Meter
+    monkeypatch.setattr(perf, "meter", Meter())
+    for kind, cohort in (("navigation", "warm"), ("paint_approx", "first"), ("phase", "optional")):
+        perf.record(perf.Batch(events=[{**event(), "kind": kind, "cohort": cohort}]))
+    keys = {row["key"] for row in perf.meter.summary(15)}
+    assert keys == {"web/navigation/home/warm/ok", "web/paint_approx/home/first/ok", "web/phase/home/optional/ok"}
+    for kind, cohort in (("navigation", "network"), ("paint_approx", "optional"), ("phase", "warm")):
+        with pytest.raises(ValidationError):
+            perf.Event(**{**event(), "kind": kind, "cohort": cohort})

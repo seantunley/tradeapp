@@ -40,8 +40,9 @@ export function tableFit(window: number) {
   return { photo: width >= 940, province: !narrow, km: narrow ? 90 : 110, money: narrow ? 96 : 110, covers: narrow ? 64 : 90, left: narrow ? 96 : 120 };
 }
 
-export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, renderOpen }: Omit<GiveScreenProps, "open"> & {
+export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, onIntent, onIntentEnd, renderOpen }: Omit<GiveScreenProps, "open"> & {
   /** The car opened under its row; a click on its row shuts it. */
+  onIntent?: (c: GiveCar) => void; onIntentEnd?: (c: GiveCar) => void;
   openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
@@ -116,9 +117,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       ) : null}
       <ListStatus g={g} />
       <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
-        rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
+        rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect} onIntent={onIntent} onIntentEnd={onIntentEnd}
         sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
-        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
+        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" scrollScope={g.scope} scrollReady={g.hasData && !g.error} scrollViewKey={g.tab} />
     </Page>
   );
 }

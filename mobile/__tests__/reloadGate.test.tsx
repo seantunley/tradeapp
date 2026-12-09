@@ -79,6 +79,19 @@ describe("the gate", () => {
 });
 
 describe("useScopedLoad with skipUnchanged", () => {
+  it("publishes the cold primary result while the version request is still pending", async () => {
+    let baseline!: (v: { version: unknown }) => void;
+    mockApiFetch.mockImplementationOnce(() => new Promise((resolve) => { baseline = resolve; }));
+    const loader = jest.fn(async () => "usable");
+    const { result } = await renderHook(() => useScopedLoad(loader, { skipUnchanged: true }));
+    await act(async () => {});
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toBe("usable");
+    await act(async () => { baseline({ version: "e1.aa" }); });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toBe("usable");
+  });
+
   it("skips an automatic reload while nothing changed, never one the person asks for", async () => {
     let onState: ((s: string) => void) | undefined;
     jest.spyOn(AppState, "addEventListener").mockImplementation(((_t: string, fn: (s: string) => void) => {
@@ -88,16 +101,16 @@ describe("useScopedLoad with skipUnchanged", () => {
     const loader = jest.fn(async () => "rows");
     const { result } = await renderHook(() => useScopedLoad(loader, { skipUnchanged: true }));
     await act(async () => {});
-    expect(loader).toHaveBeenCalledTimes(1);
+    expect(loader).toHaveBeenCalledTimes(2); // immediate cold read and one pre-baselined reconciliation
     expect(result.current.data).toBe("rows");
 
-    await act(async () => { onState?.("active"); }); // back to the app, nothing changed: not read again
-    expect(loader).toHaveBeenCalledTimes(1);
-    mockVersion = "e1.bb";
-    await act(async () => { onState?.("active"); }); // a car or cover changed: read
+    await act(async () => { onState?.("active"); });
     expect(loader).toHaveBeenCalledTimes(2);
-    await act(async () => { result.current.reload(); }); // the person's reload: always read
+    mockVersion = "e1.bb";
+    await act(async () => { onState?.("active"); });
     expect(loader).toHaveBeenCalledTimes(3);
+    await act(async () => { result.current.reload(); });
+    expect(loader).toHaveBeenCalledTimes(4);
   });
 
   it("never cancels a load under way, and a new question is never answered by the old one (#574 review)", async () => {
@@ -113,6 +126,8 @@ describe("useScopedLoad with skipUnchanged", () => {
     await act(async () => {});
     await act(async () => { pending[0].done("this month's cars"); });
     expect(result.current.data).toBe("this month's cars");
+    await act(async () => { pending[1].done("this month's cars"); }); // initial reconciliation
+    pending.splice(0, 1);
 
     // A wider question, asked by the person; the app comes back meanwhile: the wider load is left to finish.
     await rerender({ q: "all time" });

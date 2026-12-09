@@ -11,6 +11,7 @@
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { useScopedScroll } from "./useScopedScroll";
 import { body } from "./fonts";
 import { NavIcon } from "./NavIcon";
 import { C, radius } from "./tokens";
@@ -31,6 +32,8 @@ type Props<T> = {
   rowKey: (row: T) => string;
   /** A row was clicked, or Enter pressed on it. */
   onOpen?: (row: T) => void;
+  onIntent?: (row: T) => void;
+  onIntentEnd?: (row: T) => void;
   /** What the table lists, for screen readers ("Cars to do"). */
   label: string;
   /** Shown in place of the rows when there are none. */
@@ -45,6 +48,9 @@ type Props<T> = {
   onSort?: (key: string) => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  scrollScope?: string;
+  scrollReady?: boolean;
+  scrollViewKey?: string;
 };
 
 const DOWN = new Set(["j", "J", "ArrowDown"]);
@@ -64,7 +70,8 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, onIntent, onIntentEnd, label, empty, expand, flat, sort, onSort, style, testID, scrollScope, scrollReady = false, scrollViewKey }: Props<T>) {
+  const scroll = useScopedScroll(scrollScope, testID ? `table:${testID}:${scrollViewKey ?? ""}` : undefined, scrollReady);
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -123,7 +130,7 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
           })}
         </View>
       </View>
-      <ScrollView style={s.body} role="rowgroup">
+      <ScrollView {...scroll} style={s.body} role="rowgroup">
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
           const on = k === sel;
@@ -134,7 +141,9 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
               <Pressable ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
                 role="row" {...(Platform.OS === "web" ? { tabIndex: k === tabStop ? 0 : -1 } : {})} accessibilityState={{ selected: on, ...(expand ? { expanded: !!open } : {}) }}
                 aria-selected={on} {...(expand ? { "aria-expanded": !!open } : {})}
-                onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
+                onFocus={() => { setSel(k); onIntent?.(r); }} onBlur={onIntentEnd ? () => onIntentEnd(r) : undefined}
+                onHoverIn={onIntent ? () => onIntent(r) : undefined} onHoverOut={onIntentEnd ? () => onIntentEnd(r) : undefined}
+                onPress={onOpen ? () => { setSel(k); onIntentEnd?.(r); onOpen(r); } : undefined}
                 testID={testID ? `${testID}-row-${k}` : undefined}
                 style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }]}>
                 {columns.map((c, j) => (

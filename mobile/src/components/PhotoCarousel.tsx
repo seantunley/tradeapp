@@ -5,14 +5,16 @@ import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
+import { OriginalPhoto } from "./OriginalPhoto";
 
-export type CarouselPhoto = { uri: string; label: string };
+export type CarouselPhoto = { uri: string; label: string; slot?: string };
 
 type Props = {
   photos: CarouselPhoto[];
   initialIndex: number;
   visible: boolean;
   onClose: () => void;
+  submissionId?: string;
 };
 
 // Fullscreen swipeable photo carousel with monochrome chrome — used on both
@@ -28,7 +30,7 @@ type Props = {
 //   • Esc keydown closes on web.
 //
 // WebAdminDashboard inherits all three improvements — none are regressions.
-export default function PhotoCarousel({ photos, initialIndex, visible, onClose }: Props) {
+export default function PhotoCarousel({ photos, initialIndex, visible, onClose, submissionId }: Props) {
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width, height } = useWindowDimensions();
@@ -134,11 +136,10 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
               }}
               style={{ width, height: height - 120, alignItems: "center", justifyContent: "center" }}
             >
-              <Image
-                source={{ uri: p.uri }}
-                style={{ width: width - spacing.md * 2, height: height - 160 }}
-                resizeMode="contain"
-              />
+              {visible && Math.abs(i - index) <= 1 ? (
+                i === index && submissionId && p.slot ? <OriginalPhoto key={`${submissionId}:${p.slot}`} submissionId={submissionId} slot={p.slot} uri={p.uri} label={p.label} style={{ width: width - spacing.md * 2, height: height - 200 }} /> :
+                <Image source={{ uri: p.uri }} style={{ width: width - spacing.md * 2, height: height - 160 }} resizeMode="contain" />
+              ) : null}
             </Pressable>
           ))}
         </ScrollView>
@@ -184,9 +185,10 @@ export default function PhotoCarousel({ photos, initialIndex, visible, onClose }
                 key={i}
                 onPress={() => goTo(i)}
                 style={[styles.thumb, i === index && styles.thumbActive]}
+                accessibilityLabel={`Photo ${i + 1}: ${p.label}`}
                 testID={`photo-carousel-thumb-${i}`}
               >
-                <Image source={{ uri: p.uri }} style={styles.thumbImg} />
+                {visible && Math.abs(i - index) <= 1 ? <Image source={{ uri: p.uri }} style={styles.thumbImg} /> : <Text style={{ color: "#fff", textAlign: "center" }}>{i + 1}</Text>}
               </TouchableOpacity>
             ))}
           </ScrollView>
