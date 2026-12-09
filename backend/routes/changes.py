@@ -36,7 +36,9 @@ async def changes(response: Response, authorization: Optional[str] = Header(None
     claims = _claims(authorization)
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
     if shared_changes.enabled():
-        version = await shared_changes.replica.version(db, authorization.split(" ", 1)[1], x_dealership_id, claims)
+        token = authorization.split(" ", 1)[1]
+        await shared_changes.replica.recover_profile(db, token, x_dealership_id, claims)
+        version = await shared_changes.replica.version(db, token, x_dealership_id, claims)
         _claims(authorization)
         return {"version": version}
     return {"version": live_changes.version_for(claims)}

@@ -429,14 +429,21 @@ async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Op
         if home_core else _BUCKET_FIELDS)
     dates = await db.submissions.find({"$and": [query, listed_now(as_of=at)]}, membership_fields).to_list(None)
     active = [d for d in dates if d.get("id") and compute_bucket(d, as_of=at) not in ("archived", "retracted")]
-    shown = [d["id"] for d in active]
     month_summary = _active_home_month(active, at) if home_core else None
+    # The narrow membership scan already provides ordering fields. For the Home
+    # projection, limit the second query's IDs BEFORE binding the $in parameters.
+    # Preserve docstore's exact descending order, including legacy types/ties.
+    if home_core:
+        from docstore.updates import _sorted
+        active = _sorted(active, [("created_at", -1)])
+    total_active = len(active)
+    shown = [d["id"] for d in (active[:MY_CAP + 1] if home_core else active)]
     projection = _HOME_FIELDS if home_core else {**_LIST_FIELDS, "reconditioning_items": 1}
     cursor = db.submissions.find({"$and": [query, {"id": {"$in": shown}}]}, projection).sort("created_at", -1)
     if home_core:
         cursor.limit(MY_CAP + 1)
     subs = await cursor.to_list(MY_CAP + 1) if shown else []
-    truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
+    truncated = len(subs) > MY_CAP or (home_core and total_active > MY_CAP)  # display coverage, not monthly totals
     subs = subs[:MY_CAP]
     _warn_if_capped(subs, MY_CAP, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
