@@ -1122,7 +1122,7 @@ class Collection:
                 max(CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
                          AND coalesce(nullif(doc->>'status',''),'active') = 'active'
                          THEN (doc->>'price_zar')::numeric END) AS top
-                FROM {self._tbl} WHERE doc->>'submission_id' = ANY($1::text[])
+                FROM {self._tbl} WHERE ((doc->>'submission_id') COLLATE "C") = ANY($1::text[])
                 AND jsonb_typeof(doc->'submission_id') = 'string'
                 GROUP BY doc->>'submission_id'""", list(dict.fromkeys(ids)))
         return {row["id"]: [row["n"], row["opened"],
@@ -1145,7 +1145,8 @@ class Collection:
               FROM {self._tbl} c
               JOIN LATERAL (
                 SELECT doc FROM {cars._tbl}
-                WHERE doc->>'id' = c.doc->>'submission_id'
+                WHERE doc @> jsonb_build_object('id', c.doc->>'submission_id')
+                  AND jsonb_typeof(doc->'id') = 'string'
                 ORDER BY seq DESC LIMIT 1
               ) s ON true
               WHERE c.doc @> jsonb_build_object('agent_user_id', $1::text)
@@ -1170,9 +1171,33 @@ class Collection:
             odd = await conn.fetchval(f"""SELECT 1 FROM {self._tbl} WHERE ({where}) AND (
                 ({whole}) OR jsonb_typeof(doc->'agent_user_id') IS DISTINCT FROM 'string'
                 OR jsonb_typeof(doc->'submission_id') IS DISTINCT FROM 'string'
+                OR doc->>'submission_id' = ''
                 OR coalesce(jsonb_typeof(doc->'id'), 'null') NOT IN ('string','null')
             ) LIMIT 1""", *w.args)
             if odd:
+                return {"count": None, "complete": False, "recent": [], "legacy": True}
+            # Only cars mentioned by this agent are candidates. Docstore equality
+            # may also match a legacy array; raw_only can differ from JSONB. Duplicate
+            # car IDs have page-dependent legacy selection and cannot be certified.
+            # The GIN lookup is restricted to distinct scoped submission IDs, not a
+            # scan/transfer of other dealers' full records.
+            car_args = [agent_id]
+            car_whole = _read_whole_sql(cars._flags_tbl, car_args)
+            ambiguous = await conn.fetchval(f"""
+                WITH wanted AS (
+                    SELECT DISTINCT doc->>'submission_id' AS sid FROM {self._tbl}
+                    WHERE doc @> jsonb_build_object('agent_user_id', $1::text)
+                )
+                SELECT 1 FROM wanted w JOIN LATERAL (
+                    SELECT count(*) AS n,
+                        bool_or(({car_whole}) OR jsonb_typeof(doc->'id') IS DISTINCT FROM 'string') AS odd
+                    FROM {cars._tbl}
+                    WHERE doc @> jsonb_build_object('id', w.sid)
+                       OR doc @> jsonb_build_object('id', jsonb_build_array(w.sid))
+                ) s ON true
+                WHERE s.n > 1 OR s.odd LIMIT 1
+            """, *car_args)
+            if ambiguous:
                 return {"count": None, "complete": False, "recent": [], "legacy": True}
             count = await conn.fetchrow(common + """
                 SELECT count(*) FILTER (WHERE at >= $2 AND at < $3 AND at <= $4) AS n,

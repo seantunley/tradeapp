@@ -24,7 +24,7 @@ QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
     "dealerships": ["name", "created_at"],
-    "cover_offers": ["created_at"],
+    "cover_offers": ["created_at", "submission_id"],  # scoped Home offer aggregate uses the same C-collated key
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
     "report_orders": ["ordered_at", "delivered_at"],

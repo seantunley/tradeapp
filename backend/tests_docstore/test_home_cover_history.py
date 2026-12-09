@@ -62,3 +62,53 @@ def test_history_sanitizes_legacy_activity_labels_and_prices(monkeypatch):
         assert row["my_cover"]["price_zar"] is None
         assert "secret" not in str(result)
     run(monkeypatch, scenario)
+
+
+def test_history_duplicate_cover_ids_missing_ids_and_typed_car_id_parity(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        now = datetime.now(timezone.utc)
+        at = (now - timedelta(seconds=1)).isoformat()
+        await db.submissions.insert_many([
+            {"id": "another-car", "dealer_id": "ub", "dealership_id": "DB"},
+            {"id": 123, "dealer_id": "ub", "dealership_id": "DB", "make_name": "Not a string ID"},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": "duplicate", "submission_id": "sub-b", "agent_user_id": "ua", "created_at": at},
+            {"id": "duplicate", "submission_id": "another-car", "agent_user_id": "ua", "created_at": at},
+            {"submission_id": "sub-b", "agent_user_id": "ua", "created_at": at},
+            {"submission_id": "sub-b", "agent_user_id": "ua", "created_at": at},
+            {"id": "false-join", "submission_id": "123", "agent_user_id": "ua", "created_at": at},
+        ])
+        response = await api.get("/api/cover/home-history", headers=auth(tokens["a"]))
+        assert response.status_code == 200
+        data = response.json()
+        assert data["complete"] and data["count"] == 2
+        assert {x["my_cover"]["id"] for x in data["recent"]} == {"duplicate", None}
+        assert "123" not in {x["id"] for x in data["recent"]}
+        # The legacy card query can match an array ID, and page-local duplicate
+        # car resolution is not a reliable basis for an exact SQL result.
+        await db.submissions.insert_one({"id": "sub-b", "dealer_id": "ub", "dealership_id": "DB"})
+        data = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
+        assert data["legacy"] and not data["complete"] and data["count"] is None
+    run(monkeypatch, scenario)
+
+
+def test_history_over_1000_canonical_offers_and_noncanonical_car_fallback(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        now = datetime.now(timezone.utc)
+        start = now.astimezone(timezone(timedelta(hours=2))).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        stamp = start.isoformat()
+        await db.cover_offers.insert_many([
+            {"id": f"perf-{i:04}", "submission_id": "sub-b", "agent_user_id": "ua",
+             "created_at": stamp, "status": ("active", "declined", "withdrawn", "accepted")[i % 4]}
+            for i in range(1001)
+        ])
+        data = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
+        assert data["complete"] and data["count"] == 1001 and len(data["recent"]) == 6
+        assert [x["my_cover"]["id"] for x in data["recent"]] == [f"perf-{i:04}" for i in range(1000, 994, -1)]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": "legacy" + chr(0) + "value"}})
+        data = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
+        assert data["legacy"] and not data["complete"] and data["count"] is None
+    run(monkeypatch, scenario)
