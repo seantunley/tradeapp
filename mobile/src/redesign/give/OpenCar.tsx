@@ -11,6 +11,8 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -221,10 +223,11 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
         {d.error ? <Callout lead="Couldn't open this car">{d.error}</Callout> : !d.sub ? <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text> : !d.canPlace ? <Callout tone="dim" lead="No longer in the live feed">{OFF_FEED}</Callout> : (
           <>
             <View style={{ flexDirection: "row", gap: 24 }}>
-              {[["Trade value", d.sub.tu_values_trade], ["Retail value", d.sub.tu_values_retail]].map(([k, v]) => (
+              {((v) => [[valueLabel("trade", v.estimate), v.trade], [valueLabel("retail", v.estimate), v.retail]] as const)(carValues(d.sub)).map(([k, v]) => (
                 <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[TYPE.displaySm, { color: C.white }]}>{rand(v)}</Text></View>
               ))}
             </View>
+            {carValues(d.sub).estimate ? <View testID="open-estimate" style={{ zIndex: 2 }}><EstimateTag below answered={carValues(d.sub).answered} /></View> : null}
             {again ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
             <CoverField d={d} />
             <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.</Text>

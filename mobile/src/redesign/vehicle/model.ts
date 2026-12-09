@@ -62,8 +62,8 @@ export function marketLine(sub: any) {
   const v = valuationOf(sub);
   const tu = tuFigures(sub, rand);  // after a no-price answer the older price is labelled, never current (#571)
   const parts = [v != null ? `Valuation ${rand(v)}` : null,
-    tu.trade !== null ? `trade ${rand(tu.trade)}` : null,
-    tu.retail !== null ? `retail ${rand(tu.retail)}` : null, tu.previous];
+    tu.trade !== null ? `${tu.estimate ? "estimated trade" : "trade"} ${rand(tu.trade)}` : null,  // #704
+    tu.retail !== null ? `${tu.estimate ? "estimated retail" : "retail"} ${rand(tu.retail)}` : null, tu.previous];
   return parts.filter(Boolean).join(" · ");
 }
 

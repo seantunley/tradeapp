@@ -1,4 +1,5 @@
 /** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
+import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { km } from "../format";
 import { conditionLabel } from "../vehicle/model";
 
@@ -89,8 +90,8 @@ const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string):
     case "car": return title(c).toLowerCase();
     case "prov": return c.dealership_province || null;
     case "km": return c.mileage ?? null;
-    case "trade": return c.tu_values_trade ?? null;
-    case "retail": return c.tu_values_retail ?? null;
+    case "trade": return carValues(c).trade; // TransUnion's, or the estimate when it stands in (#704)
+    case "retail": return carValues(c).retail;
     case "covers": return c.open_cover_count ?? null;
     case "left": { const t = c.open_until ? Date.parse(c.open_until) : NaN; return Number.isNaN(t) ? null : t; }
   }

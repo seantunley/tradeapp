@@ -379,6 +379,8 @@ _SUBMISSION = _obj(
     tu_values_fetched_at=_date, tu_values_list_price=_ZAR, tu_values_mm_code=_code(20), tu_values_retail=_ZAR,
     tu_values_trade=_ZAR, tu_values_result_code=_code(20), tu_values_result_description=_label(120),
     tu_values_last_attempt_at=_date,  # when TransUnion last answered, priced or not (#553)
+    # estimated trade and retail when TransUnion has none, shown as an estimate (#704, core.value_estimate)
+    value_estimate=_obj(trade=_ZAR, retail=_ZAR, mm_code=_code(20), year=_YEAR, mileage=_KM, at=_date, answered=_bool),
     reports=_reports,
     market_analysis=_MARKET_ANALYSIS, market_analysis_at=_date, tyre_estimate=_TYRE_ESTIMATE, tyre_estimate_at=_date,
     vehicle_insights=_VEHICLE_INSIGHTS, vehicle_insights_at=_date, landrover_osh=_OSH, outvin_spec=_OPTIONS,
@@ -563,8 +565,24 @@ def report_orders(orders: Any, agent_id: Optional[str]) -> list:
     return out
 
 
+def _current_values(sub: dict) -> dict:
+    """The car's values as its owner sees them (#704 review), worked out here from the full record so every agent read
+    (list, car page, media, market values) is the same: a TransUnion price that TransUnion's latest answer superseded
+    is never shown as current (the owner sees it labelled as the earlier one), and the estimate stands in when there
+    is no current TransUnion trade and retail. Never the latest answer itself (its inputs identify the car)."""
+    from core.value_estimate import estimate, latest_no_price
+    out = dict(sub)
+    if latest_no_price(sub):
+        for k in ("tu_values_trade", "tu_values_retail", "tu_values_list_price"):
+            out.pop(k, None)
+    if "value_estimate" not in sub and "market_values" in sub:
+        out["value_estimate"] = estimate(sub)
+    return out
+
+
 def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     """The submission as a cover agent from another dealership may see it."""
+    sub = _current_values(sub)
     out = _SUBMISSION(sub) or {}
     if "report_orders" in sub:
         out["report_orders"] = report_orders(sub["report_orders"], agent_id)
@@ -575,5 +593,6 @@ def list_card(sub: dict) -> dict:
     """A cover-list row: the same view without photos, plus the stored thumbnail (core.storage.thumbnail, #160) if
     it is an allowed image. Lists never read the photos themselves."""
     card = for_cover_agent({k: v for k, v in sub.items() if k not in ("photos", "thumbnail")})
+    card.pop("market_values", None)  # read for the estimate only: a row carries the estimate, never the guide (#704)
     card["thumbnail"] = _image(sub.get("thumbnail"))
     return card

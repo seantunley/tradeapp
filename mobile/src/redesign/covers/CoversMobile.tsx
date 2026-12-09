@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { rand } from "../format";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -19,7 +20,8 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
   const insets = useSafeAreaInsets();
   const [confirm, setConfirm] = useState(false);
   const n = x.open.length;
-  const trade = x.sub?.tu_values_trade;
+  const tv = carValues(x.sub); // TransUnion's trade, or the estimate, said as one (#704)
+  const trade = tv.trade;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>
@@ -33,7 +35,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
           <Thumb sub={x.sub} width={72} height={52} />
           <View style={{ minWidth: 0, flex: 1 }}>
             <Text style={[heading(600), { fontSize: 17, lineHeight: 18.7, color: t.text }]}>{titleOf(x.sub)}</Text>
-            <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} trade` : x.sub?.reference}</Text>
+            <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} ${tv.estimate ? "estimated trade" : "trade"}` : x.sub?.reference}</Text>
           </View>
         </Pressable>
         {x.state === "open" && n > 0 ? (

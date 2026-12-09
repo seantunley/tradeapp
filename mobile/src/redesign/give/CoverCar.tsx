@@ -15,6 +15,8 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
+import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
@@ -103,14 +105,17 @@ function SiteCard({ x }: { x: SiteSummary }) {
 
 /** desktop.css `.tu-strip`: the TransUnion values in a row, the live listings, when they were read and the reports. */
 function TuStrip({ sub, sites, reports, onReports }: { sub: any; sites: SiteSummary[]; reports: number; onReports: () => void }) {
+  const v = carValues(sub); // TransUnion's, or the estimate, labelled as one (#704)
   const cells: [string, string, boolean][] = [["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code ?? "—", true],
-    ["New list price", rand(sub?.tu_values_list_price), false], ["Trade value", rand(sub?.tu_values_trade), false], ["Retail value", rand(sub?.tu_values_retail), false]];
+    ["New list price", rand(sub?.tu_values_list_price), false], [valueLabel("trade", v.estimate), rand(v.trade), false],
+    [valueLabel("retail", v.estimate), rand(v.retail), false]];
   return (
     <View style={s.strip} testID="tu-strip">
       <View style={s.stripRow}>
         <View style={[s.cell, { flex: 0.9 }]}>
           <TransUnionLogo height={18} color={C.white} />
           <Text style={sand}>Vehicle values</Text>
+          {v.estimate ? <View testID="tu-strip-estimate" style={{ zIndex: 2 }}><EstimateTag below answered={v.answered} /></View> : null}
         </View>
         {cells.map(([k, v, code]) => (
           <View key={k} style={[s.cell, s.cellLine]}>

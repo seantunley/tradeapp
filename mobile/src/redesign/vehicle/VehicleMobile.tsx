@@ -9,6 +9,7 @@ import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { EstimateTag } from "../InfoTip";
 import { ago, rand, signed } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -111,7 +112,13 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           {n ? (
             <View>
               <Sec title={`${n} cover${n > 1 ? "s" : ""}, highest first`} style={{ marginTop: 8, marginBottom: 6 }} />
-              {typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>
+              {x.tu.estimate ? (
+                // No TransUnion trade and retail: the estimate, labelled as one and never as TransUnion's (#704)
+                <View style={{ gap: 6, zIndex: 2 }} testID="covers-estimate">
+                  <EstimateTag below answered={x.tu.answered} />
+                  <Text style={sand}>{`Estimated trade ${rand(trade ?? null)} · estimated retail ${rand(retail ?? null)}`}</Text>
+                </View>
+              ) : typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>
                 : x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
               {x.covers.map((c, i) => (
                 <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1} />

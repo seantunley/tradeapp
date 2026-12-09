@@ -119,6 +119,10 @@ _LIST_FIELDS = {
     "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1, "overall_condition": 1,
     # the TransUnion values the car's detail already shows a cover agent: Give cover's Trade and Retail columns (#615)
     "tu_values_trade": 1, "tu_values_retail": 1,
+    # read for the car's current values as its owner sees them (#704, cover_view._current_values): the estimate when
+    # TransUnion has none, and whether TransUnion's latest answer superseded its stored price. The row gets neither the
+    # guide nor the answer, only the values.
+    "market_values": 1, "tu_values_attempt": 1, "tu_values_fetched_at": 1, "mm_code": 1,
     # read for core.deals.open_for_cover only; list_card keeps none of them
     "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1,
 }

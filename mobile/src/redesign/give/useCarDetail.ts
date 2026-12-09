@@ -3,14 +3,17 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { carValues } from "@/src/features/vehicle/tuAnswer";
 
 /** Where a cover sits against the TransUnion values (the prototype's hint, with one trade value). */
-export function coverHint(val: number | null, trade: number | null, retail: number | null) {
+/** Where a cover sits against the trade value; against the estimated one when that stands in (#704). */
+export function coverHint(val: number | null, trade: number | null, retail: number | null, estimate = false) {
+  const tv = estimate ? "the estimated trade value" : "the trade value";
   if (!val) return "Inside the band is where most covers land";
-  if (retail && val > retail) return "Above retail. Double-check.";
-  if (trade && val > trade * 1.05) return "Above the trade value";
-  if (trade && val < trade * 0.95) return "Below the trade value";
-  return trade ? "Close to the trade value" : "";
+  if (retail && val > retail) return estimate ? "Above the estimated retail. Double-check." : "Above retail. Double-check.";
+  if (trade && val > trade * 1.05) return `Above ${tv}`;
+  if (trade && val < trade * 0.95) return `Below ${tv}`;
+  return trade ? `Close to ${tv}` : "";
 }
 
 /**
@@ -52,6 +55,7 @@ export function useCarDetail(id: string | null, session = "") {
   const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
+  const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */
   const write = async (path: string, body: object | undefined, failText: string) => {
@@ -74,11 +78,12 @@ export function useCarDetail(id: string | null, session = "") {
   return {
     sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
-    val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
+    // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)
+    val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? values.trade ?? 0) + n)),
     busy,
     /** A write is in flight (read synchronously, before `busy` has rendered). */
     pending: () => inflight.current,
-    hint: coverHint(val, sub?.tu_values_trade ?? null, sub?.tu_values_retail ?? null),
+    hint: coverHint(val, values.trade, values.retail, values.estimate),
     give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val) }, "Couldn't give the cover") : Promise.resolve(false)),
     decline: () => write(`/api/cover/submissions/${id}/decline`, undefined, "Couldn't decline"),
   };

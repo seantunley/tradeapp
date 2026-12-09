@@ -8,6 +8,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -115,7 +116,8 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
                 <Text style={[TYPE.displayMd, { color: C.white }]}>{carTitle(c)}</Text>
                 <Text style={[TYPE.textMd, { color: C.sand }]}>{[c.body_type, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
                 <View style={s.figs}>
-                  {[["Trade value", rand(c.tu_values_trade)], ["Retail value", rand(c.tu_values_retail)], ["Covers", String(c.open_cover_count ?? "—")]].map(([k, v]) => (
+                  {((v) => [[valueLabel("trade", v.estimate), rand(v.trade)], [valueLabel("retail", v.estimate), rand(v.retail)],
+                    ["Covers", String(c.open_cover_count ?? "—")]])(carValues(c)).map(([k, v]) => (
                     <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{v}</Text></View>
                   ))}
                 </View>

@@ -1,31 +1,32 @@
 """Market values, AI market analysis, tyre estimate and AI vehicle insights."""
 from __future__ import annotations
 
+import math
 import re
 
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph, Spacer
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from core.pdf_support import _fmt_zar
-from .theme import MUTED, body, bullet, esc, fmt_date, fmt_datetime, kv_table, section, small, subhead, val_style
+from core.value_estimate import estimate, latest_no_price
+from .theme import (CONTENT_W_MM, LABEL_W_MM, MUTED, WARNING_BG, WARNING_TEXT, body, bullet, esc, fmt_date, fmt_datetime, kv_table,
+                    section, small, subhead, val_style)
 from .context import PdfContext
 
 
 def _num(v):
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """A price as the app and core.value_estimate count one: finite and positive (a 0 is TransUnion's 'no value')."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 else None
 
 
 def _no_price_note(sub: dict):
     """The app's rule (#571, mobile tuAnswer.latestNoPrice): when TransUnion's latest answer for the car's details is
     newer than its last good valuation and had no price, there is no current value: (its note, the older price's
     label), else None. A cover agent's view carries no latest answer, so it shows the stored values, as their app does."""
-    a = sub.get("tu_values_attempt")
-    if not isinstance(a, dict) or not a.get("at") or any(_num(a.get(k)) is not None
-                                                          for k in ("trade", "retail", "list_price")):
+    if not latest_no_price(sub):
         return None
-    valued_at = sub.get("tu_values_fetched_at")
-    if valued_at and str(a["at"]) <= str(valued_at):
-        return None
+    a = sub["tu_values_attempt"]
     same = bool(a.get("key")) and a.get("key") == sub.get("tu_values_valued_key")
     previous = _num(sub.get("tu_values_trade")) is not None or _num(sub.get("tu_values_retail")) is not None
     these = "The corrected details" if previous and not same else "These details"  # as the app words it
@@ -38,10 +39,48 @@ def _no_price_note(sub: dict):
     return note, "Earlier TransUnion value" if same else "Previous details"
 
 
+# The estimate's words, the same as the app's (mobile tuAnswer.ESTIMATE_TAG / ESTIMATE_LINE; owner, 9 Dec 2026, #704).
+ESTIMATE_TAG = "Estimate · not TransUnion's value"
+ESTIMATE_LINE = ("TransUnion couldn't value this VIN and registration. "
+                 "This estimate is based on the M&M code, year and model only.")
+# TransUnion was never asked for this car (#709 review: not "couldn't value")
+ESTIMATE_LINE_UNASKED = ("There is no TransUnion value for this car yet. "
+                         "This estimate is based on the M&M code, year and model only.")
+_estimate_tag = ParagraphStyle("estimateTag", parent=body, fontName="Helvetica-Bold", fontSize=9, leading=12,
+                               textColor=WARNING_TEXT)
+_estimate_line = ParagraphStyle("estimateLine", parent=small, textColor=WARNING_TEXT)
+
+
+def _estimate_box(est: dict) -> Table:
+    """The estimated trade and retail in a highlighted box, labelled as an estimate and never as TransUnion's (#704)."""
+    def money(v) -> Paragraph:
+        return Paragraph(f"<b>{_fmt_zar(v)}</b>", val_style)
+    rows = [r for r in (
+        ["Estimated trade", money(est["trade"])] if est.get("trade") is not None else None,
+        ["Estimated retail", money(est["retail"])] if est.get("retail") is not None else None,
+        # what the guide was priced on: M&M code, year and mileage (#704 review)
+        ["Based on", " · ".join(str(x) for x in (f"M&M {est['mm_code']}" if est.get("mm_code") else None, est.get("year"),
+                                                 f"{est['mileage']:,} km" if est.get("mileage") is not None else None) if x)]
+        if est.get("mm_code") or est.get("year") else None,
+    ) if r]
+    inner_mm = CONTENT_W_MM - 8  # inside the box's padding
+    # the figures line up with the TransUnion rows above (the box's padding is taken off the label column)
+    box = Table([[Paragraph(esc(ESTIMATE_TAG.upper()), _estimate_tag)], [kv_table(rows, width_mm=inner_mm, label_mm=LABEL_W_MM - 4)],
+                 [Paragraph(esc(ESTIMATE_LINE if est.get("answered", True) else ESTIMATE_LINE_UNASKED), _estimate_line)]],
+                colWidths=[CONTENT_W_MM * mm], hAlign="LEFT")
+    box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), WARNING_BG), ("BOX", (0, 0), (-1, -1), 0.9, WARNING_TEXT),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 4 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, 0), 7), ("BOTTOMPADDING", (0, -1), (-1, -1), 7),
+    ]))
+    return box
+
+
 def add_market_values(ctx: PdfContext) -> None:
     """The car's TransUnion values, the same as the app shows and the car is valued at (#331; owner, 8 Dec 2026, #652).
-    The supplier's second price guide (`market_values`) is not printed: it differs from TransUnion and only feeds the
-    market estimate."""
+    When TransUnion has no trade and retail, the second price guide's figures (by M&M code, year and model) follow in a
+    highlighted box as an estimate, never as TransUnion's value (core.value_estimate; owner, 9 Dec 2026, #704)."""
     sub, story = ctx.sub, ctx.story
 
     def money(v) -> Paragraph:
@@ -50,7 +89,8 @@ def add_market_values(ctx: PdfContext) -> None:
     listed = _num(sub.get("tu_values_list_price"))
     mm = sub.get("tu_values_mm_code") if sub.get("tu_values_mm_code") not in (None, "", "[]", "0") else None
     no_price = _no_price_note(sub)
-    if no_price is None and trade is None and retail is None and listed is None:
+    est = estimate(sub)  # a cover agent's copy carries no latest answer: it goes by the stored values, as their app does
+    if no_price is None and trade is None and retail is None and listed is None and est is None:
         return
     story.append(section("MARKET VALUES"))
     if no_price:
@@ -63,15 +103,19 @@ def add_market_values(ctx: PdfContext) -> None:
         story.append(kv_table(rows))
         story.append(Spacer(1, 3))
         story.append(Paragraph(esc(note), small))
-        return
-    story.append(kv_table([r for r in (
-        ["TransUnion trade", money(trade) if trade is not None else "—"],
-        ["TransUnion retail", money(retail) if retail is not None else "—"],
-        ["New list price", money(listed)] if listed is not None else None,
-        ["M&M code", mm] if mm else None,
-    ) if r]))
-    story.append(Spacer(1, 3))
-    story.append(Paragraph(f"TransUnion values, {fmt_datetime(sub.get('tu_values_fetched_at')) or '—'}", small))
+    else:
+        story.append(kv_table([r for r in (
+            ["TransUnion trade", money(trade) if trade is not None else "No value"],
+            ["TransUnion retail", money(retail) if retail is not None else "No value"],
+            ["New list price", money(listed)] if listed is not None else None,
+            ["M&M code", mm] if mm else None,
+        ) if r]))
+        if trade is not None or retail is not None or listed is not None:
+            story.append(Spacer(1, 3))
+            story.append(Paragraph(f"TransUnion values, {fmt_datetime(sub.get('tu_values_fetched_at')) or '—'}", small))
+    if est:
+        story.append(Spacer(1, 6))
+        story.append(_estimate_box(est))
 
 
 def _made(wrap, verb: str) -> str:

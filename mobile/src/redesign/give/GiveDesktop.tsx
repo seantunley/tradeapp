@@ -9,6 +9,7 @@
 import React from "react";
 import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -63,8 +64,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     } },
     fit.province && { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
     { key: "km", label: "Mileage", width: fit.km, align: "right", render: (c) => km(c.mileage) },
-    { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_trade)}</Text> },
-    { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Text style={fig}>{rand(c.tu_values_retail)}</Text> },
+    // an estimate (no TransUnion value, #704) is marked "est." in the cell
+    { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" style={fig} /> },
+    { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="retail" style={fig} /> },
     { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
         <Text style={fig}>{c.open_cover_count ?? "—"}</Text>
@@ -122,6 +124,16 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
 }
 
 const fig = [heading(600), { fontSize: 18, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums" as const] }];
+
+/** A trade or retail cell: TransUnion's figure, or the estimate marked "est." in amber (#704). */
+function Money({ v, what, style }: { v: ReturnType<typeof carValues>; what: "trade" | "retail"; style: any }) {
+  const n = v[what];
+  return (
+    <Text style={style} accessibilityLabel={v.estimate && n != null ? `Estimated ${what} ${rand(n)}` : undefined}>
+      {rand(n)}{v.estimate && n != null ? <Text style={[TYPE.textXs, { color: C.amber }]}> est.</Text> : null}
+    </Text>
+  );
+}
 
 const s = StyleSheet.create({
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },

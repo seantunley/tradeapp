@@ -64,7 +64,7 @@ test("the classic card shows the latest answer, and the older price only as the 
 
 test("the new-look page shows the same: no current value, the note, the older price labelled", async () => {
   const tu = tuFigures(CAR, rand);
-  expect(tu).toEqual({ trade: null, retail: null, note: NOTE, previous: "Previous details: R 250 000 trade · R 290 000 retail" });
+  expect(tu).toEqual({ trade: null, retail: null, note: NOTE, previous: "Previous details: R 250 000 trade · R 290 000 retail", estimate: false, answered: true });
   await render(<MarketTab trade={tu.trade} retail={tu.retail} note={tu.note} previous={tu.previous} sites={[]} onOpen={jest.fn()} />);
   expect(screen.getByTestId("market-tu-trade").props.children).toBe("—");
   expect(screen.getByTestId("market-tu-note").props.children).toBe(NOTE);
