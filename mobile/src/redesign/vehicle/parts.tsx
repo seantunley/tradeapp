@@ -8,6 +8,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
+import { NO_LABEL_BUBBLE } from "../InfoTip";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
@@ -124,7 +125,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   return (
     <View style={s.buyin}>
       <Text style={sand}>My offer</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP}
+      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         onPress={() => setTip((v) => !v)} style={{ padding: 2 }}>
         <NavIcon name="info" size={16} color={C.sand} />

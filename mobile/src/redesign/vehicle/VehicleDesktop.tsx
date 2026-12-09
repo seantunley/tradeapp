@@ -109,7 +109,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           <BuyIn x={x} inline />
         </View>
       </Panel>
-      <Panel style={s.specs}>
+      <Panel style={[s.specs, { zIndex: 5 }]}>
         <View style={s.dl}>
           {stripItems(x.specs, x.sub).map((sp) => (
             <View key={sp.k}>
@@ -122,7 +122,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           // No TransUnion trade and retail: the estimate by M&M code, year and model, never under TransUnion's name (#704)
           <View style={s.tu} testID="spec-estimate"
             accessibilityLabel={`${ESTIMATE_TAG}. Estimated trade ${rand(trade ?? null)}, estimated retail ${rand(retail ?? null)}`}>
-            <EstimateTag below answered={x.tu.answered} />
+            <EstimateTag answered={x.tu.answered} />
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{valueLabel("trade", true)}</Text><Text style={s.fig}>{rand(trade ?? null)}</Text></View>
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{valueLabel("retail", true)}</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View>
           </View>

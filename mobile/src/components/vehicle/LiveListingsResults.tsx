@@ -23,6 +23,8 @@ export type Listing = {
    * owner's rule); a generation, drive or body it doesn't state is named in `unconfirmed`. "wider": the same advertised
    * trim, but its fuel or gearbox isn't stated (also in `unconfirmed`). Missing (another trim or vehicle): neither. */
   match?: "exact" | "wider" | null; unconfirmed?: string[];
+  /** Not this car's trim, but the same make, model, engine, fuel and gearbox with nothing stated that differs (#712). */
+  similar?: boolean;
 };
 export type Summary = {
   count: number;
@@ -48,14 +50,15 @@ export type Filters = Record<Dim, string>;
 export const ALL = "all";
 const DIMS: Dim[] = ["match", "year", "trim", "gen"];
 const DIM_LABEL: Record<Dim, string> = { match: "Match", year: "Year", trim: "Trim", gen: "Generation" };
-const MATCHES: [string, string][] = [["exact", "Exact match"], ["wider", "Same trim, not confirmed"]];
+const MATCHES: [string, string][] = [["exact", "Exact match"], ["wider", "Same trim, not confirmed"], ["similar", "Similar trims"]];
 const valueOf = (l: Listing, d: Dim) =>
   d === "year" ? String(l.year ?? "") : d === "trim" ? (l.trim_key ?? l.variant.toLowerCase()) : (l.generation ?? "");
 const labelOf = (l: Listing, d: Dim) =>
   d === "year" ? (l.year ? String(l.year) : "Year not given")
     : d === "trim" ? (l.trim || l.variant || "Trim not given") : (l.generation || "Not stated");
 const passes = (l: Listing, d: Dim, v: string, f: Filters) =>
-  v === ALL || (d === "match" ? (v === "exact" ? l.match === "exact" : !!l.match)  // wider includes the exact ones
+  v === ALL || (d === "match" ? (v === "exact" ? l.match === "exact" : v === "wider" ? !!l.match  // wider includes the exact ones
+    : !!l.match || !!l.similar)  // similar includes both (#712)
     : (d === "trim" || d === "gen") && f.match !== ALL ? true : valueOf(l, d) === v);
 
 export const applyFilters = (rows: Listing[], f: Filters, except?: Dim) =>
@@ -256,7 +259,9 @@ export function LiveListingsResults({
         <Text style={styles.wider} testID="live-listings-wider-note">
           {f.match === "wider"
             ? "Wider view: adverts of this trim that don't state their fuel or gearbox are included, so these figures are not this car's exact value."
-            : "Wider view: all adverts read, other trims and vehicles included, so these figures are not this car's value."}
+            : f.match === "similar"
+              ? "Similar trims view: the exact matches, the same trim with details not confirmed (labelled SAME TRIM, NOT CONFIRMED), and other trims of this model with the same engine, fuel and gearbox (labelled SIMILAR TRIM), for comparison. These figures are not this car's exact value."
+              : "Wider view: all adverts read, other trims and vehicles included, so these figures are not this car's value."}
         </Text>
       ) : null}
 
@@ -264,7 +269,7 @@ export function LiveListingsResults({
         <Text style={styles.note} testID="live-listings-none">
           {!all.length ? "No listings found for this search right now."
             : f.match === "exact"
-              ? "No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure. Choose a wider match to see the others, labelled as such."
+              ? "No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure. Choose Similar trims or a wider match to see the others, labelled as such."
               : "No adverts match these filters."}
         </Text>
       ) : (
@@ -324,7 +329,8 @@ function ListingCard({ l, title, site, styles, colors }: {
           <Ionicons name="car-outline" size={28} color={colors.textSecondary} />
         )}
         {l.match === "exact" ? <Text style={styles.badge}>EXACT MATCH</Text>
-          : l.match === "wider" ? <Text style={[styles.badge, styles.badgeWider]}>SAME TRIM, NOT CONFIRMED</Text> : null}
+          : l.match === "wider" ? <Text style={[styles.badge, styles.badgeWider]}>SAME TRIM, NOT CONFIRMED</Text>
+          : l.similar ? <Text style={[styles.badge, styles.badgeWider]}>SIMILAR TRIM</Text> : null}
       </View>
       <View style={styles.cardBody}>
         <View style={styles.cardTop}>
@@ -338,7 +344,7 @@ function ListingCard({ l, title, site, styles, colors }: {
           {[l.seller, l.location].filter(Boolean).join(" · ")}
         </Text>
         {l.note ? <Text style={styles.noteLine} numberOfLines={1}>{l.note}</Text> : null}
-        {l.match && l.unconfirmed?.length ? (
+        {(l.match || l.similar) && l.unconfirmed?.length ? (
           <Text style={styles.seller} numberOfLines={1}>{`Not stated: ${l.unconfirmed.map((u) => (u === "engine" ? "engine size" : u.replace("_", " "))).join(", ")}`}</Text>
         ) : null}
       </View>

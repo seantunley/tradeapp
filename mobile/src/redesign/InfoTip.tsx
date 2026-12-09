@@ -1,9 +1,13 @@
 /**
  * An ⓘ that shows a short explanation: on hover or focus (desktop), on tap (phone). Read out as the button's hint.
  * The estimate tag's (#704: the owner asked for the estimate's explanation in a tooltip); the same look as My offer's.
+ *
+ * Placement (#711 review): the tooltip is placed from where the ⓘ is on screen. It is never wider than the window
+ * less its margins, it is moved sideways to stay inside them (a phone 320 wide, an ⓘ at the right edge of a long tag),
+ * and it opens above the ⓘ unless there is no room there, then below.
  */
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { body, TYPE } from "./fonts";
@@ -11,31 +15,67 @@ import { NavIcon } from "./NavIcon";
 import { C } from "./tokens";
 import { Tag } from "./ui";
 
-export function InfoTip({ label, text, below, testID }: { label: string; text: string; below?: boolean; testID?: string }) {
+const TIP_W = 280, TIP_H = 130, MARGIN = 12, GAP = 8;
+
+/** The page-wide hover label (components/feedback/WebTooltips) shows an icon-only button's accessibility label, which
+ *  here would be "About this estimate" on top of the explanation this button shows itself: so it is switched off for the
+ *  ⓘ, whose tooltip is the explanation (owner's screenshots, #715). The label is still read out by a screen reader. */
+export const NO_LABEL_BUBBLE = { dataSet: { tooltipOff: "1" } } as object;
+
+/** Where a tooltip goes, relative to its ⓘ: `at` is the ⓘ's box in the window, `win` the window. Pure. */
+export function placeTip(at: { x: number; y: number; w: number; h: number }, win: { width: number; height: number },
+  tipW = TIP_W, tipH = TIP_H) {
+  const width = Math.max(120, Math.min(tipW, win.width - 2 * MARGIN));
+  const wanted = at.x + at.w / 2 - width / 2; // centred on the ⓘ, then pulled inside the margins
+  const left = Math.min(Math.max(wanted, MARGIN), Math.max(MARGIN, win.width - width - MARGIN)) - at.x;
+  const room = { above: at.y - GAP - MARGIN, below: win.height - (at.y + at.h) - GAP - MARGIN };
+  const below = room.above < tipH && room.below >= room.above; // above unless it doesn't fit and below fits better
+  return { width, left, below };
+}
+
+type Spot = { width: number; left: number; below: boolean };
+
+export function InfoTip({ label, text, testID }: { label: string; text: string; testID?: string }) {
   const [open, setOpen] = useState(false);
+  const win = useWindowDimensions();
+  const ref = useRef<View>(null);
+  const [spot, setSpot] = useState<Spot>(() => ({ width: Math.min(TIP_W, win.width - 2 * MARGIN), left: -10, below: false }));
+  const show = () => {
+    setOpen(true);
+    // measured on opening; where it can't be measured (a test, a view not on screen) the safe default stays
+    ref.current?.measureInWindow?.((x, y, w, h) => {
+      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot(placeTip({ x, y, w, h }, win));
+    });
+  };
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
-      onHoverIn={() => setOpen(true)} onHoverOut={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-      onPress={() => setOpen((v) => !v)} style={{ padding: 2 }}>
+    <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
+      {...NO_LABEL_BUBBLE}
+      onHoverIn={show} onHoverOut={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}
+      onPress={() => (open ? setOpen(false) : show())} style={{ padding: 2 }}>
       <NavIcon name="info" size={16} color={C.sand} />
-      {open ? <Text role="tooltip" style={[s.tip, below ? { top: 26 } : { bottom: 26 }, TYPE.textXs, body(400)]}>{text}</Text> : null}
+      {open ? (
+        <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
+          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 26 } : { bottom: 26 }, TYPE.textXs, body(400)]}>
+          {text}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
 
 /** The estimate's amber tag, its explanation in the ⓘ beside it (#704). `answered`: TransUnion was asked and had no
  *  price (the default), else it was never asked and the line says so. */
-export function EstimateTag({ below, answered = true }: { below?: boolean; answered?: boolean }) {
+export function EstimateTag({ answered = true }: { answered?: boolean }) {
   return (
     <View style={s.row} testID="estimate-tag">
       <Tag label={ESTIMATE_TAG} tone="amber" />
-      <InfoTip label="About this estimate" text={estimateLine(answered)} below={below} testID="estimate-info" />
+      <InfoTip label="About this estimate" text={estimateLine(answered)} testID="estimate-info" />
     </View>
   );
 }
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", zIndex: 2 },
-  tip: { position: "absolute", left: -10, width: 280, zIndex: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10,
+  tip: { position: "absolute", zIndex: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
 });

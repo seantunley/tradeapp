@@ -200,7 +200,7 @@ export function TuValues({ sub }: { sub: any }) {
         <TransUnionLogo height={20} color={C.white} />
         <Text style={[body(400), s.l13, { color: C.sand }]}>{sub?.tu_values_fetched_at ? `Vehicle values · updated ${dayMonth(sub.tu_values_fetched_at)}` : "Vehicle values"}</Text>
       </View>
-      {v.estimate ? <View style={{ marginTop: 8, zIndex: 2 }} testID="tu-values-estimate"><EstimateTag below answered={v.answered} /></View> : null}
+      {v.estimate ? <View style={{ marginTop: 8, zIndex: 2 }} testID="tu-values-estimate"><EstimateTag answered={v.answered} /></View> : null}
       <Rows>
         {rows.map(([k, v, code]) => (
           <Row key={k} label={k} value={<Text style={code ? [mono, { fontSize: 18, lineHeight: 24, color: C.white }] : [heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{v}</Text>} />
