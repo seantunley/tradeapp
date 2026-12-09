@@ -4,7 +4,7 @@ import time
 from collections import OrderedDict
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.ops_telemetry import Meter
 
@@ -19,10 +19,19 @@ class Event(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     platform: Literal["web", "ios", "android"]
     kind: Literal["screen", "api"]
-    target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config"]
+    target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config", "auth_bootstrap", "cover_preview", "cover_detail", "cover_declined", "cover_home_history", "vehicle_media", "received_covers_batch", "change_wait"]
     cohort: Literal["first", "warm", "network"]
     outcome: Literal["ok", "failed", "cancelled", "refused"]
     ms: float = Field(ge=0, le=120000, allow_inf_nan=False)
+    status_family: Literal["1xx", "2xx", "3xx", "4xx", "5xx", "no_response"] | None = None
+
+    @model_validator(mode="after")
+    def validate_dimensions(self):
+        if self.kind == "api" and self.cohort != "network":
+            raise ValueError("API measurements require the network cohort")
+        if self.kind == "screen" and (self.cohort == "network" or self.status_family is not None):
+            raise ValueError("Screen measurements cannot report HTTP status or network cohort")
+        return self
 
 class Batch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -50,4 +59,6 @@ def admit(user_id: str, now=None):
 def record(batch: Batch):
     for event in batch.events:
         key = "/".join((event.platform, event.kind, event.target, event.cohort, event.outcome))
+        if event.status_family is not None:
+            key += "/" + event.status_family
         meter.add(key, {"ok": 200, "failed": 500, "cancelled": 499, "refused": 403}[event.outcome], event.ms)

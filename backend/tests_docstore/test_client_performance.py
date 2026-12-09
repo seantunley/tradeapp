@@ -29,3 +29,18 @@ def test_client_performance_histogram_and_limits(monkeypatch):
     assert row["key"] == "web/screen/home/first/ok"
     assert row["requests"] == 3
     assert 122 <= row["p95_ms"] <= 128
+
+
+def test_normalized_api_status_and_screen_cohort_are_bounded(monkeypatch):
+    from core.ops_telemetry import Meter
+    monkeypatch.setattr(perf, "meter", Meter())
+    valid = {**event(), "kind": "api", "cohort": "network", "target": "cover_preview", "status_family": "4xx", "outcome": "refused"}
+    perf.record(perf.Batch(events=[valid]))
+    assert perf.meter.summary(15)[0]["key"] == "web/api/cover_preview/network/refused/4xx"
+    for invalid in ({"status_family": "403"}, {"cohort": "warm"}, {"target": "private-id"}):
+        with pytest.raises(ValidationError):
+            perf.Event(**{**valid, **invalid})
+    with pytest.raises(ValidationError):
+        perf.Event(**event(status_family="2xx"))
+    with pytest.raises(ValidationError):
+        perf.Event(**{**event(), "cohort": "network"})
