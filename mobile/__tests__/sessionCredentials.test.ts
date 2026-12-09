@@ -83,7 +83,7 @@ describe("signing out reaches the server, and is kept until it has", () => {
     (globalThis as any).fetch.mockClear();
     await api.endSession();                                          // not held up by the network
     expect(tokenNow()).toBe("");
-    expect(mockStore.get("app.auth.pendingLogout")).toBe("tokA");        // kept before anything was forgotten
+    expect(mockStore.get("app.auth.pendingLogout")).toBe("logout:tokA");        // kept before anything was forgotten
     await flush();
     expect(logoutCalls()).toHaveLength(1);
     expect(logoutCalls()[0][1].headers.Authorization).toBe("Bearer tokA");
@@ -97,7 +97,7 @@ describe("signing out reaches the server, and is kept until it has", () => {
     await flush();
     replies.forEach((r) => r(500));                                   // the database could not write it
     await flush();
-    expect(mockStore.get("app.auth.pendingLogout")).toBe("tokA");
+    expect(mockStore.get("app.auth.pendingLogout")).toBe("logout:tokA");
     (globalThis as any).fetch.mockClear();
     await api.keepSession("tokB");
     const read = api.apiFetch("/api/cars");

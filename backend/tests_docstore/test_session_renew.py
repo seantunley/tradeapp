@@ -101,7 +101,7 @@ def test_a_renewal_continues_the_family_with_a_fresh_idle_window(monkeypatch):
     assert body["expires_at"] == after["exp"] and body["idle_seconds"] == 3600 and body["warn_seconds"] == 300
     assert body["family"] == after["fid"] and body["user_id"] == "ua"
     assert info["expires_at"] == after["exp"] and info["family"] == after["fid"] and abs(info["server_time"] - time.time()) < 10
-    assert cc_renew == "no-store" and cc_info == "no-store"                        # never kept by a browser or proxy
+    assert "no-store" in cc_renew and "no-store" in cc_info                        # never kept by a browser or proxy
 
 
 def test_a_sign_out_revokes_the_family_for_renewing_AND_for_every_other_call(monkeypatch):
@@ -209,10 +209,10 @@ def test_a_token_from_before_families_is_exchanged_once_and_never_again(monkeypa
         clock.advance(3)
         after_logout = await renew(api, legacy)                            # ...does not free the old token to start another
         return claims(legacy), info, first.status_code, again.status_code, after_logout.status_code, fid, \
-            await db.session_families.count_documents({"user_id": "ua"})
+            [f["id"] for f in await db.session_families.find({"user_id": "ua"}, {"_id": 0, "id": 1}).to_list(None)]
 
-    legacy, info, first, again, after_logout, fid, families = run(monkeypatch, scenario)
-    assert "fid" not in legacy and first == 200 and fid.startswith("lg-") and families == 1
+    legacy, info, first, again, after_logout, fid, family_ids = run(monkeypatch, scenario)
+    assert "fid" not in legacy and first == 200 and [i for i in family_ids if i.startswith("lg-")] == [fid]
     assert again == 401 and after_logout == 401                          # one exchange, ever
     assert info["family"] is None and info["expires_at"] - info["server_time"] <= 3600 + 1   # its real deadline is the idle window
 

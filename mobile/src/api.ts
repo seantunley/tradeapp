@@ -46,6 +46,7 @@ export async function keepSession(token?: string | null) {
 }
 
 const PENDING_LOGOUT_KEY = "app.auth.pendingLogout";
+const PENDING = "logout:"; // marks the value: nothing else stored under that name is ever sent as a token
 
 /** A sign-in change goes to the server one at a time, in this tab (the lock) and across the browser's tabs (Web Locks), so
  *  a late answer, above all a Set-Cookie, can never land after a newer sign-in's and put the old session back (review of
@@ -79,7 +80,7 @@ export async function endSession() {
   bumpAuthGeneration();
   const init = await withSession({ method: "POST" });  // the token, read before it is removed (after any change in progress)
   const sent = (init.headers as Record<string, string>)?.["Authorization"]?.slice(7);
-  if (sent) await storage.secureSet(PENDING_LOGOUT_KEY, sent);  // durable before anything is forgotten
+  if (sent) await storage.secureSet(PENDING_LOGOUT_KEY, PENDING + sent);  // durable before anything is forgotten
   await underCredentialLock(() => storage.secureRemove(TOKEN_KEY));
   clearShared();  // the tabs of this browser share one clock: it ends with the sign-in
   if (!sent && !COOKIE_SESSION) return;
@@ -97,7 +98,8 @@ async function retryPendingLogout() {
   if (retryingLogout) return;
   retryingLogout = true;
   try {
-    const token = await storage.secureGet<string>(PENDING_LOGOUT_KEY, "");
+    const stored = await storage.secureGet<string>(PENDING_LOGOUT_KEY, "");
+    const token = typeof stored === "string" && stored.startsWith(PENDING) ? stored.slice(PENDING.length) : "";
     if (!token) return;
     const res = await fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "omit" });
     if (res.ok || res.status === 401) await storage.secureRemove(PENDING_LOGOUT_KEY);
