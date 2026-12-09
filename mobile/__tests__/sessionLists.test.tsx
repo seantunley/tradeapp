@@ -65,7 +65,7 @@ test("authenticated Home startup shares the real resource, and a deep link or un
   process.env.EXPO_PUBLIC_HOME_CORE = "true";
   process.env.EXPO_PUBLIC_PERF_PREFETCH = "true";
   try {
-    const view = await renderHook(({ ready, path }) => {
+    const view = await renderHook(({ ready, path }: { ready: boolean; path: string }) => {
       useAuthenticatedHomePrefetch(ready, path);
       return useSessionHomeCore();
     }, { initialProps: { ready: false, path: "/" } });
@@ -105,7 +105,8 @@ test("authenticated Home startup shares the real resource, and a deep link or un
     await home.unmount();
   } finally {
     for (const [i, name] of ["EXPO_PUBLIC_HOME_CORE", "EXPO_PUBLIC_PERF_PREFETCH"].entries()) {
-      if (flags[i] === undefined) delete process.env[name]; else process.env[name] = flags[i];
+      const original = flags[i];
+      if (original === undefined) delete process.env[name]; else process.env[name] = original;
     }
   }
 });
