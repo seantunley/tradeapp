@@ -19,6 +19,7 @@ its own writes (the app keeps a baseline per epoch). Not production-ready for se
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -61,9 +62,26 @@ def scopes_of_write(collection: str, before: dict | None, after: dict | None) ->
     return out
 
 
+# The optional long-poll transport uses existing committed-write signals, never record data.
+# Only one wait per user per process; overload falls back to normal five-second polling.
+WAIT_MAX = 100
+WAIT_SECONDS = 15.0
+_waiters: dict[str, tuple[frozenset, asyncio.Event]] = {}
+
+
+def _wake(scopes=None, users=None):
+    for uid, (audiences, event) in tuple(_waiters.items()):
+        if (scopes is None and users is None) or (users is not None and uid in users) or (
+            scopes is not None and audiences.intersection(scopes)
+        ):
+            event.set()
+
+
 def bump(scopes) -> None:
+    scopes = frozenset(scopes)
     for s in scopes:
         _counts[s] = _counts.get(s, 0) + 1
+    _wake(scopes=scopes)
 
 
 def scopes_of_user(user: dict) -> frozenset:
@@ -94,14 +112,17 @@ def remember(user: dict, epoch: int, fenced_at: int) -> None:
 
 def forget(user_ids) -> None:
     _fence["n"] += 1
+    user_ids = set(user_ids)
     for uid in user_ids:
         _profiles.pop(uid, None)
+    _wake(users=user_ids)
 
 
 def forget_all() -> None:
     """A dealership or dealer group changed: its members' reach may have, so every copy goes (fail closed)."""
     _fence["n"] += 1
     _profiles.clear()
+    _wake()
 
 
 def version_for(claims: dict) -> str | None:
@@ -116,3 +137,37 @@ def version_for(claims: dict) -> str | None:
         return None
     state = ",".join(f"{s}={_counts.get(s, 0)}" for s in sorted(p["scopes"]))
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"
+
+
+
+class WaitBusy(Exception):
+    """The existing poll route remains available when wait capacity is exhausted."""
+
+
+async def wait_for_change(claims: dict, since: str, timeout: float = WAIT_SECONDS) -> str | None:
+    """Wait only for a relevant process-local signal. Recheck version before and after waiting.
+    Never opens a database connection; a lost/expired profile returns null, not a new audience.
+    """
+    uid = str(claims.get("sub") or "")
+    current = version_for(claims)
+    if current is None or current != since:
+        return current
+    if uid in _waiters or len(_waiters) >= WAIT_MAX:
+        raise WaitBusy()
+    profile = _profiles.get(uid)
+    if not profile:
+        return None
+    event = asyncio.Event()
+    entry = (profile["scopes"], event)
+    _waiters[uid] = entry
+    try:
+        # No await between version check and registration: a committed in-loop bump cannot be lost.
+        if version_for(claims) == since:
+            try:
+                await asyncio.wait_for(event.wait(), timeout=timeout)
+            except TimeoutError:
+                pass
+        return version_for(claims)
+    finally:
+        if _waiters.get(uid) is entry:
+            _waiters.pop(uid, None)
