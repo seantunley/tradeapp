@@ -18,6 +18,16 @@ import { useBoard } from "./useBoard";
 
 const EMPTY = "No cars here. Cars move here as their status changes.";
 
+type LoadState = Pick<ReturnType<typeof useBoard>, "ready" | "loading" | "error" | "reload">;
+function ListNotice({ state }: { state: LoadState }) {
+  if (!state.error) return null;
+  return <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+    <Text style={s.sand}>{state.ready ? "Couldn’t refresh. Showing last loaded submissions." : state.error}</Text>
+    <Btn small label="Retry" onPress={state.reload} testID="subs-retry" />
+  </View>;
+}
+const emptyLabel = (state: LoadState) => state.error && !state.ready ? "Submissions unavailable." : state.loading ? "Loading your submissions…" : EMPTY;
+
 /** `.th` / `.dthumb`: the car's photo, slate while there is none. */
 function Thumb({ uri, w, h, r }: { uri: string | null; w: number; h: number; r: number }) {
   return (
@@ -29,7 +39,7 @@ function Thumb({ uri, w, h, r }: { uri: string | null; w: number; h: number; r: 
 
 const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
-function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
+function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const COLS: Col<Card>[] = [
@@ -56,21 +66,22 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
           <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />
         </>
       } />
-      <Filters cards={cards} f={f} setF={setF} cut={cut} />
+      <ListNotice state={state} />
+      <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
       <DTable label="Your submissions" columns={COLS} rows={pick(cards, f, q)} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
-        empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} />
+        empty={<Empty text={emptyLabel(state)} />} />
     </Page>
   );
 }
 
-function Filters({ cards, f, setF, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean }) {
+function Filters({ cards, f, setF, cut, ready }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean; ready: boolean }) {
   const n = counts(cards);
   const more = cut ? "+" : "";
   return (
     <View role="group" accessibilityLabel="Filter">
       <Chips scroll>
         {FILTERS.filter((o) => o.key !== "none" || n.none || f === "none").map((o) => (
-          <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+          <Chip key={o.key} label={ready ? `${o.label} · ${n[o.key]}${more}` : o.label} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
         ))}
       </Chips>
       {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
@@ -78,13 +89,14 @@ function Filters({ cards, f, setF, cut }: { cards: Card[]; f: Filter; setF: (f: 
   );
 }
 
-function Phone({ cards, f, setF, loading, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
+function Phone({ cards, f, setF, state, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
   const shown = pick(cards, f, "");
   return (
     <Page testID="subs-page">
       <PageHead title="Submissions" />
-      <Filters cards={cards} f={f} setF={setF} cut={cut} />
+      <ListNotice state={state} />
+      <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
       <View>
         {shown.map((c) => (
           <Pressable key={c.id} onPress={() => router.push(`/vehicle/${c.id}` as never)} accessibilityRole="link" testID={`subs-row-${c.id}`}
@@ -100,7 +112,7 @@ function Phone({ cards, f, setF, loading, cut }: { cards: Card[]; f: Filter; set
             </View>
           </Pressable>
         ))}
-        {!shown.length ? <Empty text={loading ? "Loading your submissions…" : EMPTY} /> : null}
+        {!shown.length ? <Empty text={emptyLabel(state)} /> : null}
       </View>
     </Page>
   );
@@ -109,10 +121,12 @@ function Phone({ cards, f, setF, loading, cut }: { cards: Card[]; f: Filter; set
 export function SubmissionsRedesign() {
   const b = useBoard();
   const desk = useDesk();
-  const [f, setF] = useState<Filter>("all");
+  const [filter, setFilter] = useState<{ scope: string; value: Filter }>({ scope: b.scope, value: "all" });
+  const f = filter.scope === b.scope ? filter.value : "all";
+  const setF = (value: Filter) => setFilter({ scope: b.scope, value });
   return desk
-    ? <Desktop cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} loading={b.loading} cut={b.cut} />
-    : <Phone cards={b.cards} f={f} setF={setF} loading={b.loading} cut={b.cut} />;
+    ? <Desktop cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} state={b} cut={b.cut} />
+    : <Phone cards={b.cards} f={f} setF={setF} state={b} cut={b.cut} />;
 }
 
 const s = StyleSheet.create({

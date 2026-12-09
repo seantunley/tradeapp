@@ -18,7 +18,10 @@ export function useBoard() {
   const ctxRef = useRef(ctx);
   const [held, setHeld] = useState<{ ctx: string; rows: Row[]; cut?: boolean } | null>(null);
   const rows = useMemo(() => enabled ? (snapshot ? rowsOf(snapshot.value).filter((s: Row) => !s.retracted) : null) : held && held.ctx === ctx ? held.rows : null, [enabled, snapshot, held, ctx]);
-  const [q, setQ] = useState("");
+  const [search, setSearch] = useState({ ctx, text: "" });
+  const q = search.ctx === ctx ? search.text : "";
+  const setQ = (text: string) => setSearch({ ctx, text });
+  const [failure, setFailure] = useState<{ ctx: string; message: string } | null>(null);
   const loads = useRef(0);
   const flight = useRef<AbortController | null>(null);
   const reconcile = useRef(false);
@@ -42,6 +45,7 @@ export function useBoard() {
         .then((r: any) => {
           if (!controller.signal.aborted && generation === authGeneration() && n === loads.current && at === ctxRef.current) {
             gate.loaded(at, g.v);
+            setFailure(null);
             setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
           }
         })
@@ -49,7 +53,8 @@ export function useBoard() {
           if (controller.signal.aborted || generation !== authGeneration() || n !== loads.current || at !== ctxRef.current) return;
           if (e?.cancelled || e?.name === "AbortError") return;
           gate.loaded(at, null);
-          setHeld((h) => (e?.status === 401 || e?.status === 403 ? null : h && h.ctx === at ? h : { ctx: at, rows: [] }));
+          setHeld((h) => (e?.status === 401 || e?.status === 403 ? null : h && h.ctx === at ? h : null));
+          setFailure({ ctx: at, message: "Couldn’t load your submissions" });
           toast.error("Couldn't load your submissions", e);
         }).finally(() => {
           if (flight.current !== controller) return;
@@ -73,7 +78,8 @@ export function useBoard() {
   const cards = useMemo(() => (rows ?? []).map((s) => card(s)), [rows]);
   /** The server listed only its newest cars (MY_CAP): the counts are "at least", and the screen says so. */
   const cut = enabled ? cutOf(snapshot?.value) : !!(held && held.ctx === ctx && held.cut);
-  return { loading: rows === null, cards, q, setQ, cut };
+  const error = failure?.ctx === ctx ? failure.message : null;
+  return { scope: ctx, ready: rows !== null, loading: rows === null && !error, error, reload: () => load(false), cards, q, setQ, cut };
 }
 
 export type Board = ReturnType<typeof useBoard>;
