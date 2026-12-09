@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, test } from "@jest/globals";
 import { startVisibleRefresh } from "@/src/features/admin-shell/visibleRefresh";
-afterEach(() => jest.useRealTimers());
+afterEach(() => { jest.useRealTimers(); });
 
 test("skips hidden checks, catches up on resume, does not overlap and stops on cleanup", async () => {
   jest.useFakeTimers();
