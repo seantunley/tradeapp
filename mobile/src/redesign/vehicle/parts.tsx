@@ -61,13 +61,13 @@ export function Contact({ name, phone }: { name: string; phone?: string | null }
 export const feedLine = (sub: any) => { const b = feedBanner(sub?.feed_until); return b ? `${b.title}.` : ""; };
 
 /** A cover's dealer cell: name, where and when it was placed, and its tag (Bought, Declined or Highest). */
-export function DealerCell({ c, best, deal, now }: { c: Cover; best: boolean; deal: any; now: number }) {
+export function DealerCell({ c, best, deal, now, compact }: { c: Cover; best: boolean; deal: any; now: number; compact?: boolean }) {
   const st = coverStatus(c, deal);
   const declined = c.status === "declined";
   return (
     <View style={{ minWidth: 0, opacity: declined ? 0.6 : 1 }}>
-      <Text style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{c.agent_name || "Dealer"}</Text>
-      <Text style={sand}>{declined && deal?.done == null ? "You declined this cover. The dealer can give you another price while the car is in the live feed."
+      <Text style={[compact ? body(600) : heading(600), { fontSize: compact ? 13 : 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{c.agent_name || "Dealer"}</Text>
+      <Text style={compact ? [TYPE.textXs, body(400), { color: C.sand }] : sand}>{declined && deal?.done == null ? "You declined this cover. The dealer can give you another price while the car is in the live feed."
         : [coverPlace(c), `placed ${ago(c.updated_at || c.created_at, now).toLowerCase()}`].filter(Boolean).join(" · ")}</Text>
       {st.bought ? <Tag label="Bought" tone="green" style={s.tag} /> : declined ? <Tag label="Declined" tone="dim" style={s.tag} />
         : best ? <Tag label="Highest" style={s.tag} /> : null}
@@ -220,7 +220,7 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  buyin: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 5 },
+  buyin: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, zIndex: 5 },
   tip: { position: "absolute", bottom: 32, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },

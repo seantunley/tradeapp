@@ -200,7 +200,7 @@ export function nextTab(keys: string[], current: string, key: string): string | 
 /** `.tabsbar{overflow-x:auto;scrollbar-width:none}`: tabs wider than a phone scroll in their own row, never clipped. */
 const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
 
-export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string }) {
+export function TabsBar({ tabs, value, onChange, label, testID, compact }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string; compact?: boolean }) {
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -212,15 +212,15 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
   return (
-    <View style={[s.tabsbar, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
+    <View style={[s.tabsbar, webOnly(TABS_SCROLL) as ViewStyle, compact && { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: 7, padding: 2, gap: 2 }]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
-            <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
+            style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }, compact && { paddingVertical: 5, paddingHorizontal: 10, minHeight: 28, borderBottomWidth: 0, borderRadius: 5, backgroundColor: on ? C.white : "transparent" }]}>
+            <Text style={[body(600), { fontSize: compact ? 12 : 14, lineHeight: compact ? 16 : 20, color: on ? compact ? C.void : C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
         );
       })}
