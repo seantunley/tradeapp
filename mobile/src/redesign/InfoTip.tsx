@@ -17,6 +17,11 @@ import { Tag } from "./ui";
 
 const TIP_W = 280, TIP_H = 130, MARGIN = 12, GAP = 8;
 
+/** The page-wide hover label (components/feedback/WebTooltips) shows an icon-only button's accessibility label, which
+ *  here would be "About this estimate" on top of the explanation this button shows itself: so it is switched off for the
+ *  ⓘ, whose tooltip is the explanation (owner's screenshots, #715). The label is still read out by a screen reader. */
+export const NO_LABEL_BUBBLE = { dataSet: { tooltipOff: "1" } } as object;
+
 /** Where a tooltip goes, relative to its ⓘ: `at` is the ⓘ's box in the window, `win` the window. Pure. */
 export function placeTip(at: { x: number; y: number; w: number; h: number }, win: { width: number; height: number },
   tipW = TIP_W, tipH = TIP_H) {
@@ -44,6 +49,7 @@ export function InfoTip({ label, text, testID }: { label: string; text: string; 
   };
   return (
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
+      {...NO_LABEL_BUBBLE}
       onHoverIn={show} onHoverOut={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}
       onPress={() => (open ? setOpen(false) : show())} style={{ padding: 2 }}>
       <NavIcon name="info" size={16} color={C.sand} />
