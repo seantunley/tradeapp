@@ -76,6 +76,25 @@ describe("installable", () => {
     expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
   });
 
+  test("the loading screen (#747) turns the logo in 3D and rotates one-liners, in pure CSS, quiet for screen readers and reduced motion", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    const boot = html.slice(html.indexOf('<div class="boot"'), html.indexOf("</noscript>") > 0 ? html.indexOf("</body>") : undefined);
+    expect(html).toMatch(/perspective: \d+px/);                       // the 3D stage
+    expect(html).toMatch(/@keyframes boot-turn/);
+    expect(html).toMatch(/@keyframes boot-line/);
+    expect(boot).toContain('<span class="sr">Loading TradeAPP</span>'); // one static line for screen readers...
+    expect(boot).toContain('<div class="lines" aria-hidden="true">');   // ...the rotating ones are hidden from them
+    expect(boot).toContain('<div class="stage" aria-hidden="true">');
+    expect((boot.match(/<span style="--i:\d">/g) ?? []).length).toBe(6); // first "Loading TradeAPP…", then five one-liners
+    expect(boot).toContain("<span style=\"--i:0\">Loading TradeAPP…</span>");
+    const reduced = html.slice(html.indexOf("prefers-reduced-motion: reduce) {"));
+    expect(reduced).toMatch(/\.boot \.tile, \.boot \.tile::after, \.boot \.floor \{ animation: none; \}/); // no motion asked for: flat
+    expect(reduced).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; \}/);                         // and the first line only
+    expect(boot).not.toMatch(/\b(AI|OpenAI|Claude|Kredo|OutVIN|CarTrust|TransUnion)\b/);               // nothing a dealer shouldn't see
+    expect(html).not.toMatch(/<script|@import|url\(http/);                                              // no extra requests, no scripts
+    expect(Buffer.byteLength(html)).toBeLessThan(10_000);                                               // it exists to cover the bundle's load: keep it tiny
+  });
+
   test("the web polish ships in the page the build uses (app/+html.tsx was ignored by the single-page build)", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<style id="web-polish">');
