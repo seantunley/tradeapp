@@ -10,6 +10,7 @@ import { AdminPage, Badge, Button, PageHeader, useAdminUi } from "@/src/features
 import { useFocusEffect } from "expo-router";
 import { RegionalManagersPanel } from "./RegionalManagersPanel";
 import { RegionalTeam } from "./RegionalTeam";
+import { RegionalAnalytics } from "./RegionalAnalytics";
 
 export const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"];
 export type Group = { id: string; name: string; dealership_ids: string[] };
@@ -53,6 +54,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const [next, setNext] = useState<string | number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [analytics, setAnalytics] = useState(false);
   const [team, setTeam] = useState<Dealership | null>(null);
   const [assignments, setAssignments] = useState(false);
   const [manage, setManage] = useState<{ id?: string; archived: boolean } | null>(null);
@@ -101,6 +103,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   }, [admin, regional, user?.id, reload]);
   const closeManagement = () => { setManage(null); setReload(n => n + 1); };
   if (!admin && !regional) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
+  if (analytics && (admin || regional)) return <RegionalAnalytics onClose={() => setAnalytics(false)} />;
   if (admin && assignments) return <RegionalManagersPanel onClose={() => { setAssignments(false); setReload(n => n + 1); }} />;
   if (regional && team) return <RegionalTeam dealership={team} onClose={() => setTeam(null)} />;
   if (admin && manage) return <LegacyManagement key={manage.id || "all"} dealershipId={manage.id} archived={manage.archived} close={closeManagement} />;
@@ -130,6 +133,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const visibleTabs: Tab[] = admin ? ["applications", "active", "archived", "hierarchy"] : ["active", "hierarchy"];
   return <AdminPage testID="admin-dealers"><PageHeader title={regional ? "Regional dealer directory" : "Dealer management"} description={regional ? "Read-only · All assigned dealerships" : "Applications, dealership accounts and network hierarchy."} actions={<>
     {onExit && <Button label="Back" onPress={onExit} />}
+    <Button label="Performance" onPress={() => setAnalytics(true)} />
     {regional && <Button label="Sign out" onPress={() => { void logout(); }} />}
     {admin && <Button label="Management tools" variant="primary" onPress={() => setManage({ archived: tab === "archived" })} />}
   </>} />

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import docstore
@@ -14,7 +15,7 @@ from pymongo.errors import DuplicateKeyError
 from core.auth import end_sessions, get_current_user, hash_password, recent_session, require_admin, validate_new_password
 from core.util import now_utc
 from core.db import db
-from core.tenancy import REGIONAL_ROLE, dealership_scope, is_regional, live, recheck_admin
+from core.tenancy import REGIONAL_ROLE, REGIONAL_SCOPE_LIMIT, dealership_scope, is_regional, live, recheck_admin
 from models.registration import PROVINCES
 
 router = APIRouter()
@@ -227,3 +228,107 @@ async def dealership_team(response: Response, dealership_id: str = Query(..., mi
               "active": 1, "archived_at": 1, "dealer_group_id": 1}
     rows = await db.users.find(query, fields).sort("id", 1).limit(limit + 1).to_list(limit + 1)
     return {"users": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
+
+
+ANALYTICS_ROW_LIMIT = 50000
+ANALYTICS_BATCH = 200
+
+
+def _batches(ids):
+    for i in range(0, len(ids), ANALYTICS_BATCH):
+        yield ids[i:i + ANALYTICS_BATCH]
+
+
+def _instant(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _totals():
+    return {"submissions": 0, "priced": 0, "deals_done": 0, "no_deal": 0, "sold": 0,
+            "turnaround_samples": 0, "turnaround_seconds": 0.0}
+
+
+def _accumulate(total, row, created):
+    total["submissions"] += 1
+    deal = row.get("deal") or {}
+    if deal.get("done") is True:
+        total["deals_done"] += 1
+        if deal.get("sold") is True:
+            total["sold"] += 1
+    elif deal.get("done") is False:
+        total["no_deal"] += 1
+    if row.get("status") == "priced":
+        total["priced"] += 1
+        priced = _instant(row.get("priced_at"))
+        if priced is not None and priced >= created:
+            total["turnaround_samples"] += 1
+            total["turnaround_seconds"] += (priced - created).total_seconds()
+
+
+def _present_metrics(total):
+    decided = total["deals_done"] + total["no_deal"]
+    samples = total["turnaround_samples"]
+    return {**{k: v for k, v in total.items() if k != "turnaround_seconds"},
+            "conversion_pct": round(100 * total["deals_done"] / decided, 1) if decided else None,
+            "average_turnaround_minutes": round(total["turnaround_seconds"] / samples / 60, 1) if samples else None}
+
+
+@router.get("/admin/dealer-directory/analytics")
+async def dealer_analytics(response: Response, days: int = Query(30, ge=30, le=90),
+                           current: dict = Depends(require_directory_reader)):
+    """Compare two bounded submission cohorts using read-only scoped aggregates."""
+    if days not in (30, 60, 90):
+        raise HTTPException(422, "Choose 30, 60 or 90 days")
+    response.headers["Cache-Control"] = "private, no-store"
+    scope = await dealership_scope(current)
+    # Reuse the existing live-dealership definition. No legacy home fallback for regional users.
+    names = {}
+    if scope is None:
+        async for d in db.dealerships.find({"deleted_at": None}, DEALER_FIELDS):
+            if live(d):
+                names[d["id"]] = d.get("name") or d["id"]
+                if len(names) > REGIONAL_SCOPE_LIMIT:
+                    raise HTTPException(503, "Analytics scope exceeds the current service limit")
+    else:
+        for batch in _batches(sorted(scope)):
+            async for d in db.dealerships.find({"id": {"$in": batch}}, DEALER_FIELDS):
+                if live(d):
+                    names[d["id"]] = d.get("name") or d["id"]
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(days=days)
+    previous = start - timedelta(days=days)
+    totals, prior = _totals(), _totals()
+    by_dealer = {}
+    active_users = 0
+    seen = 0
+    fields = {"_id": 0, "dealership_id": 1, "created_at": 1, "priced_at": 1, "status": 1, "deal.done": 1, "deal.sold": 1}
+    for batch in _batches(sorted(names)):
+        active_users += await db.users.count_documents({"role": "dealer", "dealership_id": {"$in": batch},
+                                                        "active": {"$ne": False}, "archived_at": None, "deleted_at": None})
+        query = {"dealership_id": {"$in": batch}, "created_at": {"$gte": previous.isoformat(), "$lt": now.isoformat()},
+                 "status": {"$ne": "draft"}, "retracted": {"$ne": True}, "deleted_at": None}
+        rows = await db.submissions.find(query, fields).limit(ANALYTICS_ROW_LIMIT - seen + 1).to_list(ANALYTICS_ROW_LIMIT - seen + 1)
+        seen += len(rows)
+        if seen > ANALYTICS_ROW_LIMIT:
+            raise HTTPException(503, "Analytics volume exceeds the current limit; choose a shorter period")
+        for row in rows:
+            created = _instant(row.get("created_at"))
+            if created is None or not previous <= created < now:
+                continue
+            if created >= start:
+                _accumulate(totals, row, created)
+                _accumulate(by_dealer.setdefault(row["dealership_id"], _totals()), row, created)
+            else:
+                _accumulate(prior, row, created)
+    ranked = sorted(by_dealer, key=lambda i: (-by_dealer[i]["submissions"], i))[:20]
+    return {"days": days, "as_of": now.isoformat(), "active_dealerships": len(names), "active_users": active_users,
+            "inactive_dealerships": len(names) - len(by_dealer),
+            "current": _present_metrics(totals), "previous": _present_metrics(prior),
+            "dealerships": [{"id": i, "name": names[i], **_present_metrics(by_dealer[i])} for i in ranked],
+            "dealerships_with_activity": len(by_dealer)}
