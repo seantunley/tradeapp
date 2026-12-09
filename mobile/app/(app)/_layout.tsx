@@ -1,4 +1,6 @@
 import { Tabs } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import AdminDealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 import { Ionicons } from "@expo/vector-icons";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 
@@ -30,6 +32,9 @@ export default function AppLayout() {
   const fontsReady = useRedesignAssets(redesign);
   useToastPill(redesign); // the redesign's toast look while a dealer is in it
   const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
+
+  // Regional managers never mount dealer tabs, write modals or the global admin cockpit, including deep links.
+  if (user?.role === "regional_manager") return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top", "bottom"]}><AdminDealersScreen key={user.id} /></SafeAreaView>;
 
   // Wide-screen web admin cockpit: a left sidebar with every section (Data Governance included) beside it.
   if (Platform.OS === "web" && isAdmin && width >= 1024) {

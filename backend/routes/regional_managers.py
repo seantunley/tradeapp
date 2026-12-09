@@ -1,14 +1,18 @@
 """Regional scope administration and a deliberately narrow dealership directory."""
 from __future__ import annotations
 
+import asyncio
 import re
+import uuid
 from typing import Literal
 
 import docstore
 import governance
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
-from core.auth import end_sessions, get_current_user, require_admin
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pymongo.errors import DuplicateKeyError
+from core.auth import end_sessions, get_current_user, hash_password, recent_session, require_admin, validate_new_password
+from core.util import now_utc
 from core.db import db
 from core.tenancy import REGIONAL_ROLE, dealership_scope, is_regional, live, recheck_admin
 from models.registration import PROVINCES
@@ -171,3 +175,55 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
               "mobile": 1, "province": 1, "role": 1, "status": 1, "created_at": 1}
     rows = await db.access_requests.find({"$and": clauses}, fields).sort("id", 1).limit(limit + 1).to_list(limit + 1)
     return {"applications": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
+
+
+class RegionalAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    email: EmailStr
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=12, max_length=128)
+
+
+@router.post("/admin/regional-managers", status_code=201)
+async def create_regional_manager(payload: RegionalAccount, session: tuple = Depends(recent_session),
+                                  current: dict = Depends(require_admin)):
+    """Create a dedicated regional account with no dealership reach until assigned."""
+    await validate_new_password(payload.password)
+    hashed = await asyncio.to_thread(hash_password, payload.password)
+    uid, email = str(uuid.uuid4()), payload.email.lower()
+    await docstore.prepare(db, ["users", "audit_events"])
+    async with docstore.transaction(db):
+        await recheck_admin(current)
+        if await db.users.find_one({"email": email}, {"_id": 0, "id": 1}):
+            raise HTTPException(409, "That email already has an account")
+        try:
+            await db.users.insert_one({"id": uid, "email": email, "password_hash": hashed, "role": REGIONAL_ROLE,
+                                       "active": True, "dealer_info": {"first_name": payload.first_name, "last_name": payload.last_name, "phone": ""},
+                                       "managed_group_ids": [], "managed_dealership_ids": [], "managed_provinces": [],
+                                       "created_at": now_utc(), "created_by_admin_id": current["id"]})
+        except DuplicateKeyError:
+            raise HTTPException(409, "That email already has an account")
+        await governance.record("regional_manager.created", "Dedicated Regional Manager account created with empty scope",
+                                entity_type="users", entity_id=uid)
+    return {"id": uid, "email": email}
+
+
+@router.get("/admin/dealer-directory/team")
+async def dealership_team(response: Response, dealership_id: str = Query(..., min_length=1, max_length=100),
+                          after: str = Query("", max_length=100), limit: int = Query(50, ge=1, le=100),
+                          current: dict = Depends(require_directory_reader)):
+    """Read the minimal team directory for one authorised dealership."""
+    response.headers["Cache-Control"] = "private, no-store"
+    scope = await dealership_scope(current)
+    if scope is not None and dealership_id not in scope:
+        raise HTTPException(404, "Dealership not found")
+    if not await db.dealerships.find_one({"id": dealership_id, "deleted_at": None}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "Dealership not found")
+    query = {"dealership_id": dealership_id, "role": "dealer", "deleted_at": None}
+    if after:
+        query["id"] = {"$gt": after}
+    fields = {"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.job_title": 1,
+              "active": 1, "archived_at": 1, "dealer_group_id": 1}
+    rows = await db.users.find(query, fields).sort("id", 1).limit(limit + 1).to_list(limit + 1)
+    return {"users": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}

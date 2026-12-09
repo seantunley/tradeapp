@@ -3,7 +3,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY, setActingDealership } from "@/src/api";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { getPasskey } from "@/src/utils/webauthn";
@@ -13,7 +13,8 @@ export type User = {
   id: string;
   email: string;
   name?: string | null;
-  role: "dealer" | "admin";
+  role: "dealer" | "admin" | "regional_manager";
+  capabilities?: { dealer_directory_read: boolean; dealer_directory_write: boolean; hierarchy_manage: boolean; read_only: boolean };
   active?: boolean;
   is_pricing_agent?: boolean; // legacy: manager or cover agent
   is_manager?: boolean;
@@ -119,7 +120,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
         const data = await apiFetch("/api/auth/me");
-        registerForPush();
+        if (data.user?.role === "regional_manager") setActingDealership(null);
+        else registerForPush();
         return { user: data.user };
       } catch (e: any) {
         if (e?.status === 401) {
@@ -150,8 +152,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const finishSignIn = useCallback(async (data: { token: string | null; user: User }) => {
     await keepSession(data.token);
     setNotice(null);
+    if (data.user?.role === "regional_manager") setActingDealership(null);
     setUser(data.user);
-    registerForPush();
+    if (data.user?.role !== "regional_manager") registerForPush();
   }, [registerForPush]);
 
   const login = useCallback(async (email: string, password: string): Promise<SecondStep | null> => {
