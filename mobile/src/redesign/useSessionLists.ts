@@ -11,7 +11,12 @@ import { subscribeListInvalidation } from "./listInvalidation";
 import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
-type Path = "/api/submissions/my" | "/api/cover/submissions";
+type Path = "/api/submissions/my" | "/api/cover/submissions" | "/api/cover/mine" | "/api/cover/declined-submissions";
+// Timestamp of the upstream read, not the time a consumer joined it. Never put metadata into the response.
+const starts = new WeakMap<object, number>();
+export function listReadStarted(value: unknown, fallback: number) {
+  return value && typeof value === "object" ? starts.get(value) ?? fallback : fallback;
+}
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
@@ -63,9 +68,12 @@ function useResource<T>(path: Path | "/api/dashboard/home", parse: (value: any) 
   const read = useCallback(async (signal?: AbortSignal, force = false): Promise<T> => {
     if (!authenticated && (sharedListsEnabled() || path === "/api/dashboard/home")) throw readCancelled();
     const fetchValue = async (s?: AbortSignal) => {
+      const started = Date.now();
       const value = await apiFetch(path, { signal: s, generation });
       if (s?.aborted || generation !== authGeneration()) throw readCancelled();
-      return parse(value);
+      const parsed = parse(value);
+      if (parsed && typeof parsed === "object") starts.set(parsed, started);
+      return parsed;
     };
     if (!enabled) return fetchValue(signal);
     if (generation !== authGeneration()) throw readCancelled();

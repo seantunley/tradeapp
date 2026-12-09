@@ -18,6 +18,7 @@ export function invalidateListReads(mode: Mode, generation: number, local = fals
 export function listMutation(path: string, method: string) {
   const p = path.split("?")[0];
   if (method === "POST" && p === "/api/submissions") return true;
+  if ((method === "PUT" || method === "DELETE") && /^\/api\/cover\/saved-cars\/[^/]+$/.test(p)) return true;
   if ((method === "POST" || method === "DELETE") && /^\/api\/cover\/submissions\/[^/]+\/decline$/.test(p)) return true;
   if (method === "PATCH" && /^\/api\/submissions\/[^/]+\/(deal|identity|license-disk)$/.test(p)) return true;
   return method === "POST" && /^\/api\/submissions\/[^/]+\/(resubmit|covers(?:\/[^/]+\/decline)?|transfer-to-stock|untransfer-from-stock)$/.test(p);

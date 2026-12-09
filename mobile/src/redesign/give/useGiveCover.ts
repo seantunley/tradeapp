@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { useScopedLoad } from "../useScopedLoad";
+import { listReadStarted, useSessionList } from "../useSessionLists";
 import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
 import { useSavedCars } from "./useSavedCars";
@@ -11,12 +12,15 @@ export type Tab = "waiting" | "given" | "declined";
 const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 
 /** The three lists. A load the person did not start (focus, foreground) is a visit, for "New since your last visit". */
-export async function loadGive(signal: AbortSignal, visit: boolean) {
+type Read = (signal?: AbortSignal, force?: boolean) => Promise<any>;
+type FeedReads = { waiting: Read; given: Read; declined: Read };
+export async function loadGive(signal: AbortSignal, visit: boolean, reads?: FeedReads) {
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
-    apiFetch(`/api/cover/submissions${visit ? "?visit=1" : ""}`, { signal }),
-    apiFetch("/api/cover/mine", { signal }),
-    apiFetch("/api/cover/declined-submissions", { signal }),
+    // A visit advances server-side visit state: never cache or deduplicate it with a normal read.
+    !visit && reads ? reads.waiting(signal, true) : apiFetch(`/api/cover/submissions${visit ? "?visit=1" : ""}`, { signal }),
+    reads ? reads.given(signal, true) : apiFetch("/api/cover/mine", { signal }),
+    reads ? reads.declined(signal, true) : apiFetch("/api/cover/declined-submissions", { signal }),
   ]);
   const lists = {} as Record<Tab, GiveCar[]>;
   const cut = {} as Record<Tab, number | null>; // the server's row limit, when the list was cut at it
@@ -25,11 +29,16 @@ export async function loadGive(signal: AbortSignal, visit: boolean) {
     cut[k] = all[i]?.truncated ? all[i].limit ?? null : null;
   });
   // The cars this user saved for later (#687), with the cars: always the signed-in user's, in this same scoped load.
-  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
+  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started: listReadStarted(all[0], started) };
 }
 
 export function useGiveCover() {
-  const { data, error, loading, reload } = useScopedLoad(loadGive, { watch: true }); // a new car shows without a refresh (#332)
+  const waiting = useSessionList("/api/cover/submissions");
+  const given = useSessionList("/api/cover/mine");
+  const declined = useSessionList("/api/cover/declined-submissions");
+  const { data, error, loading, reload } = useScopedLoad((signal, visit) => loadGive(signal, visit,
+    waiting.enabled ? { waiting: waiting.read, given: given.read, declined: declined.read } : undefined),
+    { watch: true, watchLocalWrites: waiting.enabled }); // preserve visit semantics and focused reconciliation
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");
