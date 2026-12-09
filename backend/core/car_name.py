@@ -12,6 +12,8 @@ from typing import Any, Optional
 # Also a full range inside the name: "E CLASS 2002 - ON / CLS", "DAILY 1995 - CURRENT".
 _YEAR_RANGE = re.compile(r"\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|20)\d{2}|ON\b)?|ON\b)\s*\)?\s*$", re.I)
 _INNER_RANGE = re.compile(r"\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b", re.I)
+# A code in brackets in a model name, such as a generation: "X1 (F48)", "3 SERIES (G20)" (#705).
+_CODE = re.compile(r"\([^()]*\)")
 
 
 def model_label(model: Optional[str], derivative: Optional[str] = None, make: Optional[str] = None) -> str:
@@ -43,7 +45,10 @@ def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] 
     - a model naming two ("500/695", "POLO PLAYA / POLO") is the one the derivative names; when it names neither, it
       stays whole (ambiguous: kept, never guessed, #663 review);
     - the model is left out when the derivative starts with it; when the derivative starts with only its end
-      ("BEIJING X55" and "X55 1.5T"), that end isn't said twice."""
+      ("BEIJING X55" and "X55 1.5T"), that end isn't said twice;
+    - a model with a code in brackets ("X1 (F48)") whose derivative starts with the rest ("X1 SDRIVE18I") keeps its
+      code and isn't said twice: "X1 (F48) SDRIVE18I"; a derivative that names the model inside it ("RS Q3 2.5 TFSI"
+      under Q3) is said without the model before it (#705)."""
     mk, d = str(make or "").strip(), str(derivative or "").strip()
     m = model_label(model)
     if mk:
@@ -52,9 +57,14 @@ def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] 
             d = d[len(mk):].strip()
     if "/" in m and d:
         m = model_label(m, d)
+    base = re.sub(r"\s{2,}", " ", _CODE.sub(" ", m)).strip()  # the model without a code in brackets: "X1 (F48)" -> "X1"
     if m and d:
         if _starts_with_word(d, m):
             m = ""
+        elif base != m and _starts_with_word(d, base):  # a derivative that is only the model goes: "C-CLASS (W205)"
+            d = d[len(base):].strip()  # "X1 (F48)" and "X1 SDRIVE18I": the model keeps its code, said once (#705)
+        elif len(base) >= 2 and re.search(rf"(?:^|[^\w-]){re.escape(base)}(?=$|[^\w-])", d, re.I):
+            m = ""  # the derivative names the model inside it: "Q3" and "RS Q3 2.5 TFSI" -> "RS Q3 2.5 TFSI" (#705)
         else:
             words = m.split()
             for k in range(len(words) - 1, 0, -1):  # the longest end of the model the derivative starts with
@@ -62,4 +72,11 @@ def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] 
                 if _starts_with_word(d, end) and d.upper() != end.upper():
                     d = d[len(end):].strip()
                     break
+    if mk and not m and d:  # nothing between them: the make's end isn't said twice ("Brandt BRV" and "BRV S 89", #705)
+        words = mk.split()
+        for k in range(len(words) - 1, 0, -1):
+            end = " ".join(words[-k:])
+            if _starts_with_word(d, end) and d.upper() != end.upper():
+                d = d[len(end):].strip()
+                break
     return " ".join(str(x) for x in (year, mk, m, d) if x)

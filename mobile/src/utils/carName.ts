@@ -10,6 +10,8 @@
 // Also a full range inside the name: "E CLASS 2002 - ON / CLS", "DAILY 1995 - CURRENT".
 const YEAR_RANGE = /\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|20)\d{2}|ON\b)?|ON\b)\s*\)?\s*$/i;
 const INNER_RANGE = /\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b/gi;
+// A code in brackets in a model name, such as a generation: "X1 (F48)", "3 SERIES (G20)" (#705).
+const CODE = /\([^()]*\)/g;
 
 const startsWithWord = (text: string, word: string) =>
   !!word && (text.toUpperCase() === word.toUpperCase() || text.toUpperCase().startsWith(`${word.toUpperCase()} `));
@@ -44,14 +46,26 @@ export function carName(year?: unknown, make?: string | null, model?: string | n
     if (startsWithWord(d, mk) && d.toUpperCase() !== mk.toUpperCase()) d = d.slice(mk.length).trim();
   }
   if (m.includes("/") && d) m = modelLabel(m, d);
+  const base = m.replace(CODE, " ").replace(/\s{2,}/g, " ").trim(); // the model without a code in brackets: "X1 (F48)" -> "X1"
   if (m && d) {
     if (startsWithWord(d, m)) m = "";
-    else {
+    else if (base !== m && startsWithWord(d, base)) { // a derivative that is only the model goes: "C-CLASS (W205)"
+      d = d.slice(base.length).trim(); // "X1 (F48)" and "X1 SDRIVE18I": the model keeps its code, said once (#705)
+    } else if (base.length >= 2 && new RegExp(`(?:^|[^\\w-])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\w-])`, "i").test(d)) {
+      m = ""; // the derivative names the model inside it: "Q3" and "RS Q3 2.5 TFSI" -> "RS Q3 2.5 TFSI" (#705)
+    } else {
       const words = m.split(/\s+/);
       for (let k = words.length - 1; k >= 1; k--) {
         const end = words.slice(-k).join(" ");
         if (startsWithWord(d, end) && d.toUpperCase() !== end.toUpperCase()) { d = d.slice(end.length).trim(); break; }
       }
+    }
+  }
+  if (mk && !m && d) { // nothing between them: the make's end isn't said twice ("Brandt BRV" and "BRV S 89", #705)
+    const words = mk.split(/\s+/);
+    for (let k = words.length - 1; k >= 1; k--) {
+      const end = words.slice(-k).join(" ");
+      if (startsWithWord(d, end) && d.toUpperCase() !== end.toUpperCase()) { d = d.slice(end.length).trim(); break; }
     }
   }
   return [year, mk, m, d].filter(Boolean).join(" ");
