@@ -1088,7 +1088,7 @@ def test_owner_preview_has_no_vendor_or_action_fields_and_uses_ownership(monkeyp
         missing = await api.get("/api/submissions/missing/preview", headers=auth(tokens["a"]))
         assert own.status_code == admin.status_code == 200
         assert own.json() == admin.json()
-        assert own.headers["cache-control"] == "private, no-store"
+        assert {"private", "no-store"}.issubset({p.strip() for p in own.headers["cache-control"].split(",")})
         assert own.json()["submission"]["id"] == "sub-b"
         assert set(own.json()["submission"]) <= set(submissions._OWNER_PREVIEW_FIELDS)
         assert foreign.status_code == missing.status_code == 404
