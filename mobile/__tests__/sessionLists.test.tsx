@@ -1,7 +1,8 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
-import { useSessionList } from "@/src/redesign/useSessionLists";
+import { useAuthenticatedHomePrefetch } from "@/src/redesign/useAuthenticatedHomePrefetch";
+import { useSessionHomeCore, useSessionList } from "@/src/redesign/useSessionLists";
 
 let mockActing: string | null = "dealer-a";
 let mockUser = { id: "user", role: "dealer", is_cover_agent: false };
@@ -57,4 +58,54 @@ test("403 removes a previous authorized snapshot, including from other consumers
   await act(async () => { mockPending[1].reject(Object.assign(new Error("denied"), { status: 403 })); await denied; });
   expect(view.result.current.snapshot).toBeNull();
   await view.unmount();
+});
+
+test("authenticated Home startup shares the real resource, and a deep link or unrestored scope does not fetch", async () => {
+  const flags = [process.env.EXPO_PUBLIC_HOME_CORE, process.env.EXPO_PUBLIC_PERF_PREFETCH];
+  process.env.EXPO_PUBLIC_HOME_CORE = "true";
+  process.env.EXPO_PUBLIC_PERF_PREFETCH = "true";
+  try {
+    const view = await renderHook(({ ready, path }) => {
+      useAuthenticatedHomePrefetch(ready, path);
+      return useSessionHomeCore();
+    }, { initialProps: { ready: false, path: "/" } });
+    expect(mockPending).toHaveLength(0);
+    await view.rerender({ ready: true, path: "/vehicle/abc" });
+    expect(mockPending).toHaveLength(0);
+    // A fresh scope opening Home, not a speculative read for the prior deep link.
+    await act(async () => { bumpAuthGeneration(); });
+    await view.rerender({ ready: true, path: "/" });
+    // The hook can see the new scope on the deep link first; either way, Home's actual read owns the same key.
+    let primary!: Promise<unknown>;
+    await act(async () => { primary = view.result.current.read(); });
+    expect(mockPending).toHaveLength(1);
+    await act(async () => {
+      mockPending[0].resolve({ as_of: "2026-12-09T10:00:00Z", mine: [], queue: null,
+        coverage: { submissions_truncated: false, queue_truncated: null, cover_details_pending: false, history_complete: false } });
+      await primary;
+    });
+    expect(view.result.current.snapshot?.value.mine).toEqual([]);
+    await view.unmount();
+    await act(async () => { bumpAuthGeneration(); });
+    mockPending.splice(0);
+    const home = await renderHook(() => {
+      useAuthenticatedHomePrefetch(true, "/");
+      return useSessionHomeCore();
+    });
+    await act(async () => {});
+    expect(mockPending).toHaveLength(1);
+    let joined!: Promise<unknown>;
+    await act(async () => { joined = home.result.current.read(); });
+    expect(mockPending).toHaveLength(1);
+    await act(async () => {
+      mockPending[0].resolve({ as_of: "2026-12-09T10:00:00Z", mine: [], queue: null,
+        coverage: { submissions_truncated: false, queue_truncated: null, cover_details_pending: false, history_complete: false } });
+      await joined;
+    });
+    await home.unmount();
+  } finally {
+    for (const [i, name] of ["EXPO_PUBLIC_HOME_CORE", "EXPO_PUBLIC_PERF_PREFETCH"].entries()) {
+      if (flags[i] === undefined) delete process.env[name]; else process.env[name] = flags[i];
+    }
+  }
 });
