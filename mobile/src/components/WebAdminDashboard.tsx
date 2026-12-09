@@ -120,6 +120,7 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
       </View>
       )}
       <PhotoCarousel
+        submissionId={selected?.id}
         photos={carouselPhotos}
         initialIndex={carouselIdx ?? 0}
         visible={carouselIdx !== null}

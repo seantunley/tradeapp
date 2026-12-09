@@ -187,6 +187,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     const main = PHOTO_ORDER.map((p) => ({
       uri: resolvePhoto(selected.photos, p.key, p.fallback),
       label: p.label,
+      slot: selected.photos?.[p.key] ? p.key : p.fallback,
     })).filter((p) => !!p.uri);
     const reconPhotos: CarouselPhoto[] = (selected.reconditioning_items || []).flatMap((r: any) => {
       const label = r?.category || r?.label || "Recon";

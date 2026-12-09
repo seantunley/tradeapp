@@ -171,6 +171,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
     const main = PHOTO_ORDER.map((p) => ({
       uri: resolvePhoto(sub.photos || {}, p.key, p.fallback),
       label: p.label,
+      slot: sub.photos?.[p.key] ? p.key : p.fallback,
     })).filter((p) => !!p.uri);
     // Append any reconditioning photos so tapping a recon thumbnail opens
     // the shared full-screen carousel. Supports both new multi-photo

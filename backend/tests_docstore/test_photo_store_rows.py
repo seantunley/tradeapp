@@ -59,3 +59,40 @@ def test_stage_two_writers_wait_for_a_cutover_recorded_by_a_build_whose_sweep_kn
     old, new, back = run(monkeypatch, scenario)
     assert old == (True, False, False)  # #552's cutover: its own photos off records, stage 2 still off
     assert new == (True, True, True) and back == (False, False, False)
+
+def test_original_inspection_reads_one_slot_and_refuses_nonowners(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from core.storage import BLOBS
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.insert_one({"id": "inspect", "dealer_id": "ub", "dealership_id": "db"})
+        await BLOBS.put("original/inspect-front", b"front", "image/jpeg")
+        await BLOBS.put("original/inspect-rear", b"rear", "image/jpeg")
+        await db.submission_media.insert_one({"id": "inspect", "photos": {"slots": {
+            "front": {"original": {"key": "original/inspect-front", "prefix": "data:image/jpeg;base64,"}},
+            "rear": {"original": {"key": "original/inspect-rear", "prefix": "data:image/jpeg;base64,"}},
+        }}})
+        got = []
+        original_get = BLOBS.get
+        async def get(key):
+            got.append(key)
+            return await original_get(key)
+        monkeypatch.setattr(BLOBS, "get", get)
+        url = "/api/submissions/inspect/original-photo/front"
+        headers = lambda who: {"Authorization": "Bearer " + tokens[who]}  # noqa: E731
+        # Use the canonical fixture's own submission dealership; don't rely on a guessed group.
+        owner = await db.users.find_one({"id": "ub"})
+        await db.submissions.update_one({"id": "inspect"}, {"$set": {"dealership_id": owner.get("dealership_id")}})
+        refused = await api.get(url, headers=headers("a"))
+        assert refused.status_code == 404 and not got
+        ok = await api.get(url, headers=headers("b"))
+        assert ok.status_code == 200
+        assert ok.json() == {"photo": "data:image/jpeg;base64,ZnJvbnQ="}
+        assert "no-store" in ok.headers["cache-control"]
+        assert got == ["original/inspect-front"]
+        disc = await api.get("/api/submissions/inspect/original-photo/license_disk_photo", headers=headers("b"))
+        assert disc.status_code == 404
+        await db.submissions.update_one({"id": "inspect"}, {"$set": {"photos": {"rear": "data:image/jpeg;base64,cmVhcg=="}}})
+        assert (await api.get(url, headers=headers("b"))).status_code == 404
+        assert got == ["original/inspect-front"]
+    run(monkeypatch, scenario)

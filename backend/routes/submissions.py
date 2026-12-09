@@ -806,6 +806,32 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     return {"submission": sub}
 
 
+@router.get("/submissions/{sub_id}/original-photo/{slot}")
+async def inspect_original_photo(sub_id: str, slot: str, response: Response, current: dict = Depends(get_current_user)):
+    """Explicit owner/admin inspection of one original vehicle photo, with no shared cache or download grant."""
+    from core.cover_view import PHOTO_SLOTS
+    response.headers["Cache-Control"] = "private, no-store"
+    if slot not in (*PHOTO_SLOTS, "side_right", "side_left"):
+        raise HTTPException(404, "Photo not found")
+    # Do not load the other inline photos. Ownership is checked before accessing original media.
+    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1})
+    if not sub or not await owns(current, sub):
+        raise HTTPException(404, "Photo not found")
+    # In the legacy/overlap phase the inline field wins, even if it has fewer slots than the old manifest.
+    inline = await db.submissions.find_one({"id": sub_id, "photos": {"$exists": True}}, {"_id": 0, "id": 1, f"photos.{slot}": 1})
+    if inline is not None:
+        photo = (inline.get("photos") or {}).get(slot)
+        if not isinstance(photo, str) or len(photo) > ((photo_store.ORIGINAL_INSPECT_BYTES + 2) // 3) * 4 + 64:
+            raise HTTPException(404, "Photo not found")
+        if not re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}", photo):
+            raise HTTPException(404, "Photo not found")
+    else:
+        photo = await photo_store.original_slot(sub_id, slot)
+    if not photo:
+        raise HTTPException(404, "Photo not found")
+    return {"photo": photo}
+
+
 @router.get("/submissions/{sub_id}/media")
 async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user), original: bool = False):
     """A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the

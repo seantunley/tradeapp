@@ -505,6 +505,28 @@ def _rebuilt(entry, blobs: dict):
     return got and entry["original"]["prefix"] + base64.b64encode(got[0]).decode("ascii")
 
 
+# Explicit inspection reads only the requested original; never use the shared display cache.
+ORIGINAL_INSPECT_BYTES = 8 * 1024 * 1024
+
+
+async def original_slot(sub_id: str, slot: str) -> Optional[str]:
+    doc = await _manifest(sub_id, ("photos",))
+    entry = ((doc or {}).get("photos") or {}).get("slots", {}).get(slot)
+    if not isinstance(entry, dict) or not isinstance(entry.get("original"), dict):
+        return None
+    original = entry["original"]
+    key = original.get("key")
+    if not isinstance(key, str) or not key.startswith("original/"):
+        return None
+    got = await BLOBS.get(key)
+    if not got or len(got[0]) > ORIGINAL_INSPECT_BYTES:
+        return None
+    # Only safe image formats. No external redirects, grants, disc or reconditioning bytes.
+    if got[1] not in ("image/jpeg", "image/png", "image/webp"):
+        return None
+    return f"data:{got[1]};base64," + base64.b64encode(got[0]).decode("ascii")
+
+
 async def originals(sub_id: str, fields=FIELDS) -> dict:
     """The originals of `fields` ({"photos": ..., "license_disk_photo": ...}, only those stored), exactly as the
     record held them, for PDFs and the disc reader."""

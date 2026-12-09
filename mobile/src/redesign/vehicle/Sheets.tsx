@@ -7,7 +7,8 @@
  * - Ordering a report (app.js confirmSheet): what is ordered, for which VIN.
  * The content is the same components the classic pop-ups used, in the Car Feed's type and colour.
  */
-import React from "react";
+import React, { useState } from "react";
+import { OriginalPhoto } from "@/src/components/OriginalPhoto";
 import { Image, StyleSheet, Text, View } from "react-native";
 
 import type { CarouselPhoto } from "@/src/components/PhotoCarousel";
@@ -27,21 +28,27 @@ export const FEED_COLORS = {
 };
 
 /** app.js photosSheet: each photo with its label. */
-export function PhotosSheet({ open, title, photos, onClose }: { open: boolean; title: string; photos: CarouselPhoto[]; onClose: () => void }) {
+export function PhotosSheet({ open, title, photos, onClose, submissionId, initialIndex = 0 }: { open: boolean; title: string; photos: CarouselPhoto[]; onClose: () => void; submissionId?: string; initialIndex?: number }) {
+  return <Sheet open={open} onClose={onClose} title="Photos" testID="photos-sheet" actions={<Btn block label="Close" onPress={onClose} />}>
+    {open ? <PhotoGrid key={`${submissionId ?? ""}:${initialIndex}`} title={title} photos={photos} submissionId={submissionId} initialIndex={initialIndex} /> : null}
+  </Sheet>;
+}
+
+function PhotoGrid({ title, photos, submissionId, initialIndex }: { title: string; photos: CarouselPhoto[]; submissionId?: string; initialIndex: number }) {
+  const [index, setIndex] = useState(initialIndex);
+  const active = photos[index] ?? photos[0];
   return (
-    <Sheet open={open} onClose={onClose} title="Photos" testID="photos-sheet" actions={<Btn block label="Close" onPress={onClose} />}>
       <View style={{ gap: 12 }}>
         <Text style={sand}>{title}</Text>
+        {active ? (submissionId && active.slot ? <OriginalPhoto key={`${submissionId}:${active.slot}`} submissionId={submissionId} slot={active.slot} uri={active.uri} label={active.label} style={{ width: "100%", height: 280 }} /> : <Image source={{ uri: active.uri }} style={{ width: "100%", height: 280 }} resizeMode="contain" accessibilityLabel={active.label} />) : null}
         <View style={s.pgrid}>
           {photos.map((p, i) => (
             <View key={`${p.uri}-${i}`} style={[s.fig, { width: "48%" }]}>
-              <View style={s.pic}><Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={p.label} /></View>
-              <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{p.label}</Text>
+              <Btn label={p.label} onPress={() => setIndex(i)} />
             </View>
           ))}
         </View>
       </View>
-    </Sheet>
   );
 }
 

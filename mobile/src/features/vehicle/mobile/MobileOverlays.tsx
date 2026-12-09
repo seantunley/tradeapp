@@ -158,6 +158,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
 
       {/* Fullscreen photo carousel */}
       <PhotoCarousel
+        submissionId={isCoverMode ? undefined : sub?.id}
         photos={carouselPhotos}
         initialIndex={carouselIdx ?? 0}
         visible={carouselIdx !== null}
