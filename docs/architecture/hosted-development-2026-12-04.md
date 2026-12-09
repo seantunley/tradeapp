@@ -177,3 +177,69 @@ Each optimisation is independently reviewed and tested, with no automatic Cloudf
 ### User-perceived latency follow-up — 9 December, 13:26 SAST
 
 A user reports about two seconds of `Checking…` on Home and visible half-second loading indicators on navigation. The main-branch Home loader awaits the change check, parallel core lists and monthly cover history, then per-car cover details before publishing. Railway HTTP sample (501 requests, 11:54–13:26 SAST): change checks 216 (median 10 ms, P95 89 ms); dealer lists 32 (249/1409 ms); cover queue 16 (282/1437 ms); covers given 18 (141/1207 ms); per-car covers 14 (301/600 ms). Timings are at Railway, not browser end-to-end. PR #690 remains open; draft #730 proposes progressive first render before optional history/detail calls, and overlaps #690, so integrate/review together. Next: instrument client navigation, first usable content and refresh timing; keep already-authorised session-scoped screen data in memory during background revalidation, clear on session/scope changes, measure cold/warm navigation separately. Do not use shared caching for private API responses or disguise failed reads as zeros. No measured client improvement or deployment yet. Cloudflare connector unavailable during this follow-up; no new edge checks or configuration changes.
+
+## 11. Application responsiveness programme — 9 December 2026
+
+**Proposed implementation, not a deployed architecture change.** Main remains at the inspected baseline `754001bef6961727fc4e7482fafdb58286903020`. Integration candidate [#753](https://github.com/seantunley/tradeapp/pull/753) incorporates the Home, shared-read, event-wait, media-worker and preference stacks; integration head at this checkpoint is `c9818a0d11462ccdbdbdb562c89f3ccad8cef18d`. Individual CI successes do not establish integration correctness or real-world performance.
+
+```mermaid
+flowchart LR
+  U[Authenticated UI] --> S[Session generation and scope]
+  S --> R[Bounded memory-only read store]
+  R --> H[Home and Submissions projections]
+  R --> Q[Cover queue reads]
+  H --> W[Cloudflare Worker]
+  Q --> W
+  W --> A[Railway API: authorize each request]
+  A --> D[(Neon PostgreSQL)]
+  A --> M[Bounded media sanitizer]
+  A --> E[Process-local change version]
+  E --> P[5-second polling or opt-in bounded wait]
+  P --> R
+  S --> X[Clear on logout or scope change]
+  X --> R
+```
+
+### Data lifecycle and security
+
+- Retained results live only in application memory, not a durable browser cache, service worker or shared CDN. Key includes session generation, identity, role/permissions, acting dealership, and exact resource/projection. The compact Home endpoint is separate from the full submissions projection. Do not reuse the visit-recording queue variant as the normal queue contract.
+- Shared read store candidate: eight entries, 15-second freshness, 120-second hard expiry; focused reauthorization target 90 seconds. Subscribers share equivalent in-flight reads; consumer cancellation must not cancel other active consumers. Session/scope transitions cancel outstanding reads and clear retained state. Successful relevant writes and watcher changes mark reads stale; stale and failed responses cannot be represented as confirmed current data.
+- Home first paint uses primary list content before optional cover history/detail, with compatibility fallback only for unsupported endpoints. Dedicated compact dashboard, batched received covers and bounded photo sanitization reduce request fan-out. Monthly history SQL aggregate and representative query plans remain unverified.
+- Change wait is an optional long-poll pilot rather than SSE: 15-second server wait, 20-second client deadline, one concurrent wait per user and at most 100 per process, 60-second fallback cooldown. Existing polling remains default. Opaque versions are invalidation hints, not records. No cross-replica consistency, replay guarantee or reduced-cost claim; shared durable change distribution remains outstanding.
+
+### Configuration contract
+
+| Setting | Component | Proposed default |
+| --- | --- | --- |
+| CLIENT_PERF_ENABLED | Railway API | false |
+| EXPO_PUBLIC_CLIENT_PERF_ENABLED | Expo build | false |
+| EXPO_PUBLIC_SHARED_LISTS | Expo build | false |
+| EXPO_PUBLIC_HOME_CORE | Expo build | false |
+| EXPO_PUBLIC_PERF_PREFETCH | Expo build | false |
+| CHANGE_WAIT_ENABLED | Railway API | false |
+| EXPO_PUBLIC_CHANGE_WAIT | Expo build | false |
+
+These are candidate flags, not verified deployed environment values. Do not enable before the relevant dependency stack and enabled-path acceptance tests pass. Rebuild frontend when changing Expo public build-time flags. No secret values in this record.
+
+### Work-package traceability
+
+| Package | Candidate PRs | Outstanding acceptance or implementation |
+| --- | --- | --- |
+| PERF-01 telemetry | #731 | Full intent/paint/startup/image timings, request correlation and matched device samples |
+| PERF-02 scoped reads | #732, #733, #736 | Remaining queue/detail migrations, scope and revocation integration tests |
+| PERF-03 revalidation | #734, #739 | Enabled-path race tests, cold-path and stale/error behaviour |
+| PERF-04 dashboard | #735, #736 | Monthly aggregate and real SQL EXPLAIN, fixture parity and measured payload |
+| PERF-05 loading/prefetch | #730, #737, #698 | Bootstrap and deliberate detail prefetch, cancellation and device verification |
+| PERF-06 media | #740, #697 | Real image bytes/decode measurements; separate edge review/deployment |
+| PERF-07 event delivery | #743, #744 | Cross-instance design, reconnect/revocation/fallback and live latency tests |
+| PERF-08 navigation | #741 | Scope-local scroll and browser/native lifecycle/accessibility measurements |
+| PERF-09 preferences | #738 | Combined race/rollback and confirmed transaction behaviour |
+| PERF-10 render/bundle | #700, #746 | Actual build comparison, profiler/long-task and 1,000-row device evidence |
+
+At the last individual check, #731–#740 (excluding unrelated numbers), #743 and #746 had successful CI and container validation; #741 CI succeeded with container validation pending. #744 failed due to unregistering nonexistent browser listeners; fix committed at `1d5f49ed30f0a337c67649a2d84fa178a0107096`, retest required. These observations are per-head snapshots, not release approvals. #753 is the combined test candidate; reconcile overlaps instead of merging identical changes twice.
+
+### Acceptance, rollout and recovery
+
+Require passing integrated tests, independent review, explicit tests with flags enabled, auth and dealership isolation, permission removal, loss/reconnect, slow and failed requests, and comparable desktop/PWA plus supported native measurements. Use fixed development fixtures; record release, connection, device, sample counts, P50/P95/P99, requests and bytes. Target warm navigation <100 ms, Home core <800 ms, vehicle core <500 ms, feedback <100 ms, no routine warm spinner. These targets are unmeasured; section 8 and the 13:26 sample are the only recorded baseline evidence here.
+
+Deploy compatible backend first, then tested frontend build. Roll back independently by disabling API flags and rebuilding the frontend with flags off; preserve old endpoints. Retain previous release commit and edge deployment identifiers. No DNS, Cloudflare placement, account, region, R2 policy, database topology, or billing changes are required by this programme. No merges/deployments or new live measurements are claimed at this checkpoint. The specification remains incomplete until code gaps and acceptance evidence are closed.
