@@ -132,6 +132,25 @@ describe("Home screen", () => {
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
   });
 
+  it("shows the actionable list before optional cover details and monthly history finish", async () => {
+    await render(<HomeRedesign />);
+    const primary = mockPending.filter((p) => p.path === "/api/submissions/my" || p.path === "/api/cover/submissions");
+    mockPending = mockPending.filter((p) => !primary.includes(p));
+    await act(async () => {
+      primary.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+        ? { submissions: [car("fast-car", 1, { top_cover_zar: 250000 })] } : { submissions: [] }));
+    });
+    expect(screen.getByText("1 car ready to sell")).toBeTruthy();
+    expect(screen.getByTestId("home-row-fast-car")).toBeTruthy();
+    expect(mockPending.some((p) => p.path.includes("/cover/mine"))).toBe(true);
+    expect(mockPending.some((p) => p.path.endsWith("/fast-car/covers"))).toBe(true);
+    await act(async () => {
+      mockPending.splice(0).forEach((p) => p.resolve(p.path.includes("/cover/mine")
+        ? { submissions: [], has_more: false } : { covers: [] }));
+    });
+    expect(screen.queryByText("Checking cover details…")).toBeNull();
+  });
+
   it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {
     await render(<HomeRedesign />);
     const now = Date.now();

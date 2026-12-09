@@ -179,6 +179,7 @@ function RailPanels({ h }: { h: Home }) {
           <Row label="Cars submitted" value={n(m?.submitted)} />
           <Row label="Deals done" value={n(m?.done)} />
           {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
+          {h.agent && h.data?.givenFailed ? <Text style={sand}>Cover count unavailable.</Text> : null}
         </Rows>
       </Panel>
       <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
@@ -198,7 +199,9 @@ function RailPanels({ h }: { h: Home }) {
               </Pressable>
             ))}
           </Rows>
-        ) : <Text style={sand}>{h.data ? "Nothing yet. Covers and new cars show here." : "Checking…"}</Text>}
+        ) : <Text style={sand}>{h.data && !h.data.detailsPending && !h.data.givenFailed && !h.data.unread ? "Nothing yet. Covers and new cars show here." : h.data?.givenFailed || (h.data?.unread && !h.data.detailsPending) ? "Some activity could not be checked." : "Checking…"}</Text>}
+        {h.data?.detailsPending && acts.length ? <Text style={sand}>Checking remaining activity…</Text> : null}
+        {h.data?.givenFailed ? <Text style={sand}>Cover history unavailable. <TextLink label="Retry" onPress={h.reload} /></Text> : null}
         {h.unreadLine ? <Text style={sand}>{"Covers on some of your cars aren't shown here."}</Text> : null}
       </Panel>
       {/* Market and Industry news: sample data until real sources are chosen (see sample.ts). */}

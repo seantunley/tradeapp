@@ -82,27 +82,44 @@ export async function givenThisMonth(signal: AbortSignal, now: Date) {
 
 const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
+type HomeData = {
+  mine: Row[]; queue: Row[]; given: Row[] | null; givenCut: boolean;
+  covers: Record<string, Cover[]>; unread: number; mineCut: boolean; queueCut: boolean;
+  at: number; detailsPending: boolean; givenFailed?: boolean;
+};
+
 export function useHome() {
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
-  const { data, error, loading, reload } = useScopedLoad(async (signal) => {
+  const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, _auto, publishInitial) => {
     const at = Date.now();
-    const [mineR, queueR, givenR] = await Promise.all([
+    // Start optional monthly history concurrently, but never let it delay the actionable lists.
+    // Attach a rejection handler immediately even if a core read fails first.
+    const givenPromise = (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
+      .then((value) => ({ value, error: null as unknown }), (error: unknown) => ({ value: null, error }));
+    const [mineR, queueR] = await Promise.all([
       apiFetch("/api/submissions/my", { signal }),
       agent ? apiFetch("/api/cover/submissions", { signal }) : null,
-      agent ? givenThisMonth(signal, new Date(at)) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
-    const ready = readyCars(mine).slice(0, COVER_READS);
-    const read = await Promise.all(ready.map((s) => apiFetch(`/api/submissions/${s.id}/covers`, { signal })
-      .then((r: any) => (r?.covers ?? []) as Cover[]).catch(() => undefined))); // a car whose covers fail shows its top cover
+    const allReady = readyCars(mine);
+    const ready = allReady.slice(0, COVER_READS);
+    const core = { mine, queue: agent ? list(queueR) : [], mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
+    if (signal.aborted) throw new Error("Cancelled");
+    if (agent || ready.length) publishInitial({ ...core, given: null, givenCut: false, covers: {},
+      unread: allReady.length, detailsPending: true });
+    const [read, givenResult] = await Promise.all([
+      Promise.all(ready.map((s) => apiFetch(`/api/submissions/${s.id}/covers`, { signal })
+        .then((r: any) => (r?.covers ?? []) as Cover[]).catch(() => undefined))),
+      givenPromise,
+    ]);
     const covers: Record<string, Cover[]> = {};
     ready.forEach((s, i) => { if (read[i]) covers[s.id] = read[i]!; });
-    return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
-      unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
-      mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
+    // A failed optional history read leaves its count unknown; report incompleteness rather than a zero.
+    return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
+      unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
   }, { watch: true, skipUnchanged: true }); // new cars and covers show without a refresh (#332); unchanged: not read again (#556)
 
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
@@ -117,7 +134,7 @@ export function useHome() {
     dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
     calls, gives, valuing,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
-    unreadLine: data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
+    unreadLine: data?.detailsPending && data.unread ? "Checking cover details…" : data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
     /** The page's sub line, in parts: the ready count (amber when there are any), the queue and awaiting valuation. */
     readyLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} ready to sell` : data.mineCut ? "Cars incomplete — open Submissions" : "No cars ready to sell",
     waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",

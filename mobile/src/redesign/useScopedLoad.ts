@@ -13,13 +13,15 @@ import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { reloadGate } from "./reloadGate";
 import { useChangeWatch } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
-export type Loader<T> = (signal: AbortSignal, auto: boolean) => Promise<T>;
+/** Publish a usable initial result while optional details load. Existing successful data stays during refresh. */
+export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (data: T) => void) => Promise<T>;
 
 const SKIP = Symbol("skip");
 
@@ -43,20 +45,27 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
     if (auto && skipUnchanged && flight.current) return;
     flight.current?.abort();
     const c = new AbortController();
+    const generation = authGeneration();
     flight.current = c;
+    const current = () => !c.signal.aborted && generation === authGeneration() && flight.current === c;
     const { load: fn, key: ask } = loader.current; // the loader and its question, from the same render
     const k = `${scope}|${ask?.() ?? ""}`;
     const run = async () => {
       const g = skipUnchanged ? await gate.check(k) : null;
       if (auto && g?.fresh) return SKIP;
-      const data = await fn(c.signal, auto);
-      if (g && !c.signal.aborted) gate.loaded(k, g.v);
+      if (!current()) return SKIP;
+      const data = await fn(c.signal, auto, (partial) => {
+        if (!current()) return;
+        setState((s) => current() && (s.scope !== scope || s.data === null)
+          ? { scope, data: partial, error: null } : s);
+      });
+      if (g && current()) gate.loaded(k, g.v);
       return data;
     };
     run().then(
-      (data) => { if (data !== SKIP && !c.signal.aborted) setState({ scope, data: data as T, error: null }); },
+      (data) => { if (data !== SKIP && current()) setState({ scope, data: data as T, error: null }); },
       (e: any) => {
-        if (c.signal.aborted) return;
+        if (!current()) return;
         gate.loaded(k, null); // a failure: the next automatic load tries again
         setState((s) => ({ scope, data: s.scope === scope ? s.data : null, error: e?.message || "Couldn't load" }));
       },
