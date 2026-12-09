@@ -34,13 +34,12 @@ export function useSavedCars(serverIds: string[] | null, loadStartedAt: number |
   const poke = useCallback(() => rerender((n) => n + 1), []);
 
   useEffect(() => { // a new user or dealership: nothing of the old one carries over, and its queued writes are never sent
-    generation.current += 1;
+    generation.current += 1; // (the render for the new scope already ignores the old scope's marks: no state to set here)
     pending.current.clear();
     settled.current.clear();
     seq.current.clear();
     chain.current.clear();
-    poke();
-  }, [scope, poke]);
+  }, [scope]);
 
   const mine = useMemo(() => new Set(serverIds ?? []), [serverIds]);
   const has = (id: string): boolean => {
