@@ -1,6 +1,6 @@
 # Security and data protection
 
-**Living reference — v1.0 | 2026-12-09**  
+**Living reference — v2.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## 1. Boundaries
@@ -74,8 +74,85 @@ Authentication, tenant/field authorization, input and upload validation, login g
 
 Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.py), [cookie](../../backend/core/session_cookie.py), [origin guard](../../backend/core/origin_guard.py), [crypto](../../backend/core/field_crypto.py), [R2](../../backend/core/r2.py), [audit integrity](../../backend/core/audit_integrity.py). Update for trust boundaries, roles, secrets, crypto or data-class changes. Negative access, expired session, tampered ciphertext and recovery tests are required evidence; no penetration test or compliance certification implied.
 
+
+## 5. Authentication and session engineering
+| Control | Implemented parameter and location |
+| --- | --- |
+| Password | bcrypt cost 12; minimum 12 chars, maximum 72 UTF-8 bytes, dummy check for unknown users, opportunistic rehash; core/auth.py |
+| Login guard | 5 attempts/email and 20/IP per window; 8 concurrent hashes, 5 s queue wait, 200 admissions/min/process; core/login_guard.py |
+| JWT | HS256, kid, current plus previous keys, default expiry 604800 s; core/jwt_keys.py |
+| Privileged session | ADMIN_SESSION_SECONDS 43200 s capped by JWT_EXPIRES_IN |
+| Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
+| Download grant | 300 s, path-bound, current session checked |
+| Password reset | 30 min; max 3 requests/hour/email |
+| MFA | TOTP step 30 s; 10 recovery codes; sign-in challenge 300 s, forced enrollment 900 s, setup 600 s |
+| Passkey | 180 s challenge, 120000 ms prompt, max 20 credentials/user |
+
+```mermaid
+sequenceDiagram
+ participant U as Client
+ participant A as Auth route
+ participant G as Login guard
+ participant D as Database
+ U->>A: Login
+ A->>G: Reserve attempt and hash slot
+ A->>D: Resolve normalized account and factors
+ A->>A: Verify bcrypt or dummy hash
+ alt MFA required
+ A-->>U: Limited challenge ticket
+ U->>A: Verify factor or enroll
+ A->>D: Consume challenge and validate epoch
+ end
+ A-->>U: Session via bearer or cookie
+ U->>A: Authorized API request
+ A->>D: Resolve current user, session and tenancy
+```
+JWT claims are not proof of current role or membership: reload the account, home dealership and session version. Factor changes, security actions and password changes can invalidate sessions. The server uses session cutoffs and generation counters; write_guard rechecks locked rows. Cookie transport only when both flags agree, with Secure/HttpOnly/SameSite Strict and custom header for CSRF. Native/legacy bearer mode uses platform storage. Web browser token storage is an XSS risk to account for; cookie mode not established live. Passkeys are bound to RP ID and origins; changing domain affects enrolled credentials.
+
+## 6. Cryptographic key register
+| Name | Purpose | Rotation/recovery |
+| --- | --- | --- |
+| JWT_SECRET / JWT_PREVIOUS_SECRETS | Signing and verification | Planned overlap until valid old tokens expire; compromised key removed without overlap |
+| FIELD_ENCRYPTION_KEY | AES-256-GCM field and object sealing | Current key first, older keys retained for decrypt; protect backup key versions |
+| MFA_ENCRYPTION_KEY | Fernet for TOTP secrets | Separate from JWT; losing key affects enrolled factors |
+| AI_TOKEN_ENCRYPTION_KEY | Provider-token encryption | Key ring, first encrypts; reconnect if credentials unrecoverable |
+| AUDIT_SEAL_KEY / AUDIT_SEAL_KEY_PREVIOUS | HMAC seals | Preserve verification keys; no key may mean plain digest |
+| PUBLIC_PDF_SECRET / SECRET_KEY | Signed public links | Rotate invalidates old links |
+| PDF_SEAL_P12_BASE64 / PDF_SEAL_PASSWORD | PDF signing cert and key | Approved replacement certificate; preserve old verification chain |
+| TRADEAPP_ORIGIN_SECRET | Worker-origin authentication | Coordinate both sides, verify direct origin negative test |
+| R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | Bucket-scoped credentials | Rotate separately from field key |
+| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key |
+
+AES-GCM uses random 12-byte nonce, authenticated context field/object name, version and key identifier; see core/field_crypto.py for encoding. A stolen DB/bucket credential is different from application-server compromise, which may include keys. Do not claim every DB field or historical row is encrypted; verify migrations and backup copies. Never commit a key or secret hash as a substitute for escrow.
+
+## 7. Trust-boundary configuration and evidence
+| Variable | Where | Default or dependency |
+| --- | --- | --- |
+| APP_ENV / APP_STAGE | Railway | production default; hosted development distinct |
+| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused |
+| WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
+| WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
+| APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
+| CORS_ALLOWED_ORIGINS | Railway | browser allowlist, not auth |
+| TRADEAPP_ORIGIN_MODE | Railway | staged origin gate; verify value and Worker routing |
+| TRUSTED_PROXY_HOPS | Railway | match actual proxy chain |
+| THREAT_DETECTION_MODE | Railway | observe default; enforcement per process |
+| AUDIT_GUARD_REQUIRED / AUDIT_APP_ROLE | Railway / DB | actual trigger/grant verification required |
+| MAX_CONCURRENT_REQUESTS | Railway | 200, 5 s admission wait |
+| MAX_REQUEST_BYTES | Railway | 48 MiB |
+| TURNSTILE_HOSTNAMES / TURNSTILE_TEST_BYPASS_TOKEN | Railway | production no test bypass |
+
+Vercel source CSP: default-src self, restricted script/connect/frame sources, object-src none, frame-ancestors none, upgrade-insecure-requests; headers deny framing and nosniff. Camera permitted for self; microphone and geolocation disallowed. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not returned. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
+
+## 8. Assurance matrix and incident runbook
+Test sources under backend/tests_docstore: test_origin_guard, test_origin_visitor_ip, test_sec03_field_encryption, test_sec05_sessions, test_sec11_cookie_session, test_passkeys_mfa, test_mfa_races, test_session_binding, test_sensitive_reads, test_trust_report_privacy, test_api_no_store, test_audit_integrity, test_log_leaks. Presence verified, not executed.
+
+If breach suspected: freeze affected access, record request/deployment timestamps and scope, preserve redacted logs and audit evidence, revoke sessions, rotate only affected credentials in correct dependency order, validate negative tests and recovery, notify authorized incident owner. A key compromise may require historical data re-encryption; do not discard old decrypt keys before an approved migration/restore validation. Check live WAF, direct origin refusal, TLS, audit key provisioning and role grants, MFA bypass, cookie flags and object access before claiming assurance.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+
+| 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
