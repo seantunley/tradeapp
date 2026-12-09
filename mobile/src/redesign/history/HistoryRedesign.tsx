@@ -9,11 +9,12 @@ import { useRouter } from "expo-router";
 
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
+import { useReadScope } from "../useSessionLists";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
-import { useScopeKey } from "../useScopeKey";
+
 import { titleOf } from "../vehicle/model";
 import { CoversGivenPages, givenOutcome, type GivenPages } from "./CoversGiven";
 import { CHIPS, plural, TIMEFRAMES, TONE } from "./model";
@@ -121,7 +122,7 @@ function Nothing({ h, text }: { h: History; text: string }) {
   return <Empty text={h.loading ? "Loading your history…" : text} />;
 }
 
-function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
+function Desktop({ h, g, scope }: { h: History; g: GivenPages | null; scope: string }) {
   const router = useRouter();
   const MINE: Col<Mine>[] = [
     { key: "photo", label: "", width: 72, render: ({ raw }) => <Thumb uri={photo(raw)} w={72} h={48} r={8} /> },
@@ -133,7 +134,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
     { key: "status", label: "Status", flex: 0.8, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
   ];
   return (
-    <Page fit testID="history-page">
+    <Page fit testID="history-page" scrollScope={scope} scrollReady={h.tab === "mine" ? !h.loading && !h.error : !!g && !g.busy && !g.failed}>
       <PageHead title="History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } />
@@ -141,10 +142,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
       {h.tab === "mine" ? (
         <>
           <MineFilters h={h} />
-          <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
+          <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table" scrollScope={scope} scrollReady={!h.loading && !h.error}
             onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />
         </>
-      ) : g ? <GivenTab h={h} g={g} /> : null}
+      ) : g ? <GivenTab h={h} g={g} scope={scope} /> : null}
     </Page>
   );
 }
@@ -178,7 +179,7 @@ const givenAt = (s: Given) => dayMonthYear(s.my_cover?.updated_at || s.my_cover?
  * that failed, each cover held once, a fresh list per scope. Drawn here as the prototype's table or phone list. The
  * pages are held by the screen (Screen), as the summary counts them too.
  */
-function GivenTab({ h, g }: { h: History; g: GivenPages }) {
+function GivenTab({ h, g, scope }: { h: History; g: GivenPages; scope: string }) {
   const desk = useDesk();
   const router = useRouter();
   const open = (s: Given) => router.push(`/cover/${s.id}` as never);
@@ -204,7 +205,7 @@ function GivenTab({ h, g }: { h: History; g: GivenPages }) {
     ];
     return (
       <>
-        <DTable label="Covers given" columns={COLS} rows={rows} rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={empty} testID="history-given" />
+        <DTable label="Covers given" columns={COLS} rows={rows} rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={empty} testID="history-given" scrollScope={scope} scrollReady={!g.busy && !g.failed} />
         {foot}
       </>
     );
@@ -222,10 +223,10 @@ function GivenTab({ h, g }: { h: History; g: GivenPages }) {
   );
 }
 
-function Phone({ h, g }: { h: History; g: GivenPages | null }) {
+function Phone({ h, g, scope }: { h: History; g: GivenPages | null; scope: string }) {
   const router = useRouter();
   return (
-    <Page testID="history-page">
+    <Page testID="history-page" scrollScope={scope} scrollReady={h.tab === "mine" ? !h.loading && !h.error : !!g && !g.busy && !g.failed}>
       <PageHead title="History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
@@ -242,22 +243,23 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
           </View>
         </>
-      ) : g ? <GivenTab h={h} g={g} /> : null}
+      ) : g ? <GivenTab h={h} g={g} scope={scope} /> : null}
     </Page>
   );
 }
 
 /** A cover agent's covers given load with the screen: the summary counts them, and the Covers given tab lists them. */
-function Screen() {
+function Screen({ scope }: { scope: string }) {
   const h = useHistory();
   const desk = useDesk();
-  const draw = (g: GivenPages | null) => (desk ? <Desktop h={h} g={g} /> : <Phone h={h} g={g} />);
+  const draw = (g: GivenPages | null) => (desk ? <Desktop h={h} g={g} scope={scope} /> : <Phone h={h} g={g} scope={scope} />);
   return h.agent ? <CoversGivenPages render={draw} /> : draw(null);
 }
 
 /** Keyed by user and acting dealership: a change starts the screen afresh (filters, search, the old rows). */
 export function HistoryRedesign() {
-  return <Screen key={useScopeKey()} />;
+  const { scope } = useReadScope();
+  return <Screen key={scope} scope={scope} />;
 }
 
 const s = StyleSheet.create({

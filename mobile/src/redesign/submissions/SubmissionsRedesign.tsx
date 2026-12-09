@@ -40,7 +40,7 @@ function Thumb({ uri, w, h, r }: { uri: string | null; w: number; h: number; r: 
 
 const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
-function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
+function Desktop({ cards, q, setQ, f, setF, state, cut, scope }: { scope: string; cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
@@ -60,7 +60,7 @@ function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: st
     { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} /> },
   ];
   return (
-    <Page fit testID="subs-page">
+    <Page fit testID="subs-page" scrollScope={scope} scrollReady={state.ready}>
       <PageHead title="Submissions" right={
         <>
           <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
@@ -70,7 +70,7 @@ function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: st
       } />
       <ListNotice state={state} />
       <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
-      <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+      <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table" scrollScope={scope} scrollReady={state.ready} scrollViewKey={f}
         empty={<Empty text={emptyLabel(state)} />} />
     </Page>
   );
@@ -91,11 +91,11 @@ function Filters({ cards, f, setF, cut, ready }: { cards: Card[]; f: Filter; set
   );
 }
 
-function Phone({ cards, f, setF, state, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
+function Phone({ cards, f, setF, state, cut, scope }: { scope: string; cards: Card[]; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
   const shown = useMemo(() => pick(cards, f, ""), [cards, f]);
   return (
-    <Page testID="subs-page">
+    <Page testID="subs-page" scrollScope={scope} scrollReady={state.ready}>
       <PageHead title="Submissions" />
       <ListNotice state={state} />
       <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
@@ -128,8 +128,8 @@ export function SubmissionsRedesign() {
   const f = filter.scope === b.scope ? filter.value : "all";
   const setF = (value: Filter) => setFilter({ scope: b.scope, value });
   return desk
-    ? <Desktop cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} state={b} cut={b.cut} />
-    : <Phone cards={b.cards} f={f} setF={setF} state={b} cut={b.cut} />;
+    ? <Desktop key={b.scope} scope={b.scope} cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} state={b} cut={b.cut} />
+    : <Phone key={b.scope} scope={b.scope} cards={b.cards} f={f} setF={setF} state={b} cut={b.cut} />;
 }
 
 const s = StyleSheet.create({

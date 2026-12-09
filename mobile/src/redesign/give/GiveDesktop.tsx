@@ -118,7 +118,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
         rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
         sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
-        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
+        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" scrollScope={g.scope} scrollReady={g.hasData && !g.error} scrollViewKey={g.tab} />
     </Page>
   );
 }

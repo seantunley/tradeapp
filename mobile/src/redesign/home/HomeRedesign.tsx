@@ -1,3 +1,4 @@
+import { useReadScope } from "../useSessionLists";
 /**
  * Home (#477), built from the prototype's `vHome` and `homeDesk` (app.js) and `.home-d`, `.dh-*`, `.todo*`, `.scanbig`,
  * `.queue`, `.tile` (styles.css, desktop.css). Desktop: the to-do table as the main column, with the new-covers banner
@@ -84,7 +85,7 @@ function NewBanner({ h }: { h: Home }) {
   );
 }
 
-function ToDo({ h }: { h: Home }) {
+function ToDo({ h, scope }: { h: Home; scope: string }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const [f, setF] = useState<TodoFilter>("all");
@@ -163,7 +164,7 @@ function ToDo({ h }: { h: Home }) {
         </Chips>
       </View>
       <CutNote h={h} />
-      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />
+      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" scrollScope={scope} scrollReady={!!h.data && !h.error} scrollViewKey={f} />
     </Panel>
   );
 }
@@ -236,15 +237,15 @@ function RailPanels({ h }: { h: Home }) {
   );
 }
 
-function Desktop({ h }: { h: Home }) {
+function Desktop({ h, scope }: { h: Home; scope: string }) {
   const router = useRouter();
   return (
-    <Page fit testID="home-page">
+    <Page fit testID="home-page" scrollScope={scope} scrollReady={!!h.data && !h.error}>
       <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
         right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover" as never)} testID="home-get-cover" />} />
       <LoadError h={h} />
       <Columns style={{ gap: 48 }}>{/* `.dh-grid` gap */}
-        <Main><ToDo h={h} /></Main>
+        <Main><ToDo h={h} scope={scope} /></Main>
         <RailPanels h={h} />
       </Columns>
     </Page>
@@ -253,11 +254,11 @@ function Desktop({ h }: { h: Home }) {
 
 // ---------------------------------------------------------------- phone
 
-function Phone({ h }: { h: Home }) {
+function Phone({ h, scope }: { h: Home; scope: string }) {
   const router = useRouter();
   const waiting = h.items.filter((t) => t.k === "give");
   return (
-    <Page testID="home-page">
+    <Page testID="home-page" scrollScope={scope} scrollReady={!!h.data && !h.error}>
       <View>
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{h.dealership || "Home"}</Text>
         <View style={{ marginTop: 6 }}><SubLine h={h} phone /></View>
@@ -347,7 +348,8 @@ function PhoneCars({ h }: { h: Home }) {
 export function HomeRedesign() {
   const h = useHome();
   useScreenPerformance("home", !!h.data, !!h.error);
-  return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
+  const { scope } = useReadScope();
+  return useDesk() ? <Desktop key={scope} h={h} scope={scope} /> : <Phone key={scope} h={h} scope={scope} />;
 }
 
 

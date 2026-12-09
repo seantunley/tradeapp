@@ -91,7 +91,7 @@ export function useGiveCover() {
     setSideShut(false); setSavedOnly(false); setFlashText(null);
   }
   return {
-    loading: loading && !lists, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
+    scope: waiting.scope, loading: loading && !lists, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
     savedOnly, setSavedOnly, savedN, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
     cut: data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),

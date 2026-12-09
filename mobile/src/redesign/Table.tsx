@@ -11,6 +11,7 @@
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
+import { useScopedScroll } from "./useScopedScroll";
 import { body } from "./fonts";
 import { NavIcon } from "./NavIcon";
 import { C, radius } from "./tokens";
@@ -45,6 +46,9 @@ type Props<T> = {
   onSort?: (key: string) => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  scrollScope?: string;
+  scrollReady?: boolean;
+  scrollViewKey?: string;
 };
 
 const DOWN = new Set(["j", "J", "ArrowDown"]);
@@ -64,7 +68,8 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID, scrollScope, scrollReady = false, scrollViewKey }: Props<T>) {
+  const scroll = useScopedScroll(scrollScope, testID ? `table:${testID}:${scrollViewKey ?? ""}` : undefined, scrollReady);
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -123,7 +128,7 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
           })}
         </View>
       </View>
-      <ScrollView style={s.body} role="rowgroup">
+      <ScrollView {...scroll} style={s.body} role="rowgroup">
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
           const on = k === sel;

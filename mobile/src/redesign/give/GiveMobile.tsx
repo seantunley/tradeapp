@@ -1,9 +1,10 @@
+import { useScopedScroll } from "../useScopedScroll";
 /**
  * Give cover, phone (Car Feed #478, app.js vGive, styles.css `.feed` `.card` `.rail`): a full-screen feed, one car per
  * screen, with the title, count and Waiting · Given · Declined in the header over the photo, and the glyph rail: Place
  * cover (or Give another price), Details and Skip. Given and Declined are lists. Place cover opens the cover sheet.
  */
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -63,7 +64,8 @@ function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["ope
 export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (c: GiveCar) => void }) {
   const [h, setH] = useState(0);
   const [cur, setCur] = useState(0);
-  const feed = useRef<ScrollView>(null);
+  const scroll = useScopedScroll(g.scope, `feed:${g.tab}:${g.savedOnly}`, g.hasData && !g.error && h > 0);
+  const feed = scroll.ref;
   const cars = g.res;
   const go = (i: number) => feed.current?.scrollTo({ y: Math.max(0, Math.min(cars.length - 1, i)) * h, animated: true });
   const waiting = g.tab === "waiting";
@@ -100,8 +102,8 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
   }
   return (
     <View style={{ flex: 1, backgroundColor: C.void }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
-      <ScrollView ref={feed} pagingEnabled showsVerticalScrollIndicator={false} scrollEventThrottle={64} testID="give-feed"
-        accessibilityLabel="Car feed" onScroll={(e) => h && setCur(Math.round(e.nativeEvent.contentOffset.y / h))}>
+      <ScrollView {...scroll} pagingEnabled showsVerticalScrollIndicator={false} scrollEventThrottle={64} testID="give-feed"
+        accessibilityLabel="Car feed" onScroll={(e) => { scroll.onScroll?.(e); if (h) setCur(Math.round(e.nativeEvent.contentOffset.y / h)); }}>
         {h ? cars.map((c, i) => {
           const tag = rowTag(c, g.tab);
           const again = c.my_cover?.status === "declined";
