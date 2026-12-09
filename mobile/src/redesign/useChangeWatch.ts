@@ -17,7 +17,9 @@ import { useFocusEffect } from "expo-router";
 
 import { invalidateListReads, subscribeLocalListRefresh } from "./listInvalidation";
 import { readChangeVersion } from "./readChangeVersion";
-import { authGeneration } from "@/src/context/authGeneration";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { manualMonitoring } from "@/src/features/operations/economy";
+import { ChangeWait } from "./changeWait";
 
 export const WATCH_MS = 5000;
 
@@ -57,6 +59,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
 let visit = 0; // bumped whenever nobody watches: an answer from an earlier visit is dropped
 let running = false; // single flight: one check at a time
+const wait = new ChangeWait();
+function waitEnabled() { return Platform.OS === "web" && process.env.EXPO_PUBLIC_CHANGE_WAIT === "true" && !manualMonitoring(); }
 
 function visible(): boolean {
   if (Platform.OS === "web") return typeof document === "undefined" || document.visibilityState !== "hidden";
@@ -65,7 +69,8 @@ function visible(): boolean {
 
 function schedule() {
   if (!subscribers.size || timer || running) return;
-  timer = setTimeout(tick, WATCH_MS * (0.8 + Math.random() * 0.4)); // jitter: clients don't poll in step
+  const interval = waitEnabled() && visible() && wait.eligible() ? 250 : WATCH_MS;
+  timer = setTimeout(tick, interval * (0.8 + Math.random() * 0.4)); // jitter: clients don't poll in step
 }
 
 async function tick() {
@@ -75,11 +80,13 @@ async function tick() {
   try {
     if (visible()) {
       const g = authGeneration();
-      if (g !== session) { session = g; seen = fresh(); } // another sign-in: a fresh baseline
+      if (g !== session) { session = g; seen = fresh(); wait.reset(); } // another sign-in: a fresh baseline
       const mine = visit;
       try {
-        const version = await readChangeVersion(g);
-        if (g === authGeneration() && mine === visit && subscribers.size) {
+        const waiting = waitEnabled() && wait.eligible();
+        const version = waiting ? await wait.read(g) : await readChangeVersion(g);
+        if (g === authGeneration() && mine === visit && subscribers.size && visible()) {
+          if (!waiting) wait.observe(version);
           const didChange = changed(seen, version);
           if (didChange) {
           // A vanished session signal may mean permissions were revoked. Discard held shared data before reauthorization.
@@ -102,6 +109,7 @@ async function tick() {
 
 /** For tests: forget the shared state. */
 export function resetChangeWatch() {
+  wait.reset();
   subscribers.clear();
   refreshDue.clear();
   if (timer) clearTimeout(timer);
@@ -124,15 +132,23 @@ export function useChangeWatch(onChange: () => void, on = true, localWrites = fa
     if (localWrites) refreshDue.set(fn, Date.now() + FULL_REFRESH_MS);
     subscribers.add(fn);
     const unsub = localWrites ? subscribeLocalListRefresh(fn) : undefined;
+    const cancel = () => { wait.reset(); };
+    const authUnsub = waitEnabled() ? subscribeAuthGeneration(cancel) : undefined;
+    const onVisibility = () => { if (!visible()) cancel(); };
+    if (waitEnabled() && typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    if (waitEnabled() && typeof window !== "undefined") window.addEventListener("offline", cancel);
     schedule();
     return () => {
-      unsub?.();
+      unsub?.(); authUnsub?.();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (typeof window !== "undefined") window.removeEventListener("offline", cancel);
       subscribers.delete(fn);
       refreshDue.delete(fn);
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
         if (timer) clearTimeout(timer);
         timer = undefined;
         seen = fresh();
+        wait.reset();
         visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
