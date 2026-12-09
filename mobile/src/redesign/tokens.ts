@@ -121,15 +121,16 @@ export function useDesk(): boolean {
  * (owner's exception to the full-width rule, 7 Dec 2026, issue #476; restored in #756). The top bar and every page use it, so
  * they line up, and the scroll bar stays at the window's edge. Phones and non-desktop widths keep the 18 px gutter.
  */
+/** The desktop gutter for a window this wide (the one calculation; the hook and gutterFor both use it). */
+export const deskGutter = (width: number): number => Math.max(0, (width - COLUMN_MAX) / 2) + LAYOUT.gutterDesk;
 export function gutterFor(width: number, os: string = Platform.OS): number {
-  return isDesk(width, os) ? Math.max(0, (width - COLUMN_MAX) / 2) + LAYOUT.gutterDesk : LAYOUT.gutter;
+  return isDesk(width, os) ? deskGutter(width) : LAYOUT.gutter;
 }
-export function useGutter(): number {
-  return gutterFor(useWindowDimensions().width);
-}
-/** The desktop gutter for a desktop-only layout (a screen that only builds its desktop layout when `desk`). */
+/** The desktop gutter for a desktop-only layout (a screen that only builds its desktop layout when `desk`). It is the OUTER
+ *  frame's offset only: a card inside the frame keeps its own fixed inner offset (LAYOUT.gutterDesk), since the card is
+ *  already inside the column. */
 export function useDeskGutter(): number {
-  return Math.max(0, (useWindowDimensions().width - COLUMN_MAX) / 2) + LAYOUT.gutterDesk;
+  return deskGutter(useWindowDimensions().width);
 }
 
 /** Easing and durations (DESIGN.md Motion). */

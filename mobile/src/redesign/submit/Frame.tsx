@@ -172,7 +172,7 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
     <View style={[s.landed, desk ? [s.landedDesk, { marginHorizontal: dg }] : s.landedPhone]} testID="submitted">
       {sent.photo ? <Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
-      <View style={[s.landedIn, desk ? { left: dg, bottom: 40 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
+      <View style={[s.landedIn, desk ? { left: LAYOUT.gutterDesk, bottom: 40 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]} testID="submitted-in">
         {sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>

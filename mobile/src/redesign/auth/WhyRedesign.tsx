@@ -40,7 +40,7 @@ function Why() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={right} />
-      <ScrollView contentContainerStyle={wide ? { paddingTop: 28, paddingHorizontal: dg, gap: 24 } : null}>
+      <ScrollView testID="why-scroll" contentContainerStyle={wide ? { paddingTop: 28, paddingHorizontal: dg, gap: 24 } : null}>
         {POINTS.map(([title, line, photo], i) => {
           const first = i === 0;
           return (
@@ -48,7 +48,7 @@ function Why() {
               <Image source={photo} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />
               <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
               <Text style={s.stock}>Stock photo</Text>
-              <View style={[s.in, wide ? { left: dg, bottom: 36 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
+              <View style={[s.in, wide ? { left: LAYOUT.gutterDesk, bottom: 36 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]} testID={`why-in-${i}`}>
                 <Text accessibilityRole="header" style={[first ? TYPE.displayLg : TYPE.displayMd, { color: C.white }]}>{title}</Text>
                 <Text style={[wide ? TYPE.textMd : TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>{line}</Text>
               </View>
