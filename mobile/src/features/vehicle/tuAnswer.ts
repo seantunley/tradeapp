@@ -31,8 +31,10 @@ export function latestNoPrice(sub: any): TuNoPrice | null {
   const mm = a.mm_code && a.mm_code !== "[]" && a.mm_code !== "0" ? String(a.mm_code) : null;
   const kind = a.result_code !== "MSG039" && mm ? "catalogued_no_values" : "not_in_catalogue";
   const these = previous && !same ? "The corrected details" : "These details";
+  // MSG039 ("no vehicle code linked to the input provided") means TransUnion couldn't match the VIN and registration to
+  // a vehicle, not that the model is missing from its catalogue (#702: TA-000005's model is in the catalogue).
   const note = kind === "not_in_catalogue"
-    ? `${these} aren't in TransUnion's catalogue.`
+    ? `TransUnion couldn't match ${previous && !same ? "the corrected" : "this"} VIN and registration to a vehicle. Check both against the licence disc.`
     : `TransUnion recognises ${these.toLowerCase()} but hasn't published trade or retail values yet.`;
   return { kind, resultCode: a.result_code ?? null, mmCode: mm, at: a.at, previous, note };
 }

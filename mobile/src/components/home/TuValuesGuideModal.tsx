@@ -126,8 +126,8 @@ const _noteFor = (state: LookupState): string | null => {
       );
     case "not_in_catalogue":
       return (
-        "TransUnion doesn't have market values for this VIN or plate. " +
-        "Please double-check the VIN/plate are correct."
+        "TransUnion couldn't match this VIN and registration to a vehicle. " +
+        "Check both against the licence disc."
       );
     default:
       return null;

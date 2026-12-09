@@ -30,8 +30,11 @@ def _no_price_note(sub: dict):
     previous = _num(sub.get("tu_values_trade")) is not None or _num(sub.get("tu_values_retail")) is not None
     these = "The corrected details" if previous and not same else "These details"  # as the app words it
     mm = a.get("mm_code") not in (None, "", "[]", "0")
+    # MSG039: TransUnion couldn't match the VIN and registration to a vehicle; it doesn't mean the model is missing (#702).
+    which = "the corrected" if previous and not same else "this"
     note = (f"TransUnion recognises {these.lower()} but hasn't published trade or retail values yet."
-            if a.get("result_code") != "MSG039" and mm else f"{these} aren't in TransUnion's catalogue.")
+            if a.get("result_code") != "MSG039" and mm else
+            f"TransUnion couldn't match {which} VIN and registration to a vehicle. Check both against the licence disc.")
     return note, "Earlier TransUnion value" if same else "Previous details"
 
 
