@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import jwt as pyjwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
 # Late-import from `server` — safe because by the time this module is
@@ -39,7 +39,7 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 import docstore
 from core import business_events
-from core import login_guard, mfa
+from core import login_guard, mfa, session_family
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
@@ -535,6 +535,10 @@ async def logout(authorization: Optional[str] = Header(None)):
     # The web app's cookie session arrives here as the same header: core.session_cookie turns the cookie into one
     # before the request reaches a route, so a cookie-only sign-out is named like any other.
     if authorization and authorization.startswith("Bearer "):
+        try:  # ends this sign-in's family: a copy of the token can no longer renew (it lasts out its own idle window)
+            await session_family.revoke(jwt_keys.decode(authorization[7:]).get("fid"), "logout")
+        except Exception:  # noqa: BLE001  silent-ok: an expired or unreadable token has nothing left to renew
+            pass
         try:  # names who signed out on the audit trail, when the session can still say
             who = await _resolve_user_from_token(authorization[7:])
             session = "valid"
@@ -559,34 +563,46 @@ async def _own_pictures(user: dict) -> dict:
     return {f: pics[f] for f in user_photos.FIELDS if pics.get(f)}  # only those set: no keys, not nulls (#548)
 
 
-def _session_view(user: dict, exp) -> dict:
+def _session_view(user: dict, exp, *, family: bool) -> dict:
     """What the app needs to keep a session alive for someone who is working: when it ends, the server's clock (so a
-    wrong clock on the device doesn't matter), how long it is idle-valid, and how long before the end to ask."""
+    wrong clock on the device doesn't matter), how long it is idle-valid, and how long before the end to ask. A token
+    from before renewals existed (`family` False) may carry days; its real deadline is the idle window from now."""
     import time
     from core.config import SESSION_WARN_SECONDS
-    return {"expires_at": exp, "server_time": time.time(), "idle_seconds": mfa.session_seconds(user),
+    now, idle = time.time(), mfa.session_seconds(user)
+    return {"expires_at": exp if family else min(float(exp or 0), now + idle), "server_time": now, "idle_seconds": idle,
             "warn_seconds": SESSION_WARN_SECONDS}
 
 
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}  # a session answer is never kept by a browser or a proxy
+
+
 @router.get("/auth/session")
-async def session_info(session: tuple = Depends(current_session)):
+async def session_info(response: Response, session: tuple = Depends(current_session)):
     """When this session ends (it slides: the app renews it while the person is working)."""
+    response.headers.update(NO_STORE)
     user, claims = session
-    return _session_view(user, claims.get("exp"))
+    return _session_view(user, claims.get("exp"), family=bool(claims.get("fid")))
 
 
 @router.post("/auth/renew")
-async def renew_session(session: tuple = Depends(current_session)):
+async def renew_session(response: Response, session: tuple = Depends(current_session)):
     """A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never
-    be signed out; an idle one is). The same methods, the same step-up time (a renewal doesn't make a session look
-    freshly confirmed), the same password and session generation: a sign-out, a password change or a suspension since
-    ends it like any other token (401), so renewing never revives a session that was ended. In cookie mode the token
-    moves into the cookie as for any /auth answer."""
+    be signed out; an idle one is). It continues the session's family (core.session_family): the presented token must be
+    the family's current one (or its recent predecessor, for a second tab); an older one is a replay and revokes the
+    family; a signed-out family doesn't renew. The same methods, the same step-up time (a renewal doesn't make a session
+    look freshly confirmed), the same password and session generation: a sign-out everywhere, a password change or a
+    suspension since ends it like any other token (401). A token from before this starts its family here. In cookie
+    mode the token moves into the cookie as for any /auth answer."""
+    response.headers.update(NO_STORE)
     user, claims = session
+    fid, sid = claims.get("fid"), claims.get("sid")
+    if fid:
+        await session_family.guard(fid, user["id"], sid, mfa.SIGNED_OUT)
     token, user = await mfa.issue_token(user["id"], epoch_was=claims["sv"], pwv=claims.get("pwv"),
                                         amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
-                                        refused=mfa.SIGNED_OUT)
-    return {"token": token, **_session_view(user, jwt_keys.decode(token).get("exp"))}
+                                        refused=mfa.SIGNED_OUT, fid=fid, from_sid=sid, renewal=bool(fid))
+    return {"token": token, **_session_view(user, jwt_keys.decode(token).get("exp"), family=True)}
 
 
 @router.get("/auth/me")

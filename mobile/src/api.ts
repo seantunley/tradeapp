@@ -4,6 +4,7 @@ import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+import { markActivity } from "@/src/features/session/activity";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -25,17 +26,27 @@ export async function withSession(init: RequestInit = {}): Promise<RequestInit> 
   return { ...init, headers: { ...headers, "X-Session-Transport": "cookie" }, credentials: "include" };
 }
 
+/** One change to the stored credentials at a time, in the order asked (the review of PR #717): a late renewal answer must
+ *  never be written over a sign-out or a new sign-in that came after it. Each step reads the auth generation INSIDE the
+ *  lock, so it sees every change made before it. */
+let credentials: Promise<unknown> = Promise.resolve();
+function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
+  const run = credentials.then(step, step);
+  credentials = run.catch(() => undefined);
+  return run;
+}
+
 /** Keeps the session token an answer carried (sign-in, step-up, factor changes). In cookie mode there is none:
  *  the server already set the cookie. */
 export async function keepSession(token?: string | null) {
   bumpAuthGeneration(); // a new session: whatever the last one left open is stale
-  if (token) await storage.secureSet(TOKEN_KEY, token);
+  if (token) await underCredentialLock(() => storage.secureSet(TOKEN_KEY, token));
 }
 
 /** Ends this device's session: forgets the token, and in cookie mode asks the server to expire the cookie. */
 export async function endSession() {
   bumpAuthGeneration();
-  await storage.secureRemove(TOKEN_KEY);
+  await underCredentialLock(() => storage.secureRemove(TOKEN_KEY));
   if (COOKIE_SESSION) {
     await fetch(`${BASE_URL}/api/auth/logout`, await withSession({ method: "POST" })).catch(() => undefined);
   }
@@ -104,23 +115,45 @@ export class SessionChanged extends Error {
   }
 }
 
-let inFlight = 0;
-/** How many API requests are on their way right now. The session keeper never ends a session under one (#714): a write
- *  that is still being answered must finish, not be cut off by a timer. */
-export const requestsInFlight = () => inFlight;
-
-/** A fresh session token for the SAME session (POST /api/auth/renew): stored, but unlike keepSession it does not move
- *  the auth generation, so nothing the person has open (a confirmation, a form) goes stale because of a quiet renewal. */
-export async function renewSession(token?: string | null) {
-  if (token) await storage.secureSet(TOKEN_KEY, token);
+/** Changes still being answered, by when they were sent. Reads don't count (a slow list must not hold a sign-out off),
+ *  and a request that never gets an answer stops counting after WRITE_MAX_AGE_MS, so a hung request can't keep a
+ *  session alive for ever. */
+const WRITE_MAX_AGE_MS = 2 * 60_000;
+const writesOnTheirWay = new Map<symbol, number>();
+/** How many changes (POST/PUT/PATCH/DELETE) are on their way right now. The session keeper never ends a session under
+ *  one (#714): a save that is still being answered must finish, not be cut off by a timer. */
+export function requestsInFlight(now: number = Date.now()) {
+  let n = 0;
+  for (const sent of writesOnTheirWay.values()) if (now - sent < WRITE_MAX_AGE_MS) n += 1;
+  return n;
 }
 
+/** A fresh session token for the SAME session (POST /api/auth/renew): stored, but unlike keepSession it does not move
+ *  the auth generation, so nothing the person has open (a confirmation, a form) goes stale because of a quiet renewal.
+ *  `generation` is the session it was asked under: if the person has signed out, in again or switched since, the late
+ *  answer is dropped (returns false) and never written over the newer credentials. */
+export async function renewSession(token: string | null | undefined, generation: number): Promise<boolean> {
+  return underCredentialLock(async () => {
+    if (generation !== authGeneration()) return false;
+    if (token) await storage.secureSet(TOKEN_KEY, token);
+    return !!token || COOKIE_SESSION; // in cookie mode the server already renewed the cookie and sends no token
+  });
+}
+
+// Signing in, step-up and renewing are not "work"; everything else the person sends is.
+const notWork = (path: string) => path.startsWith("/api/auth/");
+
 export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
-  inFlight += 1;
+  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const id = Symbol(path);
+  if (writing) {
+    writesOnTheirWay.set(id, Date.now());
+    if (!notWork(path)) markActivity();
+  }
   try {
     return await apiFetchInner(path, options);
   } finally {
-    inFlight -= 1;
+    writesOnTheirWay.delete(id);
   }
 }
 

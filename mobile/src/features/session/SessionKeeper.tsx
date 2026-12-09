@@ -1,97 +1,153 @@
 /**
  * Keeps a busy person signed in and asks an idle one first (#714). See keeperRules.ts for the rule.
  *
- * - Work (a click, a key, a touch, a scroll) is noted; while someone is working the session is renewed quietly
- *   (POST /api/auth/renew), so they never see anything.
+ * - Work (a click, a key, a touch, a scroll, a change sent to the server) is noted; while someone is working the session
+ *   is renewed quietly (POST /api/auth/renew, at most about once a minute), so they never see anything.
  * - Gone quiet, with the end a few minutes away: "Stay signed in?" with a countdown. Pressing it renews. Any other
  *   work does too, and closes it.
- * - Only if the question goes unanswered until the end, and no request is still being answered, is the person signed
+ * - Only if the question goes unanswered until the end, and no change is still being answered, is the person signed
  *   out, with a plain reason on the sign-in screen.
  * Looked at every few seconds and again when the tab or app comes back, since a sleeping tab's timers stop.
+ *
+ * Hardening (the review of PR #717): the session's end is read again until it is known; a renewal or read that was asked
+ * for one sign-in is dropped if the person has signed out, in again or switched since (auth generation); and a
+ * browser's tabs share one clock (sharedClock.ts), so a quiet tab never warns or ends a session another tab is working in.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Modal, Platform, StyleSheet, Text, View } from "react-native";
+import { AppState, Keyboard, Modal, Platform, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch, renewSession, requestsInFlight } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { TYPE } from "@/src/redesign/fonts";
 import { C } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
-import { clockFrom, formatLeft, IDLE_NOTICE, nextStep, type SessionClock, type SessionInfo } from "./keeperRules";
+import { lastActivityAt, markActivity } from "./activity";
+import { clockFrom, formatLeft, IDLE_NOTICE, merge, nextStep, type SessionClock, type SessionInfo } from "./keeperRules";
+import { clearShared, readShared, SHARED_KEY, writeShared } from "./sharedClock";
 
 const LOOK_EVERY_MS = 10_000;
+/** A renewal that did not take is tried again no sooner than this (the pressed "Stay signed in" is never held back). */
+const RETRY_AFTER_MS = 30_000;
 const WEB_ACTIVITY = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"] as const;
 
 export function SessionKeeper({ children }: { children: React.ReactNode }) {
   const { user, expireSession, logout } = useAuth();
   const clock = useRef<SessionClock | null>(null);
-  const lastActivity = useRef(Date.now());
-  const renewing = useRef(false);
+  const lastRenew = useRef(0);
+  const lastTry = useRef(0);
+  // The generation each call was made under, so a new sign-in is never held off by an old call still on its way.
+  const renewing = useRef<number | null>(null);
+  const learning = useRef<number | null>(null);
   // The question on screen: when the session ends, and whose it is (a warning left from a person who signed out is never shown to the next).
   const [warn, setWarn] = useState<{ until: number; uid: string } | null>(null);
-  const [now, setNow] = useState(Date.now());
-  const signedIn = !!user;
+  const [now, setNow] = useState(0);
   const uid = user?.id ?? "";
+  const signedIn = !!user;
   const warnUntil = warn && warn.uid === uid && signedIn ? warn.until : null;
 
-  const take = useCallback((info: SessionInfo) => {
+  /** Takes the server's answer, unless the person has signed out, in again or switched since it was asked for. */
+  const adopt = useCallback((info: SessionInfo, gen: number, renewedAt?: number): boolean => {
+    if (gen !== authGeneration()) return false;
     clock.current = clockFrom(info, Date.now());
-    setWarn(null);
+    if (renewedAt != null) lastRenew.current = renewedAt;
+    return true;
   }, []);
 
-  const renew = useCallback(async () => {
-    if (renewing.current) return;
-    renewing.current = true;
+  const learn = useCallback(async () => {
+    const gen = authGeneration();
+    if (learning.current === gen) return;
+    learning.current = gen;
     try {
-      const data = await apiFetch("/api/auth/renew", { method: "POST" });
-      await renewSession(data?.token);
-      take(data);
+      const info = await apiFetch("/api/auth/session", { generation: gen });
+      adopt(info, gen);
+    } catch {
+      /* not known yet: looked for again at the next look (a 401 has already ended the session through apiFetch) */
+    } finally {
+      if (learning.current === gen) learning.current = null;
+    }
+  }, [adopt]);
+
+  const renew = useCallback(async () => {
+    const gen = authGeneration();
+    if (renewing.current === gen) return;
+    renewing.current = gen;
+    const sent = Date.now();
+    lastTry.current = sent;
+    try {
+      const data = await apiFetch("/api/auth/renew", { method: "POST", generation: gen });
+      if ((await renewSession(data?.token, gen)) && adopt(data, gen, sent)) setWarn(null); // renewed: the question closes
     } catch {
       /* a refusal (401) has already ended the session through apiFetch; any other failure is tried again at the next look */
     } finally {
-      renewing.current = false;
+      if (renewing.current === gen) renewing.current = null;
     }
-  }, [take]);
+  }, [adopt]);
 
   const look = useCallback(() => {
+    // the other tabs of this browser: whoever renewed or worked last speaks for all of them
+    if (clock.current && uid) {
+      const m = merge({ uid, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared());
+      clock.current = m.clock;
+      lastRenew.current = m.lastRenew;
+      markActivity(m.lastActivity);
+    }
     const c = clock.current;
-    if (!c) return;
-    const step = nextStep(c, Date.now(), lastActivity.current, requestsInFlight() > 0);
-    if (step === "renew") void renew();
+    if (!c) { void learn(); return; }
+    const t = Date.now();
+    const step = nextStep(c, t, lastActivityAt(), lastRenew.current, requestsInFlight() > 0);
+    if (step === "renew") { if (t - lastTry.current >= RETRY_AFTER_MS) void renew(); }
     else if (step === "end") {
       setWarn(null);
       clock.current = null;
+      clearShared();
       expireSession(IDLE_NOTICE);
     } else if (step === "warn") setWarn({ until: c.expiresAt, uid });
     else setWarn(null);
-    setNow(Date.now());
-  }, [renew, expireSession, uid]);
+    if (clock.current && uid) writeShared({ uid, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: lastActivityAt() });
+    setNow(t);
+  }, [renew, learn, expireSession, uid]);
 
-  // when signed in: learn when the session ends; when signed out: forget it
+  // when signed in (or as someone else): learn when the session ends; when signed out: forget it
   useEffect(() => {
     clock.current = null;
-    if (!signedIn) return;
-    lastActivity.current = Date.now();
-    let live = true;
-    apiFetch("/api/auth/session").then((info: SessionInfo) => { if (live) take(info); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [signedIn, take]);
+    if (!uid) return;
+    markActivity();
+    lastRenew.current = lastActivityAt(); // a sign-in or a page load is work, but the session is fresh enough: no renewal yet
+    void learn();
+    // and again whenever the credentials change under it (a new sign-in, another dealership)
+    return subscribeAuthGeneration(() => {
+      clock.current = null;
+      lastRenew.current = lastActivityAt();
+      setWarn(null);
+      void learn();
+    });
+  }, [uid, learn]);
 
   useEffect(() => {
     if (!signedIn) return;
-    const mark = () => { lastActivity.current = Date.now(); };
+    const mark = () => markActivity();
     const timer = setInterval(look, LOOK_EVERY_MS);
-    const subs: Array<() => void> = [];
+    const subs: (() => void)[] = [];
     if (Platform.OS === "web" && typeof document !== "undefined") {
       for (const e of WEB_ACTIVITY) document.addEventListener(e, mark, true);
       const back = () => { if (document.visibilityState === "visible") look(); };
+      const shared = (e: StorageEvent) => { if (e.key === SHARED_KEY) look(); };
       document.addEventListener("visibilitychange", back);
       window.addEventListener("focus", look);
+      window.addEventListener("storage", shared);
       subs.push(() => {
         for (const e of WEB_ACTIVITY) document.removeEventListener(e, mark, true);
         document.removeEventListener("visibilitychange", back);
         window.removeEventListener("focus", look);
+        window.removeEventListener("storage", shared);
       });
+    } else {
+      // a phone: typing shows and hides the keyboard, and every change saved counts too (src/api.ts)
+      for (const e of ["keyboardDidShow", "keyboardDidHide"] as const) {
+        const k = Keyboard.addListener(e, mark);
+        subs.push(() => k.remove());
+      }
     }
     const app = AppState.addEventListener("change", (s) => { if (s === "active") look(); });
     subs.push(() => app.remove());
@@ -106,12 +162,12 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   }, [warnUntil]);
 
   const stay = useCallback(() => {
-    lastActivity.current = Date.now();
+    markActivity();
     void renew();
   }, [renew]);
 
   return (
-    <View style={{ flex: 1 }} testID="session-keeper" onTouchStart={() => { lastActivity.current = Date.now(); }}>
+    <View style={{ flex: 1 }} testID="session-keeper" onTouchStart={() => markActivity()}>
       {children}
       <Modal visible={signedIn && warnUntil != null} transparent animationType="fade" onRequestClose={stay}>
         <View style={s.scrim}>

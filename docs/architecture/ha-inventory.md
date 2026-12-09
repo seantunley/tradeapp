@@ -187,8 +187,15 @@ starts.
 ## 5. Authentication and sessions
 
 **Current behaviour**
-- Sessions are stateless HS256 JWTs signed with `JWT_SECRET`: `sub`, `email`, `role` and `exp`, lasting
-  `JWT_EXPIRES_IN` (default 604800 s, 7 days) (`backend/core/auth.py:30-37`, `backend/core/config.py:48-54`).
+- Sessions are HS256 JWTs signed with `JWT_SECRET`: `sub`, `email`, `role`, `exp`, a random `sid` and a `fid` (the
+  sign-in's session family). A token lasts the idle window: `SESSION_IDLE_SECONDS` (default 3600, dealers) or
+  `ADMIN_SESSION_SECONDS` (default 1800, admins and managers; `backend/core/mfa.py` `session_seconds`). The app renews it
+  with `POST /api/auth/renew` while the person is working and asks "Stay signed in?" `SESSION_WARN_SECONDS` (default 300)
+  before the end, so a busy person is never signed out and an idle one is. The family lives in the `session_families`
+  table (`backend/core/session_family.py`): a renewal must present the family's current token (or its predecessor for 120 s,
+  for a second tab), an older one is a replay and revokes the family, and a sign-out revokes it. Tokens from before this
+  still last `JWT_EXPIRES_IN` (default 604800 s, 7 days) until their first renewal, and report the idle window as their end
+  (`backend/core/auth.py`, `backend/core/config.py`, `backend/routes/auth.py`).
 - Every request re-reads the user from the database and refuses deleted accounts (`backend/core/auth.py:51-72`). Role
   and permission checks therefore use authoritative data (`backend/core/auth.py:102-115`).
 - Download grants are five-minute JWTs bound to one path. Session tokens are refused in URLs

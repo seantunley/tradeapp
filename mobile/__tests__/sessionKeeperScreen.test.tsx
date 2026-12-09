@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { Text } from "react-native";
 
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { IDLE_NOTICE } from "@/src/features/session/keeperRules";
 
@@ -51,6 +52,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date("2026-12-09T10:00:00Z"));
   mockApi.mockReset(); mockRenewSession.mockReset(); mockExpire.mockReset(); mockLogout.mockReset();
+  mockRenewSession.mockResolvedValue(true);                          // the new token was stored
   mockInFlight = 0;
   mockUser = { id: "u1" };
 });
@@ -60,8 +62,9 @@ describe("someone who is working", () => {
   it("is renewed quietly, never warned and never signed out, for hours", async () => {
     await start(30);
     await pass(180, { touch: true }); // three hours of working
-    expect(renewals()).toBeGreaterThanOrEqual(10);                     // renewed about every 15 minutes
-    expect(mockRenewSession).toHaveBeenCalledWith("t-new");            // the new token is kept (no auth generation move)
+    expect(renewals()).toBeGreaterThanOrEqual(100);                    // renewed about once a minute while working
+    expect(renewals()).toBeLessThanOrEqual(190);                       // and no faster: not on every look
+    expect(mockRenewSession).toHaveBeenCalledWith("t-new", expect.any(Number)); // kept, under the session it was asked for
     expect(mockExpire).not.toHaveBeenCalled();
     expect(screen.queryByTestId("session-warning")).toBeNull();
     expect(screen.getByText("the app")).toBeTruthy();
@@ -121,6 +124,59 @@ describe("someone who has gone quiet", () => {
     await pass(27);
     await fireEvent.press(screen.getByTestId("session-signout"));
     expect(mockLogout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hardening (the review of PR #717)", () => {
+  it("reads the session's end again if the first read failed, instead of never warning", async () => {
+    let calls = 0;
+    mockApi.mockImplementation(async (path: string) => {
+      if (path === "/api/auth/session") { calls += 1; if (calls === 1) throw new Error("offline"); return info(30, 30); }
+      return {};
+    });
+    await render(<SessionKeeper><Text>the app</Text></SessionKeeper>);
+    await act(async () => { await Promise.resolve(); });
+    await pass(1);                                                     // the next look reads it
+    expect(calls).toBe(2);
+    await pass(26);
+    expect(screen.getByTestId("session-warning")).toBeTruthy();       // and the warning still comes
+  });
+
+  it("drops a renewal answer that arrives after the sign-in changed, and reads the new session instead", async () => {
+    let release: (v: unknown) => void = () => undefined;
+    let sessions = 0;
+    mockApi.mockImplementation(async (path: string) => {
+      if (path === "/api/auth/session") { sessions += 1; return info(30, 30); }
+      if (path === "/api/auth/renew") return new Promise((r) => { release = r; });
+      return {};
+    });
+    await render(<SessionKeeper><Text>the app</Text></SessionKeeper>);
+    await act(async () => { await Promise.resolve(); });
+    await pass(2, { touch: true });                                    // working: a renewal is asked for and left waiting
+    expect(renewals()).toBe(1);
+    await act(async () => { bumpAuthGeneration(); await Promise.resolve(); }); // signed out and in again meanwhile
+    expect(sessions).toBe(2);                                          // the new sign-in's own end is read
+    await act(async () => { release({ token: "t-late", ...info(300, 300) }); await Promise.resolve(); });
+    await pass(26);                                                    // had the late answer been taken the end would be 5 hours away
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+  });
+
+  it("starts again for another person signed in on the same screen", async () => {
+    await start(30);
+    const sessions = () => mockApi.mock.calls.filter(([p]) => p === "/api/auth/session").length;
+    expect(sessions()).toBe(1);
+    mockUser = { id: "u2" };
+    await act(async () => { screen.rerender(<SessionKeeper><Text>the app</Text></SessionKeeper>); await Promise.resolve(); });
+    expect(sessions()).toBe(2);
+  });
+
+  it("a renewal that could not be stored is not taken as renewed, and is retried no faster than every 30 seconds", async () => {
+    mockRenewSession.mockResolvedValue(false);
+    await start(30);
+    await pass(26, { touch: true });                                   // working, but every renewal is refused locally
+    expect(renewals()).toBeGreaterThanOrEqual(20);
+    expect(renewals()).toBeLessThanOrEqual(55);                        // about one in 30 seconds, not one in every look
+    expect(mockExpire).not.toHaveBeenCalled();                         // someone working is never ended by the app itself
   });
 });
 

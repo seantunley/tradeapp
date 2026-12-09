@@ -39,6 +39,7 @@ from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account
                        password_version, role_requires_mfa, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
+from core import jwt_keys, session_family
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -47,7 +48,7 @@ RECOVERY_CODES = 10
 TICKET_TTL = 300  # the code step must follow the password within 5 minutes
 ENROL_TTL = 900  # forced set-up: 15 minutes to install an app and scan
 SETUP_TTL = 600  # a started authenticator-app set-up must be confirmed within 10 minutes, by whoever started it
-COLLECTIONS = ("users", "user_mfa", "passkeys", "auth_challenges", "audit_events")
+COLLECTIONS = ("users", "user_mfa", "passkeys", "auth_challenges", "audit_events", "session_families")
 EXPIRED = "Your sign-in has expired. Enter your e-mail and password again."
 LAST = "You need at least one passkey or an authenticator app. Add another before removing this one."
 STALE_SETUP = "This set-up has expired or was started somewhere else. Start the authenticator app set-up again."
@@ -176,12 +177,16 @@ async def after(mark: float) -> None:
 
 async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, auth_time: Optional[float] = None,
                       totp: bool = False, passkey_id: Optional[str] = None,
-                      refused: str = EXPIRED) -> tuple[str, dict]:
+                      refused: str = EXPIRED, fid: Optional[str] = None, from_sid: Optional[str] = None,
+                      renewal: bool = False) -> tuple[str, dict]:
     """The last step of every sign-in and renewal: (token, the user re-read). Under the user's row lock (hold), the
     account must still have the session generation the sign-in was checked under (`epoch_was`), the password that
     was verified (`pwv`; None only for an older session that carried none: then the current one), a second factor
     in `amr` if its role needs one, and the factor just used, else 401. The token is bound to both (sv, pwv), so
-    ending sessions or changing the password at any moment after the check ends it too, however the clocks fall."""
+    ending sessions or changing the password at any moment after the check ends it too, however the clocks fall.
+    Every token belongs to a session family (core.session_family): a sign-in starts one (`fid` None); a renewal or a
+    step-up continues the one it came from (`fid`, and `from_sid`, the token it came from), which must still be live and
+    whose token must be its current one. `renewal`: this is the quiet renewal, which a family may do only so often."""
     # Past the last sign-out's tick first (its time cut-off); that time only moves with the generation checked below.
     await after((await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1}) or {})
                 .get("sessions_valid_from") or 0)
@@ -192,9 +197,15 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
             raise HTTPException(401, refused)
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
             raise HTTPException(401, refused)
+        ttl = session_seconds(user)  # the idle window: shorter for admins (SEC-05, test switch too)
+        family = fid or session_family.new_id()
         token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
-                           pwv=password_version(user.get("password_hash")), epoch=epoch_was,
-                           ttl=session_seconds(user))  # the idle window: shorter for admins (SEC-05, test switch too)
+                           pwv=password_version(user.get("password_hash")), epoch=epoch_was, ttl=ttl, fid=family)
+        sid = jwt_keys.decode(token)["sid"]
+        if fid:
+            await session_family.rotate(fid, user_id, from_sid, sid, ttl, refused, throttle=renewal)
+        else:
+            await session_family.begin(family, user_id, sid, ttl)
     return token, user
 
 

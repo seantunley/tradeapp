@@ -27,6 +27,7 @@ QUERY_INDEXES = {
     "cover_offers": ["created_at"],
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
+    "session_families": ["user_id"],  # one person's sign-ins: old ones are pruned at the next (#714)
     "report_orders": ["ordered_at", "delivered_at"],
     "vin_report_orders": ["ordered_at", "completed_at"],
     "public_submissions": ["created_at", "deleted_at"],

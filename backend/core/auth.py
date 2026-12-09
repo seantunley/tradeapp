@@ -89,13 +89,20 @@ def password_version(password_hash: Optional[str]) -> str:
     return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
 
 
+def session_key(claims: dict) -> str:
+    """What a pending factor or passkey set-up is bound to: the session's stable family id (`fid`), so a quiet renewal of
+    the token doesn't break a set-up in progress (#714 review); a token without one (issued before renewals) by its own id."""
+    return claims.get("fid") or claims.get("sid") or ""
+
+
 def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str] = None, *,
                amr=("pwd",), auth_time: Optional[float] = None, pwv: Optional[str] = None,
-               epoch: int = 0, ttl: Optional[int] = None) -> str:
+               epoch: int = 0, ttl: Optional[int] = None, fid: Optional[str] = None) -> str:
     """A session. `amr` says how it was signed in (pwd, otp, hwk); `auth_time` is when a password or factor was
     last checked (a step-up renews it). `pwv` (or `password_hash`) binds it to a password, `epoch` to the user's
     session generation at the check (sv): a change of either, at any moment after, ends it (core.mfa.issue_token).
-    `sid` is random per token: what a pending factor set-up is bound to (never the issue time, which can repeat)."""
+    `sid` is random per token (a renewal gives a new one); `fid` is the session family the token belongs to, the same
+    through every renewal (core.session_family): what a renewal is checked against and a sign-out revokes."""
     import secrets
     now = datetime.now(timezone.utc)
     payload = {
@@ -113,6 +120,8 @@ def sign_token(user_id: str, email: str, role: str, password_hash: Optional[str]
         payload["pwv"] = password_version(password_hash)
     if pwv is not None:
         payload["pwv"] = pwv
+    if fid:
+        payload["fid"] = fid
     return jwt_keys.encode(payload)
 
 
