@@ -56,12 +56,13 @@ class DealerPhotoUpload(BaseModel):
 
 # ============ Admin dealership management ============
 @router.get("/admin/dealerships")
-async def admin_list_dealerships(current: dict = Depends(require_admin)):
+async def admin_list_dealerships(dealership_id: Optional[str] = None, current: dict = Depends(require_admin)):
     """List every dealership with its user and submission counts."""
-    dships = await db.dealerships.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
-    tallies = await _submission_tallies("dealership_id")
+    query = {"id": dealership_id} if dealership_id else {}
+    dships = await db.dealerships.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    tallies = await _submission_tallies("dealership_id", {"dealership_id": dealership_id} if dealership_id else None)
     user_counts: dict = {}
-    async for u in db.users.find({"role": "dealer"}, {"_id": 0, "dealership_id": 1}):
+    async for u in db.users.find({"role": "dealer", **({"dealership_id": dealership_id} if dealership_id else {})}, {"_id": 0, "dealership_id": 1}):
         user_counts[u.get("dealership_id")] = user_counts.get(u.get("dealership_id"), 0) + 1
     for d in dships:
         t = tallies.get(d["id"], {})
@@ -71,10 +72,10 @@ async def admin_list_dealerships(current: dict = Depends(require_admin)):
     return {"dealerships": dships}
 
 
-async def _submission_tallies(key: str) -> dict:
+async def _submission_tallies(key: str, query: Optional[dict] = None) -> dict:
     """Submission counts per dealership or dealer in ONE read of one field, instead of a query per row (DEAL-9)."""
     out: dict = {}
-    async for s in db.submissions.find({}, {"_id": 0, key: 1}):
+    async for s in db.submissions.find(query or {}, {"_id": 0, key: 1}):
         t = out.setdefault(s.get(key), {"submissions": 0})
         t["submissions"] += 1
     return out
@@ -279,9 +280,12 @@ async def admin_add_user_to_dealership(
 @router.get("/admin/dealers")
 async def admin_list_dealers(
     include_archived: bool = False,
+    dealership_id: Optional[str] = None,
     current: dict = Depends(require_admin),
 ):
     query: dict = {"role": "dealer"}
+    if dealership_id:
+        query["dealership_id"] = dealership_id
     if not include_archived:
         # Hide archived dealers from the default list (they still exist in the DB).
         query["archived_at"] = None
@@ -289,7 +293,7 @@ async def admin_list_dealers(
         query,
         {"_id": 0, "password_hash": 0},
     ).sort("created_at", -1).to_list(2000)
-    tallies = await _submission_tallies("dealer_id")
+    tallies = await _submission_tallies("dealer_id", {"dealership_id": dealership_id} if dealership_id else None)
     for d in dealers:
         t = tallies.get(d["id"], {})
         d["active"] = d.get("active", True)
@@ -352,7 +356,7 @@ async def admin_list_dealers(
     balances: dict[str, int] = {}
     lifetime_earned: dict[str, int] = {}
     async for e in db.reward_ledger.find(
-        {}, {"_id": 0, "user_id": 1, "delta": 1, "type": 1}
+        {"user_id": {"$in": [d["id"] for d in dealers]}} if dealership_id else {}, {"_id": 0, "user_id": 1, "delta": 1, "type": 1}
     ):
         uid = e.get("user_id")
         if not uid:

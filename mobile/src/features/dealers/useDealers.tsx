@@ -4,8 +4,8 @@ import { useDealerActions } from "@/src/features/dealers/hooks/useDealerActions"
 import { useDealerRow } from "@/src/features/dealers/hooks/useDealerRow";
 
 /** State, data loading and handlers of the Dealers screen, returned as one view model. */
-export function useDealers() {
-  const s1 = useDealersData();
+export function useDealers(dealershipId?: string, initialArchived = false) {
+  const s1 = useDealersData(dealershipId, initialArchived);
   const s2 = { ...s1, ...useDealerActions(s1) };
   const s3 = { ...s2, ...useDealerRow(s2) };
   return s3;
