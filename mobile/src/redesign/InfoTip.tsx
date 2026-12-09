@@ -51,8 +51,8 @@ export function InfoTip({ label, text, testID }: { label: string; text: string; 
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
       onHoverIn={show} onHoverOut={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}
-      onPress={() => (open ? setOpen(false) : show())} hitSlop={6} style={{ padding: 4 }}>
-      <InfoIcon size={20} active={open} />
+      onPress={() => (open ? setOpen(false) : show())} hitSlop={8} style={{ padding: 6 }}>
+      <InfoIcon active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
           style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 32 } : { bottom: 32 }, TYPE.textXs, body(400)]}>
