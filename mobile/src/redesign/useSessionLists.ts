@@ -7,6 +7,7 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { SessionReadStore, readCancelled, type ReadSnapshot } from "./sessionReadStore";
+import { subscribeListInvalidation } from "./listInvalidation";
 import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
@@ -14,6 +15,7 @@ type Path = "/api/submissions/my" | "/api/cover/submissions";
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
+subscribeListInvalidation((mode) => mode === "clear" ? store.clear() : store.markStale());
 
 export function readScope(user: User | null, acting: string | null, generation: number) {
   return JSON.stringify([generation, acting, readPermissions(user)]);

@@ -7,7 +7,7 @@ export const READ_MAX_AGE_MS = 120_000;
 export const READ_MAX_ENTRIES = 8;
 export type ReadSnapshot<T> = Readonly<{ value: T; at: number }>;
 type Flight<T> = { controller: AbortController; promise: Promise<T>; consumers: number };
-type Entry<T> = { snapshot: ReadSnapshot<T> | null; flight?: Flight<T>; expiry?: ReturnType<typeof setTimeout> };
+type Entry<T> = { dirty?: boolean; snapshot: ReadSnapshot<T> | null; flight?: Flight<T>; expiry?: ReturnType<typeof setTimeout> };
 
 export function readCancelled() {
   return Object.assign(new Error("Read cancelled"), { name: "AbortError", cancelled: true });
@@ -35,6 +35,16 @@ export class SessionReadStore<T> {
   }
   invalidate(key: string) { this.drop(key); this.notify(); }
   clear() { for (const key of this.entries.keys()) this.drop(key); this.notify(); }
+  /** Keep the last authorized value, but never publish a read begun before an invalidation. */
+  markStale() {
+    for (const e of this.entries.values()) {
+      e.dirty = true;
+      const flight = e.flight;
+      e.flight = undefined;
+      flight?.controller.abort();
+    }
+    this.notify();
+  }
 
   read(key: string, load: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, force = false): Promise<T> {
     if (signal?.aborted) return Promise.reject(readCancelled());
@@ -42,7 +52,7 @@ export class SessionReadStore<T> {
     if (entry) {
       this.entries.delete(key);
       this.entries.set(key, entry);
-      if (!force && entry.snapshot && Date.now() - entry.snapshot.at < READ_FRESH_MS) {
+      if (!force && !entry.dirty && entry.snapshot && Date.now() - entry.snapshot.at < READ_FRESH_MS) {
         return Promise.resolve(entry.snapshot.value);
       }
     } else {
@@ -63,6 +73,7 @@ export class SessionReadStore<T> {
       }).then((value) => {
         if (controller.signal.aborted || this.entries.get(key) !== e || e.flight !== flight) throw readCancelled();
         if (e.expiry) clearTimeout(e.expiry);
+        e.dirty = false;
         e.snapshot = { value, at: Date.now() };
         e.expiry = setTimeout(() => {
           e.expiry = undefined;
@@ -73,7 +84,7 @@ export class SessionReadStore<T> {
         this.notify();
         return value;
       }).catch((error) => {
-        if (this.entries.get(key) === e && (error?.status === 401 || error?.status === 403)) {
+        if (this.entries.get(key) === e && e.flight === flight && (error?.status === 401 || error?.status === 403)) {
           if (e.expiry) clearTimeout(e.expiry);
           e.expiry = undefined;
           e.snapshot = null;

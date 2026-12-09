@@ -47,6 +47,7 @@ export function useBoard() {
         })
         .catch((e: any) => {
           if (controller.signal.aborted || generation !== authGeneration() || n !== loads.current || at !== ctxRef.current) return;
+          if (e?.cancelled || e?.name === "AbortError") return;
           gate.loaded(at, null);
           setHeld((h) => (e?.status === 401 || e?.status === 403 ? null : h && h.ctx === at ? h : { ctx: at, rows: [] }));
           toast.error("Couldn't load your submissions", e);
@@ -62,7 +63,7 @@ export function useBoard() {
   }, [gate, enabled, read, generation]);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
   useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; flight.current?.abort(); flight.current = null; reconcile.current = false; }; }, [load]));
-  useChangeWatch(load); // covers and changes show without a refresh (#332)
+  useChangeWatch(load, true, enabled); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {
     if (seen.current) load(); // another user or acting dealership: the focus load above covered the first one

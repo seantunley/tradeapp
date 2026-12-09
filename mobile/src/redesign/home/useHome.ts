@@ -144,7 +144,7 @@ export function useHome() {
     const [covers, givenResult] = await Promise.all([readHomeCovers(ready.map((row) => row.id), signal), givenPromise]);
     return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
       unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
-  }, { watch: true, skipUnchanged: !mineResource.enabled && !coreOn });
+  }, { watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, skipUnchanged: !mineResource.enabled && !coreOn });
 
   const cachedCore = coreOn ? coreResource.snapshot : null;
   const mineCached = cachedCore ? { value: cachedCore.value.mine, at: cachedCore.at } : mineResource.snapshot;

@@ -4,6 +4,7 @@ import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+import { committedListMutation } from "@/src/redesign/listInvalidation";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -159,6 +160,7 @@ export async function apiFetch(path: string, { generation, ...options }: Request
     if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
     throw err;
   }
+  if (writing) committedListMutation(path, (options.method || "GET").toUpperCase(), asked);
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   return data;
 }

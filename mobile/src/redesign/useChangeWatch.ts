@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
+import { invalidateListReads, subscribeLocalListRefresh } from "./listInvalidation";
 import { readChangeVersion } from "./readChangeVersion";
 import { authGeneration } from "@/src/context/authGeneration";
 
@@ -76,6 +77,8 @@ async function tick() {
       try {
         const version = await readChangeVersion(g);
         if (g === authGeneration() && mine === visit && subscribers.size && changed(seen, version)) {
+          // A vanished session signal may mean permissions were revoked. Discard held shared data before reauthorization.
+          invalidateListReads(version === null ? "clear" : "stale", g);
           subscribers.forEach((fn) => fn());
         }
       } catch {
@@ -99,15 +102,17 @@ export function resetChangeWatch() {
   running = false;
 }
 
-export function useChangeWatch(onChange: () => void, on = true) {
+export function useChangeWatch(onChange: () => void, on = true, localWrites = false) {
   const latest = useRef(onChange);
   useEffect(() => { latest.current = onChange; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
     const fn = () => latest.current();
     subscribers.add(fn);
+    const unsub = localWrites ? subscribeLocalListRefresh(fn) : undefined;
     schedule();
     return () => {
+      unsub?.();
       subscribers.delete(fn);
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
         if (timer) clearTimeout(timer);
@@ -116,5 +121,5 @@ export function useChangeWatch(onChange: () => void, on = true) {
         visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
-  }, [on]));
+  }, [on, localWrites]));
 }

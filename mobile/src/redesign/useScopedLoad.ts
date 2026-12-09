@@ -25,9 +25,9 @@ const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string };
+type Options = { watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string };
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key }: Options = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key }: Options = {}) {
   const { scope, generation } = useReadScope();
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
@@ -65,6 +65,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       (data) => { if (data !== SKIP && current()) setState({ scope, data: data as T, error: null }); },
       (e: any) => {
         if (!current()) return;
+        if (e?.cancelled || e?.name === "AbortError") return;
         gate.loaded(k, null); // a failure: the next automatic load tries again
         setState((s) => ({ scope, data: s.scope === scope && e?.status !== 401 && e?.status !== 403 ? s.data : null, error: e?.message || "Couldn't load" }));
       },
@@ -88,7 +89,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       reconcile.current = false;
     };
   }, [refresh]));
-  useChangeWatch(() => refresh(false), watch);
+  useChangeWatch(() => refresh(false), watch, watchLocalWrites);
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;
