@@ -327,3 +327,39 @@ flowchart LR
 ```
 
 **Release gate:** independent code/security review and exact-head CI for each real dependency stack, then a single reviewed #753 integration; no merge to main, production rollout, flag changes or new live benchmarks authorized by this record. Remaining scope-local scroll, optional/image telemetry, exact SQL parity, integration and acceptance must not be marked complete based only on these candidate PRs.
+
+
+### Integrated evidence checkpoint — 9 December 2026, approximately 19:12 SAST
+
+This supersedes the candidate-status statements above (which are retained as history). Main baseline for the matched exports is `7f4dd8cc5cb00583186e71567c43f6e9a03ce164`. #753 is a **draft validation branch**, not a deployed release. The combined `41612c929c361f51b0f2cb9f340c4b5cad5051cf` passed CI 48350046382 and container validation 48350046372; #778 was then included at `0a2f0d3e15eb509db13122bc170040c4a040b78c` (combined CI 48355847458 and container 48355847534 successful). The latest integration `8138abf3b100272e9fdd77a989259875a1824fdc` includes #779–#781 by ancestry, with non-overlapping file changes verified against the common base. [CI](https://github.com/seantunley/tradeapp/actions/runs/48358848644), [container](https://github.com/seantunley/tradeapp/actions/runs/48358848542) and [browser evidence](https://github.com/seantunley/tradeapp/actions/runs/48358848547) pending at this checkpoint. Do not merge these constituent PRs into main separately.
+
+| Candidate | Exact head | Scope | Inspected checks |
+| --- | --- | --- | --- |
+| [#773](https://github.com/seantunley/tradeapp/pull/773) | `8978643e1b5fb8595a9200e85134a87844da01a7` | Owner/admin preview correction | CI and container passed at inspected head |
+| [#774](https://github.com/seantunley/tradeapp/pull/774) | `d1a7f654f2325379831e98b1ab4b05e26649356e` | Targeted invalidation and warm feed | CI and container passed at inspected head |
+| [#775](https://github.com/seantunley/tradeapp/pull/775) | `6f7f3125cbad8e115ea0f56321502ff234887808` | Media bounds and explicit original | CI and container passed at inspected head |
+| [#776](https://github.com/seantunley/tradeapp/pull/776) | `f4a0d8f9f914f1798ae34c5a9bb20a80d11754c5` | Scoped navigation state | CI and container passed at inspected head |
+| [#777](https://github.com/seantunley/tradeapp/pull/777) | `b2871daad7bc0928386789e7f9a479d797b9d0a1` | Additional client phase instrumentation | CI and container passed at inspected head |
+| [#778](https://github.com/seantunley/tradeapp/pull/778) | `0a2f0d3e15eb509db13122bc170040c4a040b78c` | Exact active monthly counts, SAST rollover and incomplete states | CI 48351745636 / container 48351745564 success; included in passing integration |
+| [#779](https://github.com/seantunley/tradeapp/pull/779) | `221cac69c790d95e09289eb9b951c016cfe23bbd` | Two-process transport, recovery and reauthorization | CI 48357229508 / container 48357229367 success; two-process regression passed |
+| [#780](https://github.com/seantunley/tradeapp/pull/780) | `5680c607cfedbede98d98c5c3fe15a60a56772f7` | Reproducible production export and isolated browser harness | CI 48357995663 / container 48357995727 success; browser evidence 48357995559 running |
+| [#781](https://github.com/seantunley/tradeapp/pull/781) | `9a1637a9aeb7599550002973afa068505f42c5d7` | Typed legacy history parity and bounded second-stage Home IDs | CI 48357767060 / container 48357767143 success |
+
+#### Measured build evidence
+
+Matched Node 22 production exports, locked dependencies, same environment in isolated CI, [run 48357047835](https://github.com/seantunley/tradeapp/actions/runs/48357047835). Exact measured candidate `78adae7866f58faf8bde623806b58837124cc954` (first acceptance harness head); do not attribute these bytes to a later head without rebuilding it.
+
+| JavaScript export (7 files) | Baseline bytes | Candidate bytes | Change |
+| --- | ---: | ---: | ---: |
+| Raw | 4,939,353 | 4,990,398 | +51,045 (+1.03%) |
+| Gzip | 1,255,900 | 1,272,583 | +16,683 (+1.33%) |
+| Brotli | 1,093,228 | 1,106,470 | +13,242 (+1.21%) |
+
+These are offline compressed-file sizes, not actual delivered bytes or latency. The synthetic 1,000-row board CPU loop at integrated `41612c9` (CI 48350046382, n=50 per method) measured repeated filtering P50 0.05 ms/P95 0.15 ms, versus single pass P50 0 ms/P95 0.05 ms; zero is timer-resolution limited, not zero work. This is not React render or device evidence and does not justify virtualization. The first browser campaign failed before application journeys because Chromium rejected the Secure host-only session cookie on its HTTP origin. The revised harness uses an ephemeral HTTPS loopback origin; no deployed security settings change. Playwright interception disables its HTTP cache, and service workers are blocked, so it measures isolated application journeys rather than real PWA/offline or CDN behaviour. Report unsuccessful journeys, sample sufficiency, and actual latency only after successful runs; do not substitute build sizes for response times.
+
+#### Correctness and operational follow-up
+
+- Monthly dashboard counts now precede the card limit, distinguish missing/unknown from zero, exclude future timestamps and use SAST month boundaries. The compact history aggregate excludes non-string false joins and uses the existing exact fallback for ambiguous duplicate or raw-only car IDs. The second-stage Home projection is bounded to selected IDs, but the existing narrow first-stage active-membership scan still needs representative EXPLAIN and cardinality evidence. The additional offer index is a candidate schema change via existing concurrent index creation.
+- The cross-process regression uses two independent interpreters/pools and actual application routes in an isolated schema: committed writes, rollback, foreign audiences, wait, restart and revocation. The test initially failed due to inherited fixture hook initialization and was corrected; the subsequent unrelated ownership-PDF test failure cleared on CI rerun without weakening that test. Missing replica-local authorization profiles are recovered using canonical session auth, with bounded concurrency and deadline; a wait loop does not recover profiles. This does not prove hosted proxy, replica failover or billing results.
+- #776 and #777 extend the previous scroll and optional/image/refresh telemetry work; raw request identifiers and arbitrary URLs remain excluded from aggregate labels. No demonstrated safe end-to-end client/server request correlation path in the evidence; use aggregate route/phase comparison, not inferred request-level joins. Independent review remains necessary.
+- Release gates: exact combined CI/container results; independent security and code review, isolated browser evidence and actual matched hosted-development desktop/PWA/native samples; query plans on representative cardinalities; verify hard expiry, permission revocation and scoped detail/media races; measure response bytes and latency across the actual proxy. No new live measurements, deployments, infrastructure/credential changes, experimental flag changes or main merges performed. The performance targets are not yet verified. All flags stay off until compatible backend-first rollout and separately approved frontend rebuild; roll back to the previous compatible release or flags-off build. Keep the transactional version schema through rollback rather than silently discard changes while readers depend on it.
