@@ -29,3 +29,36 @@ def test_monthly_history_sast_scope_and_deleted_car(monkeypatch):
     assert denied.status_code == 403
     assert legacy.status_code == 200 and legacy.json()["complete"] is False
     assert legacy.json()["count"] is None
+
+def test_sql_home_summary_matches_legacy_and_has_bounded_output(monkeypatch):
+    async def scenario(api, tokens, db):
+        rows = [{"id": f"offer-{i}", "submission_id": "sub-b",
+                 "status": "active" if i % 2 else "declined", "price_zar": i} for i in range(1100)]
+        rows += [{"id": "missing-status", "submission_id": "sub-b", "price_zar": 4000},
+                 {"id": "empty-status", "submission_id": "sub-b", "price_zar": True},
+                 {"id": "other", "submission_id": "different", "price_zar": 999999}]
+        await db.cover_offers.insert_many(rows)
+        assert await db.cover_offers.home_cover_summary(["sub-b", "absent"]) == {"sub-b": [1102, 552, 4000]}
+        await db.cover_offers.update_one({"id": "missing-status"}, {"$set": {"status": False}})
+        assert await db.cover_offers.home_cover_summary(["sub-b"]) is None
+        from core.deals import enrich_home_cover_summary
+        car = {"id": "sub-b"}
+        await enrich_home_cover_summary([car])
+        assert (car["cover_count"], car["open_cover_count"], car["top_cover_zar"]) == (1102, 552, 4000)
+    run(monkeypatch, scenario)
+
+
+def test_history_sanitizes_legacy_activity_labels_and_prices(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"make_name": {"private": "secret"}, "model_name": "a@example.com"}})
+        await db.cover_offers.insert_one({"id": "offer", "submission_id": "sub-b", "agent_user_id": "ua",
+                                          "created_at": datetime.now(timezone.utc).isoformat(), "price_zar": {"private": "secret"}})
+        result = (await api.get("/api/cover/home-history", headers=auth(tokens["a"]))).json()
+        assert result["complete"] and result["count"] == 1
+        row = result["recent"][0]
+        assert "make_name" not in row
+        assert row["model_name"] == "[hidden]"
+        assert row["my_cover"]["price_zar"] is None
+        assert "secret" not in str(result)
+    run(monkeypatch, scenario)

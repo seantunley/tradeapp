@@ -668,7 +668,18 @@ async def home_cover_history(response: Response, current: dict = Depends(require
     start = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     end = start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
     result = await db.cover_offers.home_cover_history(current["id"], start, end, now)
-    return {**result, "month": start.strftime("%Y-%m"), "as_of": now.isoformat()}
+    # Same typed display projection as the cover feed, no raw malformed labels or offer values.
+    recent = []
+    for row in result["recent"]:
+        card = cover_view.for_cover_agent({k: row.get(k) for k in ("id", "make_name", "model_name")})
+        if not card.get("id"):
+            continue
+        own = row["my_cover"]
+        price = own.get("price_zar")
+        recent.append({**card, "my_cover": {"id": own.get("id"),
+                      "price_zar": price if isinstance(price, (int, float)) and not isinstance(price, bool)
+                      and 0 <= price <= 100_000_000 else None, "created_at": own["created_at"]}})
+    return {**result, "recent": recent, "month": start.strftime("%Y-%m"), "as_of": now.isoformat()}
 
 
 @router.get("/cover/mine")
