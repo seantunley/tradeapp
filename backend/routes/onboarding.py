@@ -17,6 +17,7 @@ router = APIRouter()
 
 @router.post("/access-requests/draft")
 async def onboarding_draft(body: DraftCommand, request: Request, response: Response):
+    """Start, resume, save or discard a short-lived encrypted application draft with its capability."""
     response.headers["Cache-Control"] = "no-store"
     now = datetime.now(timezone.utc)
     ip = governance.request_ip(request) or "unknown"
@@ -71,6 +72,7 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
 
 @router.get("/admin/onboarding")
 async def onboarding_list(response: Response, current: dict = Depends(require_admin)):
+    """List submitted dealer applications awaiting review; never expose unfinished drafts."""
     response.headers["Cache-Control"] = "no-store"
     now = datetime.now(timezone.utc).isoformat()
     rows = await db.access_requests.find({
@@ -82,6 +84,7 @@ async def onboarding_list(response: Response, current: dict = Depends(require_ad
 
 @router.get("/admin/onboarding/{application_id}")
 async def onboarding_detail(application_id: uuid.UUID, response: Response, current: dict = Depends(require_admin)):
+    """Read a submitted dealer application after authorisation and record the access."""
     response.headers["Cache-Control"] = "no-store"
     row = await db.access_requests.find_one({
         "id": str(application_id), "status": "new", "onboarding_details_enc": {"$exists": True},

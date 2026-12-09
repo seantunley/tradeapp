@@ -129,13 +129,16 @@ async def purge_expired() -> int:
     import governance
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=RETENTION_DAYS)).isoformat()
-    gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
-    ids = [r["id"] for r in gone]
-    keys = [OUTBOX_PREFIX + i for i in ids]
     with governance.system_actor("access-request-retention"):
-        if ids:
-            await db.access_requests.delete_many({"id": {"$in": ids}})
-            await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        # Do not race promotion of a draft to a submitted request at its expiry boundary.
+        async with docstore.transaction(db):
+            await docstore.lock("access-requests:all")
+            gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
+            ids = [r["id"] for r in gone]
+            keys = [OUTBOX_PREFIX + i for i in ids]
+            if ids:
+                await db.access_requests.delete_many({"id": {"$in": ids}})
+                await db.notify_outbox.delete_many({"id": {"$in": keys}})
         from core import audit_integrity
         await audit_integrity.remove_entries(db, {"$or": [  # the trail is append-only: retention goes through its door (#284)
             {"entity_id": {"$in": ids + keys}},
