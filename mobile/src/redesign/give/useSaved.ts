@@ -1,7 +1,9 @@
 /** Saved Give cover searches (#6a sidebar; step 4c): list, save, alerts on/off, delete, apply. */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useReadScope } from "../useSessionLists";
 import { toast } from "@/src/components/feedback/toast";
 import { alertsLabel, filtersOn, isNew, matches, NO_FILTERS, type Filters, type GiveCar } from "./filters";
 
@@ -17,12 +19,35 @@ export const autoName = (f: Filters) =>
     .filter(Boolean).join(" · ") || "My search";
 
 export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string | null) {
-  const [rows, setRows] = useState<Saved[]>([]);
+  const { scope, generation, authenticated } = useReadScope();
+  const [state, setState] = useState<{ scope: string; rows: Saved[]; loaded: boolean; error: boolean }>({ scope: "", rows: [], loaded: false, error: false });
+  const session = useMemo(() => ({ live: false, rows: [] as Saved[], loaded: false, writing: new Set<string>(), revision: 0 }), [scope]);
+  const live = () => session.live && generation === authGeneration();
+  const publish = (error = false) => {
+    if (live()) setState({ scope, rows: session.rows, loaded: session.loaded, error });
+  };
+  useLayoutEffect(() => {
+    session.live = true;
+    return () => { session.live = false; };
+  }, [session]);
   useEffect(() => {
-    let live = true;
-    apiFetch("/api/cover/saved-searches").then((r: any) => live && setRows(r?.saved_searches ?? [])).catch(() => {});
-    return () => { live = false; };
-  }, []);
+    if (!authenticated) return;
+    const controller = new AbortController();
+    const revision = session.revision;
+    apiFetch("/api/cover/saved-searches", { signal: controller.signal, generation }).then((r: any) => {
+      if (!session.live || generation !== authGeneration() || controller.signal.aborted || revision !== session.revision) return;
+      if (!Array.isArray(r?.saved_searches)) throw new Error("Invalid saved searches");
+      session.rows = r.saved_searches;
+      session.loaded = true;
+      setState({ scope, rows: session.rows, loaded: true, error: false });
+    }).catch(() => {
+      if (session.live && generation === authGeneration() && !controller.signal.aborted) setState({ scope, rows: [], loaded: false, error: true });
+    });
+    return () => controller.abort();
+  }, [scope, generation, authenticated, session]);
+  const rows = state.scope === scope && authenticated ? state.rows : [];
+  const loaded = state.scope === scope && state.loaded && authenticated;
+  const failed = state.scope === scope && state.error;
   const cur = key(current);
   const meta = (s: Saved) => {
     const f = { ...NO_FILTERS, ...s.filters };
@@ -30,38 +55,57 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     const fresh = hits.filter((c) => isNew(c, lastVisit)).length;
     return `${hits.length} car${hits.length === 1 ? "" : "s"}${fresh ? ` · ${fresh} new` : ""} · ${alertsLabel(s.alerts, s.channels ?? [])}`;
   };
-  const save = useCallback(async (name: string, channels: Channel[]) => {
+  // Server-confirmed choices. A second press on the same item while it is pending
+  // is refused, rather than sending a conflicting write based on stale UI.
+  const mutate = async (id: string, action: () => Promise<any>, apply: (r: any) => void, message: string) => {
+    if (!live() || !session.loaded || session.writing.has(id)) return false;
+    session.writing.add(id);
+    session.revision++;
     try {
-      const r = await apiFetch("/api/cover/saved-searches", { method: "POST", body: JSON.stringify({ name, filters: { ...current, newOnly: undefined }, channels }) });
-      setRows((x) => [...x, r.saved_search]);
+      const r = await action();
+      if (!live()) return false;
+      apply(r);
+      publish();
       return true;
-    } catch (e: any) {
-      toast.error("Couldn't save the search", e);
+    } catch (e) {
+      if (live()) toast.error(message, e);
       return false;
-    }
-  }, [current]);
-  const patch = async (id: string, body: Partial<Saved>) => {
-    try {
-      const r = await apiFetch(`/api/cover/saved-searches/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-      setRows((x) => x.map((s) => (s.id === id ? r.saved_search : s)));
-    } catch (e: any) {
-      toast.error("Couldn't change the search", e);
+    } finally {
+      session.writing.delete(id);
     }
   };
+  const save = async (name: string, channels: Channel[]) => {
+    const filterKey = key(current);
+    if (session.rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === filterKey)) return false;
+    return mutate("create:" + filterKey,
+      () => apiFetch("/api/cover/saved-searches", { method: "POST", generation, body: JSON.stringify({ name, filters: { ...current, newOnly: undefined }, channels }) }),
+      (r) => {
+        if (!r?.saved_search?.id) throw new Error("Invalid saved search");
+        session.rows = [...session.rows.filter((s) => s.id !== r.saved_search.id), r.saved_search];
+      }, "Couldn't save the search");
+  };
+  const toggle = async (s: Saved) => {
+    const row = session.rows.find((x) => x.id === s.id);
+    if (!row) return false;
+    return mutate("row:" + row.id,
+      () => apiFetch(`/api/cover/saved-searches/${encodeURIComponent(row.id)}`, { method: "PATCH", generation, body: JSON.stringify({ alerts: !row.alerts }) }),
+      (r) => {
+        if (r?.saved_search?.id !== row.id) throw new Error("Invalid saved search");
+        session.rows = session.rows.map((x) => x.id === row.id ? r.saved_search : x);
+      }, "Couldn't change the search");
+  };
   const remove = async (id: string) => {
-    try {
-      await apiFetch(`/api/cover/saved-searches/${id}`, { method: "DELETE" });
-      setRows((x) => x.filter((s) => s.id !== id));
-    } catch (e: any) {
-      toast.error("Couldn't delete the search", e);
-    }
+    if (!session.rows.some((s) => s.id === id)) return false;
+    return mutate("row:" + id,
+      () => apiFetch(`/api/cover/saved-searches/${encodeURIComponent(id)}`, { method: "DELETE", generation }),
+      () => { session.rows = session.rows.filter((s) => s.id !== id); }, "Couldn't delete the search");
   };
   return {
     rows, meta, save, remove,
     isCurrent: (s: Saved) => key({ ...NO_FILTERS, ...s.filters }) === cur,
-    toggle: (s: Saved) => patch(s.id, { alerts: !s.alerts }),
-    canSave: filtersOn(current) > 0 && !rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur),
-    hint: filtersOn(current) === 0 ? "Set a filter or search first" : rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur) ? "This search is already saved" : "",
+    toggle,
+    canSave: loaded && filtersOn(current) > 0 && !rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur),
+    hint: failed ? "Couldn’t load saved searches" : !loaded ? "Checking saved searches…" : filtersOn(current) === 0 ? "Set a filter or search first" : rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur) ? "This search is already saved" : "",
     /** A matching car for "Preview an alert": the first saved search with alerts on that matches one. */
     preview: () => {
       for (const s of rows.filter((x) => x.alerts).concat(rows.filter((x) => !x.alerts))) {
