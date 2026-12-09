@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/performance-acceptance.yml'
       - 'backend/scripts/performance_acceptance.py'
+      - 'backend/scripts/performance_sql_plans.py'
       - 'mobile/scripts/measure-web-build.mjs'
   workflow_dispatch:
 
@@ -20,7 +21,7 @@ concurrency:
 
 jobs:
   evidence:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 753 || github.head_ref == 'perf/10-acceptance-evidence'
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 753 || github.head_ref == 'perf/10-acceptance-evidence' || github.head_ref == 'perf/04-sql-plan-evidence'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -88,6 +89,13 @@ jobs:
           uv venv .venv --python 3.11
           uv pip install --python .venv -r requirements-dev.txt
           .venv/bin/python -m playwright install --with-deps chromium
+      - name: Representative query plans (actual scoped SQL)
+        working-directory: measured/backend
+        env:
+          DB_NAME: t_perf_plan
+        run: |
+          .venv/bin/python "$GITHUB_WORKSPACE/harness/backend/scripts/performance_sql_plans.py" \
+            --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/perf/sql-plans.json" ${{ matrix.revision == 'candidate' && '--expect-dashboard' || '' }}
       - name: Actual application journeys and aggregate-only evidence
         working-directory: measured/backend
         run: |

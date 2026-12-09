@@ -120,3 +120,41 @@ def test_pushdown_matches_full_scan(monkeypatch, with_indexes):
     problems, used = asyncio.run(go())
     assert problems == []
     assert used["sql"] > 50 and used["python"] > 10   # both paths exercised, not just the fallback
+
+
+def test_large_string_membership_preserves_scalar_array_and_raw_semantics():
+    from docstore.query import _Where, _eq_match
+    from docstore.values import _values
+    wanted = [f"missing-{i}" for i in range(1000)] + ["abc", "123", "true", "é", "ab", "abc"]
+    docs = [
+        {"id": "scalar", "tag": "abc"}, {"id": "array", "tag": ["abc", 123]},
+        {"id": "nested", "tag": [["abc"]]}, {"id": "number", "tag": 123},
+        {"id": "string-number", "tag": "123"}, {"id": "bool", "tag": True},
+        {"id": "unicode", "tag": "é"}, {"id": "nul", "tag": "a\x00b"},
+        {"id": "plain", "tag": "ab"}, {"id": "null", "tag": None},
+        {"id": "missing"}, {"id": "object", "tag": {"abc": 1}},
+        {"id": "unmatched", "tag": ["no"]},
+    ]
+    async def go():
+        client = docstore.AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        try:
+            await db.things.insert_many(docs)
+            for ids in (wanted, wanted + ["a\x00b"], wanted + [123, None]):
+                expected = [d["id"] for d in docs if any(_eq_match(_values(d, ["tag"]), a) for a in ids)]
+                flt = {"tag": {"$in": ids}}
+                got = await db.things.find(flt, {"_id": 0, "id": 1}).to_list(None)
+                assert [d["id"] for d in got] == expected
+                assert await db.things.count_documents(flt) == len(expected)
+                got = await db.things.find(flt, {"_id": 0, "id": 1}).sort("id", 1).limit(3).to_list(None)
+                assert [d["id"] for d in got] == sorted(expected)[:3]
+            w = _Where()
+            assert "ANY" in w.filter({"tag": {"$in": wanted}})
+            assert len(w.args) == 1
+        finally:
+            pool = await client._pool.get()
+            async with pool.acquire() as c:
+                await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+            await docstore.close_loop_pools()
+    asyncio.run(go())
