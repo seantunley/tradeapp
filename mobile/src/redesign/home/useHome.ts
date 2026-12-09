@@ -13,6 +13,7 @@ import { storage } from "@/src/utils/storage";
 import { statusOf } from "../carStatus";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
+import { useIdleListPrefetch } from "../useIdleListPrefetch";
 import { useSessionList, useSessionHomeCore, homeCoreEnabled, homeCoreOrLegacy, cutOf, type ListReply } from "../useSessionLists";
 import { readyCars, todo, type Row } from "./model";
 
@@ -160,6 +161,7 @@ export function useHome() {
       unread: readyCars(mine).length, mineCut: cutOf(mineCached.value), queueCut: cutOf(queueCached?.value),
       at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null, detailsPending: true, source,
     };
+  useIdleListPrefetch(mineResource.enabled && coreOn && data?.source === "core" && !data.detailsPending, mineResource.read);
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
   const items = data ? todo(data.mine, data.queue, data.covers, since) : [];
