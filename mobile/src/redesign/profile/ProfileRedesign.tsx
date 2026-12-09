@@ -139,12 +139,12 @@ function Screen({ acting }: { acting: string | null }) {
 }
 
 const s = StyleSheet.create({
-  prof: { flex: 1, minHeight: 0, flexDirection: "row", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, backgroundColor: C.void },
-  nav: { width: 220, gap: 2 },
+  prof: { flex: 1, minHeight: 0, flexDirection: "row", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: 24, backgroundColor: C.void },
+  nav: { width: 190, gap: 4 },
   who: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
   avatar: { width: 56, height: 56, borderRadius: 28, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
   navLink: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8 },
-  row: { flexDirection: "row", gap: 40 },
+  row: { flexDirection: "row", gap: 16, marginBottom: 16 },
   cell: { flex: 1, flexBasis: 0, minWidth: 0 },
   refer: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 8 },
 });

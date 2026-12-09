@@ -300,13 +300,13 @@ function Screen() {
   if (desk) {
     return (
       <Page fit>
-        <Columns style={{ gap: 40 }}>
+        <PageHead title="VIN reports" sub={SUB} />
+        <Columns style={{ gap: 16 }}>
           <Main>
-            <PageHead title="VIN reports" sub={SUB} />
             {search}
             <Reports v={v} q={q} desk />
           </Main>
-          <Rail width={width >= 1200 ? 400 : railWidth(width)}><Form v={v} desk /></Rail>
+          <Rail width={width >= 1200 ? 340 : railWidth(width)}><Form v={v} desk /></Rail>
         </Columns>
         <ReportSheet id={v.openId} v={v} />
       </Page>

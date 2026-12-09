@@ -160,8 +160,8 @@ function Screen() {
           ? "Shared across your dealership. Assign one to each reconditioning line after a deal is done: the printed Reconditioning Sheet shows who's doing the work."
           : "Your dealership's suppliers. Only managerial users can add, edit or remove them."}
         right={canEdit ? <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" /> : null}
-        style={desk ? { maxWidth: 1100 } : null} />
-      <Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} style={desk ? { maxWidth: 1100 } : null} testID="suppliers-list">
+        style={desk ? { width: "100%" } : null} />
+      <Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} style={desk ? { width: "100%" } : null} testID="suppliers-list">
         {content}
       </Panel>
       <Sheet open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"

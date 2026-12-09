@@ -606,7 +606,7 @@ const s = StyleSheet.create({
   x: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: EDGE, alignItems: "center", justifyContent: "center" },
   hint: { position: "absolute", left: 0, right: 0, textAlign: "center", fontSize: 14, lineHeight: 21.7, color: "rgba(244,244,242,0.85)" },
   note: { textAlign: "center", fontSize: 13, color: "rgba(244,244,242,0.7)" },
-  actions: { paddingTop: 16, paddingHorizontal: 16, paddingBottom: 30, gap: 10 },
+  actions: { paddingTop: 16, paddingHorizontal: 16, paddingBottom: 24, gap: 10, width: "100%", maxWidth: 760, alignSelf: "center" },
   sheet: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 18, paddingHorizontal: 16, paddingBottom: 28, gap: 10,
     borderTopLeftRadius: 16, borderTopRightRadius: 16, borderTopWidth: 1 },
   handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center" },

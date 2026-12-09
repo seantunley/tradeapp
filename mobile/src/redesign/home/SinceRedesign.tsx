@@ -76,7 +76,7 @@ export function SinceRedesign() {
 
 const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 20, alignItems: "flex-start", marginTop: 8 },
-  card: { width: 440, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 18, paddingHorizontal: 22, gap: 10 },
+  card: { flexBasis: 360, flexGrow: 1, minWidth: 0, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 18, paddingHorizontal: 22, gap: 10 },
   phone: { borderTopWidth: 1, borderTopColor: C.mist, paddingVertical: 16, gap: 10 },
   head: { flexDirection: "row", alignItems: "center", gap: 12 },
   thumb: { width: 72, height: 48, borderRadius: 8, backgroundColor: C.slate, overflow: "hidden" },

@@ -134,7 +134,7 @@ function RewardsPage() {
       {loadError}
       <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? 24 : 14 }}>
         <LinearGradient colors={["#D9D9D6", "#9C9C98", "#ECECEA", "#A9A9A5"]} locations={[0, 0.45, 0.6, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-          style={[s.card, wide && { width: 420 }]}>
+          style={[s.card, wide && { flexBasis: 340, flexShrink: 1, minWidth: 260 }]}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <Text style={[body(600), s.cardK]}>Your balance</Text><Text style={[body(600), s.cardK]}>TradeApp</Text>
           </View>
@@ -203,7 +203,7 @@ export function RewardsRedesign() {
 }
 
 const s = StyleSheet.create({
-  page: { paddingTop: 36, paddingHorizontal: 40, paddingBottom: 44, gap: 20 },
+  page: { paddingTop: 28, paddingHorizontal: 24, paddingBottom: 44, gap: 16 },
   phone: { padding: 16, paddingBottom: 32, gap: 16 },
   card: { padding: 26, borderRadius: 16, gap: 20, minHeight: 220, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 8 },
   cardK: { fontSize: 11, letterSpacing: 1.54, textTransform: "uppercase", color: "#0A0A0A" },
