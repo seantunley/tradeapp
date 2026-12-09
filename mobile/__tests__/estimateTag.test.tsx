@@ -1,11 +1,12 @@
 /** #704 (owner): the estimate's explanation sits in a tooltip by its amber tag: hidden until the ⓘ is pressed, hovered
- *  or focused, and always read out as the button's hint. */
+ *  or focused, and always read out as the button's hint. #711 review: placed from where the ⓘ is on screen, so it
+ *  stays inside the window at phone and desktop widths, and opens above unless there is no room. */
 import { describe, expect, it } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { ESTIMATE_LINE, ESTIMATE_TAG } from "@/src/features/vehicle/tuAnswer";
-import { EstimateTag } from "@/src/redesign/InfoTip";
+import { EstimateTag, placeTip } from "@/src/redesign/InfoTip";
 
 describe("the estimate tag", () => {
   it("shows the tag, and the explanation only when asked", async () => {
@@ -17,5 +18,52 @@ describe("the estimate tag", () => {
     expect(screen.getByText(ESTIMATE_LINE)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("estimate-info"));
     expect(screen.queryByText(ESTIMATE_LINE)).toBeNull();
+  });
+
+  it("opens on focus and closes on blur, for the keyboard", async () => {
+    await render(<EstimateTag />);
+    await fireEvent(screen.getByTestId("estimate-info"), "focus");
+    expect(screen.getByText(ESTIMATE_LINE)).toBeTruthy();
+    await fireEvent(screen.getByTestId("estimate-info"), "blur");
+    expect(screen.queryByText(ESTIMATE_LINE)).toBeNull();
+  });
+});
+
+describe("where the tooltip goes (placeTip)", () => {
+  // the tooltip's left edge and right edge in the window, from the ⓘ's box and the placement
+  const edges = (at: { x: number; y: number; w: number; h: number }, win: { width: number; height: number }) => {
+    const p = placeTip(at, win);
+    return { ...p, leftEdge: at.x + p.left, rightEdge: at.x + p.left + p.width };
+  };
+
+  it.each([[320, 700], [390, 844], [960, 800], [1440, 900]])("stays inside the window at %i wide, wherever the ⓘ is", (width, height) => {
+    const win = { width, height };
+    for (const x of [0, 8, 40, Math.round(width / 2), width - 60, width - 24, width - 16]) {
+      for (const y of [4, 60, 200, height / 2, height - 40]) {
+        const e = edges({ x, y, w: 20, h: 20 }, win);
+        expect(e.leftEdge).toBeGreaterThanOrEqual(12 - 0.001);
+        expect(e.rightEdge).toBeLessThanOrEqual(width - 12 + 0.001);
+        expect(e.width).toBeLessThanOrEqual(280);
+      }
+    }
+  });
+
+  it("shrinks to fit a window narrower than the tooltip", () => {
+    expect(placeTip({ x: 150, y: 300, w: 20, h: 20 }, { width: 250, height: 600 }).width).toBe(226);
+  });
+
+  it("opens above when there is room, below when the ⓘ is near the top, above again if below fits worse", () => {
+    const win = { width: 390, height: 800 };
+    expect(placeTip({ x: 200, y: 400, w: 20, h: 20 }, win).below).toBe(false);
+    expect(placeTip({ x: 200, y: 40, w: 20, h: 20 }, win).below).toBe(true);   // no room above: below
+    expect(placeTip({ x: 200, y: 700, w: 20, h: 20 }, win).below).toBe(false);  // room above
+    expect(placeTip({ x: 200, y: 90, w: 20, h: 20 }, { width: 390, height: 140 }).below).toBe(false); // neither fits: above
+  });
+
+  it("pulls an ⓘ at the right edge of a long tag back inside, and an ⓘ at the left edge forward", () => {
+    const right = placeTip({ x: 360, y: 300, w: 20, h: 20 }, { width: 390, height: 800 });
+    expect(360 + right.left + right.width).toBeLessThanOrEqual(390 - 12);
+    const left = placeTip({ x: 2, y: 300, w: 20, h: 20 }, { width: 390, height: 800 });
+    expect(2 + left.left).toBeGreaterThanOrEqual(12);
   });
 });
