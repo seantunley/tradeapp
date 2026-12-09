@@ -33,7 +33,7 @@ export const STAGE_TONE = { await: "dim", decide: "amber", done: "green", nodeal
 export const photoList = (sub: any) => PHOTO_ORDER.map((p) => resolvePhoto(sub?.photos, p.key, p.fallback)).filter(Boolean) as string[];
 
 export function TabBody({ x }: { x: VehicleScreen }) {
-  if (x.tab === "market") return <MarketTab trade={x.tu.trade} retail={x.tu.retail} note={x.tu.note} previous={x.tu.previous} estimate={x.tu.estimate} sites={x.market} onOpen={(m) => x.openListings(m.site)} />;
+  if (x.tab === "market") return <MarketTab trade={x.tu.trade} retail={x.tu.retail} note={x.tu.note} previous={x.tu.previous} estimate={x.tu.estimate} answered={x.tu.answered} sites={x.market} onOpen={(m) => x.openListings(m.site)} />;
   if (x.tab === "recon") return <ReconTab items={x.sub?.reconditioning_items || []} condition={x.condition} service={x.specs.find((sp) => sp.k === "Service history")?.v ?? null}
     extras={extrasText(x.sub)} panels={panelsText(x.sub)} />;
   if (x.tab === "reports") return <ReportsTab rows={x.reportRows} />;
@@ -123,7 +123,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           // No TransUnion trade and retail: the estimate by M&M code, year and model, never under TransUnion's name (#704)
           <View style={s.tu} testID="spec-estimate"
             accessibilityLabel={`${ESTIMATE_TAG}. Estimated trade ${rand(trade ?? null)}, estimated retail ${rand(retail ?? null)}`}>
-            <EstimateTag below />
+            <EstimateTag below answered={x.tu.answered} />
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{valueLabel("trade", true)}</Text><Text style={s.fig}>{rand(trade ?? null)}</Text></View>
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{valueLabel("retail", true)}</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View>
           </View>

@@ -227,7 +227,7 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
                 <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[TYPE.displaySm, { color: C.white }]}>{rand(v)}</Text></View>
               ))}
             </View>
-            {carValues(d.sub).estimate ? <View testID="open-estimate" style={{ zIndex: 2 }}><EstimateTag below /></View> : null}
+            {carValues(d.sub).estimate ? <View testID="open-estimate" style={{ zIndex: 2 }}><EstimateTag below answered={carValues(d.sub).answered} /></View> : null}
             {again ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
             <CoverField d={d} />
             <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.</Text>

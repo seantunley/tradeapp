@@ -115,7 +115,7 @@ function TuStrip({ sub, sites, reports, onReports }: { sub: any; sites: SiteSumm
         <View style={[s.cell, { flex: 0.9 }]}>
           <TransUnionLogo height={18} color={C.white} />
           <Text style={sand}>Vehicle values</Text>
-          {v.estimate ? <View testID="tu-strip-estimate" style={{ zIndex: 2 }}><EstimateTag below /></View> : null}
+          {v.estimate ? <View testID="tu-strip-estimate" style={{ zIndex: 2 }}><EstimateTag below answered={v.answered} /></View> : null}
         </View>
         {cells.map(([k, v, code]) => (
           <View key={k} style={[s.cell, s.cellLine]}>

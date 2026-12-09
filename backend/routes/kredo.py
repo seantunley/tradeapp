@@ -69,7 +69,7 @@ MV_RETRY_AFTER_S = (300, 3600, 86400)
 # What the background market-values fetch reads of the car (#555): what it sends, and the failures in a row that its
 # back-off counts (market_values.failures, #551/#571).
 _MV_FETCH_FIELDS = car_fields("mileage", "make_name", "model_name", "derivative_name", "year_of_production",
-                              "market_values.failures")
+                              "mm_code", "market_values.failures")  # mm_code: kept in the guide's inputs (#709 review)
 
 
 def _select_kredo_model_by_year(candidates: list[str], year: int) -> Optional[str]:

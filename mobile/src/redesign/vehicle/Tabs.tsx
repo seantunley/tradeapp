@@ -55,18 +55,18 @@ export function SiteButtons({ sites, onOpen }: { sites: SiteSummary[]; onOpen: (
   );
 }
 
-export function MarketTab({ trade, retail, note, previous, estimate, sites, onOpen }: {
+export function MarketTab({ trade, retail, note, previous, estimate, answered, sites, onOpen }: {
   trade: number | null; retail?: number | null; sites: SiteSummary[]; onOpen: (s: SiteSummary) => void;
   // TransUnion's latest answer had no price: its note, and the older price labelled as such (#571)
   note?: string | null; previous?: string | null;
   // trade and retail are the estimate by M&M code, year and model, not TransUnion's (#704)
-  estimate?: boolean;
+  estimate?: boolean; answered?: boolean;
 }) {
   return (
     <View>
       {estimate ? (
         <>
-          <View style={{ marginBottom: 8, zIndex: 2 }}><EstimateTag below /></View>
+          <View style={{ marginBottom: 8, zIndex: 2 }}><EstimateTag below answered={answered} /></View>
           <Rows>
             <Row label={valueLabel("trade", true)} value={<Text testID="market-estimate-trade" style={s.fig}>{rand(trade)}</Text>} />
             <Row label={valueLabel("retail", true)} value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />

@@ -15,7 +15,9 @@ export type TuNoPrice = {
   note: string;
 };
 
-const num = (v: unknown): number | null => (typeof v === "number" && !Number.isNaN(v) ? v : null);
+// A price counts only when finite and positive (a 0 is TransUnion's "no value"), the same as the server's estimate
+// rule (core/value_estimate.py) and the report (#709 review).
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 
 /** The latest answer, when it had no price and is newer than the car's last good valuation; otherwise null. */
 export function latestNoPrice(sub: any): TuNoPrice | null {
@@ -49,13 +51,17 @@ export function previousLine(p: TuPrevious, money: (n: number) => string): strin
 export const ESTIMATE_TAG = "Estimate · not TransUnion's value";
 export const ESTIMATE_LINE =
   "TransUnion couldn't value this VIN and registration. This estimate is based on the M&M code, year and model only.";
+/** TransUnion was never asked for this car: not "couldn't value" (#709 review). */
+export const ESTIMATE_LINE_UNASKED =
+  "There is no TransUnion value for this car yet. This estimate is based on the M&M code, year and model only.";
+export const estimateLine = (answered: boolean) => (answered ? ESTIMATE_LINE : ESTIMATE_LINE_UNASKED);
 
 /** The server's estimated trade and retail (`value_estimate`, backend core/value_estimate.py), when it sent one with a
- *  figure in it: only when the car has no current TransUnion trade and retail. */
-function estimateOf(sub: any): { trade: number | null; retail: number | null } | null {
+ *  figure in it: only when the car has no current TransUnion trade and retail. `answered`: TransUnion was asked. */
+function estimateOf(sub: any): { trade: number | null; retail: number | null; answered: boolean } | null {
   const e = sub?.value_estimate;
   const trade = num(e?.trade), retail = num(e?.retail);
-  return trade !== null || retail !== null ? { trade, retail } : null;
+  return trade !== null || retail !== null ? { trade, retail, answered: e?.answered !== false } : null;
 }
 
 /** The trade and retail values to show as this car's current values, and, when the latest answer had no price, its
@@ -67,14 +73,15 @@ export function tuFigures(sub: any, money: (n: number) => string) {
     ? { trade: null, retail: null, note: latest.note, previous: latest.previous ? previousLine(latest.previous, money) : null }
     : { trade: num(sub?.tu_values_trade), retail: num(sub?.tu_values_retail), note: null, previous: null };
   const est = base.trade === null && base.retail === null ? estimateOf(sub) : null;
-  return est ? { ...base, trade: est.trade, retail: est.retail, estimate: true } : { ...base, estimate: false };
+  return est ? { ...base, trade: est.trade, retail: est.retail, estimate: true, answered: est.answered }
+    : { ...base, estimate: false, answered: true };
 }
 
 /** A car's trade and retail as every screen shows them (the owner's and a covering dealer's): TransUnion's, or the
  *  estimate, flagged. Labels: "Estimated trade" / "Estimated retail" for an estimate (valueLabel). */
-export function carValues(sub: any): { trade: number | null; retail: number | null; estimate: boolean } {
+export function carValues(sub: any): { trade: number | null; retail: number | null; estimate: boolean; answered: boolean } {
   const f = tuFigures(sub, String);
-  return { trade: f.trade, retail: f.retail, estimate: f.estimate };
+  return { trade: f.trade, retail: f.retail, estimate: f.estimate, answered: f.answered };
 }
 
 /** "Trade value" / "Retail value", or "Estimated trade" / "Estimated retail" for an estimate (#704). */

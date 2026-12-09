@@ -41,12 +41,23 @@ def _code(v: Any) -> Optional[str]:
 
 
 def guide_inputs(sub: dict) -> dict:
-    """The car's details as the guide is priced from them, normalised so a re-read compares equal."""
+    """The car's details as the guide is priced from them, normalised so a re-read compares equal. The car's M&M code
+    is one of them: a change of code is a change of car (#709 review)."""
     return {"make_name": str(sub.get("make_name") or "").strip().lower(),
             "model_name": str(sub.get("model_name") or "").strip().lower(),
             "derivative_name": str(sub.get("derivative_name") or "").strip().lower(),
             "year_of_production": _int(sub.get("year_of_production")),
-            "mileage": _int(sub.get("mileage")) or 0}
+            "mileage": _int(sub.get("mileage")) or 0,
+            "mm_code": _code(sub.get("mm_code"))}
+
+
+def guide_verified(sub: dict, mv: Any) -> bool:
+    """The guide priced this car, not a near match: its M&M code (from the catalogue row of the derivative it resolved)
+    is the car's own. The resolver can fall back to a close derivative name; a close match with another code, or a
+    car or guide without a code, is never shown as this car's estimate (#709 review). Not a reason to fetch again: the
+    same details resolve the same way, so a mismatch stays a mismatch until the car's details change."""
+    car = _code(sub.get("mm_code"))
+    return isinstance(mv, dict) and car is not None and _code(mv.get("mm_code")) == car
 
 
 def guide_current(sub: dict, mv: Any) -> bool:
@@ -67,7 +78,7 @@ def latest_no_price(sub: dict) -> bool:
     """The app's rule (#571, mobile tuAnswer.latestNoPrice): TransUnion's latest answer for the car's details is newer
     than its last good valuation and had no price, so there is no current TransUnion value."""
     a = sub.get("tu_values_attempt")
-    if not isinstance(a, dict) or not a.get("at") or any(_num(a.get(k)) is not None
+    if not isinstance(a, dict) or not a.get("at") or any(_price(a.get(k)) is not None
                                                           for k in ("trade", "retail", "list_price")):
         return False
     valued_at = sub.get("tu_values_fetched_at")
@@ -77,15 +88,19 @@ def latest_no_price(sub: dict) -> bool:
 def estimate(sub: dict) -> Optional[dict]:
     """The estimated trade and retail to show, or None when TransUnion's own values stand (or there is no current
     guide). From the full record: the owner's view and every cover agent's are worked out the same way."""
+    # a TransUnion figure counts only as a finite positive price, the same in the app (tuAnswer) and the report
     no_tu = latest_no_price(sub) or (_price(sub.get("tu_values_trade")) is None
                                      and _price(sub.get("tu_values_retail")) is None)
     if not no_tu:
         return None
     mv = sub.get("market_values")
-    if not isinstance(mv, dict) or mv.get("status") != "ok" or not guide_current(sub, mv):
+    if not isinstance(mv, dict) or mv.get("status") != "ok" or not guide_current(sub, mv) or not guide_verified(sub, mv):
         return None
     trade, retail = _price(mv.get("trade_price_zar")), _price(mv.get("retail_price_zar"))
     if trade is None and retail is None:
         return None
+    # `answered`: TransUnion was asked and had no price (vs never asked), for the wording; never the answer itself
+    answered = bool(isinstance(sub.get("tu_values_attempt"), dict) or sub.get("tu_values_last_attempt_at")
+                    or sub.get("tu_values_fetched_at"))
     return {"trade": trade, "retail": retail, "mm_code": _code(mv.get("mm_code")), "year": _int(mv.get("resolved_year")),
-            "mileage": _int(mv.get("input_mileage")), "at": mv.get("fetched_at")}
+            "mileage": _int(mv.get("input_mileage")), "at": mv.get("fetched_at"), "answered": answered}

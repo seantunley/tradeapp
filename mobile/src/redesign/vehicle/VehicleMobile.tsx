@@ -115,7 +115,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
               {x.tu.estimate ? (
                 // No TransUnion trade and retail: the estimate, labelled as one and never as TransUnion's (#704)
                 <View style={{ gap: 6, zIndex: 2 }} testID="covers-estimate">
-                  <EstimateTag below />
+                  <EstimateTag below answered={x.tu.answered} />
                   <Text style={sand}>{`Estimated trade ${rand(trade ?? null)} · estimated retail ${rand(retail ?? null)}`}</Text>
                 </View>
               ) : typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>

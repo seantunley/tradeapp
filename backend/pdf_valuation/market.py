@@ -1,6 +1,7 @@
 """Market values, AI market analysis, tyre estimate and AI vehicle insights."""
 from __future__ import annotations
 
+import math
 import re
 
 from reportlab.lib.styles import ParagraphStyle
@@ -15,7 +16,8 @@ from .context import PdfContext
 
 
 def _num(v):
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """A price as the app and core.value_estimate count one: finite and positive (a 0 is TransUnion's 'no value')."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 else None
 
 
 def _no_price_note(sub: dict):
@@ -41,6 +43,9 @@ def _no_price_note(sub: dict):
 ESTIMATE_TAG = "Estimate · not TransUnion's value"
 ESTIMATE_LINE = ("TransUnion couldn't value this VIN and registration. "
                  "This estimate is based on the M&M code, year and model only.")
+# TransUnion was never asked for this car (#709 review: not "couldn't value")
+ESTIMATE_LINE_UNASKED = ("There is no TransUnion value for this car yet. "
+                         "This estimate is based on the M&M code, year and model only.")
 _estimate_tag = ParagraphStyle("estimateTag", parent=body, fontName="Helvetica-Bold", fontSize=9, leading=12,
                                textColor=WARNING_TEXT)
 _estimate_line = ParagraphStyle("estimateLine", parent=small, textColor=WARNING_TEXT)
@@ -61,7 +66,8 @@ def _estimate_box(est: dict) -> Table:
     inner_mm = CONTENT_W_MM - 8  # inside the box's padding
     # the figures line up with the TransUnion rows above (the box's padding is taken off the label column)
     box = Table([[Paragraph(esc(ESTIMATE_TAG.upper()), _estimate_tag)], [kv_table(rows, width_mm=inner_mm, label_mm=LABEL_W_MM - 4)],
-                 [Paragraph(esc(ESTIMATE_LINE), _estimate_line)]], colWidths=[CONTENT_W_MM * mm], hAlign="LEFT")
+                 [Paragraph(esc(ESTIMATE_LINE if est.get("answered", True) else ESTIMATE_LINE_UNASKED), _estimate_line)]],
+                colWidths=[CONTENT_W_MM * mm], hAlign="LEFT")
     box.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), WARNING_BG), ("BOX", (0, 0), (-1, -1), 0.9, WARNING_TEXT),
         ("LEFTPADDING", (0, 0), (-1, -1), 4 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 4 * mm),

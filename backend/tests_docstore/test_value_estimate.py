@@ -23,8 +23,34 @@ def car(**extra):
 
 def test_no_transunion_value_gives_the_guides_figures_as_the_estimate():
     assert estimate(car(tu_values_attempt=NO_MATCH)) == {"trade": 617000.0, "retail": 729784.89, "mm_code": "5020560",
-                                                         "year": 2025, "mileage": 34971, "at": GUIDE["fetched_at"]}
-    assert estimate(car())["trade"] == 617000.0  # never looked up at all: the same
+                                                         "year": 2025, "mileage": 34971, "at": GUIDE["fetched_at"],
+                                                         "answered": True}
+    never = estimate(car())  # TransUnion never asked: the same figures, worded as never asked
+    assert never["trade"] == 617000.0 and never["answered"] is False
+
+
+def test_only_a_guide_that_priced_this_car_by_its_mm_code():
+    from core.value_estimate import guide_verified
+    # the resolver matched a close derivative with another code: same inputs (no new fetch), but never this car's
+    near = car()
+    near["market_values"]["mm_code"] = "5020999"
+    assert guide_current(near, near["market_values"]) and not guide_verified(near, near["market_values"])
+    assert estimate(near) is None
+    for car_code, guide_code in ((None, "5020560"), ("5020560", None), ("[]", "[]")):  # nothing to verify by
+        c = {**CAR, "mm_code": car_code}
+        c["market_values"] = {**GUIDE, "mm_code": guide_code, "inputs": guide_inputs(c)}
+        assert estimate(c) is None, (car_code, guide_code)
+    # only the car's M&M code changed: a different car, so the guide is fetched again
+    moved = car(mm_code="5020561")
+    assert not guide_current(moved, moved["market_values"]) and estimate(moved) is None
+
+
+def test_a_zero_or_endless_transunion_figure_is_no_value_as_in_the_app_and_report():
+    for v in (0, 0.0, float("inf"), float("nan"), -1):
+        assert estimate(car(tu_values_trade=v, tu_values_retail=v))["trade"] == 617000.0, v
+    zero_answer = {**NO_MATCH, "trade": 0, "retail": "0"}
+    assert estimate(car(tu_values_trade=600000, tu_values_retail=700000, tu_values_fetched_at="2026-12-01T00:00:00+00:00",
+                        tu_values_attempt=zero_answer))["trade"] == 617000.0  # a 0 answer is an answer without a price
 
 
 def test_transunions_own_value_always_wins():
@@ -95,5 +121,7 @@ def test_the_report_has_no_estimate_when_transunion_valued_the_car():
 
 
 def test_the_report_tells_never_asked_from_no_match():
-    assert "TransUnion trade No value" in text(car()) and "Estimated trade R617,000.00" in text(car())
-    assert "TransUnion trade No current value" in text(car(tu_values_attempt=NO_MATCH))
+    never, no_match = text(car()), text(car(tu_values_attempt=NO_MATCH))
+    assert "TransUnion trade No value" in never and "Estimated trade R617,000.00" in never
+    assert "There is no TransUnion value for this car yet." in never and "couldn't value" not in never
+    assert "TransUnion trade No current value" in no_match and "TransUnion couldn't value this VIN" in no_match

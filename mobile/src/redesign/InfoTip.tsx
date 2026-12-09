@@ -5,7 +5,7 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { ESTIMATE_LINE, ESTIMATE_TAG } from "@/src/features/vehicle/tuAnswer";
+import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { body, TYPE } from "./fonts";
 import { NavIcon } from "./NavIcon";
 import { C } from "./tokens";
@@ -23,12 +23,13 @@ export function InfoTip({ label, text, below, testID }: { label: string; text: s
   );
 }
 
-/** The estimate's amber tag, its explanation in the ⓘ beside it (#704). */
-export function EstimateTag({ below }: { below?: boolean }) {
+/** The estimate's amber tag, its explanation in the ⓘ beside it (#704). `answered`: TransUnion was asked and had no
+ *  price (the default), else it was never asked and the line says so. */
+export function EstimateTag({ below, answered = true }: { below?: boolean; answered?: boolean }) {
   return (
     <View style={s.row} testID="estimate-tag">
       <Tag label={ESTIMATE_TAG} tone="amber" />
-      <InfoTip label="About this estimate" text={ESTIMATE_LINE} below={below} testID="estimate-info" />
+      <InfoTip label="About this estimate" text={estimateLine(answered)} below={below} testID="estimate-info" />
     </View>
   );
 }
