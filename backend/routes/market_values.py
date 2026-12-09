@@ -44,7 +44,7 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     and previously-errored snapshots can still be retried.
     """
     # the fetch reads its own (#555); the car's details tell whether the snapshot is still for this car (#704)
-    sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values", *GUIDE_INPUTS))
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values", "mm_code", *GUIDE_INPUTS))
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
@@ -52,8 +52,9 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     existing = sub.get("market_values") or {}
     if isinstance(existing, dict) and existing.get("status") == "ok" and guide_current(sub, existing):
         return {"market_values": existing, "locked": True}
-    await db.submissions.update_one({"id": sub_id}, {"$unset": {"market_values": ""}})
-    sub.pop("market_values", None)
+    # Through the same compare-and-set claim as opening the car (#704 review): a fetch already running is ridden on, not
+    # paid for twice, and of a Refresh and an open at once only one calls the supplier. A manual Refresh skips the
+    # failure back-off (background=True), as before; the record is no longer cleared first.
     mv = await _ensure_market_values(sub, background=True)
     return {"market_values": mv, "locked": False}
 

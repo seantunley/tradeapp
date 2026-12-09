@@ -53,8 +53,10 @@ def _estimate_box(est: dict) -> Table:
     rows = [r for r in (
         ["Estimated trade", money(est["trade"])] if est.get("trade") is not None else None,
         ["Estimated retail", money(est["retail"])] if est.get("retail") is not None else None,
-        ["Based on", " · ".join(str(x) for x in (f"M&M {est['mm_code']}" if est.get("mm_code") else None,
-                                                 est.get("year")) if x)] if est.get("mm_code") or est.get("year") else None,
+        # what the guide was priced on: M&M code, year and mileage (#704 review)
+        ["Based on", " · ".join(str(x) for x in (f"M&M {est['mm_code']}" if est.get("mm_code") else None, est.get("year"),
+                                                 f"{est['mileage']:,} km" if est.get("mileage") is not None else None) if x)]
+        if est.get("mm_code") or est.get("year") else None,
     ) if r]
     inner_mm = CONTENT_W_MM - 8  # inside the box's padding
     # the figures line up with the TransUnion rows above (the box's padding is taken off the label column)
