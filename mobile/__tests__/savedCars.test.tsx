@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
 
 type Reply = { resolve: (v: unknown) => void; reject: (e: unknown) => void; path: string; method: string };
@@ -36,7 +37,8 @@ const lists = (saved: string[], extra: { waiting?: object[]; cut?: boolean } = {
 ];
 /** Answer the three list requests in flight (oldest first). */
 async function answerLists(saved: string[], extra?: { waiting?: object[]; cut?: boolean }) {
-  const batch = mockReplies.splice(0, 3);
+  const batch = mockReplies.filter((r) => r.method === "GET").slice(0, 3); // a write may be in flight beside them
+  mockReplies = mockReplies.filter((r) => !batch.includes(r));
   expect(batch.map((r) => r.method)).toEqual(["GET", "GET", "GET"]);
   const bodies = lists(saved, extra);
   await act(async () => { batch.forEach((r, i) => r.resolve(bodies[i])); });
@@ -134,6 +136,61 @@ describe("saving, one car at a time", () => {
     await act(async () => { result.current.reload(); }); // a load that starts after the answer
     await answerLists([]);
     expect(result.current.savedCars.has("a")).toBe(false); // is the server's word
+  });
+});
+
+describe("the session fence (#688 re-review)", () => {
+  it("every write carries the session generation of the press, so apiFetch refuses it if the session changed", async () => {
+    const { result } = await load([]);
+    const at = authGeneration();
+    await act(async () => { void result.current.savedCars.toggle("a"); });
+    const init = mockApiFetch.mock.calls.at(-1)?.[1] as { method: string; generation: number };
+    expect(init).toMatchObject({ method: "PUT", generation: at });
+  });
+
+  it("the screen unmounting (sign-out, account switch) with a write queued: the queued one is never sent, and nothing is said", async () => {
+    const { result, unmount } = await load([]);
+    await act(async () => { void result.current.savedCars.toggle("a"); void result.current.savedCars.toggle("a"); });
+    expect(writes().map((w) => w.method)).toEqual(["PUT"]);
+    await act(async () => { unmount(); });
+    await settle(0, "PUT"); // the first answers after the screen is gone
+    expect(writes()).toEqual([]); // the queued DELETE is not sent as whoever signs in next
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
+  it("the same person signing in again (the session changes, the scope does not): the queued write is never sent", async () => {
+    const { result } = await load([]);
+    await act(async () => { void result.current.savedCars.toggle("a"); void result.current.savedCars.toggle("a"); });
+    await act(async () => { bumpAuthGeneration(); }); // signed out and back in: same user, a new session
+    await settle(0, "PUT");
+    expect(writes()).toEqual([]);
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(result.current.savedCars.has("a")).toBe(false); // the press is dropped; the next load says what is true
+  });
+
+  it("a write that fails after a later load shows that load, not the list it was pressed on", async () => {
+    const { result } = await load(["b"]);
+    await act(async () => { void result.current.savedCars.toggle("b"); }); // remove b
+    clock = 2_000;
+    await act(async () => { result.current.reload(); }); // meanwhile b went (removed elsewhere)
+    await answerLists([]);
+    await settle(0, "DELETE", false); // the removal fails
+    expect(result.current.savedCars.has("b")).toBe(false); // the server's later word, not the obsolete "saved"
+    expect(mockToast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("Remove on the unavailable cars goes in the same per-car order as a press", async () => {
+    const { result } = await load(["zz"]);
+    await act(async () => { void result.current.savedCars.toggle("zz"); }); // DELETE on its way
+    await act(async () => { void result.current.savedCars.toggle("zz"); }); // saved again: PUT behind it
+    expect(result.current.unavailable).toEqual(["zz"]);
+    await act(async () => { void result.current.forgetUnavailable(); }); // DELETE behind both
+    expect(writes().map((w) => w.method)).toEqual(["DELETE"]); // one at a time
+    await settle(0, "DELETE");
+    expect(writes().map((w) => w.method)).toEqual(["PUT"]);
+    await settle(0, "PUT");
+    expect(writes().map((w) => w.method)).toEqual(["DELETE"]);
   });
 });
 
