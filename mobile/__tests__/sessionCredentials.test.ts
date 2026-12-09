@@ -125,7 +125,7 @@ describe("shared storage, stale screens and several sign-outs (third review of P
     expect(tokenNow()).toBe("tokNew");
   });
 
-  test("a change names the sign-in its screen belongs to; a read and a sign-in step do not", async () => {
+  test("reads, writes and auth requests name the sign-in their screen belongs to", async () => {
     await api.keepSession("tokA");
     api.setSessionFamily("F1");
     (globalThis as any).fetch.mockClear();
@@ -135,8 +135,8 @@ describe("shared storage, stale screens and several sign-outs (third review of P
     replies.forEach((r) => r(200));
     await Promise.all(jobs);
     expect(sentTo("/api/cars/1")[0][1].headers["X-Session-Family"]).toBe("F1");
-    expect(sentTo("/api/cars")[0][1].headers["X-Session-Family"]).toBeUndefined();
-    expect(sentTo("/api/auth/renew")[0][1].headers["X-Session-Family"]).toBeUndefined();
+    expect(sentTo("/api/cars")[0][1].headers["X-Session-Family"]).toBe("F1");
+    expect(sentTo("/api/auth/renew")[0][1].headers["X-Session-Family"]).toBe("F1");
     api.setSessionFamily(null);
   });
 
@@ -231,5 +231,22 @@ describe("what counts as work", () => {
       replies.forEach((r) => r(200));
       await flush();
     }
+  });
+});
+
+
+describe("a different shared credential cannot take over an existing tab", () => {
+  test("old tab reads and writes are refused before fetch; logout revokes only its own token", async () => {
+    await api.keepSession("tokA");
+    mockStore.set("app.auth.token", "tokB"); // another tab signed in
+    (globalThis as any).fetch.mockClear();
+    await expect(api.apiFetch("/api/cars")).rejects.toMatchObject({ name: "SessionChanged" });
+    await expect(api.apiFetch("/api/cars/1", { method: "PATCH", body: "{}" })).rejects.toMatchObject({ name: "SessionChanged" });
+    expect((globalThis as any).fetch).not.toHaveBeenCalled();
+    await api.endSession();
+    expect(tokenNow()).toBe("tokB");
+    await flush();
+    const call = (globalThis as any).fetch.mock.calls.find((c: any[]) => String(c[0]).endsWith("/api/auth/logout"));
+    expect(call[1].headers.Authorization).toBe("Bearer tokA");
   });
 });

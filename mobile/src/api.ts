@@ -10,6 +10,36 @@ import { clearShared } from "@/src/features/session/sharedClock";
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
 
+// A browser tab belongs to the sign-in that opened it, not whichever token another tab
+// last put in shared storage. Unverified JWT claims are used ONLY for local equality;
+// the server independently verifies the signature and family on every request.
+let tabToken: string | undefined;
+function familyIdentity(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part || typeof atob !== "function") return null;
+    const claims = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof claims.fid === "string" && typeof claims.sub === "string"
+      ? JSON.stringify([claims.sub, claims.fid]) : null;
+  } catch { return null; }
+}
+function sameSignIn(a: string, b: string): boolean {
+  if (a === b) return true;
+  const f = familyIdentity(a);
+  return !!f && f === familyIdentity(b);
+}
+function changedInAnotherTab(): never {
+  if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
+  throw new SessionChanged();
+}
+async function boundToken(): Promise<string> {
+  const stored = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+  if (tabToken === undefined) tabToken = stored;
+  if (!sameSignIn(tabToken, stored)) changedInAnotherTab();
+  tabToken = stored; // quiet renewal of the SAME family may be shared across tabs
+  return stored;
+}
+
 /**
  * SEC-11 (#71): in the browser with EXPO_PUBLIC_WEB_SESSION_COOKIE=true the session lives in an HttpOnly cookie the
  * server sets (backend core/session_cookie.py), so no script on the page can read it. It needs the app and the API
@@ -22,7 +52,7 @@ export const COOKIE_SESSION = Platform.OS === "web" && process.env.EXPO_PUBLIC_W
 export async function withSession(init: RequestInit = {}): Promise<RequestInit> {
   const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };
   await credentials;  // a sign-in, renewal or sign-out already under way has committed: never read the token before it
-  const token = await storage.secureGet<string>(TOKEN_KEY, "");
+  const token = await boundToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
   if (!COOKIE_SESSION) return { ...init, headers };
   return { ...init, headers: { ...headers, "X-Session-Transport": "cookie" }, credentials: "include" };
@@ -41,13 +71,18 @@ function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
 /** Keeps the session token an answer carried (sign-in, step-up, factor changes). In cookie mode there is none:
  *  the server already set the cookie. */
 export async function keepSession(token?: string | null) {
-  bumpAuthGeneration(); // a new session: whatever the last one left open is stale
   sessionFamily = null;  // until the keeper has read the new sign-in's id
-  if (token) await underCredentialLock(() => storage.secureSet(TOKEN_KEY, token));
+  const commit = token ? underCredentialLock(() => acrossTabs(async () => {
+    await storage.secureSet(TOKEN_KEY, token);
+    tabToken = token;
+  })) : Promise.resolve();
+  // Publish the generation only after the credential commit is queued, so observers
+  // cannot read the previous credential during the new sign-in.
+  bumpAuthGeneration();
+  await commit;
 }
 
 const PENDING_LOGOUT_KEY = "app.auth.pendingLogout";
-const MAX_PENDING_LOGOUTS = 5;
 
 /** The sign-in this screen belongs to (the server's id for it, from the session keeper): named on every change. */
 let sessionFamily: string | null = null;
@@ -64,11 +99,11 @@ async function pendingLogouts(): Promise<string[]> {
     return [];
   }
 }
-const changePending = (change: (list: string[]) => string[]) => underCredentialLock(async () => {
-  const next = change(await pendingLogouts()).slice(-MAX_PENDING_LOGOUTS);
+const changePending = (change: (list: string[]) => string[]) => underCredentialLock(() => acrossTabs(async () => {
+  const next = change(await pendingLogouts());
   if (next.length) await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(next));
   else await storage.secureRemove(PENDING_LOGOUT_KEY);
-});
+}));
 
 /** A sign-in change goes to the server one at a time, in this tab (the lock) and across the browser's tabs (Web Locks), so
  *  a late answer, above all a Set-Cookie, can never land after a newer sign-in's and put the old session back (review of
@@ -102,13 +137,28 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
  *  the cookie. Never held up by the network: the person is signed out here at once. */
 export async function endSession() {
   bumpAuthGeneration();
-  const init = await withSession({ method: "POST" });  // the token, read before it is removed (after any change in progress)
-  const sent = (init.headers as Record<string, string>)?.["Authorization"]?.slice(7);
-  if (sent) await changePending((l) => [...l.filter((t) => t !== sent), sent]);  // durable before anything is forgotten
-  await underCredentialLock(() => storage.secureRemove(TOKEN_KEY));
+  const sent = await underCredentialLock(() => acrossTabs(async () => {
+    const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+    const own = tabToken === undefined ? current : tabToken;
+    // Even if another tab signed in meanwhile, revoke ONLY this tab's old family.
+    if (own) {
+      const list = [...(await pendingLogouts()).filter((t) => t !== own), own];
+      await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(list));
+    }
+    if (sameSignIn(own, current)) {
+      await storage.secureRemove(TOKEN_KEY);
+      clearShared();
+    }
+    tabToken = "";
+    return own;
+  }));
   sessionFamily = null;
-  clearShared();  // the tabs of this browser share one clock: it ends with the sign-in
   if (!sent && !COOKIE_SESSION) return;
+  const init: RequestInit = {
+    method: "POST",
+    headers: sent ? { Authorization: `Bearer ${sent}` } : { "X-Session-Transport": "cookie" },
+    credentials: sent ? "omit" : "include",
+  };
   void oneAuthRequestAtATime((signal) => fetch(`${BASE_URL}/api/auth/logout`, { ...init, signal }))
     .then(async (res: Response) => {
       // Only the server's own "revoked" (200) confirms. Anything else (an error, a refusal) keeps it to be sent again.
@@ -141,7 +191,7 @@ async function retryPendingLogout() {
 /** The token stored right now (for a renewal to compare against). */
 export async function storedToken(): Promise<string> {
   await credentials;
-  return (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+  return boundToken();
 }
 
 // Error reports go straight to fetch, not through apiFetch, so a failing report can never report itself.
@@ -225,14 +275,18 @@ export function requestsInFlight(now: number = Date.now()) {
  *  `generation` is the session it was asked under: if the person has signed out, in again or switched since, the late
  *  answer is dropped (returns false) and never written over the newer credentials. */
 export async function renewSession(token: string | null | undefined, generation: number, expected?: string): Promise<boolean> {
-  return underCredentialLock(async () => {
+  return underCredentialLock(() => acrossTabs(async () => {
     if (generation !== authGeneration()) return false;
-    // The browser's tabs share the stored token: if another tab signed in again (or already stored its own renewal) since
-    // this one asked, the stored token is no longer the one this renewal was made from, and it is left alone.
-    if (expected !== undefined && (await storage.secureGet<string>(TOKEN_KEY, "")) !== expected) return false;
-    if (token) await storage.secureSet(TOKEN_KEY, token);
-    return !!token || COOKIE_SESSION; // in cookie mode the server already renewed the cookie and sends no token
-  });
+    const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+    if (tabToken !== undefined && !sameSignIn(tabToken, current)) return false;
+    if (expected !== undefined && current !== expected) return false;
+    if (token && familyIdentity(current) && !sameSignIn(current, token)) return false;
+    if (token) {
+      await storage.secureSet(TOKEN_KEY, token);
+      tabToken = token;
+    }
+    return !!token || COOKIE_SESSION;
+  }));
 }
 
 // Signing in, step-up and renewing are not "work"; everything else the person sends is.
@@ -276,7 +330,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     if (forRequest && !h["X-Dealership-Id"]) h["X-Dealership-Id"] = forRequest;
     // A change names the sign-in this screen belongs to: if the browser's shared token is another one's now, the server
     // refuses it (409) instead of doing it under the new sign-in from a stale screen.
-    if (writing && sessionFamily && h["Authorization"] && !path.startsWith("/api/auth/")) h["X-Session-Family"] = sessionFamily;
+    if (sessionFamily && h["Authorization"]) h["X-Session-Family"] = sessionFamily;
     return prepared;
   };
   const method = (options.method || "GET").toUpperCase();
@@ -327,6 +381,14 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     // the answer, so the error is quiet (toast.error skips it). Sign-in steps themselves (/api/auth/...) still report.
     if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
     throw err;
+  }
+  // A successful response can also be stale. Never deliver old-account data to a new screen.
+  if (asked !== authGeneration()) throw new SessionChanged();
+  const responseToken = (headers["Authorization"] || "").slice(7);
+  if (responseToken && !sameSignIn(responseToken, (await storage.secureGet<string>(TOKEN_KEY, "")) || "")) {
+    // An opaque test/legacy token may have been quietly renewed in this tab; the
+    // generation still fences sign-in changes, while signed JWTs identify real families.
+    if (familyIdentity(responseToken) || tabToken !== (await storage.secureGet<string>(TOKEN_KEY, ""))) changedInAnotherTab();
   }
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   void retryPendingLogout(); // and any sign-out it hadn't confirmed

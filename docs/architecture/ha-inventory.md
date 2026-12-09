@@ -457,3 +457,5 @@ HA-05 should generalise these rather than add a new mechanism.
 - A predecessor may recover a quiet renewal only with identical authentication assurance. A step-up never grants its newer authentication time or methods to an earlier credential. The immediate predecessor of a step-up is refused with 409, without revoking the confirmed session.
 - Only signed session tokens (not download grants) may prove a logout. Expired session proofs may revoke their own family.
 - Cookie renewal remains unsupported; bearer-mode deployment and cross-tab/session acceptance must be verified before rollout.
+
+- Bearer-mode tabs pin their own sign-in before any authenticated fetch. Shared storage may supply a quiet renewal of the same signed family, not another account or a new sign-in. Stale tabs cannot remove or revoke the replacement token on logout. Credential and pending-revocation storage changes use Web Locks where available; pending revocations are not silently dropped on overflow. Actual concurrent-browser and native acceptance tests remain required.
