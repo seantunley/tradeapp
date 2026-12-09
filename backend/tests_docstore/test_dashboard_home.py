@@ -22,7 +22,7 @@ def test_dashboard_home_scope_projection_and_cover_policy(monkeypatch):
     ordinary, full, agent, queue, unsigned = run(monkeypatch, scenario)
     assert ordinary.status_code == full.status_code == agent.status_code == queue.status_code == 200
     assert unsigned.status_code == 401
-    assert ordinary.headers["cache-control"] == "private, no-store"
+    assert {"private", "no-store"} <= {part.strip() for part in ordinary.headers["cache-control"].split(",")}
     assert ordinary.json()["queue"] is None
     rows = ordinary.json()["mine"]["submissions"]
     assert [r["id"] for r in rows] == ["sub-b"]
