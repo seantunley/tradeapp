@@ -1,3 +1,4 @@
+import { measureNavigation } from "@/src/utils/navigationPerformance";
 /**
  * A car opened in place under its row in the desktop table (Car Feed #478 / #615, app.js giveBody's `.xrow` and
  * exGallery, desktop.css `.ex`): the photo gallery, the facts with the link to the full car page, and the cover form
@@ -172,7 +173,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
       ))}
       <View style={{ paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <TextLink size={14} label="Details, reports and photos" testID="open-details"
-          onPress={() => router.push(`/cover/${car.id}` as never)} />
+          onPress={() => measureNavigation(`/cover/${car.id}`, () => router.push(`/cover/${car.id}` as never))} />
         {saved ? <TextLink size={14} label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
           onPress={() => void saved.toggle(car.id)} /> : null}
       </View>

@@ -44,3 +44,15 @@ def test_normalized_api_status_and_screen_cohort_are_bounded(monkeypatch):
         perf.Event(**event(status_family="2xx"))
     with pytest.raises(ValidationError):
         perf.Event(**{**event(), "cohort": "network"})
+
+
+def test_navigation_frame_and_phase_dimensions(monkeypatch):
+    from core.ops_telemetry import Meter
+    monkeypatch.setattr(perf, "meter", Meter())
+    for kind, cohort in (("navigation", "warm"), ("paint_approx", "first"), ("phase", "optional")):
+        perf.record(perf.Batch(events=[{**event(), "kind": kind, "cohort": cohort}]))
+    keys = {row["key"] for row in perf.meter.summary(15)}
+    assert keys == {"web/navigation/home/warm/ok", "web/paint_approx/home/first/ok", "web/phase/home/optional/ok"}
+    for kind, cohort in (("navigation", "network"), ("paint_approx", "optional"), ("phase", "warm")):
+        with pytest.raises(ValidationError):
+            perf.Event(**{**event(), "kind": kind, "cohort": cohort})

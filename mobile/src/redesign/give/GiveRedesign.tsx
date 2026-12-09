@@ -1,3 +1,4 @@
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 /**
  * Give cover (Car Feed #478). Desktop (web, 960 and wider): the trading table, a row opening in place under itself
  * with the cover form (#615); its "Details, reports and photos" goes to the full car page. Phone: the
@@ -19,6 +20,7 @@ import { useGiveCover } from "./useGiveCover";
 
 export function GiveRedesign() {
   const g = useGiveCover();
+  useScreenPerformance("cover_queue", !g.loading && !g.error, !!g.error);
   const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
   const { user } = useAuth();

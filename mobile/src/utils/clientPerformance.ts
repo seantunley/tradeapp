@@ -5,14 +5,16 @@ import { Platform } from "react-native";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 
 export const PERF_ENABLED = process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED === "true";
-export type Target = "home" | "submissions" | "cover_queue" | "cover_history" | "vehicle" | "changes" | "vehicle_covers" | "app_config" | "auth_bootstrap" | "cover_preview" | "cover_detail" | "cover_declined" | "cover_home_history" | "vehicle_media" | "received_covers_batch" | "change_wait";
+export type Target = "home" | "submissions" | "cover_queue" | "cover_history" | "vehicle" | "changes" | "vehicle_covers" | "app_config" | "auth_bootstrap" | "cover_preview" | "cover_detail" | "cover_declined" | "cover_home_history" | "vehicle_media" | "received_covers_batch" | "change_wait" | "history";
 export type Outcome = "ok" | "failed" | "cancelled" | "refused";
 export type StatusFamily = "1xx" | "2xx" | "3xx" | "4xx" | "5xx" | "no_response";
 export function statusFamily(status?: number): StatusFamily {
   if (status === undefined || !Number.isInteger(status) || status < 100 || status > 599) return "no_response";
   return `${Math.floor(status / 100)}xx` as StatusFamily;
 }
-type Event = { platform: "web" | "ios" | "android"; kind: "screen" | "api"; target: Target; cohort: "first" | "warm" | "network"; outcome: Outcome; ms: number; status_family?: StatusFamily };
+export type PerfKind = "screen" | "api" | "navigation" | "paint_approx" | "phase";
+export type PerfCohort = "first" | "warm" | "network" | "bootstrap" | "js_startup" | "document_fcp" | "first_authenticated" | "background" | "optional" | "visible_loading" | "image_load";
+type Event = { platform: "web" | "ios" | "android"; kind: PerfKind; target: Target; cohort: PerfCohort; outcome: Outcome; ms: number; status_family?: StatusFamily };
 type Sender = (events: Event[], generation: number, signal: AbortSignal) => Promise<void>;
 export const clock = () => typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
 
@@ -25,6 +27,7 @@ export function apiTarget(path: string): Target | null {
     case "/api/changes": return "changes";
     case "/api/changes/wait": return "change_wait";
     case "/api/auth/me": return "auth_bootstrap";
+    case "/api/history": return "history";
     case "/api/cover/home-history": return "cover_home_history";
     case "/api/cover/declined-submissions": return "cover_declined";
     case "/api/cover/received-batch": return "received_covers_batch";
@@ -75,10 +78,13 @@ function schedule() {
   if (!timer && !active) timer = setTimeout(() => { void flush(); }, 30000);
 }
 export function recordPerf(kind: Event["kind"], target: Target, cohort: Event["cohort"], outcome: Outcome, start: number, generation: number, status?: number) {
+  const ms = clock() - start;
+  recordPerfDuration(kind, target, cohort, outcome, ms, generation, status);
+}
+export function recordPerfDuration(kind: PerfKind, target: Target, cohort: PerfCohort, outcome: Outcome, ms: number, generation: number, status?: number) {
   if (!sampled || generation !== authGeneration() || !sender) return;
   const platform = Platform.OS;
   if (platform !== "web" && platform !== "ios" && platform !== "android") return;
-  const ms = clock() - start;
   if (!Number.isFinite(ms) || ms < 0 || ms > 120000) return;
   if (events.length >= 32) return;
   events.push({ platform, kind, target, cohort, outcome, ms: Math.round(ms), ...(kind === "api" ? { status_family: statusFamily(status) } : {}) });

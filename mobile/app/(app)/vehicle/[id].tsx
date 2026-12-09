@@ -1,3 +1,4 @@
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useEffect, useRef } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, ActivityIndicator, Platform, UIManager } from "react-native";
@@ -54,6 +55,7 @@ export default function VehicleDetail() {
 
 function VehicleDetailScreen() {
   const vm = useVehicleDetail();
+  useScreenPerformance("vehicle", !vm.loading && !!vm.sub, !!vm.loadError || vm.expired);
   const alive = useRef(true); // a snapshot download answers only while this screen is open
   useEffect(() => () => { alive.current = false; }, []);
   const isCurrent = () => alive.current;

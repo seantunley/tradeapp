@@ -21,3 +21,12 @@ test("new resource targets never disclose IDs, parameters or grants", () => {
   expect(statusFamily()).toBe("no_response");
   expect(statusFamily(999)).toBe("no_response");
 });
+
+
+test("normalizes navigation intent without retaining route parameters", () => {
+  const { navigationTarget } = require("@/src/utils/navigationPerformance");
+  expect(navigationTarget("/(app)/vehicle/secret-id?private=1")).toBe("vehicle");
+  expect(navigationTarget("/cover/secret-id")).toBe("cover_detail");
+  expect(navigationTarget("/history")).toBe("history");
+  expect(navigationTarget("/profile")).toBeNull();
+});

@@ -1,3 +1,5 @@
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
+import { measureNavigation } from "@/src/utils/navigationPerformance";
 /**
  * History (#481), built from the prototype's `vHistory`, `histTable`, `histList` (app.js) and `.fitlist`, `.subs-t`,
  * `.list` (styles.css, desktop.css). Timeframe chips, the summary (with the covers given, for a cover agent), then My cars (search, status chips, a table on the
@@ -142,7 +144,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
         <>
           <MineFilters h={h} />
           <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
-            onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />
+            onOpen={(r) => measureNavigation(`/vehicle/${r.raw.id}`, () => router.push(`/vehicle/${r.raw.id}` as never))} empty={<Nothing h={h} text={NO_MATCH} />} />
         </>
       ) : g ? <GivenTab h={h} g={g} /> : null}
     </Page>
@@ -181,7 +183,7 @@ const givenAt = (s: Given) => dayMonthYear(s.my_cover?.updated_at || s.my_cover?
 function GivenTab({ h, g }: { h: History; g: GivenPages }) {
   const desk = useDesk();
   const router = useRouter();
-  const open = (s: Given) => router.push(`/cover/${s.id}` as never);
+  const open = (s: Given) => measureNavigation(`/cover/${s.id}`, () => router.push(`/cover/${s.id}` as never));
   // The pages come newest first; the timeframe keeps the covers placed in it, and Load more reaches further back.
   const rows = g.rows.filter((r) => h.inTimeframe(placedAt(r)));
   const empty = <Empty text={g.busy && !g.rows.length ? "Loading your covers…" : g.failed && !g.rows.length ? "Couldn't load your covers."
@@ -237,7 +239,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
             {h.shown.map(({ raw: r, status }) => (
               <ListRow key={r.id} uri={photo(r)} name={titleOf(r)} line={[r.reference, r.mileage != null ? km(r.mileage) : null].filter(Boolean).join(" · ")}
                 tag={status} tone={TONE[status]} amount={r.highest_cover_zar ? rand(r.highest_cover_zar) : "—"}
-                onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`} />
+                onPress={() => measureNavigation(`/vehicle/${r.id}`, () => router.push(`/vehicle/${r.id}` as never))} testID={`history-row-${r.id}`} />
             ))}
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
           </View>
@@ -250,6 +252,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
 /** A cover agent's covers given load with the screen: the summary counts them, and the Covers given tab lists them. */
 function Screen() {
   const h = useHistory();
+  useScreenPerformance("history", !h.loading && !h.error, !!h.error);
   const desk = useDesk();
   const draw = (g: GivenPages | null) => (desk ? <Desktop h={h} g={g} /> : <Phone h={h} g={g} />);
   return h.agent ? <CoversGivenPages render={draw} /> : draw(null);

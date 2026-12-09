@@ -1,3 +1,4 @@
+import { measureNavigation } from "@/src/utils/navigationPerformance";
 /**
  * Submissions (#480), built from the prototype's `vSubs` (app.js) and `.sub-head`, `.subs-t`, `.list` (styles.css,
  * desktop.css). Desktop: the title with search and New submission, filter chips and a table that fits the window.
@@ -42,7 +43,7 @@ const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
 function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
-  const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
+  const open = (c: Card) => measureNavigation(`/vehicle/${c.id}`, () => router.push(`/vehicle/${c.id}` as never));
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   const COLS: Col<Card>[] = [
     { key: "photo", label: "", width: 72, render: (c) => <Thumb uri={c.thumbnail} w={72} h={48} r={8} /> },
@@ -65,7 +66,7 @@ function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: st
         <>
           <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
             autoCorrect={false} testID="subs-search" style={s.search} />
-          <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />
+          <Btn kind="primary" small icon="plus" label="New submission" onPress={() => measureNavigation("/submit", () => router.push("/submit" as never))} testID="subs-new" />
         </>
       } />
       <ListNotice state={state} />
@@ -101,7 +102,7 @@ function Phone({ cards, f, setF, state, cut }: { cards: Card[]; f: Filter; setF:
       <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
       <View>
         {shown.map((c) => (
-          <Pressable key={c.id} onPress={() => router.push(`/vehicle/${c.id}` as never)} accessibilityRole="link" testID={`subs-row-${c.id}`}
+          <Pressable key={c.id} onPress={() => measureNavigation(`/vehicle/${c.id}`, () => router.push(`/vehicle/${c.id}` as never))} accessibilityRole="link" testID={`subs-row-${c.id}`}
             style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
             <Thumb uri={c.thumbnail} w={72} h={72} r={radius.thumbLg} />
             <View style={{ flex: 1, minWidth: 0 }}>

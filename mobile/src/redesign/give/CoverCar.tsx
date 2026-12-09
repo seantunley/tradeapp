@@ -1,3 +1,5 @@
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
+import { measureNavigation } from "@/src/utils/navigationPerformance";
 /**
  * The car page for a covering dealer (Car Feed #621, app.js vCover, desktop.css `.cv-top` `.cv-three`): the car as a
  * cover agent may see it (core/cover_view, through /api/cover/submissions/{id}) and the cover form, never the owner's
@@ -172,6 +174,7 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   const router = useRouter();
   const now = useNow();
   const d = useCarDetail(id, `${opening}#car`);
+  useScreenPerformance("cover_detail", !!d.sub, !!d.error);
   const market = useMarket(d.sub, !!d.sub);
   const [reports, setReports] = useState(false);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
@@ -185,14 +188,14 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   // An owner who followed a cover link to their own car (an old ?cover=1 link, a shared link): the cover endpoint
   // refuses it without any owner-side read, and the car opens as theirs (VehicleRedesign).
   const ownStock = d.errorStatus === 403 && d.error === OWN_STOCK;
-  useEffect(() => { if (ownStock) router.replace(`/vehicle/${id}` as never); }, [ownStock, id, router]);
+  useEffect(() => { if (ownStock) measureNavigation(`/vehicle/${id}`, () => router.replace(`/vehicle/${id}` as never)); }, [ownStock, id, router]);
   const sub = d.sub;
   const title = carTitle(sub);
   const at = queue.indexOf(id);
-  const go = (to: string) => router.replace(`/cover/${to}` as never);
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
+  const go = (to: string) => measureNavigation(`/cover/${to}`, () => router.replace(`/cover/${to}` as never));
+  const back = () => (router.canGoBack() ? router.back() : measureNavigation("/cover", () => router.replace("/cover" as never)));
   const done = (m: string) => { toast.success(m); d.retry(); }; // the page shows where the car stands now
-  const declined = (m: string) => { toast.success(m); router.replace("/cover" as never); };
+  const declined = (m: string) => { toast.success(m); measureNavigation("/cover", () => router.replace("/cover" as never)); };
 
   const nav = (
     <View style={s.nav}>
