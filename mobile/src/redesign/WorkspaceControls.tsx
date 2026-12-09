@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Btn, Field } from "./ui";
 import { C, radius } from "./tokens";
@@ -28,11 +28,16 @@ export function WorkspaceGrid<T>({ rows, rowKey, columns, photo, onOpen, empty }
   onOpen: (row: T) => void; empty: React.ReactNode;
 }) {
   const { width } = useWindowDimensions();
+  const [page, setPage] = useState(0);
+  const size = 24;
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const current = Math.min(page, pages - 1);
+  useEffect(() => { if (page !== current) setPage(current); }, [current, page]);
   if (!rows.length) return <>{empty}</>;
-  return <View style={s.grid}>{rows.map(row => {
+  return <View style={{ gap: 12 }}><View style={s.grid}>{rows.slice(current * size, (current + 1) * size).map(row => {
     const uri = photo(row);
     const car = columns.find(c => c.key === "car");
-    return <View key={rowKey(row)} style={[s.card, { width: width >= 1440 ? "32%" : "49%" }]}>
+    return <View key={rowKey(row)} style={[s.card, { width: width >= 1440 ? "32%" : width >= 960 ? "48.5%" : "100%" }]}>
       <Pressable accessibilityRole="link" accessibilityLabel="Open vehicle" onPress={() => onOpen(row)} style={({ hovered }: any) => [s.photo, hovered && { opacity: 0.85 }]}>
         {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       </Pressable>
@@ -48,12 +53,16 @@ export function WorkspaceGrid<T>({ rows, rowKey, columns, photo, onOpen, empty }
         {columns.filter(c => c.key === "act" || c.key === "open").map(c => <View key={c.key}>{c.render(row)}</View>)}
       </View>
     </View>;
-  })}</View>;
+  })}</View>{pages > 1 ? <View style={s.toolbar}>
+    <Btn small label="Previous" disabled={current === 0} onPress={() => setPage(current - 1)} />
+    <Text style={[TYPE.textSm, { color: C.sand }]}>{`${current * size + 1}–${Math.min(rows.length, (current + 1) * size)} of ${rows.length}`}</Text>
+    <Btn small label="Next" disabled={current + 1 >= pages} onPress={() => setPage(current + 1)} />
+  </View> : null}</View>;
 }
 const s = StyleSheet.create({
   toolbar: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
   views: { flexDirection: "row", gap: 4 },
-  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 12 },
+  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start", gap: 12 },
   card: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
   photo: { aspectRatio: 2.2, backgroundColor: C.slate, overflow: "hidden" },
   content: { padding: 12, gap: 8 },

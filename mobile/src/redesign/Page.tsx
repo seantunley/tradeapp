@@ -53,7 +53,7 @@ export function Main({ children, style }: { children: React.ReactNode; style?: S
 
 export function Rail({ children, width }: { children: React.ReactNode; width?: number }) {
   const w = useWindowDimensions().width;
-  return <ScrollView style={[s.rail, { width: width ?? railWidth(w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
+  return <ScrollView style={[s.rail, { width: width ?? railWidth(w >= 1440 ? w - 204 : w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
 }
 
 /** `.mhead`: the phone's logo bar, with Help and the profile button. */
@@ -92,9 +92,9 @@ const s = StyleSheet.create({
   phoneFrame: { flex: 1, backgroundColor: C.void },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 8, gap: 16 },
   mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, paddingHorizontal: LAYOUT.gutter },
-  headDesk: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 24 },
+  headDesk: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 16 },
   headPhone: { gap: 14 },
-  headRight: { flexDirection: "row", alignItems: "center", gap: 10 },
+  headRight: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
   columns: { flex: 1, minHeight: 0, flexDirection: "row", gap: 20 },
   main: { flex: 1, minWidth: 0, minHeight: 0, gap: 16 },
   rail: { flexGrow: 0, flexShrink: 0, minHeight: 0 },

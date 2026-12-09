@@ -58,7 +58,8 @@ export function SubmitRedesign() {
   const desk = useDesk();
   const steps = stepsFor(desk);
   const last = steps.length as Step;
-  const cols = desk ? 3 : width >= 600 ? 2 : 1;
+  const compact = desk && (width >= 1440 ? width - 204 : width) < 1360;
+  const cols = desk ? (compact ? 2 : 3) : width >= 600 ? 2 : 1;
   const [asked, setStep] = useState<Step>(1);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
   const [sent, setSent] = useState<Sent | null>(null);
@@ -114,7 +115,7 @@ export function SubmitRedesign() {
       {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} /> : null}
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
-      {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
+      {step === 4 ? <StepRecon vm={vm} narrow={!desk || compact} /> : null}
       {step === 4 && !desk ? <Next text={nextText} style={{ marginTop: 22 }} /> : null}
       {step === 5 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
@@ -135,7 +136,7 @@ export function SubmitRedesign() {
   if (desk) {
     return (
       <View style={s.wz}>
-        <Rail step={step} go={go} back={() => router.push("/get-cover" as never)} onSave={save} onReset={reset} saving={vm.savingDraft} />
+        <Rail compact={compact} step={step} go={go} back={() => router.push("/get-cover" as never)} onSave={save} onReset={reset} saving={vm.savingDraft} />
         <View style={s.form}>
           <View style={s.top}>
             {title}
@@ -143,7 +144,7 @@ export function SubmitRedesign() {
           </View>
           <ScrollView key={step} style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">{body}</ScrollView>
         </View>
-        <Summary vm={vm} />
+        <Summary vm={vm} compact={compact} />
       </View>
     );
   }
@@ -164,12 +165,12 @@ export function SubmitRedesign() {
 }
 
 const s = StyleSheet.create({
-  wz: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk,
+  wz: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: 24,
     paddingBottom: LAYOUT.pageBottom, backgroundColor: C.void },
   form: { flex: 1, minWidth: 0, alignSelf: "stretch", backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
-  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 16, paddingVertical: 14, paddingHorizontal: 28,
+  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12, paddingVertical: 14, paddingHorizontal: 16,
     borderBottomWidth: 1, borderBottomColor: C.mist },
-  formBody: { paddingTop: 14, paddingHorizontal: 28, paddingBottom: 24 },
+  formBody: { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 24 },
   foot: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingTop: 18, marginTop: 22, borderTopWidth: 1, borderTopColor: C.mist },
   extra: { flexDirection: "row", justifyContent: "center", gap: 24, marginTop: 8 },
 });

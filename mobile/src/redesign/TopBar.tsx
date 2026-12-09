@@ -4,7 +4,7 @@
  * button. It spans the window, in the 40px gutter.
  */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
 import { Link, usePathname } from "expo-router";
 
 import { Wordmark } from "@/src/components/brand/Wordmark";
@@ -84,7 +84,7 @@ export function TopBar({ sidebar = false }: { sidebar?: boolean } = {}) {
     <View style={sidebar ? s.sideWrap : s.wrap} testID="web-top-nav">
       <View style={sidebar ? s.sideBar : s.bar}>
         <Logo height={26} />
-        <View style={sidebar ? s.sideMenu : s.menu} accessibilityRole="menubar">
+        <ScrollView horizontal={!sidebar} style={sidebar ? s.sideMenu : s.menu} contentContainerStyle={sidebar ? s.sideMenuContent : s.menuContent} accessibilityRole="menubar">
           {shownWith(MENU, features).map((i) => {
             const on = i.key === active;
             return (
@@ -102,7 +102,7 @@ export function TopBar({ sidebar = false }: { sidebar?: boolean } = {}) {
               </HoverLink>
             );
           })}
-        </View>
+        </ScrollView>
         <HeaderActions />
       </View>
     </View>
@@ -112,14 +112,16 @@ export function TopBar({ sidebar = false }: { sidebar?: boolean } = {}) {
 const s = StyleSheet.create({
   sideWrap: { width: 204, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderRightColor: C.mist },
   sideBar: { flex: 1, padding: 16, gap: 20 },
-  sideMenu: { flex: 1, gap: 4 },
+  sideMenu: { flex: 1, minHeight: 0 },
+  sideMenuContent: { gap: 4 },
+  menuContent: { flexGrow: 1, flexDirection: "row", alignItems: "stretch", gap: 2 },
   sideItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, minHeight: 44, borderRadius: 8 },
   wrap: { backgroundColor: C.void, borderBottomWidth: 1, borderBottomColor: C.mist },
   bar: {
     width: "100%", height: LAYOUT.bar - 1, flexDirection: "row", alignItems: "center", gap: 28,
     paddingHorizontal: LAYOUT.gutterDesk,
   },
-  menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 2, alignSelf: "stretch", overflow: "hidden" },
+  menu: { flex: 1, minWidth: 0, alignSelf: "stretch" },
   item: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, borderBottomWidth: 2, flexShrink: 1, minWidth: 0 },
   small: { fontSize: 14, lineHeight: 20, color: C.white },
   actions: { flexDirection: "row", alignItems: "center", gap: 8 },

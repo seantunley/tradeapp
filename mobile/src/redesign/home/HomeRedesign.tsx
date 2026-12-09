@@ -98,7 +98,10 @@ function ToDo({ h }: { h: Home }) {
   const matches = (key: TodoFilter | "await", t: Todo) => key === "await" ? t.k === "mine" && statusOf(t.s) === "await" : inFilter(key, t, now);
   const q = query.trim().toLowerCase();
   const shown = h.items.filter(t => matches(f, t) && (!q || [titleOf(t.s), t.s.reference].filter(Boolean).join(" ").toLowerCase().includes(q)));
-  if (reverse) shown.reverse();
+  if (reverse) shown.sort((a, b) => {
+    const priority = (t: Todo) => t.k === "give" && t.declined != null ? 0 : 1;
+    return priority(a) - priority(b) || (b.at ?? -Infinity) - (a.at ?? -Infinity);
+  });
   const hot = (t: Todo) => feedState(t, now) === "in" && t.at! - now <= DAY;
   const open = (t: Todo) => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never);
   const cols: Col<Todo>[] = [
@@ -184,15 +187,15 @@ function RailPanels({ h }: { h: Home }) {
   const acts = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now) : [];
   const n = (v: number | null | undefined) => (v == null ? "–" : String(v));
   return (
-    <View style={{ gap: 12 }}>
-      <Panel title="This month" testID="home-month">
+    <View style={s.summaryGrid}>
+      <Panel style={s.summaryPanel} title="This month" testID="home-month">
         <Rows>
           <Row label="Cars submitted" value={n(m?.submitted)} />
           <Row label="Deals done" value={n(m?.done)} />
           {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
         </Rows>
       </Panel>
-      <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
+      <Panel style={s.summaryPanel} title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
         {acts.length ? (
           <Rows>
             {acts.map((a, i) => (
@@ -213,7 +216,7 @@ function RailPanels({ h }: { h: Home }) {
         {h.unreadLine ? <Text style={sand}>{"Covers on some of your cars aren't shown here."}</Text> : null}
       </Panel>
       {/* Market and Industry news: sample data until real sources are chosen (see sample.ts). */}
-      <Panel title="Market" right={<Text style={sand}>Sample figures</Text>} testID="home-market">
+      <Panel style={s.summaryPanel} title="Market" right={<Text style={sand}>Sample figures</Text>} testID="home-market">
         <Rows>
           {SAMPLE_MARKET.map(([label, value, change, dir]) => (
             <View key={label} style={s.mkt}>
@@ -229,7 +232,7 @@ function RailPanels({ h }: { h: Home }) {
           ))}
         </Rows>
       </Panel>
-      <Panel title="Industry news" right={<Text style={sand}>Sample headlines</Text>} testID="home-news">
+      <Panel style={s.summaryPanel} title="Industry news" right={<Text style={sand}>Sample headlines</Text>} testID="home-news">
         <Rows>
           {SAMPLE_NEWS.map(([headline, days]) => (
             <View key={headline} style={{ gap: 2, paddingVertical: 10 }}>
@@ -356,6 +359,8 @@ export function HomeRedesign() {
 
 
 const s = StyleSheet.create({
+  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "flex-start" },
+  summaryPanel: { flexBasis: 300, flexGrow: 1, minWidth: 0 },
   act: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 8 },
   mkt: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 14, paddingVertical: 14 },
   scanbig: { flexDirection: "row", alignItems: "center", minHeight: 92, paddingHorizontal: 22, borderRadius: radius.tile, backgroundColor: C.white, marginTop: 22 },

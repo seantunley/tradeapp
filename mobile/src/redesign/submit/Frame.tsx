@@ -18,8 +18,8 @@ import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
 
 /** `.wz-side`: Get cover, the steps (a dot, a tick once done, slate when current), Save draft and Reset. */
-export function Rail({ step, go, back, onSave, onReset, saving }: {
-  step: Step; go: (n: Step) => void; back: () => void; onSave: () => void; onReset: () => void; saving: boolean;
+export function Rail({ step, go, back, onSave, onReset, saving, compact }: {
+  compact?: boolean; step: Step; go: (n: Step) => void; back: () => void; onSave: () => void; onReset: () => void; saving: boolean;
 }) {
   const link = (label: string, onPress: () => void, opts: { on?: boolean; done?: boolean; back?: boolean; testID?: string }) => (
     <Pressable key={label} onPress={onPress} testID={opts.testID} accessibilityRole={opts.back ? "link" : "button"}
@@ -34,7 +34,7 @@ export function Rail({ step, go, back, onSave, onReset, saving }: {
     </Pressable>
   );
   return (
-    <View style={s.rail} role="navigation" accessibilityLabel="Submission steps">
+    <View style={[s.rail, compact && { width: 170 }]} role="navigation" accessibilityLabel="Submission steps">
       {link("Get cover", back, { back: true, testID: "rail-back" })}
       {stepsFor(true).map((label, i) => {
         const n = (i + 1) as Step;
@@ -60,7 +60,7 @@ export function Bars({ step }: { step: Step }) {
 const photoOf = (vm: SubmitVehicleVM) => PHOTO_ORDER.map((p) => vm.photos[p.key]).find(Boolean) || null;
 
 /** `.wz-sum`: the car so far, in its own ink block. */
-export function Summary({ vm }: { vm: SubmitVehicleVM }) {
+export function Summary({ vm, compact }: { vm: SubmitVehicleVM; compact?: boolean }) {
   const photo = photoOf(vm);
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
   const rows: [string, string][] = [
@@ -73,7 +73,7 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
     ["Recon est.", vm.reconTotal ? rand(vm.reconTotal) : "—"],
   ];
   return (
-    <View style={s.summary} testID="submit-summary">
+    <View style={[s.summary, compact && { width: 210 }]} testID="submit-summary">
       {photo ? <View style={s.photo}><Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
       <View style={{ gap: 2 }}>
         <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>
