@@ -15,6 +15,7 @@ import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
+import { useCoverPreviewPrefetch } from "../give/useCoverPreviewPrefetch";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
 const EMPTY = "No cars here. Cars move here as their status changes.";
@@ -42,6 +43,7 @@ const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
 function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
+  const prefetch = useCoverPreviewPrefetch("owner");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   const COLS: Col<Card>[] = [
@@ -70,7 +72,7 @@ function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: st
       } />
       <ListNotice state={state} />
       <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
-      <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+      <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} onIntent={(c) => prefetch.start(c.id)} onIntentEnd={(c) => prefetch.cancel(c.id)} testID="subs-table"
         empty={<Empty text={emptyLabel(state)} />} />
     </Page>
   );

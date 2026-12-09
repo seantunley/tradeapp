@@ -730,6 +730,27 @@ async def _agent_view(current: dict, sub: dict) -> bool:
     return current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub)
 
 
+# The speculative owner/admin projection never reads the full document or calls a vendor.
+_OWNER_PREVIEW_FIELDS = ("id", "reference", "make_name", "model_name", "derivative_name",
+                         "year_registered", "year_of_production", "mileage")
+
+
+@router.get("/submissions/{sub_id}/preview")
+async def owner_submission_preview(sub_id: str, response: Response, current: dict = Depends(get_current_user)):
+    """Display-only identity for an owned/admin car. The full record remains the only action-bearing read."""
+    from core.cover_view import for_cover_agent
+    response.headers["Cache-Control"] = "private, no-store"
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "dealership_id": 1, "dealer_id": 1, **dict.fromkeys(_OWNER_PREVIEW_FIELDS, 1),
+    })
+    if not sub or not await owns(current, sub):
+        raise HTTPException(404, "Submission not found")
+    card = for_cover_agent({k: sub[k] for k in _OWNER_PREVIEW_FIELDS if k in sub})
+    if card.get("id") != sub_id:
+        raise HTTPException(404, "Submission not found")
+    return {"submission": {k: card[k] for k in _OWNER_PREVIEW_FIELDS if k in card}}
+
+
 @router.get("/submissions/{sub_id}")
 async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
     # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,

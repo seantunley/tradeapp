@@ -1066,3 +1066,33 @@ def test_supplier_failures_on_dealer_routes_are_plain_and_logged_bounded(monkeyp
     assert logged and all(SECRET not in line and "Kredo" not in line for line in logged), logged
     assert any("op=ownership_order status=503 ref=sub-b" in line for line in logged), logged
     assert any("op=tu_values_refused status=7 ref=sub-b" in line for line in logged), logged
+
+
+def test_owner_preview_has_no_vendor_or_action_fields_and_uses_ownership(monkeypatch):
+    from routes import submissions
+
+    async def never(*args, **kwargs):
+        raise AssertionError("Speculative preview cannot perform a vendor lookup")
+
+    monkeypatch.setattr(submissions, "_ensure_market_values", never)
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "photos": {"front": "private"}, "reports": {"kredo": {"secret": "private"}},
+            "price": 999, "dealer_id": "ub", "reference": "TA-9", "deal": {"done": True},
+        }})
+        url = "/api/submissions/sub-b/preview"
+        own = await api.get(url, headers=auth(tokens["b"]))
+        admin = await api.get(url, headers=auth(tokens["admin"]))
+        foreign = await api.get(url, headers=auth(tokens["a"]))
+        missing = await api.get("/api/submissions/missing/preview", headers=auth(tokens["a"]))
+        assert own.status_code == admin.status_code == 200
+        assert own.json() == admin.json()
+        assert own.headers["cache-control"] == "private, no-store"
+        assert own.json()["submission"]["id"] == "sub-b"
+        assert set(own.json()["submission"]) <= set(submissions._OWNER_PREVIEW_FIELDS)
+        assert foreign.status_code == missing.status_code == 404
+        assert foreign.json() == missing.json()
+        await db.users.update_one({"id": "ub"}, {"$set": {"active": False}})
+        assert (await api.get(url, headers=auth(tokens["b"]))).status_code == 401
+    run(monkeypatch, scenario)

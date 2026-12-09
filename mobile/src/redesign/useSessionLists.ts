@@ -12,7 +12,8 @@ import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
 type Path = "/api/submissions/my" | "/api/cover/submissions";
-type PreviewPath = `/api/cover/submissions/${string}/preview`;
+type PreviewPath = `/api/cover/submissions/${string}/preview` | `/api/submissions/${string}/preview`;
+const ownerPreviewPath = (id: string): PreviewPath => `/api/submissions/${encodeURIComponent(id)}/preview`;
 const previewPath = (id: string): PreviewPath => `/api/cover/submissions/${encodeURIComponent(id)}/preview`;
 const previewEnabled = () => sharedListsEnabled() && process.env.EXPO_PUBLIC_PERF_PREFETCH === "true";
 function parsePreview(value: any): { submission: Record<string, any> } {
@@ -40,6 +41,33 @@ export function useSessionCoverPreview(id: string | null) {
     return result;
   }, [id]);
   return useResource(previewPath(id ?? ""), parse, !!id && previewEnabled());
+}
+/** Explicit owner projection: never permit a full record, media grant or action field into speculative retention. */
+const OWNER_PREVIEW_KEYS = new Set(["id", "reference", "make_name", "model_name", "derivative_name", "year_registered", "year_of_production", "mileage"]);
+export function parseOwnerPreview(value: any, id: string) {
+  const { submission } = parsePreview(value);
+  if (submission.id !== id || Object.keys(submission).some((k) => !OWNER_PREVIEW_KEYS.has(k)) ||
+      Object.values(submission).some((v) => typeof v !== "string" && typeof v !== "number") ||
+      JSON.stringify(submission).length > 4096) throw new Error("Invalid owner preview");
+  return { submission };
+}
+export function readOwnerPreview(scope: string, generation: number, id: string, signal: AbortSignal) {
+  if (!previewEnabled() || !id || generation !== authGeneration()) return Promise.reject(readCancelled());
+  const path = ownerPreviewPath(id), key = JSON.stringify([scope, path]);
+  return store.read(key, async (s) => {
+    try {
+      const result = parseOwnerPreview(await apiFetch(path, { signal: s, generation }), id);
+      if (s.aborted || generation !== authGeneration()) throw readCancelled();
+      return result;
+    } catch (error: any) {
+      if (!s.aborted && generation === authGeneration() && [401, 403, 404].includes(error?.status)) store.invalidate(key);
+      throw error;
+    }
+  }, signal);
+}
+export function useSessionOwnerPreview(id: string | null) {
+  const parse = useCallback((value: any) => parseOwnerPreview(value, id ?? ""), [id]);
+  return useResource(ownerPreviewPath(id ?? ""), parse, !!id && previewEnabled());
 }
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();

@@ -3,11 +3,12 @@ import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { manualMonitoring } from "@/src/features/operations/economy";
-import { readCoverPreview, useReadScope } from "../useSessionLists";
+import { readCoverPreview, readOwnerPreview, useReadScope } from "../useSessionLists";
 import { canPrefetch, scheduleListPrefetch } from "../useIdleListPrefetch";
 
 /** One intentional row at a time, never every row in the list. */
-export function useCoverPreviewPrefetch() {
+export function useCoverPreviewPrefetch(kind: "cover" | "owner" = "cover") {
+  const readPreview = kind === "owner" ? readOwnerPreview : readCoverPreview;
   const { scope, generation, authenticated } = useReadScope();
   const pending = useRef<{ id: string; stop: () => void } | null>(null);
   const cancel = useCallback((id?: string) => {
@@ -21,7 +22,7 @@ export function useCoverPreviewPrefetch() {
     if (pending.current?.id === id) return;
     cancel();
     if (!eligible()) return;
-    pending.current = { id, stop: scheduleListPrefetch((signal) => readCoverPreview(scope, generation, id, signal), eligible, 350, "intent") };
+    pending.current = { id, stop: scheduleListPrefetch((signal) => readPreview(scope, generation, id, signal), eligible, 350, "intent") };
   };
   useFocusEffect(useCallback(() => {
     if (!enabled) return;

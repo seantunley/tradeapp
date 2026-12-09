@@ -13,7 +13,9 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 import { CarUnavailable } from "@/src/redesign/vehicle/CarUnavailable";
-import { useScopeKey } from "@/src/redesign/useScopeKey";
+import { useReadScope, useSessionOwnerPreview } from "@/src/redesign/useSessionLists";
+import { Page, PageHead } from "@/src/redesign/Page";
+import { Back, Callout } from "@/src/redesign/ui";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
@@ -43,7 +45,7 @@ function downloadSnapshot(id: string, isCurrent: () => boolean) {
 export default function VehicleDetail() {
   const { user, loading } = useAuth();
   const { id, cover } = useLocalSearchParams<{ id: string; cover?: string }>();
-  const scope = useScopeKey();
+  const { scope } = useReadScope();
   if (loading && !user) return null; // a cold link waits for the account: nothing is read or redirected before it
   // Only a cover agent can use a cover page: anyone else on a cover link is, if anything, the car's owner (#626 review).
   const coverAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
@@ -54,6 +56,9 @@ export default function VehicleDetail() {
 
 function VehicleDetailScreen() {
   const vm = useVehicleDetail();
+  const preview = useSessionOwnerPreview(vm.id ?? null);
+  const { invalidate } = preview;
+  useEffect(() => { if (vm.expired || vm.loadError) invalidate(); }, [vm.expired, vm.loadError, invalidate]);
   const alive = useRef(true); // a snapshot download answers only while this screen is open
   useEffect(() => () => { alive.current = false; }, []);
   const isCurrent = () => alive.current;
@@ -178,6 +183,15 @@ function VehicleDetailScreen() {
           </View>
         </SafeAreaView>
       );
+    }
+    if (preview.enabled && !vm.isCoverMode) {
+      const p = preview.snapshot?.value.submission;
+      return <Page testID="owner-preview-shell" head={false}>
+        <Back label="Back" onPress={() => router.back()} />
+        <PageHead title={p ? [p.year_registered ?? p.year_of_production, p.make_name, p.model_name].filter(Boolean).join(" ") || "Vehicle" : "Vehicle"}
+          sub={p?.reference ?? undefined} />
+        <Callout tone="dim" lead="Checking current vehicle details">Actions, prices and reports will be available once the authorized record has loaded.</Callout>
+      </Page>;
     }
     return (
       <View style={styles.center}>

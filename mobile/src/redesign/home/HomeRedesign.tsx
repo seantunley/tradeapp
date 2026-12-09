@@ -21,6 +21,7 @@ import { useNow } from "../useNow";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
+import { useCoverPreviewPrefetch } from "../give/useCoverPreviewPrefetch";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
 
@@ -92,6 +93,7 @@ function ToDo({ h }: { h: Home }) {
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const shown = h.items.filter((t) => inFilter(f, t, now));
   const hot = (t: Todo) => feedState(t, now) === "in" && t.at! - now <= DAY;
+  const prefetch = useCoverPreviewPrefetch("owner");
   const open = (t: Todo) => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never);
   const cols: Col<Todo>[] = [
     ...(width >= 1100 ? [{ key: "photo", label: "", width: 72, render: (t: Todo) => <Thumb uri={photo(t.s)} w={72} h={48} r={8} /> }] : []),
@@ -163,7 +165,7 @@ function ToDo({ h }: { h: Home }) {
         </Chips>
       </View>
       <CutNote h={h} />
-      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />
+      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} onIntent={(t) => { if (t.k !== "give") prefetch.start(t.id); else prefetch.cancel(); }} onIntentEnd={(t) => prefetch.cancel(t.id)} empty={empty} testID="home-todo-table" />
     </Panel>
   );
 }
