@@ -147,7 +147,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
         # fact (#463). One not yet entered can still be added; changing the outcome ("Change outcome") unlocks it.
         if (prev.get("done") is True and deal.get("done") is True and prev.get("purchase_price_zar") is not None
                 and buy_in != prev.get("purchase_price_zar")):
-            raise HTTPException(409, "The deal is done, so the buy-in is locked. Change the outcome to edit it.")
+            raise HTTPException(409, "The deal is done, so your offer is locked. Change the outcome to edit it.")
         deal["purchase_price_zar"] = buy_in
 
     if "sold" in payload:

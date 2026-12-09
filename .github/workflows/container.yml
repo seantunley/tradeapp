@@ -153,6 +153,16 @@ jobs:
                   assert len(images) >= 2, "Missing branding in valuation PDF"
                   sizes = {tuple(image["srcsize"]) for image in images}
                   assert logo_size in sizes and icon_size in sizes, sizes
+              # Both logos ship (#680 review): the profit PDF prints the light one on its white page.
+              from pdf_documents.profit import _build_profit_pdf
+              with Image.open(Path("/app/mobile/assets/images/logo-tradeapp-on-light.png")) as img:
+                  light_size = img.size
+              profit = await _build_profit_pdf({"id": "ci-profit", "reference": "TA-CI", "year": 2019,
+                                                "make_name": "Toyota", "model_name": "Corolla", "photos": {}},
+                                               {"purchase_price": 170000, "sold_price": 185000})
+              with pdfplumber.open(io.BytesIO(profit)) as doc:
+                  sizes = {tuple(image["srcsize"]) for image in doc.pages[0].images}
+                  assert light_size in sizes, ("Missing the logo in the profit PDF", sizes)
               # The image seals: the report verifies, a changed copy does not, and with no certificate the
               # commercial service refuses to build one at all.
               import os

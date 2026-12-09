@@ -40,11 +40,14 @@ describe("stage and condition", () => {
 describe("recording an outcome", () => {
   const options = buyerOptions(covers as any);
 
-  it("offers the covers highest first, then outside and stock, and pre-fills the price", () => {
+  it("offers the covers highest first, then outside and stock; nobody is chosen until the owner picks (9 Dec)", () => {
     expect(options.map((o) => o.key)).toEqual(["c1", "c2", "outside", "stock"]);
-    const r = resolveDraft({ outcome: "done", buyer: null, final: null, reason: null }, options);
+    const none = resolveDraft({ outcome: "done", buyer: null, final: null, reason: null }, options);
+    expect(none.chosen).toBeNull();
+    expect(none.canSave).toBe(false);
+    const r = resolveDraft({ outcome: "done", buyer: "c1", final: null, reason: null }, options);
     expect(r.chosen?.key).toBe("c1");
-    expect(r.final).toBe(338000);
+    expect(r.final).toBe(338000); // the chosen cover's price, unless typed
     expect(r.canSave).toBe(true);
   });
 

@@ -108,7 +108,10 @@ async def _build_profit_pdf(sub: dict, deal: dict) -> bytes:
         model_label(sub.get("model_name")),
     ]).strip() or "Vehicle"
     derivative = str(sub.get("derivative_name") or "").strip()
+    from core.pdf_support import tradeapp_logo
+    logo = tradeapp_logo(9, "light")  # the logo on the white page (#677)
     header_left = [
+        *([logo] if logo else []),
         Paragraph("<b>PROFIT ANALYSIS</b>", muted),
         Paragraph(vehicle_title, h1),
     ]
