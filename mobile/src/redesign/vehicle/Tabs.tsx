@@ -66,7 +66,7 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
     <View>
       {estimate ? (
         <>
-          <View style={{ marginBottom: 8, zIndex: 2 }}><EstimateTag below answered={answered} /></View>
+          <View style={{ marginBottom: 8, zIndex: 2 }}><EstimateTag answered={answered} /></View>
           <Rows>
             <Row label={valueLabel("trade", true)} value={<Text testID="market-estimate-trade" style={s.fig}>{rand(trade)}</Text>} />
             <Row label={valueLabel("retail", true)} value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
