@@ -1,13 +1,13 @@
 # Hosted development — verified configuration snapshot
 
-**2026-12-09 | v2.0 | read-only provider observations**. Complements [2026-12-04 architecture snapshot](hosted-development-2026-12-04.md). This is a historical record; add a new dated snapshot when deployment changes. Source baseline is main 7f4dd8cc; deployed API revision differs.
+**2026-12-09 | v2.1 | read-only provider observations**. Complements [2026-12-04 architecture snapshot](hosted-development-2026-12-04.md). This is a historical record; add a new dated snapshot when deployment changes. Source baseline is main 7f4dd8cc; deployed API revision differs.
 
 ```mermaid
 flowchart TD
- U[Browser and native clients] --> C[Cloudflare edge - previously recorded, live verification pending]
+ U[Browser and native clients] --> C[Cloudflare Worker v12 - verified]
  C --> V[Vercel tradeapp-dev web]
  C --> R[Railway tradeapp-dev development API]
- R --> N[(Neon PostgreSQL - previous record, pending live verification)]
+ R --> N[(Neon PostgreSQL 18.7 - verified)]
  R --> B[(Cloudflare R2 - variables present, bucket verification pending)]
  R --> S[External suppliers]
 ```
@@ -60,9 +60,9 @@ Provider response did not expose root/build/install/output override fields or li
 
 ## Unverified external services
 
-Neon: connection endpoint type, actual database/schema/branch, PostgreSQL version, region, compute/suspend settings, limits, indexes, roles/grants, TLS from deployed service, backups and PITR. Earlier record is not fresh evidence.
+Neon: connection endpoint type, actual database/schema/branch, PostgreSQL version, region, compute/suspend settings, limits, indexes, roles/grants, TLS from deployed service, backups and PITR. See the dated Neon catalog for current evidence; runtime connection settings and restore are outstanding.
 
-Cloudflare: account/zone and Worker routes, script version and routing policy, WAF/DDoS and rate limits, edge cache rules, TLS mode, origin header injection/stripping, Vercel protection bypass, private R2 bucket and lifecycle, egress/recovery. Railway variable presence does not validate these. Verify via read-only connector or redacted export. Do not expose secret values.
+Cloudflare: Worker version, bindings and observability now verified; route source, WAF/DDoS, TLS, actual cache behavior, R2 account/jurisdiction/lifecycle and recovery remain outstanding. Railway variable presence does not validate these. Verify via read-only connector or redacted export. Do not expose secret values.
 
 ## Operational risk register
 
@@ -76,3 +76,8 @@ Cloudflare: account/zone and Worker routes, script version and routing policy, W
 ## Evidence and maintenance
 
 Evidence: Railway describe-environment, get-service-config, list-variables and list-deployments; Vercel get-project and project environment inventory, inspected 2026-12-09. Source files: [Dockerfile](../../backend/Dockerfile), [server](../../backend/server.py), [readiness](../../backend/core/ops_readiness.py), [web config](../../mobile/vercel.json), [package](../../mobile/package.json). Update by recording date, deployed revision, configuration delta, validation and known unknowns. Preserve previous snapshots.
+
+
+## Live provider evidence — 2026-12-09
+
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.

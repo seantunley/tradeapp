@@ -1,6 +1,6 @@
 # Performance and capacity architecture
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v2.1 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Latency model
@@ -59,10 +59,15 @@ Measure first dashboard auth/checking state separately from first dashboard data
 
 Capacity formula: replicas × worker processes × DB_POOL_SIZE plus scripts and other connections; provider pooled endpoint may multiplex. Railway observed 1 replica 2 CPU/4 GB; no measured headroom. Doubling replicas also doubles in-process cache, locks and concurrency; live changes and threat counters require a shared architecture before scaling. For observed lag distinguish cold Neon compute, auth validation, sequential API waterfall, payload size, supplier IO and rendering. Never disable auth or expose private data through a cache to improve speed. Targets should be owner-approved after measured baseline. Tests: test_database_sleeps, test_db_limits, test_open_car_fast, test_car_reads, test_projection_pushdown, test_query_indexes, test_live_changes, client useScopedLoad/reloadGate coverage. No timings collected by this docs commit.
 
+
+## Live provider evidence — 2026-12-09
+
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

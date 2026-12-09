@@ -1,6 +1,6 @@
 # Disaster recovery and restoration runbook
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v2.1 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 **Runbook draft — not a completed recovery drill.** Existing [HA plan](ha-plan.md) and [hosted record](hosted-development-2026-12-04.md) remain authoritative for known infrastructure.
@@ -91,10 +91,15 @@ flowchart TD
 
 Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Missing access: Neon backup policy and Cloudflare R2/edge snapshot.
 
+
+## Live provider evidence — 2026-12-09
+
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

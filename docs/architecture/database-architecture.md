@@ -1,7 +1,7 @@
 # Database structure and persistence
 
-**Living reference — v2.0 | 2026-12-09**  
-**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+**Living reference — v2.1 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code baseline supplemented by dated live catalog; not a test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## 1. Physical model
 TradeAPP uses PostgreSQL through a custom Motor-compatible document store. It is not a MongoDB server or a conventional relational ORM. One normalized DB_NAME schema contains a table per collection; a separate native ops schema supports operations.
@@ -348,7 +348,7 @@ SELECT current_setting('statement_timeout'), current_setting('lock_timeout'),
        current_setting('idle_in_transaction_session_timeout');
 ```
 
-Inspect pg_index.indisvalid, trigger definitions, grants, RLS policies, vacuum and index stats. A JSON key/type inventory can be gathered on sanitized clone using jsonb_object_keys and jsonb_typeof; full scans need bounded execution. Confirm Neon version, region, compute range, endpoint/pooler, autosuspend, branch policy, backup/PITR retention, role separation and measured restore. None of these live facts is newly verified here. Restore DB, media objects and encryption key ring consistently; verify reference integrity, counters, uniqueness, decryptability, tenant reach and audit. See DR.
+Inspect pg_index.indisvalid, trigger definitions, grants, RLS policies, vacuum and index stats. A JSON key/type inventory can be gathered on sanitized clone using jsonb_object_keys and jsonb_typeof; full scans need bounded execution. Confirm Neon version, region, compute range, endpoint/pooler, autosuspend, branch policy, backup/PITR retention, role separation and measured restore. See the dated Neon catalog for verified values; deployed connection role, URL mode, TLS and restore remain unverified. Restore DB, media objects and encryption key ring consistently; verify reference integrity, counters, uniqueness, decryptability, tenant reach and audit. See DR.
 
 ## 12. Test evidence and migration acceptance
 
@@ -364,10 +364,15 @@ Inspect pg_index.indisvalid, trigger definitions, grants, RLS policies, vacuum a
 
 All in backend/tests_docstore; presence verified, not run here. Migration acceptance: identify every writer and old reader; test missing/null legacy values; use reversible expansion before destructive removal; check duplicate rows before constraints; bound backfill and lock duration; capture query plans; verify audit and media compatibility; document backup/rollback. Do not execute this documentation as a migration.
 
+
+## Live provider evidence — 2026-12-09
+
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

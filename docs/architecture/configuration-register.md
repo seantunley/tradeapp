@@ -1,6 +1,6 @@
 # Configuration register — living infrastructure and application variables
 
-**v2.0 | 2026-12-09 | repository baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+**v2.1 | 2026-12-09 | repository baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
 
 This register covers every unique variable in backend/.env.example plus observed provider names. The example file is CI checked by test_env_example.py. Example values below are not claimed to be code defaults or deployed settings; use the relevant technical reference for verified defaults. Railway OAuth returns names only. Vercel returns visible variable names and target scope. Never commit actual secret values, DSNs, recovery keys, customer data or provider bypass credentials. "Present" means a name was returned, not that its value is nonblank, correct or enabled. "Not listed" means not returned, not necessarily absent from runtime. Provider-injected names and image defaults can differ.
 
@@ -212,8 +212,14 @@ EXPO_PUBLIC_* variables are bundled into client JS if used; encrypted/sensitive 
 4. Rebuild frontend when its build-time variables change. Redeploy backend when runtime settings change; verify readiness, auth, synthetic flow and provider logs. Never rotate a field key without preserving decryptability of backups and objects.
 5. Update example file and CI contract, this register, feature document and deployment snapshot. Record PR, actual deployed revision and redacted evidence. No live environment was modified by this document.
 
+
+## Live provider evidence — 2026-12-09
+
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

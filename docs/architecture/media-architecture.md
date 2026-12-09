@@ -1,6 +1,6 @@
 # File and media architecture
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v2.1 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Object flow
@@ -71,10 +71,15 @@ R2 object names contain namespace/kind/content hash, not customer names. AES-256
 ## 4. Migration, reconciliation and failure tests
 Before switching storage copy existing blobs/PDFs via r2_copy.py, compare referenced-object inventory and synthetic decrypt/byte hashes, confirm all workers support new mode, verify reads in both modes and hold rollback copy until owner accepts. Off-record conversion has scripts/photos_cutover.py and photos_back_on_records.py; do not run based solely on flag names. Dropping DB copies is destructive and requires independent recovery proof. Reconcile missing reference, orphan, expired staged upload, trash restore, duplicate hashes and old URL cases. Test test_r2_storage, test_photo_store_rows, test_photo_display_copy, test_photo_uploads, test_draft_photos, test_recon_photos, test_session_user_photos, test_stored_documents_bounds. Do not inspect real customer media for this docs task.
 
+
+## Live provider evidence — 2026-12-09
+
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
