@@ -39,11 +39,11 @@ function Why() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={right} />
-      <ScrollView contentContainerStyle={wide ? { paddingTop: 28, paddingHorizontal: LAYOUT.gutterDesk, gap: 24 } : null}>
+      <ScrollView contentContainerStyle={wide ? { paddingTop: 28, paddingHorizontal: LAYOUT.gutterDesk, gap: 16 } : null}>
         {POINTS.map(([title, line, photo], i) => {
           const first = i === 0;
           return (
-            <View key={title} style={[s.section, wide ? s.sectionDesk : null, { minHeight: height * (wide ? 0.48 : 0.78) }]}>
+            <View key={title} style={[s.section, wide ? s.sectionDesk : null, { minHeight: height * (wide ? (first ? 0.48 : 0.36) : 0.78) }]}>
               <Image source={photo} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />
               <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
               <Text style={s.stock}>Stock photo</Text>

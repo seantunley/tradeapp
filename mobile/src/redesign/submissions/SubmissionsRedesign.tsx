@@ -13,7 +13,7 @@ import { heading, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
-import { Btn, Chip, Chips, Empty, Tag } from "../ui";
+import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
 
@@ -85,12 +85,13 @@ function Filters({ cards, f, setF, cut }: { cards: Card[]; f: Filter; setF: (f: 
   );
 }
 
-function Phone({ cards, f, setF, loading, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
+function Phone({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
-  const shown = pick(cards, f, "");
+  const shown = pick(cards, f, q);
   return (
     <Page testID="subs-page">
-      <PageHead title="Submissions" />
+      <PageHead title="Submissions" right={<Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />} />
+      <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="subs-search" />
       <Filters cards={cards} f={f} setF={setF} cut={cut} />
       <View>
         {shown.map((c) => (
@@ -119,7 +120,7 @@ export function SubmissionsRedesign() {
   const [f, setF] = useState<Filter>("all");
   return desk
     ? <Desktop cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} loading={b.loading} cut={b.cut} />
-    : <Phone cards={b.cards} f={f} setF={setF} loading={b.loading} cut={b.cut} />;
+    : <Phone cards={b.cards} q={b.q} setQ={b.setQ} f={f} setF={setF} loading={b.loading} cut={b.cut} />;
 }
 
 const s = StyleSheet.create({

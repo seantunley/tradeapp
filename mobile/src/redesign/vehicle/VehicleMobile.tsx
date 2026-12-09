@@ -75,6 +75,8 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
   const open = !x.committed && x.canEdit;
   const best = bestCoverId(x.covers, x.sub?.deal);
   const photos = photoList(x.sub);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const current = Math.min(photoIndex, Math.max(0, photos.length - 1));
   const trade = x.tu.trade, retail = x.tu.retail;  // never an older price as current (#571)
   const plate = x.sub?.license_number;
   const n = x.covers.length;
@@ -85,14 +87,14 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
       <ScrollView onScroll={(e) => setBar(showBar(e.nativeEvent.contentOffset.y))} scrollEventThrottle={64} contentContainerStyle={{ paddingBottom: canClose ? 96 : 28 }}>
         <PhoneHead />
         <View style={s.hero}>
-          {photos[0] ? <Image source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+          {photos[current] ? <Image source={{ uri: photos[current] }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
           <LinearGradient colors={["rgba(10,10,10,0.05)", "rgba(10,10,10,0.55)", C.void]} locations={[0.3, 0.7, 1]} style={StyleSheet.absoluteFill} />
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push("/(app)/submissions" as never))} accessibilityRole="button"
             accessibilityLabel="Back" style={s.back}>
             <NavIcon name="back" size={22} color={C.white} />
           </Pressable>
           {photos.length ? (
-            <Pressable onPress={() => x.openPhoto(photos[0])} accessibilityRole="button" accessibilityLabel={`See ${photos.length} photo${photos.length === 1 ? "" : "s"}`} style={s.cnt}>
+            <Pressable onPress={() => x.openPhoto(photos[current])} accessibilityRole="button" accessibilityLabel={`See ${photos.length} photo${photos.length === 1 ? "" : "s"}`} style={s.cnt}>
               <Text style={[TYPE.textXs, { color: C.white }]}>{`${photos.length} photo${photos.length === 1 ? "" : "s"}`}</Text>
             </Pressable>
           ) : null}
@@ -106,6 +108,9 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           </View>
         </View>
         <View style={s.body}>
+          {photos.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {photos.map((uri, index) => <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}`} accessibilityState={{ selected: index === current }} onPress={() => setPhotoIndex(index)} style={{ width: 72, height: 48, borderRadius: 8, borderWidth: 2, borderColor: index === current ? C.white : C.mist, overflow: "hidden" }}><Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /></Pressable>)}
+          </ScrollView> : null}
           <Timeline track={x.track} />
           <StateCallout x={x} />
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}

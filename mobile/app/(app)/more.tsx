@@ -36,14 +36,14 @@ export default function MoreScreen() {
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>More</Text>
       <View style={desk ? s.block : s.list}>
         {items.map((i) => (
-          <View key={i.to} style={s.line}>
+          <View key={i.to} style={desk ? s.tile : s.line}>
             <Item icon={i.icon} label={i.label} chevron desk={desk} onPress={() => router.push(i.to as never)} testID={`more-${i.to.slice(1)}`} />
           </View>
         ))}
-        <Item icon="back" label="Sign out" desk={desk} testID="more-sign-out" onPress={async () => {
+        <View style={desk ? s.tile : null}><Item icon="back" label="Sign out" desk={desk} testID="more-sign-out" onPress={async () => {
           await logout();
           router.replace("/(auth)/login");
-        }} />
+        }} /></View>
       </View>
     </Page>
   );
@@ -51,7 +51,8 @@ export default function MoreScreen() {
 
 const s = StyleSheet.create({
   list: { borderTopWidth: 1, borderTopColor: C.mist, borderBottomWidth: 1, borderBottomColor: C.mist },
-  block: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden", maxWidth: 760 },
+  block: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden", flexDirection: "row", flexWrap: "wrap", padding: 12, gap: 12 },
+  tile: { flexBasis: 280, flexGrow: 1, minWidth: 0, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, overflow: "hidden" },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   row: { flexDirection: "row", alignItems: "center", gap: 14 },
 });

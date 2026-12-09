@@ -14,7 +14,7 @@ import { NavIcon } from "../NavIcon";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
 import { WorkspaceControls, WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
@@ -311,9 +311,11 @@ function CutNote({ h }: { h: Home }) {
 function PhoneCars({ h }: { h: Home }) {
   const router = useRouter();
   const [f, setF] = useState<TodoFilter>("all");
+  const [q, setQ] = useState("");
   const now = useNow();
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
-  const shown = h.items.filter((t) => inFilter(f, t, now));
+  const needle = q.trim().toLowerCase();
+  const shown = h.items.filter((t) => inFilter(f, t, now) && (!needle || [titleOf(t.s), t.s.reference].filter(Boolean).join(" ").toLowerCase().includes(needle)));
   const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id])} · ${coversLine(t.s)}`
     : t.k === "mine" ? `${mineLabel(t.s)} · ${coversLine(t.s)}`
     : t.declined != null ? `Declined ${rand(t.declined)} · give another price` : "Give cover";
@@ -322,6 +324,7 @@ function PhoneCars({ h }: { h: Home }) {
     <View>
       <Sec title="Your cars" style={{ marginTop: 14 }} />
       {h.unreadLine ? <Text style={[sand, { marginBottom: 12 }]} testID="home-unread">{h.unreadLine}</Text> : null}
+      <Field value={q} onChangeText={setQ} placeholder="Search vehicles or reference" accessibilityLabel="Search your cars" autoCorrect={false} testID="home-phone-search" style={{ marginBottom: 12 }} />
       <View role="group" accessibilityLabel="Filter your cars">
         <Chips>
           {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => inFilter(x.key, t, now)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-pf-${x.key}`} />)}

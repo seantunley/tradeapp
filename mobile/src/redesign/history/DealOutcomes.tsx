@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand, signed } from "../format";
+import { WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
@@ -77,6 +78,7 @@ function Screen() {
   const desk = useDesk();
   const router = useRouter();
   const { bucket: asked } = useLocalSearchParams<{ bucket?: string }>();
+  const [mode, setMode] = useState<ViewMode>("list");
   const [bucket, setBucket] = useState<Bucket>(isBucket(asked) ? asked : "pending");
   // A new `?bucket=` while the screen stays mounted picks that chip.
   const [seen, setSeen] = useState(asked);
@@ -138,9 +140,10 @@ function Screen() {
       { key: "out", label: "Outcome", flex: 0.8, render: (x) => <OutcomeTag row={x} bucket={bucket} /> },
     ];
     return (
-      <Page fit testID="outcomes-page">
+      <Page fit={mode === "list"} testID="outcomes-page">
         {top}
-        <DTable label="Deal outcomes" columns={COLS} rows={rows} rowKey={(x) => x.id} onOpen={open} empty={empty} testID="outcomes-table" />
+        <View style={{ flexDirection: "row", gap: 8 }}><Btn small label="Grid" on={mode === "grid"} onPress={() => setMode("grid")} testID="outcomes-grid" /><Btn small label="List" on={mode === "list"} onPress={() => setMode("list")} testID="outcomes-list" /></View>
+        {mode === "grid" ? <WorkspaceGrid rows={rows} rowKey={x => x.id} columns={COLS} photo={x => x.front_photo} onOpen={open} empty={empty} /> : <DTable label="Deal outcomes" columns={COLS} rows={rows} rowKey={(x) => x.id} onOpen={open} empty={empty} testID="outcomes-table" />}
         {note}
       </Page>
     );
