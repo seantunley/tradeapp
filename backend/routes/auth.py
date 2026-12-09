@@ -868,7 +868,7 @@ async def change_password(payload: ChangePasswordRequest, request: Request, sess
     async with docstore.transaction(db):
         # Under the account's row lock, the session must still be the one that asked: same generation, password
         # and factors, the account still allowed to act. A sign-out, reset, lock or promotion since then wins.
-        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or (),
+        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or (), "fid": claims.get("fid"),
                                            "exp": claims.get("exp") or 0})
         if TEST_AMR in (claims.get("amr") or ()) and not test_session_ok(claims, live.get("email")):  # #249 switch
             raise HTTPException(401, "Sign in again with your passkey or authenticator code.")

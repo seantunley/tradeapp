@@ -4,7 +4,6 @@ never trusts a cached "live"; the previous token gets the family's OWN record of
 token; a sign-out revokes even from an expired token and names who signed out; a screen of another sign-in is refused (409)."""
 import time
 
-import jwt as pyjwt
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_session_renew import Clock, claims, renew, sign_in
 
@@ -22,14 +21,13 @@ def test_a_token_with_no_family_is_not_renewed_and_one_from_before_families_is_n
         from core import session_family
         Clock(monkeypatch)
         recent = server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp"), ttl=600)       # no fid, issued now
-        old = pyjwt.decode(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp"), ttl=600), options={"verify_signature": False})
-        from core import jwt_keys
-        old["iat"] = session_family.FAMILIES_FROM - 10                                                  # signed in before families
-        old["exp"] = time.time() + 600
-        return {"recent_renew": (await renew(api, recent)).status_code,
-                "old_me": (await api.get("/api/auth/me", headers=auth(jwt_keys.encode(old)))).status_code}
+        before = (await api.get("/api/auth/me", headers=auth(recent))).status_code      # local and test runs still accept it
+        monkeypatch.setattr(session_family, "REQUIRE_FAMILY", True)                      # production, and the hosted development server
+        return {"before": before, "recent_renew": (await renew(api, recent)).status_code,
+                "recent_me": (await api.get("/api/auth/me", headers=auth(recent))).status_code,
+                "recent_write": (await api.post("/api/auth/download-grant", headers=auth(recent), json={"path": "/api/x"})).status_code}
 
-    assert run(monkeypatch, scenario) == {"recent_renew": 401, "old_me": 401}
+    assert run(monkeypatch, scenario) == {"before": 200, "recent_renew": 401, "recent_me": 401, "recent_write": 401}
 
 
 def test_a_family_past_its_deadline_authorizes_nothing_even_with_an_unexpired_token(monkeypatch):
@@ -184,5 +182,44 @@ def test_a_renewal_is_refused_for_the_cookie_transport(monkeypatch):
         return r.status_code
 
     assert run(monkeypatch, scenario) == 409
+
+
+def test_another_live_sign_in_of_the_same_person_cannot_keep_answering_the_fast_changes_poll_for_a_revoked_one(monkeypatch):
+    async def scenario(api, tokens, db):
+        Clock(monkeypatch)
+        one, two = await sign_in(api, db), await sign_in(api, db)                  # two sign-ins (two families) of one person
+        for t in (one, two):
+            await api.get("/api/auth/me", headers=auth(t))                         # an ordinary request: the poll's copy is made
+
+        async def version(t):
+            return (await api.get("/api/changes", headers=auth(t))).json().get("version")
+
+        before = (await version(one)) is not None, (await version(two)) is not None
+        await api.post("/api/auth/logout", headers=auth(one))                      # the first sign-in ends
+        await api.get("/api/auth/me", headers=auth(two))                           # the second keeps working and re-makes the copy
+        return before, await version(one), (await version(two)) is not None
+
+    assert run(monkeypatch, scenario) == ((True, True), None, True)
+
+
+def test_a_password_or_factor_change_does_not_complete_for_a_revoked_sign_in(monkeypatch):
+    async def scenario(api, tokens, db):
+        from fastapi import HTTPException
+        from core import mfa
+        Clock(monkeypatch)
+        token = await sign_in(api, db)
+        c = claims(token)
+        # revoked in the database only (so the request-level check has not seen it): the change itself must refuse it
+        await db.session_families.update_one({"id": c["fid"]}, {"$set": {"revoked_at": time.time(), "revoked_reason": "logout"}})
+        import docstore
+        await docstore.prepare(db, mfa.COLLECTIONS)
+        try:
+            async with docstore.transaction(db):
+                await mfa.hold("ua", {"sv": c["sv"], "pwv": c.get("pwv"), "amr": c["amr"], "fid": c["fid"]})
+            return "completed"
+        except HTTPException as e:
+            return e.status_code
+
+    assert run(monkeypatch, scenario) == 401
 
 

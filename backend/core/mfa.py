@@ -154,6 +154,12 @@ async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT) -> dict:
     user = (await db.users.find_locked({"id": user_id}) or [None])[0]
     if user and (user.get("role"), user.get("dealership_id")) != (seen.get("role"), seen.get("dealership_id")):
         raise HTTPException(409, "Your account changed while this was being saved. Try again.")
+    if claims.get("fid"):
+        # The sign-in's family, under ITS row lock too: a sign-out or a replay either committed before and is seen here, or
+        # waits until this change has committed (a factor, password or passkey change must not complete for a revoked sign-in).
+        family = (await db.session_families.find_locked({"id": claims["fid"], "user_id": user_id}) or [None])[0]
+        if not session_family.is_live(family):
+            raise HTTPException(401, refused)
     return _still(user, dealership, claims, refused)
 
 

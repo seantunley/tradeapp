@@ -21,7 +21,7 @@ sign-in starts a FAMILY, a row here, and the tokens of that sign-in belong to it
   renewal goes through the same `mfa.issue_token`, and the token keeps its methods and its original step-up time.
 - There is no absolute limit while someone is active (the owner's decision); idle ends it, because nothing renews.
 
-A session token with no family (issued before this) is not renewed and, if issued before FAMILIES_FROM, not accepted at all: the
+A session token with no family (issued before this) is not renewed and, where APP_ENV is production (REQUIRE_FAMILY), not accepted at all: the
 person signs in again once (the owner's decision, 9 Dec 2026). No old token can start a family.
 """
 from __future__ import annotations
@@ -38,7 +38,10 @@ GRACE_S = 120          # the token before the current one may still renew this l
 MIN_GAP_S = 2          # a family rotates at most this often: faster is a loop or a script (429)
 KEEP_S = 86_400        # a family's row is removed a day after its idle deadline
 LIVE_CACHE_S = 5       # how long a server trusts "this family is live" for a READ before asking the database again
-FAMILIES_FROM = 1796774400  # 2026-12-09T00:00:00Z: a family-less token issued before this is refused (sign in again)
+# A session token with no family is refused wherever APP_ENV is production (the commercial service AND the hosted development
+# server, which runs production mode): every family-less token there was signed before families existed, whatever day. Local runs
+# and tests (APP_ENV development or test) still accept them, for fixtures and old local tokens. A test may switch it.
+from core.config import IS_PRODUCTION as REQUIRE_FAMILY  # noqa: E402
 
 _now = time.time       # the clock; a test replaces it instead of sleeping
 _live: dict[str, tuple[float, str, float]] = {}   # family id -> (when it was last read live, whose, its idle deadline)
@@ -76,6 +79,11 @@ async def check_live(fid: str, user_id: str, refused: str, *, fresh: bool = Fals
 
 def _live_enough(row: Optional[dict], now: float) -> bool:
     return bool(row) and not row.get("revoked_at") and now <= float(row.get("deadline") or 0)
+
+
+def is_live(row: Optional[dict]) -> bool:
+    """A family row that exists, has not been revoked and has not run past its idle deadline."""
+    return _live_enough(row, _now())
 
 
 def _may_renew(row: Optional[dict], from_sid: Optional[str], now: float) -> bool:

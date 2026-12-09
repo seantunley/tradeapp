@@ -135,6 +135,12 @@ def _seconds(name: str, raw: str, default: int, low: int = 120) -> int:
     return n
 
 
+# Browser cookie sessions are NOT renewed yet (POST /auth/renew refuses them: a late Set-Cookie could put an older session back, and
+# the app's session keeper does not run there). With sessions now lasting only the idle window, switching them on would sign
+# everyone out an hour after sign-in however busy they were, so the server refuses to start with it on until that is built.
+if os.environ.get("WEB_SESSION_COOKIE", "").strip().lower() in ("1", "true", "yes", "on"):
+    raise RuntimeError("WEB_SESSION_COOKIE is on, but cookie sessions cannot be renewed yet (sessions last the idle window). "
+                       "Unset it: the web app uses a bearer token, as the phone apps do.")
 SESSION_IDLE_SECONDS = min(_seconds("SESSION_IDLE_SECONDS", os.environ.get("SESSION_IDLE_SECONDS", ""), 3600), JWT_EXPIRES_IN)
 ADMIN_SESSION_SECONDS = min(_seconds("ADMIN_SESSION_SECONDS", os.environ.get("ADMIN_SESSION_SECONDS", ""), 1800), JWT_EXPIRES_IN)
 # The "stay signed in?" warning comes this long before the end, never more than half the shortest window.

@@ -202,7 +202,7 @@ starts.
   once per 2 s. A sign-out revokes the family on the server for the web and the phone alike, from an expired token too (the
   signature is checked, and only that person's own family is touched); if the server cannot write it, it answers 500 and the
   app keeps the token on a short list of pending sign-outs and sends each again at its next successful request. A session
-  token with no family is never renewed and, if issued before 9 Dec 2026 00:00 UTC, is refused: everyone signs in once more
+  token with no family is never renewed and is refused wherever `APP_ENV` is production (the commercial service and the hosted development server), whatever day it was signed: everyone signs in once more
   (owner's decision). Roll-out: nothing to migrate (the table is created on first use). An old `ADMIN_SESSION_SECONDS` left
   set (it used to be 12 hours, fixed) now means that long IDLE: unset it
   (`backend/core/auth.py`, `backend/core/config.py`, `backend/routes/auth.py`).

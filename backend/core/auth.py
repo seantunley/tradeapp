@@ -282,7 +282,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     user = await _user_for_claims(decoded, acting, writing)
     governance.set_actor(user)
     if decoded.get("typ") != "download":
-        live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
+        live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
     return user, decoded
 
 
@@ -327,7 +327,7 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
         # A request that writes asks the database every time; a read may trust a live answer for a few seconds.
         await session_family.check_live(decoded["fid"], decoded.get("sub"), "You were signed out. Please sign in again.",
                                         fresh=writing)
-    elif decoded.get("iat", 0) < session_family.FAMILIES_FROM:
+    elif session_family.REQUIRE_FAMILY:
         # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
         raise HTTPException(401, "You were signed out. Please sign in again.")
     amr = set(decoded.get("amr") or ())
