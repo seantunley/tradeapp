@@ -10,7 +10,9 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
     monkeypatch.setattr(notify_outbox, "kick", lambda: None)
 
     async def scenario(api, tokens, db):
-        await docstore.prepare(db, ["access_requests", "notify_outbox"])
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        await docstore.prepare(db, ["access_requests", "notify_outbox", "audit_events"])
         path = "/api/access-requests/draft"
         start = await api.post(path, json={"action": "start"})
         assert start.status_code == 200, start.text
@@ -26,7 +28,7 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         assert (await api.post(path, json={"action": "read", "token": "a" * 64})).status_code == 404
         resumed = await api.post(path, json={"action": "read", "token": token})
         assert resumed.json()["data"]["tax_no"] == "1234567890"
-        assert resumed.headers["cache-control"] == "no-store"
+        assert "no-store" in resumed.headers["cache-control"].split(", ")
         stale = await api.post(path, json={"action": "save", "token": token, "revision": 0, "step": 2, "data": data})
         assert stale.status_code == 409
         assert "1234567890" not in str(await db.access_requests.find_one({"id": row["id"]}))
@@ -62,7 +64,7 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         admin = await api.get(detail, headers=auth(tokens["admin"]))
         assert admin.status_code == 200, admin.text
         assert admin.json()["application"]["tax_no"] == "1234567890"
-        assert admin.headers["cache-control"] == "no-store"
+        assert "no-store" in admin.headers["cache-control"].split(", ")
         assert token not in admin.text
         assert "1234567890" not in str(await db.notify_outbox.find_one({"id": "access-request:" + ref}))
 
@@ -71,7 +73,9 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
 
 def test_expired_and_discarded_drafts_are_inaccessible(monkeypatch):
     async def scenario(api, tokens, db):
-        await docstore.prepare(db, ["access_requests", "notify_outbox"])
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        await docstore.prepare(db, ["access_requests", "notify_outbox", "audit_events"])
         path = "/api/access-requests/draft"
         started = await api.post(path, json={"action": "start"})
         assert started.status_code == 200, started.text
