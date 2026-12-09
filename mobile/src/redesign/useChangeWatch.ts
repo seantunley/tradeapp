@@ -135,13 +135,15 @@ export function useChangeWatch(onChange: () => void, on = true, localWrites = fa
     const cancel = () => { wait.reset(); };
     const authUnsub = waitEnabled() ? subscribeAuthGeneration(cancel) : undefined;
     const onVisibility = () => { if (!visible()) cancel(); };
-    if (waitEnabled() && typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    if (waitEnabled() && typeof window !== "undefined") window.addEventListener("offline", cancel);
+    const documentListener = waitEnabled() && typeof document !== "undefined" && typeof document.addEventListener === "function" && typeof document.removeEventListener === "function";
+    const windowListener = waitEnabled() && typeof window !== "undefined" && typeof window.addEventListener === "function" && typeof window.removeEventListener === "function";
+    if (documentListener) document.addEventListener("visibilitychange", onVisibility);
+    if (windowListener) window.addEventListener("offline", cancel);
     schedule();
     return () => {
       unsub?.(); authUnsub?.();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (typeof window !== "undefined") window.removeEventListener("offline", cancel);
+      if (documentListener) document.removeEventListener("visibilitychange", onVisibility);
+      if (windowListener) window.removeEventListener("offline", cancel);
       subscribers.delete(fn);
       refreshDue.delete(fn);
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
