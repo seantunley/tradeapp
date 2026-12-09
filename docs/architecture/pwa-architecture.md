@@ -1,6 +1,6 @@
 # Progressive web app architecture
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## 1. Runtime and installation
@@ -111,10 +111,47 @@ WebPush state supports unsupported, off-on-server, default, denied and on. Regis
 ## 7. Verification checklist
 Test first launch, warm reopen, deep link on installed PWA, Android/iOS install and standalone mode, first-time offline (no shell) vs previously loaded offline, expired auth, airplane mode then reconnect, account switch and group switch, failed write vs unknown outcome, cached static JS after deployment, service worker version upgrade, push permission denied, notification tap after logout, scan WASM load and camera permission. Inspect browser Cache Storage for private API data, devtools network for cache-control and timing, no-store at Cloudflare and origin, and stale response suppression. Record build ID, device/OS, browser version, scope, network and actual result. See [performance](performance-architecture.md) and [hosting snapshot](hosting-configuration-2026-12-09.md).
 
+
+## 4. Exact service worker execution and privacy limits
+
+[public/sw.js](../../mobile/public/sw.js) VERSION=v2, caches tradeapp-shell-v2 / tradeapp-static-v2. Install precaches /offline.html and /icons/icon-192.png, skipWaiting; activation deletes other tradeapp-* caches and clients.claim. Does not clear unrelated browser caches. Same-origin GET only, API pathname starts /api/ excluded before navigate; non-GET/cross-origin network. Exact /api without slash is not matched by current worker exclusion, and storable() only checks ok/basic/no-store, not private/Authorization/Cookie/MIME: privacy depends on correct shell/static response and edge policy; document as boundary and add tests before claiming no possible private cache.
+
+| Request | strategyFor | Behaviour |
+| --- | --- | --- |
+| GET navigation same-origin non-API | page | Network first, race4s, successful storable response stored as / |
+| GET /_expo/static/* | immutable | Cache first, fetch miss, cache eligible, trim static limit150 |
+| GET /assets/*, /icons/*, favicon, manifest | refresh | Cached hit immediately, refresh via waitUntil; miss network |
+| Other or non-GET / cross-origin /api/* | network | Not intercepted |
+| Fetch response | storable | res.ok, type basic, no no-store directive |
+
+Page timeout returns cached shell if exists, otherwise awaits original network; if network rejects falls back offline.html or Response.error. 4s not hard network timeout and request not aborted. Network response may still cache late; navigation successful non-HTML not explicitly filtered by storable. Static trim applies to immutable branch and is best-effort asynchronous, not byte cap/global guarantee. Refresh path cache write not awaited separately in callback. No background sync mutation queue or offline authenticated database, no automatic offline submit guarantee. Installed PWA opens shell offline; new data and actions need network/auth. Cloudflare edge stricter static JS/CSS eligibility and API no-store; browser SW different policy; see [edge](cloudflare-live-configuration-2026-12-09.md).
+
+```mermaid
+flowchart TD
+ A[Fetch event] --> B{Same-origin GET and not /api/}
+ B -->|No| N[Network untouched]
+ B -->|Yes| C{Navigation}
+ C -->|Yes| D[Race network and 4s]
+ D -->|Network response| R[Return and store eligible shell]
+ D -->|Timeout or failure| H{Cached shell}
+ H -->|Yes| S[Return shell]
+ H -->|No| F[Await network or offline page]
+ C -->|No| I{Static or assets}
+ I -->|Hashed prefix| K[Cache first and trim]
+ I -->|Icons assets manifest| W[Stale while refresh]
+ I -->|Other| N
+```
+
+Manifest id=/, name TradeAPP, en-ZA, start_url /?source=pwa, scope/, standalone display override window-controls-overlay/standalone, any orientation, black theme/background, icons192/512/maskable512, shortcuts submit/scan/history. These routes still require appropriate auth/navigation. Root layout registers production HTTPS service worker; check exact supported environment in pwa module. Native updateGate separate: numeric dotted version compare, fetch /api/app-config, show noncancelable update prompt and store link when below min, fail open on error; no web enforcement. Do not claim app config alone blocks malicious API client.
+
+Push handler accepts generic title≤80/body≤200, event_id regex word/hyphen1–64; title/body payload can still contain private text if sender wrong, so sender must remain generic. Notification tap closes notice, focuses same-origin window, posts tradeapp-push-open with event_id or opens /?push_event=<encoded>. Details fetched authorized by current session, never infer authority from push ID. Logout releases device subscription/secret; pending native release stored for retry if offline. See [frontend](frontend-architecture.md) and auth transport. No push content read in live inspection.
+
+Test fresh install, warm shell, slow response with/without cache, expired session, same-origin /api and /api/ paths, non-HTML navigation, private/no-store/cookie response, immutable cache count, update v2->next and rollback, hidden tab, offline logout, push wrong session, permission denied, iOS/Android browser install and native update gate. Source tests indexed in [testing](testing-and-quality.md), no browser/device run performed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
+| 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

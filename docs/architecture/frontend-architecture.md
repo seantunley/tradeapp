@@ -1,6 +1,6 @@
 # Frontend structure and design system
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Application layering
@@ -55,10 +55,99 @@ TradeAPP design assets are versioned in docs/design; screenshots/prototypes are 
 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
+
+## 5. Session and platform storage architecture
+
+[AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
+
+```mermaid
+flowchart TD
+ R[Root layout and theme] --> A[AuthProvider bootstrap]
+ A --> G{Auth and route state}
+ G -->|Public| P[Public route]
+ G -->|Unauthenticated| L[Sign in or second step]
+ G -->|Authenticated| T[App tabs / admin operations]
+ T --> F[Feature screen]
+ F --> H[Scoped load and view state]
+ H --> API[apiFetch session and acting dealer]
+ API --> B[Backend authorization]
+```
+
+Native storage singleton in [index.ts](../../mobile/src/utils/storage/index.ts): AsyncStorage general values, expo-secure-store sensitive values; web Metro picks [index.web.ts](../../mobile/src/utils/storage/index.web.ts), secure* falls through AsyncStorage, NOT equivalent to native Keychain and not inaccessible to script. Optional HttpOnly cookie mode reduces bearer token exposure only when both flags enabled; actual settings withheld. General/secure methods JSON serialize supported primitive values, fallback required, get returns fallback on miss/parse error, set/remove false on failure, never throw (warn path); callers must not silently treat failed sensitive persistence as success. Same token namespace/key on write/read. Avoid raw sensitive local storage/drafts; PWA shell cache not private data cache. Device unregister can use device secret; pending release retained on failed offline logout, retried at launch. Native updateGate version logic independent of web.
+
+Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. Vercel Node26 observed vs package/CI22; verify actual build. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
+
+## 6. Source route and feature inventory
+
+This is an actual Git-tree navigation inventory, not a guarantee each feature is enabled. 35 Expo route files and 20 feature directories at baseline. Link to screen wrappers and owning feature; avoid moving domain logic into routing files.
+
+| Route file | Expo path/group |
+| --- | --- |
+| [(app)/_layout.tsx](../../mobile/app/(app)/_layout.tsx) | (app)/_layout |
+| [(app)/cover.tsx](../../mobile/app/(app)/cover.tsx) | (app)/cover |
+| [(app)/cover/[id].tsx](../../mobile/app/(app)/cover/[id].tsx) | (app)/cover/[id] |
+| [(app)/covers/[id].tsx](../../mobile/app/(app)/covers/[id].tsx) | (app)/covers/[id] |
+| [(app)/deal-outcomes.tsx](../../mobile/app/(app)/deal-outcomes.tsx) | (app)/deal-outcomes |
+| [(app)/dealers.tsx](../../mobile/app/(app)/dealers.tsx) | (app)/dealers |
+| [(app)/design.tsx](../../mobile/app/(app)/design.tsx) | (app)/design |
+| [(app)/get-cover.tsx](../../mobile/app/(app)/get-cover.tsx) | (app)/get-cover |
+| [(app)/governance.tsx](../../mobile/app/(app)/governance.tsx) | (app)/governance |
+| [(app)/history.tsx](../../mobile/app/(app)/history.tsx) | (app)/history |
+| [(app)/index.tsx](../../mobile/app/(app)/index.tsx) | (app)/index |
+| [(app)/more.tsx](../../mobile/app/(app)/more.tsx) | (app)/more |
+| [(app)/partner-api.tsx](../../mobile/app/(app)/partner-api.tsx) | (app)/partner-api |
+| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile |
+| [(app)/rewards.tsx](../../mobile/app/(app)/rewards.tsx) | (app)/rewards |
+| [(app)/scan.tsx](../../mobile/app/(app)/scan.tsx) | (app)/scan |
+| [(app)/since.tsx](../../mobile/app/(app)/since.tsx) | (app)/since |
+| [(app)/submissions.tsx](../../mobile/app/(app)/submissions.tsx) | (app)/submissions |
+| [(app)/submit.tsx](../../mobile/app/(app)/submit.tsx) | (app)/submit |
+| [(app)/suppliers.tsx](../../mobile/app/(app)/suppliers.tsx) | (app)/suppliers |
+| [(app)/vehicle/[id].tsx](../../mobile/app/(app)/vehicle/[id].tsx) | (app)/vehicle/[id] |
+| [(app)/vin-reports/index.tsx](../../mobile/app/(app)/vin-reports/index.tsx) | (app)/vin-reports/index |
+| [(app)/vin-reports/new.tsx](../../mobile/app/(app)/vin-reports/new.tsx) | (app)/vin-reports/new |
+| [(auth)/_layout.tsx](../../mobile/app/(auth)/_layout.tsx) | (auth)/_layout |
+| [(auth)/forgot-password.tsx](../../mobile/app/(auth)/forgot-password.tsx) | (auth)/forgot-password |
+| [(auth)/login.tsx](../../mobile/app/(auth)/login.tsx) | (auth)/login |
+| [(auth)/register.tsx](../../mobile/app/(auth)/register.tsx) | (auth)/register |
+| [(auth)/reset-password.tsx](../../mobile/app/(auth)/reset-password.tsx) | (auth)/reset-password |
+| [_layout.tsx](../../mobile/app/_layout.tsx) | _layout |
+| [index.tsx](../../mobile/app/index.tsx) | index |
+| [kredo-api/docs.tsx](../../mobile/app/kredo-api/docs.tsx) | kredo-api/docs |
+| [operations.tsx](../../mobile/app/operations.tsx) | operations |
+| [privacy.tsx](../../mobile/app/privacy.tsx) | privacy |
+| [support.tsx](../../mobile/app/support.tsx) | support |
+| [why.tsx](../../mobile/app/why.tsx) | why |
+
+| Feature folder | Source |
+| --- | --- |
+| admin-ai | [feature](../../mobile/src/features/admin-ai/) |
+| admin-dashboard | [feature](../../mobile/src/features/admin-dashboard/) |
+| admin-dealers | [feature](../../mobile/src/features/admin-dealers/) |
+| admin-overview | [feature](../../mobile/src/features/admin-overview/) |
+| admin-rating | [feature](../../mobile/src/features/admin-rating/) |
+| admin-shell | [feature](../../mobile/src/features/admin-shell/) |
+| admin-users | [feature](../../mobile/src/features/admin-users/) |
+| auth | [feature](../../mobile/src/features/auth/) |
+| dealers | [feature](../../mobile/src/features/dealers/) |
+| governance | [feature](../../mobile/src/features/governance/) |
+| groups | [feature](../../mobile/src/features/groups/) |
+| home | [feature](../../mobile/src/features/home/) |
+| legal | [feature](../../mobile/src/features/legal/) |
+| notifications | [feature](../../mobile/src/features/notifications/) |
+| operations | [feature](../../mobile/src/features/operations/) |
+| profile | [feature](../../mobile/src/features/profile/) |
+| scan | [feature](../../mobile/src/features/scan/) |
+| submissions | [feature](../../mobile/src/features/submissions/) |
+| submit | [feature](../../mobile/src/features/submit/) |
+| vehicle | [feature](../../mobile/src/features/vehicle/) |
+
+New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
+| 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

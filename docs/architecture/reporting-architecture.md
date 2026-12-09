@@ -1,6 +1,6 @@
 # Reports, PDF generation and document integrity
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Document lifecycle
@@ -66,10 +66,57 @@ Admission wait 30 s, caller build timeout 120 s; build keeps slot until actually
 
 Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_trust_report_seal, test_trust_report_privacy, test_valuation_pdf_golden, test_report_transunion_values, mobile authedPdf/vinReportPdfGuard. Verify deployed cert validity/trust, R2 coverage, audience isolation and version invalidation after brand change. No real customer PDF downloaded.
 
+
+## 4. Stored document version and build pipeline
+
+[core/stored_documents.py](../../backend/core/stored_documents.py) stores versioned generated PDFs only when STORED_DOCUMENTS_ENABLED (off default, deployed variable present but value withheld). Not every vendor file is a generated PDF. kind valuation/report:<type>/reconditioning/profit; audience owner or agent:<id> determined by allowed view. Never reuse owner copy for agent, or one agent's for another. Fingerprint hash inputs and builder code; BUILDER_CODE SHA256 first16 of selected builder files/assets. Latest matching version only; verify stored SHA256 when reading. Report source changes require fingerprint input review, including branding/seal identity. When off, build admitted but no stored-path recheck from stored_pdf itself; route-specific auth remains required.
+
+```mermaid
+sequenceDiagram
+ participant R as Authorized route
+ participant P as Document store
+ participant B as Bounded builder
+ participant D as Docstore
+ R->>P: sub_id, kind, audience, fingerprint, build, recheck
+ P->>P: Acquire per-key lock
+ P->>D: Find latest matching verified copy
+ alt No matching copy
+   P->>B: Admit build and render
+   P->>D: Transaction: lock parent and recheck scope/data
+   P->>D: Recheck matching copy then total lock
+   P->>D: Insert version and prune
+ else Matching copy
+   P->>R: Reload user and recheck data fingerprint
+ end
+ P-->>R: Current authorized PDF or error
+```
+
+Logical row fields: id, submission_id, kind, audience, version, fingerprint (fp:BUILDER_CODE), dealership_id, dealer_id, created_at, requested_by {id,role}, size_bytes, sha256, stored {inline pdf_b64 or storage ref per adapter}. Reload_user verifies current account/session/tenant after build and route recheck recomputes audience/fingerprint; mismatch409, absent404, lost access refusal. Per-key process lock, bounded waiting, 30s admission; build slots4, waiting16 default, caller timeout120s, task shielded and holds slot until actual work including thread ends. Do not cancel thread and immediately admit more builds. Parent submission locked first in transaction; repeated match prevents duplicate version across processes; TOTAL_LOCK stored-documents-total acquired after parent, version latest+1, store bytes, prune, total footprint check. External R2 write not transactional; sweep orphan cleanup. Over individual max serves authorized built PDF without storing, logs. Total cap _Full rollback and serve without storing after prior recheck, logs. Earlier wording "never served unless stored" is too strong; these are explicit exceptions.
+
+| Bound | Source default |
+| --- | --- |
+| STORED_DOCUMENTS_MAX_BYTES | 10 MiB |
+| STORED_DOCUMENTS_MAX_VERSIONS | 5, min1 |
+| STORED_DOCUMENTS_MAX_PER_CAR | max(versions, default versions×8×2) =80 |
+| STORED_DOCUMENTS_MAX_CAR_BYTES | max(individual,50 MiB) |
+| STORED_DOCUMENTS_MAX_TOTAL_BYTES | 2 GiB PostgreSQL /20 GiB R2 |
+| STORED_DOCUMENTS_MAX_BUILDS | 4, min1 |
+| STORED_DOCUMENTS_MAX_WAITING | 16 default, min1 |
+| ADMISSION_WAIT / BUILD_TIMEOUT | 30/120s |
+| PRUNE_BATCH | 200 |
+
+Footprint calculation base64 4×ceil(size/3) used in total check; not exact physical R2/DB billed size. Projection reads sizes, not bytes. Prune newest created_at/version first, keep newest per kind/audience within count and per-car total, delete excess permanently; restore also prunes and may temporarily exceed total, logs and prevents further stored builds. R2 sweep includes trash. No unlimited permanent report-version guarantee.
+
+## 5. Certificate seal and supplier ownership reports
+
+[pdf_seal.py](../../backend/core/pdf_seal.py) TradeAPPSeal certified signature, no changes allowed; PKCS12 base64 plus password from PDF_SEAL_P12_BASE64/PDF_SEAL_PASSWORD (names present). Invalid configured certificate, malformed key/password or invalid dates raises SealError; no silent unsigned fallback. seal validates own result before returning; unsigned only allowed local dev/test or approved non-commercial hosted PDF_SEAL_ALLOW_UNSIGNED. Commercial service requires seal. Signature integrity not CA trust or trusted timestamp (clock local); see [seal deployment runbook](../deployment/pdf-seal.md). Key rotation affects identity/fingerprint; preserve older trust chain and keys per approved escrow policy.
+
+[cartrust_store.py](../../backend/services/cartrust_store.py): callback top-level SAFE_META allowlisted by shape; all other content sealed, top-level links/IDs dropped; recursively strip URL fields/text links before sealing JSON; supplier original binary PDF/certificate remain whole and sealed (printed links/IDs can remain). Only admin original/certificate reads, dealer sanitized allowlist through cover_view; no dealer ID/passport/contact/address/link disclosure. Derived ownership_summary sealed. MAX_PDF_BYTES=10MiB, sealed callback cap2MiB. Historic plain reports need migration cartrust-seal-466, lease120s, step200, page100, renew20, pass pause5s, clean pass after600s; fenced resumable including trash, invalid cases surfaced (max200 listed). Prior plaintext backups remain until expiry; do not certify retroactive encryption. Links expire after hour per source comments; do not retain signed link to retry later. Callback transport HMAC, dedupe and certificate retry in [API](api-architecture.md). Report rendering privacy test: owner vs blind agent, admin original vs sanitized PDF, sealed key missing, stale fingerprint, build timeout concurrency, cross-user download, failed store capacity, old version prune, invalid certificate and tamper. No live reports downloaded or test suite executed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
+| 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

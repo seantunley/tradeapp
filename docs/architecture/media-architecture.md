@@ -1,6 +1,6 @@
 # File and media architecture
 
-**Living reference — v2.2 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Object flow
@@ -76,6 +76,56 @@ Before switching storage copy existing blobs/PDFs via r2_copy.py, compare refere
 
 See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
 
+
+## 4. Manifest, storage adapter and encryption contracts
+
+[photo_store.py](../../backend/core/photo_store.py) is canonical for submission media. One submission_media row id=submission id; fields photos map slot->entry, license_disk_photo entry/null, recon manifests as staged capability. Entry original={key,prefix}, display={key,type,w,h}; legacy URL or text preserved in separate shape. original/<hash>, display/<hash>, thumb/<hash> content-addressed; user_media per user, pending photo_uploads scoped to user+dealer; draft media and ad image_ref fields named by server. Original rebuild used by PDF/disc reader and fingerprint, display re-encoded WebP strips metadata. Defaults PHOTO_DISPLAY_EDGE=1000 long side, QUALITY=80, MAX_PIXELS=40M, thumbnail edge480. Do not claim original always exact raw upload: new upload processing normalizes/resizes and strips JPEG metadata as appropriate; stored original is what later reconstruction uses. Existing inline and legacy data remain during compatible migration.
+
+```mermaid
+sequenceDiagram
+ participant C as Dealer client
+ participant U as Upload route
+ participant P as Photo preparation
+ participant B as Blob store
+ participant D as Docstore
+ C->>U: Raw image bytes
+ U->>P: Bound size and admit processing
+ P->>P: Prepare original, display, thumbnail
+ P->>D: Transaction and photo-blobs lock
+ P->>B: Put content-hash objects
+ P->>D: Insert temporary upload manifest
+ U-->>C: upload:id, width, height
+ C->>D: Submission with upload refs
+ D->>D: Validate owner/dealer and claim refs
+ D->>D: Persist manifest under sweep lock
+```
+
+Upload max PHOTO_UPLOAD_MAX_MB=8 MiB, slots2, wait10s, waiting cap16, original edge2400. Empty400, oversize413, invalid image422, admission503. Worker thread remains counted until actual completion (shield task). upload.id hex UUID, user_id, dealership_id, created_at, thumb_key, entry; response ref upload:<id>, w,h. Unclaimed retention PHOTO_UPLOAD_HOURS=24. Claim validates current user/dealership and use; do not reuse ref from another attempt after consumed. Server-side sweep and claim ordering matters; test cancellation, expiry, race and invalid images. Source [storage.py](../../backend/core/storage.py) thumbnail slot priority front/front_quarter/driver_side/passenger_side/rear/interior.
+
+Storage selector read at import: MEDIA_STORE postgres default/r2. PostgresBlobs fallback; when all R2 credentials and valid endpoint present, Tiered(first,then) writes preferred only, reads missing keys from secondary, exists either, delete/list both. In r2 mode with invalid config logs fallback to Postgres, not automatic fallback on any R2 network error. R2 store namespace photos or documents (supplier originals use appropriate storage helpers). Every R2 blob sealed AES-256-GCM: binary fe1:<8-hex-kid>: + 12-byte nonce + ciphertext/tag, AAD full object name. Field keys comma-separated, first encrypts, known key decrypts; wrong name/unknown key/tamper fails closed. S3 SigV4, bounded worker concurrency and retry in [edge/R2 reference](cloudflare-live-configuration-2026-12-09.md); effective MEDIA_STORE withheld. EU destination corroborated historical11 marks, not current object count.
+
+## 5. Migration protocol and garbage collection
+
+```mermaid
+flowchart TD
+ A[Compatible phase: inline plus manifest] --> B[Drain older servers]
+ B --> C[Backup and rehearse rollback]
+ C --> D[Record photo-cutover marker and sweep version]
+ D --> E[Restart with PHOTOS_OFF_RECORD=1]
+ E --> F[Move existing rows in batches]
+ D --> G[Stage 2 refs only with sweep version >=2]
+ G --> H[Drafts ads recon reference blobs]
+ F --> I[Unified reference-aware sweep]
+ H --> I
+ E -->|Reviewed rollback| J[Restore inline before old release]
+```
+
+off_record() requires flag exactly1 and recorded sweep >=1. Marker migrations id=photo-cutover, confirmed, sweep version; missing legacy sweep=>1; startup reads into process state, unconfirmed defaults compatible except tests. refs_on() requires SWEEP_VERSION=2; stage2 destructive moves read recorded value every time. Old sweeper must never run while new holder references active. Flag alone changes nothing. [Cutover script](../../backend/scripts/photos_cutover.py) records confirmation of drained old builds, backup, rollback rehearsal; destructive steps guarded, never run as an inspection. Move batch20, reconstitution strict for original data/fingerprint; restore inline/trash and reconcile old compatibility before reverting old code. R2 copy marks verify destination, sealed bytes, SHA256, content type/ETag and size; removal of PG copies only after verified migration, recover via explicit back-to-Postgres script.
+
+Sweep lock photo-blobs shared across manifest writes, temporary uploads, trash moves/restores and cleanup. Compute wanted from submission_media, user_media, photo_uploads, draft.media, advertising_slots.image_ref, CarTrust holder files, selected trash bundles (recursive original/display keys and thumb_key). list BLOBS both stores, delete unreferenced. PG transaction cannot roll back external R2 deletion; ensure complete inventory, do not drop storage credentials while external refs remain. Single full manifest scan and set of keys is scale bottleneck; reference count proposal only. Separate stored document sweep uses stored-documents-total lock and live/trash PDF references; not interchangeable. PHOTO_CACHE_MB=64 per-process display bytes cache; content-hash immutable data only, route authorization must occur before using cached bytes. Cloudflare v12 forces API no-store despite origin private,no-cache exceptions; verify browser ETag/304 effective behaviour. Licence-disc not reviewed browser cache exception.
+
+Acceptance: wrong scope/upload ref, max size/pixels/invalid EXIF, cancellation slot, used/expired ref, original digest mismatch, malformed manifest, old build and version marker, sweep during trash/restore, R2 unreachable vs missing, tampered key/name, partial upload orphan, rollback and copy verification. Recovery requires both DB manifests and original encrypted bytes/keys. Do not represent provider lifecycle, actual storage mode or deletion completion as verified.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -84,3 +134,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
