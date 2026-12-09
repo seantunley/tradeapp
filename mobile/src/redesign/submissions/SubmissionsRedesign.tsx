@@ -15,6 +15,7 @@ import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
 const EMPTY = "No cars here. Cars move here as their status changes.";
 
@@ -120,6 +121,7 @@ function Phone({ cards, f, setF, state, cut }: { cards: Card[]; f: Filter; setF:
 
 export function SubmissionsRedesign() {
   const b = useBoard();
+  useScreenPerformance("submissions", b.ready, !!b.error);
   const desk = useDesk();
   const [filter, setFilter] = useState<{ scope: string; value: Filter }>({ scope: b.scope, value: "all" });
   const f = filter.scope === b.scope ? filter.value : "all";

@@ -20,6 +20,7 @@ import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel,
 import { useNow } from "../useNow";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
 import { NO_AGENT, useHome, type Home } from "./useHome";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
 
@@ -345,6 +346,7 @@ function PhoneCars({ h }: { h: Home }) {
 
 export function HomeRedesign() {
   const h = useHome();
+  useScreenPerformance("home", !!h.data, !!h.error);
   return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
 }
 
