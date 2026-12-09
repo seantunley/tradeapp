@@ -24,9 +24,10 @@ type PageProps = {
 
 export function Page({ children, fit, head = true, style, testID }: PageProps) {
   const desk = useDesk();
-  const { height } = useWindowDimensions();
-  if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, s.fit, style]}>{children}</View>;
-  if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
+  const { height, width } = useWindowDimensions();
+  const gutter = width >= 1440 ? { paddingHorizontal: 24 } : null;
+  if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, gutter, s.fit, style]}>{children}</View>;
+  if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, gutter, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
       <ScrollView testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>

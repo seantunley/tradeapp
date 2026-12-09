@@ -7,12 +7,13 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { WorkspaceControls, WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
 import { STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
-import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
+import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
 
@@ -31,6 +32,13 @@ const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
 function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
+  const [mode, setMode] = useState<ViewMode>("list");
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [oldest, setOldest] = useState(false);
+  const shown = [...pick(cards, f, q)].sort((a, b) => {
+    const av = Date.parse(a.raw.created_at ?? ""), bv = Date.parse(b.raw.created_at ?? "");
+    return Number.isFinite(av) && Number.isFinite(bv) ? (oldest ? av - bv : bv - av) : 0;
+  });
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const COLS: Col<Card>[] = [
     { key: "photo", label: "", width: 72, render: (c) => <Thumb uri={c.thumbnail} w={72} h={48} r={8} /> },
@@ -48,17 +56,16 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
     { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} /> },
   ];
   return (
-    <Page fit testID="subs-page">
+    <Page fit={mode === "list"} testID="subs-page">
       <PageHead title="Submissions" right={
         <>
-          <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
-            autoCorrect={false} testID="subs-search" style={s.search} />
           <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />
         </>
       } />
-      <Filters cards={cards} f={f} setF={setF} cut={cut} />
-      <DTable label="Your submissions" columns={COLS} rows={pick(cards, f, q)} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
-        empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} />
+      <WorkspaceControls query={q} onQuery={setQ} placeholder="Search vehicle, reference or VIN" filtersOpen={filtersOpen} onFilters={() => setFiltersOpen(v => !v)} sortLabel={oldest ? "Submitted (oldest)" : "Submitted (newest)"} onSort={() => setOldest(v => !v)} mode={mode} onMode={setMode} searchID="subs-search" />
+      {filtersOpen ? <Filters cards={cards} f={f} setF={setF} cut={cut} /> : cut ? <Text style={s.sand} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
+      {mode === "grid" ? <WorkspaceGrid rows={shown} rowKey={c => c.id} columns={COLS} photo={c => c.thumbnail} onOpen={open} empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} /> : <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+        empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} />}
     </Page>
   );
 }

@@ -22,7 +22,7 @@ import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Chip, Chips, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
+import { Btn, Chips, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
 import { feedLeft, maskPhone, STATUS, vinCheck } from "./model";
@@ -267,10 +267,11 @@ function GetCover() {
     { key: "last", label: "Last cover", flex: 1, align: "right", render: (c) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") },
     { key: "feed", label: "Live feed", flex: 1, align: "right", render: (c) => feedLeft(c.feed_until, now) },
     { key: "st", label: "Status", flex: 1.1, align: "right", render: (c) => { const [l, tone] = STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await; return <Tag label={l} tone={tone} style={{ alignSelf: "flex-end" }} />; } },
+    { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => router.push(`/vehicle/${c.id}` as never)} testID={`current-open-${c.id}`} /> },
   ];
 
   return (
-    <Page fit testID="get-cover">
+    <Page testID="get-cover">
       <PageHead title="Get cover" sub="Read the licence disc, or type the registration and VIN. The car is valued at its TransUnion trade value and dealers place covers without seeing each other's."
         right={drafts.length ? (
           <Text style={[TYPE.textSm, { color: C.sand }]}>
@@ -284,7 +285,10 @@ function GetCover() {
           <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>{"Pick how you'll read it. Everything on the disc fills in for you."}</Text>
           <View role="group" accessibilityLabel="How to read the disc">
             <Chips>
-              {MODES.map(([k, l, i]) => <Chip key={k} label={l} icon={i} on={mode === k} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} />)}
+              {MODES.map(([k, l, i]) => <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: mode === k }} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} style={[s.scanTile, mode === k && { borderColor: C.white, backgroundColor: C.slate }]}>
+                <NavIcon name={i} size={22} color={mode === k ? C.white : C.sand} />
+                <Text style={[TYPE.textSm, { color: C.white, textAlign: "center" }]}>{l}</Text>
+              </Pressable>)}
             </Chips>
           </View>
           <View style={s.stage} testID={`stage-${mode}`}>
@@ -315,17 +319,18 @@ function GetCover() {
 }
 
 const s = StyleSheet.create({
-  top: { flexDirection: "row", gap: 48, alignItems: "stretch" },
+  top: { flexDirection: "row", gap: 16, alignItems: "stretch" },
+  scanTile: { flex: 1, minWidth: 100, minHeight: 86, padding: 10, gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: C.mist, borderRadius: 14 },
   scan: { minWidth: 0 },
-  stage: { minHeight: 300, borderRadius: 14, overflow: "hidden", justifyContent: "center", backgroundColor: "#17191D", marginBottom: 10,
+  stage: { minHeight: 220, borderRadius: 14, overflow: "hidden", justifyContent: "center", backgroundColor: "#17191D", marginBottom: 10,
     ...(Platform.OS === "web" ? ({ backgroundImage: "radial-gradient(80% 90% at 50% 45%,#22262E 0%,#141518 70%)" } as object) : {}) },
   gsIn: { gap: 8, alignItems: "flex-start", paddingVertical: 28, paddingHorizontal: 32, maxWidth: 520 },
   gsBtn: { marginTop: 8 },
   gsRow: { flexDirection: "row", gap: 10, marginTop: 8, flexWrap: "wrap" },
   vring: { position: "absolute", right: 56, top: "50%", width: 200, height: 200, marginTop: -100, borderRadius: 100, borderWidth: 2, borderColor: C.white, opacity: 0.5 },
   vringIn: { position: "absolute", top: 8, left: 8, right: 8, bottom: 8, borderRadius: 100, borderWidth: 1, borderStyle: "dashed", borderColor: "rgba(255,255,255,0.35)" },
-  drop: { flex: 1, minHeight: 300, alignSelf: "stretch", justifyContent: "center", gap: 8, paddingVertical: 28, paddingHorizontal: 32, borderWidth: 1.5,
+  drop: { flex: 1, minHeight: 220, alignSelf: "stretch", justifyContent: "center", gap: 8, paddingVertical: 28, paddingHorizontal: 32, borderWidth: 1.5,
     borderStyle: "dashed", borderRadius: 14 },
-  recent: { flex: 1, minHeight: 200, gap: 0 },
+  recent: { height: 420, gap: 0 },
   thumb: { width: 72, height: 48, borderRadius: 8, overflow: "hidden", backgroundColor: C.slate },
 });

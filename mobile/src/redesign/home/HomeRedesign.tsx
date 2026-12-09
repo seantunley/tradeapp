@@ -11,12 +11,14 @@ import { useRouter } from "expo-router";
 import { body, heading, TYPE } from "../fonts";
 import { km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
-import { Columns, Main, Page, PageHead, Rail } from "../Page";
+import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
+import { WorkspaceControls, WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
+import { statusOf } from "../carStatus";
 import { useNow } from "../useNow";
 import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
 import { NO_AGENT, useHome, type Home } from "./useHome";
@@ -86,10 +88,17 @@ function NewBanner({ h }: { h: Home }) {
 function ToDo({ h }: { h: Home }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [f, setF] = useState<TodoFilter>("all");
+  const [f, setF] = useState<TodoFilter | "await">("all");
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<ViewMode>("grid");
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [reverse, setReverse] = useState(false);
   const now = useNow(); // the list's times tick while Home is open (#676 review)
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
-  const shown = h.items.filter((t) => inFilter(f, t, now));
+  const matches = (key: TodoFilter | "await", t: Todo) => key === "await" ? t.k === "mine" && statusOf(t.s) === "await" : inFilter(key, t, now);
+  const q = query.trim().toLowerCase();
+  const shown = h.items.filter(t => matches(f, t) && (!q || [titleOf(t.s), t.s.reference].filter(Boolean).join(" ").toLowerCase().includes(q)));
+  if (reverse) shown.reverse();
   const hot = (t: Todo) => feedState(t, now) === "in" && t.at! - now <= DAY;
   const open = (t: Todo) => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never);
   const cols: Col<Todo>[] = [
@@ -145,10 +154,10 @@ function ToDo({ h }: { h: Home }) {
       : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
   ];
   const empty = h.items.length
-    ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => setF("all")} /></Empty>
+    ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => { setF("all"); setQuery(""); }} /></Empty>
     : <Empty text={h.data ? "No open cars right now. New cars and covers show here." : h.error ? "Couldn't load your cars." : "Checking…"} />;
   return (
-    <Panel title="Cars, soonest first" style={{ flex: 1, minHeight: 0, paddingBottom: 8 }} testID="home-todo" right={
+    <Panel title={reverse ? "Cars, latest first" : "Cars, soonest first"} style={{ paddingBottom: 12 }} testID="home-todo" right={
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions" as never)} />
         {h.agent ? <Text style={sand}>{" · "}</Text> : null}
@@ -156,13 +165,15 @@ function ToDo({ h }: { h: Home }) {
       </View>
     }>
       <NewBanner h={h} />
-      <View role="group" accessibilityLabel="Filter the to-do list">
+      <WorkspaceControls query={query} onQuery={setQuery} placeholder="Search vehicles or reference" filtersOpen={filtersOpen} onFilters={() => setFiltersOpen(v => !v)} sortLabel={reverse ? "Latest first" : "Soonest first"} onSort={() => setReverse(v => !v)} mode={mode} onMode={setMode} searchID="home-search" />
+      {filtersOpen ? <View role="group" accessibilityLabel="Filter the to-do list">
         <Chips>
-          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => inFilter(x.key, t, now)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-f-${x.key}`} />)}
+          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => matches(x.key, t)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-f-${x.key}`} />)}
+          <Chip label={`Awaiting valuation · ${h.items.filter(t => matches("await", t)).length}`} on={f === "await"} onPress={() => setF("await")} testID="home-f-await" />
         </Chips>
-      </View>
+      </View> : null}
       <CutNote h={h} />
-      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />
+      {mode === "grid" ? <WorkspaceGrid rows={shown} rowKey={t => `${t.k}-${t.id}`} columns={cols} photo={t => photo(t.s)} onOpen={open} empty={empty} /> : <DTable flat style={{ height: 460, flex: 0 }} label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />}
     </Panel>
   );
 }
@@ -173,7 +184,7 @@ function RailPanels({ h }: { h: Home }) {
   const acts = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now) : [];
   const n = (v: number | null | undefined) => (v == null ? "–" : String(v));
   return (
-    <Rail>
+    <View style={{ gap: 12 }}>
       <Panel title="This month" testID="home-month">
         <Rows>
           <Row label="Cars submitted" value={n(m?.submitted)} />
@@ -228,21 +239,19 @@ function RailPanels({ h }: { h: Home }) {
           ))}
         </Rows>
       </Panel>
-    </Rail>
+    </View>
   );
 }
 
 function Desktop({ h }: { h: Home }) {
   const router = useRouter();
   return (
-    <Page fit testID="home-page">
+    <Page testID="home-page">
       <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
         right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover" as never)} testID="home-get-cover" />} />
       <LoadError h={h} />
-      <Columns style={{ gap: 48 }}>{/* `.dh-grid` gap */}
-        <Main><ToDo h={h} /></Main>
-        <RailPanels h={h} />
-      </Columns>
+      <ToDo h={h} />
+      <RailPanels h={h} />
     </Page>
   );
 }

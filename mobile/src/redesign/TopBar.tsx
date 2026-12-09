@@ -77,19 +77,19 @@ function HoverLink({ href, style, children, ...rest }: {
   );
 }
 
-export function TopBar() {
+export function TopBar({ sidebar = false }: { sidebar?: boolean } = {}) {
   const active = activeKey(usePathname() || "/");
   const features = useFeatures();
   return (
-    <View style={s.wrap} testID="web-top-nav">
-      <View style={s.bar}>
+    <View style={sidebar ? s.sideWrap : s.wrap} testID="web-top-nav">
+      <View style={sidebar ? s.sideBar : s.bar}>
         <Logo height={26} />
-        <View style={s.menu} accessibilityRole="menubar">
+        <View style={sidebar ? s.sideMenu : s.menu} accessibilityRole="menubar">
           {shownWith(MENU, features).map((i) => {
             const on = i.key === active;
             return (
               <HoverLink key={i.key} href={i.to} testID={`web-nav-${i.key}`} accessibilityState={{ selected: on }}
-                style={() => [s.item, { borderBottomColor: on ? C.white : "transparent" }]}>
+                style={(hover) => sidebar ? [s.sideItem, (on || hover) && { backgroundColor: C.slate }] : [s.item, { borderBottomColor: on ? C.white : "transparent" }]}>
                 {(hover) => {
                   const color = on || hover ? C.white : C.dusk;
                   return (
@@ -110,6 +110,10 @@ export function TopBar() {
 }
 
 const s = StyleSheet.create({
+  sideWrap: { width: 204, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderRightColor: C.mist },
+  sideBar: { flex: 1, padding: 16, gap: 20 },
+  sideMenu: { flex: 1, gap: 4 },
+  sideItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, minHeight: 44, borderRadius: 8 },
   wrap: { backgroundColor: C.void, borderBottomWidth: 1, borderBottomColor: C.mist },
   bar: {
     width: "100%", height: LAYOUT.bar - 1, flexDirection: "row", alignItems: "center", gap: 28,

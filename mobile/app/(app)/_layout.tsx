@@ -26,6 +26,7 @@ export default function AppLayout() {
   const redesign = isDealer;
   const isWebDealerWide =
     Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
+  const sidebar = isWebDealerWide && width >= 1440;
   const t = useTokens();
   const fontsReady = useRedesignAssets(redesign);
   useToastPill(redesign); // the redesign's toast look while a dealer is in it
@@ -51,8 +52,10 @@ export default function AppLayout() {
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       <DealershipSwitcher />
       {redesign ? <SkipLink /> : null}
-      {redesign && isWebDealerWide ? <TopBar /> : null}
-      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
+      {redesign && isWebDealerWide && !sidebar ? <TopBar /> : null}
+      <View style={{ flex: 1, minHeight: 0, flexDirection: sidebar ? "row" : "column" }}>
+      {sidebar ? <TopBar sidebar /> : null}
+      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && !sidebar && layoutStyles.column, { minWidth: 0 }] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
@@ -154,6 +157,7 @@ export default function AppLayout() {
         <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>
       </Area>
+      </View>
     </View>
   );
 }

@@ -3,7 +3,7 @@
  * block (covers and range, Deal done / No deal, the buy-in); the spec bar with the TransUnion values and the Trust
  * Report PDF; then the covers table beside the gauge and the tabs. Fills the window; each block scrolls inside itself.
  */
-import React from "react";
+import React, { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -50,6 +50,8 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const deal = x.sub?.deal;
   const best = bestCoverId(x.covers, deal);
   const photos = photoList(x.sub);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const current = Math.min(photoIndex, Math.max(0, photos.length - 1));
   const openN = x.covers.filter(isOpen).length;
   const range = coverRange(x.covers);
   const trade = x.tu.trade, retail = x.tu.retail;  // never an older price as current (#571)
@@ -84,16 +86,26 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   );
 
   return (
-    <Page fit style={{ paddingTop: 16, gap: 12 }}>
+    <Page style={{ paddingTop: 16, gap: 12 }}>
       <Back label="Submissions" onPress={() => router.push("/(app)/submissions" as never)} testID="back" />
       <Panel style={s.head}>
-        {photos.length ? (
-          <Pressable onPress={() => x.openPhoto(photos[0])} accessibilityRole="button" accessibilityLabel={`See ${photos.length} photo${photos.length === 1 ? "" : "s"}`}
+        {photos.length ? <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <Btn small icon="back" label="Previous" disabled={current === 0} onPress={() => setPhotoIndex(current - 1)} />
+            <Text style={sand}>{current + 1} / {photos.length}</Text>
+            <Btn small icon="chevron" label="Next" disabled={current >= photos.length - 1} onPress={() => setPhotoIndex(current + 1)} />
+          </View>
+          <View>
+          <Pressable onPress={() => x.openPhoto(photos[current])} accessibilityRole="button" accessibilityLabel={`See ${photos.length} photo${photos.length === 1 ? "" : "s"}`}
             style={({ hovered }: any) => [s.thumb, hovered && { borderColor: C.sand }]}>
-            <Image source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <Image source={{ uri: photos[current] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             <Text style={s.count}>{`${photos.length} photo${photos.length === 1 ? "" : "s"}`}</Text>
           </Pressable>
-        ) : null}
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {photos.map((uri, index) => <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}`} accessibilityState={{ selected: index === current }} onPress={() => setPhotoIndex(index)} style={{ width: 64, height: 44, borderRadius: 8, overflow: "hidden", borderWidth: 2, borderColor: index === current ? C.white : C.mist }}><Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /></Pressable>)}
+          </ScrollView>
+        </View> : null}
         <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
           <Text accessibilityRole="header" numberOfLines={2} style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
           <View style={s.line}>
@@ -144,15 +156,15 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         ) : null}
         <Btn small icon="download" label={x.v.downloadingPdf ? "Preparing…" : "Trust Report PDF"} onPress={x.v.handleDownloadPdf} disabled={!!x.v.downloadingPdf} testID="download-pdf" />
       </Panel>
-      <Columns style={{ gap: 16 }}>
-        <Main>
+      <Columns style={{ gap: 16, flex: 0, minHeight: 480 }}>
+        <Main style={{ minHeight: 480 }}>
           {x.covers.length ? (
             <DTable label="Covers on this car, highest first" columns={columns} rows={x.covers} rowKey={(c) => c.id} testID="covers" />
           ) : (
             <Panel title="Covers"><Text style={sand}>{"No covers yet. Dealers in the network will see this vehicle and place covers without seeing each other's."}</Text></Panel>
           )}
         </Main>
-        <Rail width={width >= 1280 ? 440 : 400}>
+        <Rail width={width >= 1440 ? 360 : width >= 1280 ? 400 : 320}>
           <Panel title="Where the covers sit"><CoverGauge x={x} compact /></Panel>
           <Panel style={{ minHeight: 220 }}>
             {/* `.mc-tabs .tabsbar`: one line that scrolls sideways when the rail is narrow. */}
@@ -171,7 +183,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
 
 const s = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 24, paddingTop: 14, paddingBottom: 14, paddingHorizontal: 20, zIndex: 2 },
-  thumb: { width: 144, height: 96, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate, borderWidth: 2, borderColor: "transparent", justifyContent: "flex-end", padding: 6 },
+  thumb: { width: "100%", aspectRatio: 1.8, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate, borderWidth: 2, borderColor: "transparent", justifyContent: "flex-end", padding: 6 },
   count: { ...TYPE.textXs, alignSelf: "flex-start", color: C.white, backgroundColor: "rgba(10,10,10,0.7)", paddingVertical: 3, paddingHorizontal: 8, borderRadius: 999, overflow: "hidden" },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   actBlock: { alignItems: "flex-end", gap: 10, maxWidth: 340 },
