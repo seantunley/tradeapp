@@ -23,13 +23,13 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
   return (
     <View
       style={{
-        width: Math.max(320, Math.min(400, width * 0.26)),
+        width: Math.max(300, Math.min(360, width * 0.23)),
         borderRightWidth: 1,
         borderRightColor: c.border,
         backgroundColor: c.paper,
       }}
     >
-      <View style={{ paddingHorizontal: 20, paddingTop: 24, gap: 14 }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 24, gap: 12 }}>
         <Text
           accessibilityRole="header"
           style={{ color: c.text, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 }}
@@ -105,8 +105,8 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                   {
                     flexDirection: "row",
                     gap: 12,
-                    paddingHorizontal: 20,
-                    paddingVertical: 14,
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
                     borderBottomWidth: 1,
                     borderBottomColor: c.border,
                   },
@@ -129,8 +129,8 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                 ) : null}
                 <View
                   style={{
-                    width: 64,
-                    height: 48,
+                    width: 72,
+                    height: 54,
                     borderRadius: 6,
                     overflow: "hidden",
                     backgroundColor: c.card,
@@ -139,7 +139,7 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                   }}
                 >
                   {s.front_photo ? (
-                    <Image source={{ uri: s.front_photo }} style={{ width: 64, height: 48 }} resizeMode="cover" />
+                    <Image source={{ uri: s.front_photo }} style={{ width: 72, height: 54 }} resizeMode="cover" />
                   ) : (
                     <Car size={20} strokeWidth={ICON_STROKE} color={c.textDisabled} />
                   )}

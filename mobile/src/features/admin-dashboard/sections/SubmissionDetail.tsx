@@ -84,18 +84,18 @@ export function SubmissionDetail({ screen }: { screen: WebAdminDashboardVM }) {
   );
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 64 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 24, paddingBottom: 64 }}>
       <View
         style={{ width: "100%" }}
         onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}
       >
         <SubmissionHeader screen={screen} />
         {sideBySide ? (
-          <View style={{ flexDirection: "row", gap: 24, alignItems: "flex-start", marginTop: 20 }}>
+          <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start", marginTop: 16 }}>
             <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
             <View
               testID="admin-price-panel"
-              style={[{ width: 340, gap: 16 }, { position: "sticky", top: 0 } as object]}
+              style={[{ width: 320, gap: 16 }, { position: "sticky", top: 0 } as object]}
             >
               <SubmissionRightRail screen={screen} />
             </View>

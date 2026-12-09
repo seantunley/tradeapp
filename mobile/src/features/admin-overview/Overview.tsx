@@ -81,8 +81,8 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   ];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 56 }}>
-      <View style={{ width: "100%", gap: 20 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 24, paddingBottom: 56 }}>
+      <View style={{ width: "100%", gap: 16 }}>
         <PageHeader
           title="Overview"
           description={today()}
@@ -100,6 +100,46 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
             </>
           }
         />
+
+        <Card
+          title="This month"
+          description={
+            mtd?.period?.month
+              ? "Since 1 " + sastLocaleDateString(mtd.period.start, "en-ZA", { month: "long" })
+              : undefined
+          }
+          flush
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              borderTopWidth: 1,
+              borderTopColor: c.border,
+              opacity: mtdLoading ? 0.6 : 1,
+            }}
+          >
+            {figures.map((f, i) => (
+              <View
+                key={f.label}
+                style={{
+                  flexGrow: 1,
+                  flexBasis: 160,
+                  paddingHorizontal: 18,
+                  paddingVertical: 20,
+                  borderLeftWidth: i ? 1 : 0,
+                  borderLeftColor: c.border,
+                  gap: 4,
+                }}
+              >
+                <Text style={s.label}>{f.label}</Text>
+                <Text style={{ color: c.text, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+                  {f.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </Card>
 
         <Card title="Needs your attention" flush testID="overview-attention">
           {tasks.length ? (
@@ -151,46 +191,6 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
               detail="No cars to price, no voucher requests, and every dealer is paid up."
             />
           )}
-        </Card>
-
-        <Card
-          title="This month"
-          description={
-            mtd?.period?.month
-              ? "Since 1 " + sastLocaleDateString(mtd.period.start, "en-ZA", { month: "long" })
-              : undefined
-          }
-          flush
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              borderTopWidth: 1,
-              borderTopColor: c.border,
-              opacity: mtdLoading ? 0.6 : 1,
-            }}
-          >
-            {figures.map((f, i) => (
-              <View
-                key={f.label}
-                style={{
-                  flexGrow: 1,
-                  flexBasis: 180,
-                  paddingHorizontal: 18,
-                  paddingVertical: 16,
-                  borderLeftWidth: i ? 1 : 0,
-                  borderLeftColor: c.border,
-                  gap: 4,
-                }}
-              >
-                <Text style={s.label}>{f.label}</Text>
-                <Text style={{ color: c.text, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
-                  {f.value}
-                </Text>
-              </View>
-            ))}
-          </View>
         </Card>
 
         <Card

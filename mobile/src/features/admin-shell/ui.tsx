@@ -24,7 +24,7 @@ export const ICON_STROKE = 1.75;
 
 function makeStyles(c: CockpitPalette) {
   return StyleSheet.create({
-    header: { flexDirection: "row", alignItems: "flex-start", gap: 16, marginBottom: 20, flexWrap: "wrap" },
+    header: { flexDirection: "row", alignItems: "flex-start", gap: 12, marginBottom: 16, flexWrap: "wrap" },
     title: { color: c.text, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 },
     description: { color: c.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 4, maxWidth: 720 },
     actions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
@@ -483,9 +483,9 @@ export function AdminPage({
   testID?: string;
 }) {
   const { c } = useAdminUi();
-  const pad = Platform.OS === "web" ? 32 : 16;
+  const pad = Platform.OS === "web" ? 24 : 16;
   const inner = (
-    <View style={{ width: "100%", flex: scroll ? undefined : 1 }}>{children}</View>
+    <View style={{ width: "100%", minWidth: 0, flex: scroll ? undefined : 1 }}>{children}</View>
   );
   return scroll ? (
     <ScrollView

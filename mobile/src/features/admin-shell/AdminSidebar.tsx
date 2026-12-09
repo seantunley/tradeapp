@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import LogOut from "lucide-react-native/icons/log-out";
 import Moon from "lucide-react-native/icons/moon";
 import PanelLeftClose from "lucide-react-native/icons/panel-left-close";
@@ -39,7 +39,7 @@ function makeStyles(c: Palette) {
       paddingHorizontal: 18,
     },
     logo: { width: 100, height: 36 },
-    nav: { flex: 1, paddingHorizontal: 12, paddingTop: 20, gap: 20 },
+    nav: { paddingHorizontal: 12, paddingTop: 16, paddingBottom: 16, gap: 16 },
     groupLabel: { color: c.textSecondary, fontSize: 12, fontWeight: "600", paddingHorizontal: 10, marginBottom: 4 },
     item: {
       flexDirection: "row",
@@ -225,7 +225,7 @@ export function AdminSidebar({
         </Pressable>
       </View>
 
-      <View style={s.nav}>
+      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={s.nav} removeClippedSubviews={false}>
         {groups.map((group) => (
           <View key={group.label} style={{ gap: 2 }}>
             {!collapsed ? (
@@ -247,7 +247,7 @@ export function AdminSidebar({
             ))}
           </View>
         ))}
-      </View>
+      </ScrollView>
 
       <View style={s.foot}>
         <NavRow

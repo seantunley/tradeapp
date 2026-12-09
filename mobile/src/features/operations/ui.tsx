@@ -15,7 +15,7 @@ export function useLayout() {
 function makeStyles(c: Palette) {
   return StyleSheet.create({
     card: { backgroundColor: c.card, borderWidth: 1, borderColor: c.border, borderRadius: radius.md },
-    cardHead: { paddingHorizontal: spacing.md, paddingTop: 14, paddingBottom: 10, gap: 2 },
+    cardHead: { paddingHorizontal: spacing.md, paddingTop: 12, paddingBottom: 10, gap: 4 },
     cardBody: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
     title: { ...typeScale.h3, color: c.text },
     hint: { ...typeScale.small, color: c.textSecondary, lineHeight: 18 },
@@ -34,6 +34,7 @@ function makeStyles(c: Palette) {
     rowFirst: { borderTopWidth: 0 },
     segmented: {
       flexDirection: "row",
+      flexWrap: "wrap",
       backgroundColor: c.paper,
       borderWidth: 1,
       borderColor: c.border,
