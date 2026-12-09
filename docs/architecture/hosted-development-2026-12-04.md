@@ -110,3 +110,5 @@ No DNS movement in development. The HA proposal in [ha-target.md](ha-target.md) 
 ## Proposed dealer onboarding extension (draft PR #701)
 
 See [Dealer onboarding architecture](dealer-onboarding.md) for the proposed public route, encrypted short-lived drafts in the existing access-request collection, manual approval, website integration and remaining launch gates. This is a branch implementation, not a change to the deployed environment.
+
+Dealer-facing onboarding UX refinements in PR #701 use the existing API, database and hosting topology; step navigation persists the draft revision before moving. Admin workflow enhancements deferred to issue #724. No infrastructure change or production deployment.

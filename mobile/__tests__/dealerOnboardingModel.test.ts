@@ -1,5 +1,5 @@
 import { test, expect } from "@jest/globals";
-import { emptyForm, firstInvalidStep, submission, validate } from "@/src/redesign/onboarding/model";
+import { emptyForm, firstInvalidStep, submission, validate, requiredProgress, formatCipc } from "@/src/redesign/onboarding/model";
 
 const complete = { ...emptyForm, first_name: "Sam", surname: "Dealer", email: "sam@example.com", mobile: "0821234567",
   dealership: "Test Motors", registered_name: "Test Motors Pty Ltd", role: "Dealer principal", entity_type: "company",
@@ -13,4 +13,16 @@ test("conditional requirements and normalization", () => {
   expect(validate({ ...complete, additional_sites: [""] }).additional_sites).toBeTruthy();
   expect(submission({ ...complete, vat_no: "4999999999" }, "a".repeat(64), 2).onboarding.vat_no).toBe("");
   expect(submission(complete, "a".repeat(64), 2).onboarding.registered_address).toBe(complete.address);
+});
+
+test("progress measures required valid fields, including conditional fields", () => {
+  expect(requiredProgress(emptyForm)).toBe(0);
+  expect(requiredProgress(complete)).toBe(100);
+  expect(requiredProgress({ ...complete, vat_registered: "yes" })).toBeLessThan(100);
+  expect(requiredProgress({ ...complete, same_registered_address: false })).toBeLessThan(100);
+});
+test("CIPC formatting preserves invalid input for validation", () => {
+  expect(formatCipc("202012345607")).toBe("2020/123456/07");
+  expect(formatCipc("2020/123456/07")).toBe("2020/123456/07");
+  expect(formatCipc("invalid")).toBe("invalid");
 });

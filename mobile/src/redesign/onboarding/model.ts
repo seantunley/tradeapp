@@ -101,3 +101,19 @@ export function displayValue(f: Form, k: Key) {
   if (Array.isArray(val)) return val.join("; ") || "None";
   return val || "Not supplied";
 }
+
+/** Required-field completion, independent of the current step or optional fields. */
+export function requiredProgress(f: Form): number {
+  const keys: Key[] = ["first_name", "surname", "email", "mobile", "role", "registered_name", "dealership", "entity_type", "vat_registered", "address", "province", "regions", "notifications", "privacy_acknowledged", "application_declaration"];
+  if (f.entity_type === "company") keys.push("company_reg_no");
+  if (f.vat_registered === "yes") keys.push("vat_no");
+  if (!f.same_registered_address) keys.push("registered_address");
+  const errors = validate(f);
+  return Math.round(100 * keys.filter((k) => !errors[k]).length / keys.length);
+}
+export function formatCipc(value: string): string {
+  if (/[^0-9/]/.test(value)) return value;
+  const digits = value.replace(/\D/g, "");
+  if (digits.length > 12) return value;
+  return [digits.slice(0, 4), digits.slice(4, 10), digits.slice(10)].filter(Boolean).join("/");
+}
