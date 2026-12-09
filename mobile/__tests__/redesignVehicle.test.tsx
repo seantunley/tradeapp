@@ -3,7 +3,7 @@ import { describe, expect, it } from "@jest/globals";
 import { rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
 import {
-  bestCoverId, buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, mmCodeOf, openCovers, outcomeBody, recordedOutcome,
+  bestCoverId, buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, mmCodeOf, openCovers, outcomeBody, recordedOutcome, stripItems,
   resolveDraft, stageOf, versus,
 } from "@/src/redesign/vehicle/model";
 
@@ -140,12 +140,35 @@ describe("phone tab bar", () => {
   });
 });
 
-describe("details strip M&M code (#707)", () => {
-  it("is TransUnion's, else the catalogue row's, never a placeholder", () => {
-    expect(mmCodeOf({ tu_values_mm_code: "64027891", mm_code: "5020560" })).toBe("64027891");
-    expect(mmCodeOf({ tu_values_mm_code: "[]", mm_code: "5020560" })).toBe("5020560");
+describe("details strip M&M code (#707, #708 review)", () => {
+  const NO_PRICE = { at: "2026-12-09T08:00:00Z", result_code: "MSG039", trade: null, retail: null, list_price: null, key: "new" };
+
+  it("is the car's own catalogue code first: who the car is now", () => {
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", mm_code: "5020560" })).toBe("5020560");
     expect(mmCodeOf({ mm_code: 5020560 })).toBe("5020560");
-    expect(mmCodeOf({ tu_values_mm_code: "0", mm_code: " " })).toBeNull();
+  });
+
+  it("falls back to TransUnion's code only while no newer answer superseded it", () => {
+    expect(mmCodeOf({ tu_values_mm_code: "64027891" })).toBe("64027891"); // an older car without its own code
+    // corrected details: TransUnion's newer answer had no price, so its older code is history, never this car's
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", tu_values_fetched_at: "2026-12-01T00:00:00Z", tu_values_trade: 250000,
+                      tu_values_attempt: NO_PRICE })).toBeNull();
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", mm_code: "5020560", tu_values_attempt: NO_PRICE })).toBe("5020560");
+  });
+
+  it("is never a placeholder or a non-scalar", () => {
+    for (const bad of ["", " ", "[]", "0", null, undefined, {}, [], NaN, true]) {
+      expect(mmCodeOf({ mm_code: bad, tu_values_mm_code: bad })).toBeNull();
+    }
     expect(mmCodeOf(null)).toBeNull();
+  });
+
+  it("the strip shows the M&M code where Body type was, and never Body type", () => {
+    const specs = [{ k: "Transmission", v: "Automatic" }, { k: "Condition", v: "Excellent" }];
+    const items = stripItems(specs, { vin: "WBA00000000000001", body_type: "SUV", mm_code: "5020560" });
+    expect(items.map((i) => i.k)).toEqual(["Transmission", "VIN", "M&M code"]);
+    expect(items.find((i) => i.k === "M&M code")).toEqual({ k: "M&M code", v: "5020560", mono: true });
+    expect(items.some((i) => i.k === "Body type" || i.v === "SUV")).toBe(false);
+    expect(stripItems(specs, { body_type: "SUV" }).map((i) => i.k)).toEqual(["Transmission"]); // no code, no row
   });
 });

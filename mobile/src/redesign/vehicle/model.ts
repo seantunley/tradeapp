@@ -1,6 +1,6 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
 import { carName } from "@/src/utils/carName";
-import { tuFigures } from "@/src/features/vehicle/tuAnswer";
+import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
@@ -51,17 +51,31 @@ const SERVICE: Record<string, string> = {
 };
 export const serviceLabel = (sub: any) => SERVICE[sub?.service_history] ?? null;
 
-/** The car's M&M code for its details strip (owner, 9 Dec 2026, #707): TransUnion's, else the one its catalogue row
- *  gave it; none for an empty or placeholder code. */
+/** A code as stored: a string or number, not empty or a placeholder ("[]", "0"); anything else is no code. */
+const mmCode = (v: unknown): string | null => {
+  const s = typeof v === "string" || (typeof v === "number" && Number.isFinite(v)) ? String(v).trim() : "";
+  return s && s !== "[]" && s !== "0" ? s : null;
+};
+
+/** The car's M&M code for its details strip (owner, 9 Dec 2026, #707): who the car is now. Its own catalogue row's code
+ *  (the details as they are now) first. TransUnion's stored code only when the car has none of its own and TransUnion's
+ *  latest answer hasn't superseded it: after corrected details the older code is history (#571), never this car's
+ *  (#708 review). None for an empty or placeholder code. */
 export function mmCodeOf(sub: any): string | null {
-  for (const v of [sub?.tu_values_mm_code, sub?.mm_code]) {
-    const s = v == null ? "" : String(v).trim();
-    if (s && s !== "[]" && s !== "0") return s;
-  }
-  return null;
+  return mmCode(sub?.mm_code) ?? (latestNoPrice(sub) ? null : mmCode(sub?.tu_values_mm_code));
 }
 
-export const valuationOf =(sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
+export type StripItem = { k: string; v: string; mono?: boolean };
+
+/** The desktop car page's details strip: the specs without Condition, then the VIN and the car's M&M code (in place of
+ *  Body type, #707), each only when there is one. */
+export function stripItems(specs: StripItem[], sub: any): StripItem[] {
+  const mm = mmCodeOf(sub);
+  return [...specs.filter((sp) => sp.k !== "Condition"), ...(sub?.vin ? [{ k: "VIN", v: String(sub.vin), mono: true }] : []),
+    ...(mm ? [{ k: "M&M code", v: mm, mono: true }] : [])];
+}
+
+export const valuationOf = (sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
 
 export const metaLine = (sub: any) =>
   [sub?.mileage != null ? km(sub.mileage) : null, conditionLabel(sub), sub?.dealership_province,
