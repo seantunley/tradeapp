@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import { Alert, Linking, Platform } from "react-native";
+import { readAppConfig } from "./appConfig";
 
 // "1.10.0" > "1.9.3": compare numerically, part by part.
 export function isOlder(current: string, minimum: string): boolean {
@@ -22,9 +23,7 @@ export async function checkForRequiredUpdate(): Promise<void> {
   const current = Constants.expoConfig?.version;
   if (!base || !current) return;
   try {
-    const res = await fetch(`${base.replace(/\/$/, "")}/api/app-config`);
-    if (!res.ok) return;
-    const cfg = await res.json();
+    const cfg = await readAppConfig();
     if (!cfg?.min_app_version || !isOlder(current, cfg.min_app_version)) return;
     const url = Platform.OS === "ios" ? cfg.ios_store_url : cfg.android_store_url;
     const prompt = () =>

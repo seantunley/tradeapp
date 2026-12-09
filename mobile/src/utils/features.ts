@@ -11,11 +11,12 @@
  */
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
+import { readAppConfig, APP_CONFIG_TIMEOUT_MS } from "./appConfig";
 
 export type Features = { rewards: boolean };
 export type FeatureState = Features & { loaded: boolean };
 export const TTL_MS = 5 * 60_000;
-export const TIMEOUT_MS = 8_000;
+export const TIMEOUT_MS = APP_CONFIG_TIMEOUT_MS;
 
 let state: FeatureState = { rewards: false, loaded: false };
 let answeredAt = 0; // when the server last answered; 0: never, or the last check failed
@@ -32,20 +33,14 @@ function publish(next: FeatureState) {
 export function refreshFeatures(force = false): Promise<FeatureState> {
   if (!force && answeredAt && Date.now() - answeredAt < TTL_MS) return Promise.resolve(state);
   loading ??= (async () => {
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     try {
-      const base = (process.env.EXPO_PUBLIC_BACKEND_URL || "").replace(/\/$/, "");
-      const res = await fetch(`${base}/api/app-config`, { signal: abort.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const cfg = await res.json();
+      const cfg = await readAppConfig();
       answeredAt = Date.now();
       publish({ rewards: cfg?.features?.rewards === true, loaded: true });
     } catch {
       answeredAt = 0;
       publish({ rewards: false, loaded: true }); // fail closed
     } finally {
-      clearTimeout(timer);
       loading = null;
     }
     return state;
