@@ -214,6 +214,10 @@ flowchart LR
 
 Regression: stale quote, no quote, duplicate submit key across scope, retraction race, old list_until rule, end-of-window dates, stale cover same-price terms, concurrent cover and deal, accepted cover closure/notification, manager-only mutations, stock uniqueness, sale/untransfer race, trash restore links, projection of buyer/recon/private fields. Named events and their guarantees in [audit](audit-and-logging.md), API errors in [API](api-architecture.md). No new tests executed.
 
+## Dedicated module contracts
+
+[Public valuation portal](public-valuation-architecture.md); [Rewards and referral ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -221,3 +225,4 @@ Regression: stale quote, no quote, duplicate submit key across scope, retraction
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

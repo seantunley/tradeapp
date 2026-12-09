@@ -103,6 +103,10 @@ flowchart LR
 
 For each supplier change document exact permitted input fields, credential names/rotation, endpoint purpose and legal processing, timeouts, quotas, concurrency, charge boundary, error mapping, response allowlists, storage/retention, vendor status probe (nonbillable), idempotency/reconciliation and tests. This adapter inventory does not certify every adapter's detailed external contract. Provider documentation/contract values and live credentials deliberately excluded from public Git. Review raw exception paths and logs when adding supplier; ops httpx telemetry doesn't prove all external SDK calls. No new provider transactions initiated.
 
+## Dedicated module contracts
+
+[AI provider controls](ai-processing-architecture.md); [Licence-disc scanning](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -110,3 +114,4 @@ For each supplier change document exact permitted input fields, credential names
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

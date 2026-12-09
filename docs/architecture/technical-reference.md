@@ -1,6 +1,6 @@
 # TradeAPP living technical reference
 
-**Version 3.3 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+**Version 3.4 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
 
 This index is the entry point for maintainers. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
@@ -32,6 +32,16 @@ This index is the entry point for maintainers. Diagrams are Mermaid text rendere
 - [Billing, subscriptions and entitlements](billing-architecture.md)
 - [Developer onboarding and maintenance](developer-onboarding.md)
 - [Technical debt, decisions and roadmap](technical-roadmap.md)
+
+## Dedicated module references
+
+- [Rewards, referrals and voucher ledger](rewards-architecture.md)
+- [Advertising placements and images](advertising-architecture.md)
+- [Public valuation portal and delivery](public-valuation-architecture.md)
+- [Licence-disc scanning and telemetry](licence-disc-scanning-architecture.md)
+- [AI provider controls and durable processing](ai-processing-architecture.md)
+
+These supplement cross-cutting architecture rather than duplicate it. Additional dedicated coverage still needs a source-to-document gap review, especially catalogue administration, dealer onboarding, supplier management, saved searches, individual report-order workflows and statistics. Feature availability depends on deployed flags and revision.
 
 ## Existing architecture and operations
 
@@ -109,3 +119,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 3.1 | Detailed audit, data governance and operations centre engineering references; corrected stale WIP claims |
 | 2026-12-09 | 3.2 | Expanded workflow, media, reporting, integrations, PWA and frontend with source evidence |
 | 2026-12-09 | 3.3 | Expanded remaining security, capacity, recovery, onboarding and roadmap references; reconciled all 77 observed tables |
+| 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |

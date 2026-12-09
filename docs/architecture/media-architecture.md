@@ -126,6 +126,10 @@ Sweep lock photo-blobs shared across manifest writes, temporary uploads, trash m
 
 Acceptance: wrong scope/upload ref, max size/pixels/invalid EXIF, cancellation slot, used/expired ref, original digest mismatch, malformed manifest, old build and version marker, sweep during trash/restore, R2 unreachable vs missing, tampered key/name, partial upload orphan, rollback and copy verification. Recovery requires both DB manifests and original encrypted bytes/keys. Do not represent provider lifecycle, actual storage mode or deletion completion as verified.
 
+## Dedicated module contracts
+
+[Advertising image lifecycle](advertising-architecture.md); [Public valuation photos](public-valuation-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -135,3 +139,4 @@ Acceptance: wrong scope/upload ref, max size/pixels/invalid EXIF, cancellation s
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

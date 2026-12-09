@@ -111,6 +111,10 @@ job_loop.run_tracked records start/finish via ops_jobs, attributes writes to nam
 
 Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
 
+## Dedicated module contracts
+
+[AI job and claim lifecycle](ai-processing-architecture.md); [Rewards outbox and ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -118,3 +122,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

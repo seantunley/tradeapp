@@ -101,6 +101,10 @@ sequenceDiagram
 
 Model proposal: dealer billing customer mapping (stable dealership id, external customer id), contract/subscription mapping, usage events (unique stable source event key, event time, integer minor units, currency), provider webhook ledger (unique provider event ID, verified signature metadata, status, retries, timestamps), entitlement projection (dealer/product, effective window, source version, override expiry), reconciliation findings (provider vs local totals). Do not introduce a second authoritative invoice ledger without deciding accounting ownership. No PAN/card details in TradeAPP. Payment processing and tax invoices to be agreed with provider/accounting. Default-deny on unknown paid operation with explicit grace/availability policy, but never inadvertently block access to existing legally required records, security or data export. Record proration, VAT, refunds, cancellation, disputes, retry and stale webhook order semantics. Test failed provider, duplicate/out-of-order webhook, delayed renewal, grace expiry, admin override, group/tenant separation, event replay and audit redaction. Required variables, endpoint credentials and trial topology must be discovered from actual provider implementation; never invent values.
 
+## Dedicated module contracts
+
+[Rewards ledger](rewards-architecture.md); [Advertising placements](advertising-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -108,3 +112,4 @@ Model proposal: dealer billing customer mapping (stable dealership id, external 
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

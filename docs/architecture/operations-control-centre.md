@@ -190,9 +190,14 @@ Use [configuration register](configuration-register.md) for complete names and d
 
 Tests: schema version/grants, same DB alias and economy independence refusal, stale heartbeat/handover local vs shared, distinct confirmation and unknown, lifecycle transaction alert enqueue, receiver replay/idempotency, duplicate and expired operator actions, revoked operator in flight, threshold revision/validation, dedicated status without primary, readiness during draining/read-only/schema failure, UI stale preservation, safe diagnostics, external recovery. [Test inventory](testing-and-quality.md). No new CI, restore or live alert test performed. Do not certify production/HA until measured external monitor, separate store and receiver, failure/recovery drill and deployed values verified.
 
+## Dedicated module contracts
+
+[Scan telemetry](licence-disc-scanning-architecture.md); [AI report jobs](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | Earlier | stages 1–5 | Initial WIP reference retained in Git history |
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

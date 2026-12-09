@@ -422,6 +422,10 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 - API response cache policy differs between origin's reviewed private exceptions and edge's blanket no-store.
 - No live contract probe, CI execution, OpenAPI schema extraction, complete per-endpoint payload review or load test in this pass. Future change must test against actual deployed revision.
 
+## Dedicated module contracts
+
+[Public valuation](public-valuation-architecture.md); [Scan routes](licence-disc-scanning-architecture.md); [Rewards](rewards-architecture.md); [Advertising](advertising-architecture.md); [AI](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -429,3 +433,4 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

@@ -140,9 +140,14 @@ Cross-border register: Railway Amsterdam observed, Neon Frankfurt AWS, R2 EU des
 
 For each new field or integration record purpose, ownership, permitted readers/writers, storage, encryption/redaction, retention/restore, supplier transfer and tests. Test cross-tenant read/write, private report grants, false/malformed token, admin permission and disclosure, trash rollback/concurrent conflict, sweep locking and PDF capacity, data restored after retention, audit stub/secret handling, export privacy. Production readiness: confirm actual retention settings, separate audit owner and seal key, external anchor, verified independent backups and recovery, privacy register and operator procedures. Relevant tests are indexed in [testing](testing-and-quality.md); no new test run or live purge/restore performed.
 
+## Dedicated module contracts
+
+[Public seller consent and deletion](public-valuation-architecture.md); [Voucher and referral privacy](rewards-architecture.md); [Scan data and telemetry](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0–2.0 | Initial lifecycle and inventory |
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
