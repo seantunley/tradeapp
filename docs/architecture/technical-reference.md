@@ -1,6 +1,6 @@
 # TradeAPP living technical reference
 
-**Version 2.2 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+**Version 3.0 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
 
 This index is the entry point for maintainers. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
@@ -54,6 +54,27 @@ This index is the entry point for maintainers. Diagrams are Mermaid text rendere
 
 Each topic must describe implementation boundaries, concrete data and execution contracts, defaults and variable names, failure and recovery behavior, source/test references, and a dated evidence status. Use the configuration register for cross-cutting names; do not duplicate secret values. Update docs with exact deployed evidence when available, not merely a code commit. This revision expands all 19 new references; existing historical documents are preserved. Database catalog and deployed Cloudflare Worker source verified; EU R2 migration destination corroborated. Zone permissions, direct bucket management configuration, runtime connection values and restore tests remain outstanding.
 
+## Engineering-reference completion gate (not yet a CI gate)
+
+Do not equate a topic heading, line count, or generated inventory with completion. A topic can be called source-complete only after it has been reviewed against this checklist and each nonapplicable item explained:
+
+| Requirement | Evidence required |
+| --- | --- |
+| Boundaries and diagrams | Actual runtime components, data/sequence/state diagram, trust and failure boundaries; render checked |
+| Implementation | Paths and functions, call/lock order, actual data and state transitions, invariants and side effects |
+| Configuration | Variable names, code defaults, valid values, required/optional, redacted deployed evidence where accessible |
+| Contracts | Request/response or record fields, scopes, validation, limits, errors, compatibility |
+| Reliability | Transaction/rollback, idempotency, concurrency, retries, timeouts, recovery and monitoring |
+| Security | Role and row checks, credential handling, encryption, privacy, misuse/negative tests |
+| Operations | Reproducible build/test/diagnostic commands, expected results and recovery procedure; no unapproved destructive steps |
+| Evidence status | Code SHA, dated provider observations, unknowns and test run results; proposals labelled |
+| Maintenance | Canonical crosslinks, history, reviewer checks and affected PRs |
+
+### Current review state
+
+This is an in-progress engineering library, not a complete rebuild/recovery certification. API, tenancy, background jobs, billing removal, deployment and testing received a source-depth pass v3.0; live DB catalog and Cloudflare source are detailed independent evidence. Other references remain subject to source-level expansion and acceptance review (workflow, PWA, frontend, integrations, reporting, media, governance, performance, security, DR, onboarding and roadmap). A date/commit on a file does not certify every claim or test. Recovery drills, runtime provider settings, deployed endpoint contracts, Mermaid rendering and link/anchor checks after latest edits remain outstanding. Update the review state as evidence is obtained; do not claim all docs complete until the gate is met.
+
+
 ## Maintenance contract
 
 Every relevant PR must identify affected docs, update diagrams and explanations in the same change, or explain why there is no impact. For each edited document bump version, update last-reviewed date and baseline to the verified revision, append a history row and reference the PR/issue. Never replace historical deployment snapshots with guesses. Record provider evidence date separately. Do not include secret values, live customer data, unredacted logs or private recovery material in this public repository.
@@ -84,3 +105,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 2.0 | Expanded all engineering references; added configuration register, collection inventory and provider snapshot |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Source-depth review of API, tenancy, background, billing, deployment and testing; completion criteria and remaining gaps |

@@ -1,6 +1,6 @@
 # Deployment, CI/CD and release management
 
-**Living reference — v2.0 | 2026-12-09**  
+**Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## Delivery architecture
@@ -54,10 +54,52 @@ sequenceDiagram
 ```
 Release gate: reviewed commit, CI green or documented accepted exception, migrations compatible with old and new builds, explicit dependency versions, provider config recorded, rollback revision, synthetic tests on actual URL, monitor logs. For schema changes use expand/backfill/contract, defer destructive steps until no old readers. If rollout fails, stop promotion, determine whether writes occurred and roll back only compatible code; if data changed use DR review. Record actual provider revisions and time. Verify build/runtime separately; no deployment was performed for this documentation PR.
 
+
+## 4. Build artefact and runtime contract
+
+[backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
+
+[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
+
+## 5. Exact CI execution and gating
+
+```mermaid
+flowchart TD
+  P[PR or main push] --> D[changes job]
+  D -->|backend needed| S[4 backend shards each isolated PG18]
+  D -->|app-only except assets| B[Stable backend result]
+  S --> B
+  P --> M[Mobile checks]
+  P --> G[Secrets scan]
+  P --> A[Python and mobile audit]
+  P --> C[Container validation]
+  B --> R[Review and branch rules]
+  M --> R
+  G --> R
+  A --> R
+  C --> R
+```
+
+[CI workflow](../../.github/workflows/ci.yml) declares required checks backend, mobile, secrets, audit-python, audit-mobile in comments; actual branch ruleset not re-read here. Concurrency ci-ref cancels prior in-progress run. changes job computes PR diff, skips backend only if every changed file under mobile/ and none under mobile/assets/. Main push, manual, unknown/empty diff fail closed to backend. Stable backend job requires changes successful and legitimate skip or all shards successful. 4 shards (0..3), each PostgreSQL18 service, Ubuntu, 30min job, pytest step 20min. Collect with pytest --collect-only; unique sorted file names, every fourth file to shard; empty shard/failed collection refuses. Each shard parallel tests via -n 4 --dist loadfile, serial test_ai_*.py plus test_log_scans.py, test_operations_store_checks.py, test_ops_alerts_hardening.py run separately; both must pass. Compileall, pyflakes undefined names/crash check, app import with CI-only TLS/secret placeholders. Import does not establish DB connection. 300s faulthandler, durations list. Do not mistake app-only green aggregate for backend tests actually executed.
+
+Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
+
+[Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
+
+## 6. Deployment verification, rollback, monitoring
+
+1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
+2. Verify Railway environment/service, region, builder and deployment logs, readiness and live. Check actual number of replicas and database TLS/role through safe ops evidence; readiness only validates minimum writable schema.
+3. Verify Vercel environment and deployed frontend base URL; Cloudflare Worker version and 100% traffic, origin secrets names, rate bindings, routing/cache policy. Do not expose actual values. Test frontend loads, app-config JSON, direct Vercel protection and direct API denial except intended health endpoints.
+4. Synthetic test login, scoped read/write, upload/read PDF, callbacks and version compatibility. Never send vendor-billable production request as a probe. Record actual runtime evidence, not just code presence.
+5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
+
+[Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
-
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
