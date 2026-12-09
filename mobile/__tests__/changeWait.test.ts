@@ -6,7 +6,7 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: RequestInit) => m
 
 const a = "12345678.1234567890abcdef", b = "12345678.2234567890abcdef";
 describe("bounded change wait", () => {
-  beforeEach(() => mockFetch.mockReset());
+  beforeEach(() => { mockFetch.mockReset(); });
   it("uses only the opaque version in the URL and passes generation in request options", async () => {
     const wait = new ChangeWait();
     wait.observe(a);
