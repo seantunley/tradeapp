@@ -280,9 +280,11 @@ def _present_metrics(total):
 
 
 @router.get("/admin/dealer-directory/analytics")
-async def dealer_analytics(response: Response, days: Literal[30, 60, 90] = 30,
+async def dealer_analytics(response: Response, days: int = Query(30, ge=30, le=90),
                            current: dict = Depends(require_directory_reader)):
     """Compare two bounded submission cohorts using read-only scoped aggregates."""
+    if days not in (30, 60, 90):
+        raise HTTPException(422, "Choose 30, 60 or 90 days")
     response.headers["Cache-Control"] = "private, no-store"
     scope = await dealership_scope(current)
     # Reuse the existing live-dealership definition. No legacy home fallback for regional users.
