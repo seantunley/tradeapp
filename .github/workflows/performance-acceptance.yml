@@ -1,0 +1,103 @@
+name: Performance acceptance evidence
+
+# One isolated evidence campaign. It is not a deployment or a required merge check.
+# Do not run this expensive matrix on unrelated development PRs.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/performance-acceptance.yml'
+      - 'backend/scripts/performance_acceptance.py'
+      - 'mobile/scripts/measure-web-build.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 753 || github.head_ref == 'perf/10-acceptance-evidence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [baseline, candidate]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tradeapp_perf
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_perf
+      DB_NAME: t_perf_acceptance
+      JWT_SECRET: ci-only-not-a-real-secret-ci-only-not-a-real-secret-0000000000
+      ADMIN_PASSWORD: ci-only-admin-password
+      PUBLIC_PDF_SECRET: ci-only-not-a-real-pdf-link-secret-0000000000
+      WEB_SESSION_COOKIE: 'true'
+      CORS_ALLOWED_ORIGINS: http://localhost:8765
+      APP_ECONOMY_MODE: 'false'
+      EXPO_PUBLIC_APP_ECONOMY_MODE: 'false'
+      EXPO_PUBLIC_BACKEND_URL: http://localhost:8765
+      EXPO_PUBLIC_WEB_SESSION_COOKIE: 'true'
+      EXPO_PUBLIC_SHARED_LISTS: 'true'
+      EXPO_PUBLIC_HOME_CORE: 'true'
+      EXPO_PUBLIC_PERF_PREFETCH: 'true'
+      EXPO_PUBLIC_CHANGE_WAIT: 'false'
+      EXPO_PUBLIC_CLIENT_PERF_ENABLED: 'false'
+      EXPO_OFFLINE: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.revision == 'baseline' && '7f4dd8cc5cb00583186e71567c43f6e9a03ce164' || github.event.pull_request.head.sha || github.sha }}
+          path: measured
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: measured/mobile/yarn.lock
+      - uses: astral-sh/setup-uv@v7
+      - name: Production export, matched settings
+        working-directory: measured/mobile
+        run: |
+          yarn install --frozen-lockfile
+          yarn build:web
+          mkdir -p "$RUNNER_TEMP/perf"
+          GITHUB_SHA="$(git rev-parse HEAD)" node "$GITHUB_WORKSPACE/harness/mobile/scripts/measure-web-build.mjs" dist > "$RUNNER_TEMP/perf/export.json"
+          cat "$RUNNER_TEMP/perf/export.json"
+          node --version > "$RUNNER_TEMP/perf/node.txt"
+      - name: Isolated backend and Chromium
+        working-directory: measured/backend
+        run: |
+          uv venv .venv --python 3.11
+          uv pip install --python .venv -r requirements-dev.txt
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Actual application journeys and aggregate-only evidence
+        working-directory: measured/backend
+        run: |
+          .venv/bin/python "$GITHUB_WORKSPACE/harness/backend/scripts/performance_acceptance.py" \
+            --dist ../mobile/dist --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/perf/browser.json"
+          cat "$RUNNER_TEMP/perf/browser.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: responsiveness-${{ matrix.revision }}
+          path: ${{ runner.temp }}/perf/
+          retention-days: 14
+          if-no-files-found: warn
