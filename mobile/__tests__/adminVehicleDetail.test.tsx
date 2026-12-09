@@ -1,0 +1,63 @@
+import { act, renderHook } from "@testing-library/react-native";
+import { beforeEach, expect, jest, test } from "@jest/globals";
+import { useAdminVehicleDetail } from "@/src/features/admin-dashboard/hooks/useAdminVehicleDetail";
+import { mergeAdminVehicle, adminVehicleRequests } from "@/src/features/admin-dashboard/hooks/adminVehicleRequests";
+import { authGeneration } from "@/src/context/authGeneration";
+import { invalidateListReads } from "@/src/redesign/listInvalidation";
+type Pending = { path: string; signal: AbortSignal; generation: number; resolve: (v: any) => void; reject: (e: any) => void };
+const mockPending: Pending[] = [];
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, opts: any) => new Promise((resolve, reject) => mockPending.push({ path, ...opts, resolve, reject })) }));
+jest.mock("expo-router", () => ({ useFocusEffect: (fn: () => void | (() => void)) => jest.requireActual<typeof import("react")>("react").useEffect(fn, [fn]) }));
+beforeEach(() => { mockPending.length = 0; });
+const last = (path: string) => mockPending.filter(r => r.path === path).at(-1)!;
+const answer = async (p: Pending, value: any) => { await act(async () => { p.resolve(value); }); };
+const deny = async (p: Pending) => { await act(async () => { p.reject(Object.assign(new Error("denied"), {status: 403})); }); };
+
+test("primary authorized detail renders before optional media, VIN and covers; no cross-selection data", async () => {
+  const hook = await renderHook(({ id }: { id: string }) => useAdminVehicleDetail("scope", authGeneration(), id, true), {initialProps: {id: "A"}});
+  expect(mockPending.map(p => p.path)).toEqual(["/api/submissions/A?light=1"]);
+  await answer(last("/api/submissions/A?light=1"), {submission: {id: "A"}});
+  expect(hook.result.current.selected?.id).toBe("A");
+  const oldMedia = last("/api/submissions/A/media"), oldVin = last("/api/admin/submissions/A/vin-history");
+  const oldUpdate = hook.result.current.setSelected;
+  await hook.rerender({id: "B"});
+  expect(hook.result.current.selected).toBeNull();
+  expect(oldMedia.signal.aborted).toBe(true);
+  await hook.rerender({id: "A"});
+  await answer(last("/api/submissions/A?light=1"), {submission: {id: "A", reference: "new"}});
+  await answer(oldMedia, {media: {photos: {front: "old"}}});
+  await answer(oldVin, {matches: [{id: "old"}]});
+  await act(async () => { oldUpdate({id: "A", reference: "old-action"} as any); });
+  expect(hook.result.current.selected?.reference).toBe("new");
+  expect(hook.result.current.selected?.photos).toBeUndefined();
+  expect(hook.result.current.vinMatches).toEqual([]);
+  await hook.unmount();
+});
+test("permission clear aborts old optional work, starts canonical revalidation, refuses old actions", async () => {
+  const hook = await renderHook(() => useAdminVehicleDetail("scope", authGeneration(), "A", true));
+  await answer(last("/api/submissions/A?light=1"), {submission: {id: "A"}});
+  const media = last("/api/submissions/A/media"), action = hook.result.current.setSelected;
+  await act(async () => { invalidateListReads("clear", authGeneration()); });
+  expect(hook.result.current.selected).toBeNull();
+  expect(media.signal.aborted).toBe(true);
+  await answer(media, {media: {photos: {front: "late"}}});
+  await act(async () => { action({id: "A"} as any); });
+  await deny(last("/api/submissions/A?light=1&revalidate=1"));
+  expect(hook.result.current.selected).toBeNull();
+  expect(hook.result.current.isDetailCurrent()).toBe(false);
+  await hook.unmount();
+});
+test("optional denial clears the full record; unrelated media keys cannot change identity", async () => {
+  const hook = await renderHook(() => useAdminVehicleDetail("scope", authGeneration(), "A", false));
+  await answer(last("/api/submissions/A?light=1"), {submission: {id: "A"}});
+  await deny(last("/api/submissions/A/media"));
+  expect(hook.result.current.selected).toBeNull();
+  expect(mergeAdminVehicle({id: "A", reference: "TA"} as any, {id: "B", reference: "bad"}).reference).toBe("TA");
+  await hook.unmount();
+});
+test("explicit background refresh uses no vendor-claim path and validates record identity", async () => {
+  const c = new AbortController(), p = adminVehicleRequests("A", authGeneration(), c.signal, true).record();
+  const failure = p.catch(e => e);
+  last("/api/submissions/A?light=1&revalidate=1").resolve({submission: {id:"B"}});
+  expect(await failure).toEqual(new Error("Invalid vehicle response"));
+});

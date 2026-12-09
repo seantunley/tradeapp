@@ -8,6 +8,7 @@ import { _resolveSubMmCode } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, ICON_STROKE, Tabs, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { waited } from "@/src/features/admin-overview/tasks";
+import { useCoverPreviewPrefetch } from "@/src/redesign/give/useCoverPreviewPrefetch";
 
 const EMPTY: Record<Bucket, string> = {
   incoming: "Nothing is waiting for a price.",
@@ -20,6 +21,7 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
   const { c } = useAdminUi();
   const { loading, setSelectedId, width, search, setSearch, bucket, counts, setBucket, filtered, selectedId } = screen;
   const nowMs = useNow();
+  const preview = useCoverPreviewPrefetch("owner");
   return (
     <View
       style={{
@@ -100,7 +102,9 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
                 testID={`admin-row-${s.id}`}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                onPress={() => setSelectedId(s.id)}
+                onHoverIn={() => preview.start(s.id)} onHoverOut={() => preview.cancel(s.id)}
+                onFocus={() => preview.start(s.id)} onBlur={() => preview.cancel(s.id)}
+                onPress={() => { preview.cancel(s.id); setSelectedId(s.id); }}
                 style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
                   {
                     flexDirection: "row",

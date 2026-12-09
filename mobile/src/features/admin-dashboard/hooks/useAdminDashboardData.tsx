@@ -1,12 +1,14 @@
-import type { CoverOffer } from "@/src/features/admin-dashboard/cockpitTypes";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useReadScope, sharedListsEnabled } from "@/src/redesign/useSessionLists";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useAdminVehicleDetail } from "./useAdminVehicleDetail";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { useWindowDimensions, Animated, Platform } from "react-native";
 import { useThemeColors, useThemeMode } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { CarouselPhoto } from "@/src/components/PhotoCarousel";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { type Submission, type SubmissionFull, type Bucket, type CockpitView } from "@/src/features/admin-dashboard/types";
+import { type Submission, type Bucket, type CockpitView } from "@/src/features/admin-dashboard/types";
 import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
 import { makeStyles } from "@/src/features/admin-dashboard/styles";
 import { useCockpitColors } from "@/src/theme/cockpit";
@@ -35,16 +37,11 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // travel through independent pricing workflows — surfacing them
   // separately in the UI mirrors that.
   const [publicPendingCount, setPublicPendingCount] = useState<number>(0);
+  const { scope, generation, authenticated } = useReadScope();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<SubmissionFull | null>(null);
-  // ---- VIN history compare state ------------------------------------------
-  // Fires whenever a submission is loaded and populates with sibling
-  // submissions for the same VIN. Used to auto-pop a compare modal on
-  // first view + to power the persistent "Compare Previous (N)" chip.
-  const [vinMatches, setVinMatches] = useState<any[]>([]);
-  const [vinCompareOpen, setVinCompareOpen] = useState(false);
-  // Guard so the auto-open only fires ONCE per submission-id per admin session.
-  const [vinAutoOpenedFor, setVinAutoOpenedFor] = useState<Set<string>>(new Set());
+  const detail = useAdminVehicleDetail(scope, generation,
+    authenticated && view === "submissions" ? selectedId : null, sharedListsEnabled());
+  const { selected, vinMatches } = detail;
   // Pulsing animation for the "Compare Previous" banner. A gentle
   // scale + opacity loop draws the admin's eye without being noisy.
   // Uses useNativeDriver: false because opacity on Web with the
@@ -103,20 +100,15 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [analysing, setAnalysing] = useState(false);
   const [estimatingTyres, setEstimatingTyres] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [carouselIdx, setCarouselIdx] = useState<number | null>(null);
-  const [conditionInfoOpen, setConditionInfoOpen] = useState(false);
-  const [coverOffers, setCoverOffers] = useState<CoverOffer[]>([]);
-  const coversRequest = useCallback(async () => {
-    if (!selectedId) return [] as CoverOffer[];
-    try {
-      return ((await apiFetch(`/api/submissions/${selectedId}/covers`))?.covers as CoverOffer[]) || [];
-    } catch {
-      return [] as CoverOffer[];
-    }
-  }, [selectedId]);
-  useLoadOnOpen(coversRequest, { apply: setCoverOffers });
-  const listRequest = useCallback(() => apiFetch("/api/admin/submissions"), []);
+  const [photoSelection, setPhotoSelection] = useState<{ current: () => boolean; index: number } | null>(null);
+  const carouselIdx = photoSelection?.current === detail.isDetailCurrent && selected ? photoSelection.index : null;
+  const setCarouselIdx = (index: number | null) => setPhotoSelection(index === null ? null : { current: detail.isDetailCurrent, index });
+  const [conditionSelection, setConditionSelection] = useState<(() => boolean) | null>(null);
+  const conditionInfoOpen = !!selected && conditionSelection === detail.isDetailCurrent;
+  const setConditionInfoOpen = (open: boolean) => setConditionSelection(() => open ? detail.isDetailCurrent : null);
+  const listRequest = useCallback(() => apiFetch("/api/admin/submissions", { generation }), [generation]);
   const applyList = useCallback((data: any) => {
+    if (generation !== authGeneration()) return;
     const items: Submission[] = data.submissions || [];
     setSubs(items);
     if (data.counts) {
@@ -129,7 +121,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
       });
       setCounts(c);
     }
-  }, []);
+  }, [generation]);
   const listOpening = useLoadOnOpen(listRequest, { apply: applyList, fail: (e) => console.log(e) });
   const loadList = useCallback(async () => {
     try {
@@ -143,45 +135,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     // `publicPendingCount` at its initial 0 so the breakdown UI falls through to the dealer-only branch.
   }, [listRequest, applyList]);
   const loading = listRefreshing || listOpening;
-  // The selected submission and its earlier VIN matches, fetched together (the matches are best-effort: a failure
-  // only skips the compare feature for this file).
-  const selectedRequest = useCallback(async () => {
-    if (!selectedId) return { id: null as string | null, submission: null, matches: [] as any[] };
-    // The record has no photos (#546): its display copies and the submitter's pictures come from /media.
-    const [data, med, vinData] = await Promise.all([
-      apiFetch(`/api/submissions/${selectedId}`),
-      apiFetch(`/api/submissions/${selectedId}/media`).catch(() => null),
-      apiFetch(`/api/admin/submissions/${selectedId}/vin-history`).catch((vinErr) => {
-        console.log("vin-history fetch failed:", vinErr);
-        return null;
-      }),
-    ]);
-    const submission = data.submission ? { ...data.submission, ...(med?.media || {}) } : data.submission;
-    return { id: selectedId as string | null, submission, matches: ((vinData?.matches || []) as any[]) };
-  }, [selectedId]);
-  const applySelected = useCallback((r: { id: string | null; submission: any; matches: any[] }) => {
-    if (!r.id) {
-      setSelected(null);
-      setVinMatches([]);
-      return;
-    }
-    setSelected(r.submission);
-    setVinMatches(r.matches);
-    // Auto-open the compare modal the FIRST time an admin sees this submission with at least one prior match
-    // (`vinAutoOpenedFor`), not every time they come back to the same file in this session.
-    if (r.matches.length > 0 && !vinAutoOpenedFor.has(r.id)) {
-      setVinCompareOpen(true);
-      setVinAutoOpenedFor((prev) => new Set(prev).add(r.id as string));
-    }
-  }, [vinAutoOpenedFor]);
-  useLoadOnOpen(selectedRequest, { apply: applySelected, fail: (e) => console.log(e) });
-  const loadSelected = useCallback(async () => {
-    try {
-      applySelected(await selectedRequest());
-    } catch (e) {
-      console.log(e);
-    }
-  }, [selectedRequest, applySelected]);
   const carouselPhotos: CarouselPhoto[] = useMemo(() => {
     if (!selected) return [];
     const main = PHOTO_ORDER.map((p) => ({
@@ -228,7 +181,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     if (legacy.length === 0) return null;
     return legacy.reduce((a, b) => a + b, 0) / legacy.length;
   }, [selected]);
-  const filtered = subs.filter((s) => {
+  const filtered = useMemo(() => subs.filter((s) => {
     const b = (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) as Bucket;
     if (b !== bucket) return false;
     if (search) {
@@ -239,7 +192,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
       if (!hay.includes(q)) return false;
     }
     return true;
-  });
+  }), [subs, bucket, search]);
 
   return {
     colors,
@@ -257,14 +210,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setPublicPendingCount,
     selectedId,
     setSelectedId,
-    selected,
-    setSelected,
-    vinMatches,
-    setVinMatches,
-    vinCompareOpen,
-    setVinCompareOpen,
-    vinAutoOpenedFor,
-    setVinAutoOpenedFor,
+    ...detail,
     vinPulseScale,
     vinPulseOpacity,
     incomingPulse,
@@ -286,10 +232,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setCarouselIdx,
     conditionInfoOpen,
     setConditionInfoOpen,
-    coverOffers,
-    setCoverOffers,
     loadList,
-    loadSelected,
     carouselPhotos,
     averageRating,
     filtered,
