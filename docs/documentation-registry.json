@@ -181,7 +181,8 @@
         ".github/pull_request_template.md",
         "docs/documentation-registry.json",
         "docs/documentation-baseline.json",
-        "docs/documentation-exceptions/**"
+        "docs/documentation-exceptions/**",
+        ".github/workflows/documentation-remediation.yml"
       ],
       "id": "governance",
       "required_docs": [
@@ -2257,7 +2258,8 @@
         ".github/pull_request_template.md",
         "docs/documentation-registry.json",
         "docs/documentation-baseline.json",
-        "docs/documentation-exceptions/**"
+        "docs/documentation-exceptions/**",
+        ".github/workflows/documentation-remediation.yml"
       ],
       "status": "accepted"
     },

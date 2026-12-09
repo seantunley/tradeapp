@@ -61,6 +61,10 @@ All paths below are under `docs/architecture/`. The canonical index links each d
 | neon-live-catalog-2026-12-09.md | Dated physical database evidence retained | Runtime endpoint/role/TLS and actual restore proof; do not regenerate from AST |
 | technical-reference.md | Added standard/registry/runbook/matrix; distinguished staged CI from active enforcement | Maintain canonical links as new modules are accepted |
 
+## Retrospective remediation
+
+The trusted-main weekly remediation planner groups baseline modules by reference, checks actual structure and resolves source paths from the registry. It creates at most three new stable-marker issues per run; it never edits or approves documentation automatically. Each promotion requires a full document without baseline exemptions, source SHA and specific evidence, and independent review. Queue generation does not certify source claims. Review and close remaining semantic gaps under #793.
+
 ## Automated evidence and activation gates
 
 | Check | Actual result / limitation |
@@ -81,3 +85,4 @@ All paths below are under `docs/architecture/`. The canonical index links each d
 | Date | Version | Evidence |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Baseline inspection, source-specific expansions and automated rendering; independent acceptance pending |
+| 2026-12-09 | 1.1 | Added remediation queue, promotion evidence and interpreter pin; GitHub exact-head CI pending |

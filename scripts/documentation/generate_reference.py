@@ -2,6 +2,7 @@
 import argparse
 import ast
 import re
+import sys
 from pathlib import Path
 from common import Git, INVENTORY, Invalid, SECTIONS, digest, dump, safe_path
 
@@ -106,6 +107,8 @@ if __name__ == "__main__":
         if args.command == "module":
             print(dump(scaffold(Path(args.repo), args.id, args.source)))
         else:
+            if sys.version_info[:3] != (3, 12, 10):
+                raise Invalid("inventory CLI requires Python 3.12.10; AST serialization varies between versions")
             git = Git(args.repo)
             git.commit(args.head)
             output = dump(inventory(git, args.head))

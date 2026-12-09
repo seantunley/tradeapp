@@ -59,7 +59,7 @@ review or an externally required workflow is indispensable.
 | [render.mjs](../.github/documentation-tools/render.mjs) | Pinned Mermaid/Chromium rendering, blocked network, size/edge/time limits, location-only errors |
 | [check_drift.py](../scripts/documentation/check_drift.py) | Typed safe provider fields, freshness and stable comparison fingerprints; no network or mutations |
 
-Use Python 3.11+ and Node 22. Scripts evaluate committed Git objects, not unstaged
+Use **Python 3.12.10** and Node 22. The committed AST fingerprint representation matches Python 3.12, not Python 3.13; CI pins the interpreter and reports individual mismatched paths without exposing source. Scripts evaluate committed Git objects, not unstaged
 worktree contents. Commit the source first, generate the static inventory for that SHA,
 then commit documentation/inventory changes. Git operations have 60-second timeouts;
 text blobs are capped at 8 MB and symbolic links/submodules are refused. Arbitrary
@@ -108,7 +108,7 @@ status and link it from the existing technical index. A helper in an existing ca
 still needs an exact mapping and an explicit rationale; no new dedicated doc is required
 when the independent reviewer agrees that capability is unchanged.
 
-Create exactly one `docs/documentation-changes/<issue>.json` per PR. Schema:
+Create exactly one `docs/documentation-changes/<issue>.json` for mapped source, governance, new/unknown source or retirement changes. No declaration is necessary for a docs-only or exact preclassified test/asset change with no impact or retirement; all quality and inventory checks still apply. Schema:
 
 | Key | Type and contract |
 | --- | --- |
@@ -124,6 +124,7 @@ Create exactly one `docs/documentation-changes/<issue>.json` per PR. Schema:
 | exceptions | Per-document rule/component/justification/expiry records; see exceptions below |
 | retirements | Deleted/renamed paths with explanation in contracts and affected reference |
 | architectural_decision | Boolean; true requires changed ADR under docs/decisions |
+| acceptance | Optional map, required for each promoted baseline module: source_sha (ancestor with unchanged owned source), review_scope, test_evidence, remaining_unknowns (specific explanations). |
 
 The workflow handles pull_request base/head, merge_group base/head, push before/after,
 and explicit workflow_dispatch SHAs. Missing or zero history fails closed. For a merge
@@ -188,15 +189,8 @@ sections, refresh inventory, declare new paths, then re-run the validator and re
 Do not increase baseline entries, relabel changes to evade contracts, or turn a failed
 provider lookup into a matching snapshot. No auto-commit, auto-approval or auto-merge.
 
-Exceptions: only review_required/non_material changes, exact affected document/rule/path,
-specific justification, expiry within 14 days, independent owner APPROVED review on
-exact head. API/security/persistence/governance controls and new modules are ineligible.
-The workflow fetches read-only GitHub review evidence through the base collector after
-bootstrap. It excludes author/event sender, checks exact head, and treats later dismissed
-or change-requested reviews as superseding approval. No matching independent approval
-means the exception fails closed. Re-run the check after the review is submitted.
-Incident bypass is outside these scripts and requires explicit owner authorization,
-incident reference, precise scope, restoration and a dated follow-up documentation PR.
+Routine exceptions are **disabled** across every event, including with an approval, until a separate durable trusted attestation design is implemented and tested. This avoids PR approvals that cannot be proved on merge/push, incorrect rule/component association, and waiver of stronger security/persistence/API requirements. Keep exceptions empty; update the affected reference. Material rules require material classification. Independent owner-authorized review remains mandatory at the branch policy boundary; it is not manufactured by CI. Incident bypass is outside these scripts, with explicit owner authorization and audit.
+
 
 ## Monitoring and operations
 
@@ -204,6 +198,8 @@ The `documentation-governance` check and GitHub job summary are the first diagno
 surface. Local JSON adds changed paths, rule/module IDs, missing/satisfied docs, baseline
 debt, contract drift and diagram locations. Rendering errors identify file/block only.
 Keep raw private provider exports out of artifacts and GitHub issues.
+
+The new [remediation planner](../scripts/documentation/remediation.py) groups the 144 baseline entries by canonical document and identifies actual structural gaps, owned source paths, and required semantic review. [Scheduled remediation workflow](../.github/workflows/documentation-remediation.yml) runs on trusted main Monday 07:00 UTC (09:00 South Africa) or manually; issues:write is limited to that job, with no provider credentials. Stable per-document markers deduplicate open/closed issues, up to three new issues per run; closed-but-still-baseline issues are reported for review, not silently resolved. Queue artifact contains only source paths, module IDs and rule findings, no source contents or customer data. This is actionable work generation, not automatic AI review or automatic document completion. An agent must inspect the named source, fill substantive sections and diagrams, supply acceptance evidence, and obtain independent review before promotion. A promoted reference cannot retain baseline exemptions, and owned source must not change after the cited source commit.
 
 Weekly Monday 06:00 UTC (08:00 South Africa) and manual visibility checks run on main
 with read-only repository permissions. They currently return unavailable for all six
@@ -226,9 +222,8 @@ stable across repeated changes. A finding may close only on a fresh complete `ma
 
 ## Deployment and recovery
 
-1. Review and land PR #766 first; this PR is stacked and must be retargeted/retested.
-2. Review source mappings, exact baseline gaps, tests and rendered diagrams. Remediate
-   depth gaps in the review matrix; do not certify them from heading coverage.
+1. Review and land PR #766 first; this PR is stacked and must be retargeted/retested. Refresh the declaration against the actual new merge base. Pin Python 3.12.10 for inventory and CI. Require the branch to be up to date before merging; do not enable combined merge queues until validated.
+2. Review source mappings, exact baseline gaps, tests and rendered diagrams. Run the remediation planner on main and assign its source-specific work; progress cannot be represented as semantic acceptance from headings. For full #793 closure, complete independent acceptance and tracked gaps.
 3. Observe the real `documentation-governance` run on the exact reviewed head. Bootstrap
    explicitly records that no trusted base validator existed. Do not make the check
    required before it runs successfully and consistently on the intended base.
@@ -273,7 +268,7 @@ automated. Baseline debt is explicit and temporary; material section review rema
 human work. Route AST fingerprints omit handler-level dynamic authorization, aliases
 and mounted runtime paths; the canonical safe API generator covers actual route inventory.
 Default fingerprints cannot explain valid values or operational effects; prose must.
-No live provider collector, branch activation, reviewer identity expansion, fixture PR
+No automatic source-depth reviewer, live provider collector, branch activation, reviewer identity expansion, fixture PR
 merge-blocking proof, production recovery drill or certification is claimed.
 
 ## Revision history
@@ -281,3 +276,4 @@ merge-blocking proof, production recovery drill or certification is claimed.
 | Date | Version | Change | Evidence |
 | --- | --- | --- | --- |
 | 2026-12-09 | 1.0 | Governance implementation, review and activation procedure | Issue #790; base 8d65a2cb55aa2265a755c1530d5de4ee97139d50; independent review pending |
+| 2026-12-09 | 1.1 | Pinned AST interpreter, no routine waivers, promotion evidence and scheduled remediation queue; exact-head CI pending |

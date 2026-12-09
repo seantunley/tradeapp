@@ -1,6 +1,6 @@
 # TradeAPP documentation standard
 
-Version 1.0 — 2026-12-09. Normative for material changes and new modules.
+Version 1.1 — 2026-12-09. Normative for material changes and new modules.
 Implementation tracking: [#790](https://github.com/seantunley/tradeapp/issues/790).
 
 Every material source change updates its affected references in the same PR. The
@@ -49,7 +49,7 @@ Link authoritative schemas instead of duplicating them without maintenance owner
 
 ## Changes, review and exceptions
 
-Supply one checked-in PR-specific JSON declaration under `docs/documentation-changes/`.
+Supply one checked-in PR-specific JSON declaration under `docs/documentation-changes/` for source impact, governance, new/unknown paths or retirements. Pure documentation and exact preclassified test/asset edits without impacts may omit it; content checks still run.
 Bind it to the actual merge base. List impacted module IDs/documents, contract and
 diagram changes, evidence, new-path classifications and retirement decisions. Describe
 whether a boundary/invariant decision needs an ADR. See the runbook for schema.
@@ -58,13 +58,8 @@ Inventory changes do not replace explanations. New helper mappings need a specif
 existing-capability rationale. New capability classification remains a review duty;
 static analysis cannot infer arbitrary business semantics.
 
-Routine exceptions are per document/rule/component, specific, at most 14 days and
-independently owner-approved on the exact head. They cannot waive new modules,
-material changes, API/security/data contracts or governance. A name written by an
-author is not approval. The initial CI deliberately accepts no exceptions without a
-trusted review attestation; see activation limitations in the runbook. No automatic
-incident bypass. Emergency recovery uses separately owner-authorized existing incident
-procedures, an exact scope and deadline, a follow-up PR, and prompt control restoration.
+Routine exceptions are disabled until durable independent approval evidence can be validated across all merge events. A review or declaration cannot waive an impacted reference. Emergency recovery uses separately owner-authorized existing incident procedures, an exact scope and deadline, a follow-up PR, and prompt control restoration.
+
 
 Reviewer checks actual code versus text: route/data/config contracts, topology/order,
 tenant/security boundaries, performance and cost, retries/rollback/observability,
@@ -82,7 +77,7 @@ protected reviews and, where available, an externally required workflow are esse
 
 Specific legacy section gaps are recorded by path/rule; no expansion, new-document
 exemption or new-module baseline is permitted. Touched sections cannot introduce new
-failures. The review matrix tracks unresolved depth work; baseline is not acceptance.
+failures. The review matrix and weekly source-aware remediation queue track unresolved depth work; baseline is not acceptance. Each promotion requires a substantive document update, full required structure without baseline exemptions, specific source/test/unknown evidence for every promoted module and independent semantic review on the exact head. The queue creates bounded deduplicated issues, not automatic acceptance.
 Provider snapshots remain separate from current code references.
 
 Activate the required check only after real CI, baseline remediation and independent

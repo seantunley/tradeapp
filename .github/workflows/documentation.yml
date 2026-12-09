@@ -24,8 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || (github.event_name == 'workflow_dispatch' && inputs.head) || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.10'
+      - name: Verify inventory interpreter
+        run: python -c "import sys; assert sys.version_info[:3] == (3,12,10), sys.version"
       - id: context
         run: python scripts/documentation/event_context.py
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -38,26 +44,18 @@ jobs:
           node-version: '22'
       - name: Proposed validator tests
         run: python -m unittest discover -s scripts/documentation/tests -v
-      - name: Collect independent review evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DOC_REVIEW_OUTPUT: ${{ runner.temp }}/reviews.json
-        run: |
-          collector=scripts/documentation/review_context.py
-          if test -f trusted-policy/scripts/documentation/review_context.py; then collector=trusted-policy/scripts/documentation/review_context.py; fi
-          python "$collector"
       - name: Validate with proposed policy
         env:
           DOC_BASE: ${{ steps.context.outputs.base }}
           DOC_HEAD: ${{ steps.context.outputs.head }}
-        run: python scripts/documentation/validate.py --base "$DOC_BASE" --head "$DOC_HEAD" --review-context "$RUNNER_TEMP/reviews.json" --output "$RUNNER_TEMP/proposed.json" --render-input "$RUNNER_TEMP/diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
+        run: python scripts/documentation/validate.py --base "$DOC_BASE" --head "$DOC_HEAD" --output "$RUNNER_TEMP/proposed.json" --render-input "$RUNNER_TEMP/diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
       - name: Validate with base-trusted implementation
         env:
           DOC_BASE: ${{ steps.context.outputs.base }}
           DOC_HEAD: ${{ steps.context.outputs.head }}
         run: |
           if test -f trusted-policy/scripts/documentation/validate.py; then
-            python trusted-policy/scripts/documentation/validate.py --repo "$GITHUB_WORKSPACE" --base "$DOC_BASE" --head "$DOC_HEAD" --review-context "$RUNNER_TEMP/reviews.json" --output "$RUNNER_TEMP/trusted.json" --render-input "$RUNNER_TEMP/trusted-diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
+            python trusted-policy/scripts/documentation/validate.py --repo "$GITHUB_WORKSPACE" --base "$DOC_BASE" --head "$DOC_HEAD" --output "$RUNNER_TEMP/trusted.json" --render-input "$RUNNER_TEMP/trusted-diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
           else
             echo 'Bootstrap only: base has no validator. Independent governance review and activation remain required.' >> "$GITHUB_STEP_SUMMARY"
           fi

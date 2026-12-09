@@ -27,8 +27,16 @@ def detect(git, base, head):
             unknown.append(path)
     previous_ids = {m["id"] for m in previous["modules"]}
     new_modules = sorted(m["id"] for m in current["modules"] if m["id"] not in previous_ids)
+    old_modules = {m["id"]: m for m in previous["modules"]}
+    promoted = sorted(m["id"] for m in current["modules"] if m["id"] in old_modules
+                      and old_modules[m["id"]]["status"] == "baseline" and m["status"] == "accepted")
     if new_modules:
         required.update([REGISTRY, INDEX])
+        required.update(m["canonical_doc"] for m in current["modules"] if m["id"] in new_modules)
+        modules.update(new_modules)
+    if promoted:
+        modules.update(promoted)
+        required.update(m["canonical_doc"] for m in current["modules"] if m["id"] in promoted)
     # Facts catch changed contracts inside an existing file, including an env name
     # outside the central config module. Only domains present in this registry apply.
     old_facts, new_facts = inventory(git, ancestor)["files"], inventory(git, head)["files"]
@@ -45,6 +53,9 @@ def detect(git, base, head):
                         if rule["id"] == domain:
                             rules.add(domain)
                             required.update(rule["required_docs"])
+    material_rules = sorted({rule["id"] for policy in (previous, current)
+                             for rule in policy["impact_rules"]
+                             if rule["id"] in rules and rule["classification"] == "material"})
     candidates = []
     for change in changes:
         if change["status"][0] in "ARCT":
@@ -54,7 +65,8 @@ def detect(git, base, head):
     return {"base": base, "head": head, "merge_base": ancestor, "changes": changes,
             "paths": paths, "modules": sorted(modules), "rules": sorted(rules),
             "required_documents": sorted(required), "unknown_paths": unknown,
-            "new_modules": new_modules, "module_candidates": sorted(set(candidates))}
+            "new_modules": new_modules, "promoted_modules": promoted, "material_rules": material_rules,
+            "module_candidates": sorted(set(candidates))}
 
 
 if __name__ == "__main__":

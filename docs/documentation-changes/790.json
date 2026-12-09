@@ -3,7 +3,7 @@
   "base": "b323eea464c9064d2e4ae5b0eee508430d08ba95",
   "candidates": {},
   "classification": "material",
-  "contracts": "Adds deterministic source-to-document governance contracts, safe review metadata, a protected-review policy proposal and offline provider drift normalization. No application API, database, provider configuration or customer workflow changes. Existing architecture prose receives source-specific corrections and rendering normalization.",
+  "contracts": "Adds deterministic source-to-document governance contracts, safe review metadata, a protected-review policy proposal and offline provider drift normalization. No application API, database, provider configuration or customer workflow changes. Existing architecture prose receives source-specific corrections and rendering normalization. Follow-up review pins the AST interpreter, disables routine waivers across all events, requires promotion evidence and adds bounded source-aware remediation issue generation.",
   "diagrams": "Adds governance component and sequence diagrams and new-module scaffold diagrams. Replaces historical HTML line breaks with plain labels without changing recorded topology. All existing diagrams rendered under pinned Mermaid; production topology and observations are not recertified.",
   "documents": [
     ".github/pull_request_template.md",
@@ -33,7 +33,7 @@
     "docs/templates/architecture-decision.md",
     "docs/templates/module-architecture.md"
   ],
-  "evidence": "Inspected main 7f4dd8cc5cb00583186e71567c43f6e9a03ce164 and initial architecture head 8d65a2cb55aa2265a755c1530d5de4ee97139d50. Integrated subsequent library expansions at b323eea464c9064d2e4ae5b0eee508430d08ba95. Local synthetic validator and renderer fixtures pass; 102 existing architecture diagrams rendered after integration. Independent source-depth acceptance, live provider collectors and protected-merge fixture verification remain tracked in issues 793 and 794.",
+  "evidence": "Inspected main 7f4dd8cc5cb00583186e71567c43f6e9a03ce164 and initial architecture head 8d65a2cb55aa2265a755c1530d5de4ee97139d50. Integrated subsequent library expansions at b323eea464c9064d2e4ae5b0eee508430d08ba95. Local synthetic validator and renderer fixtures pass; 102 existing architecture diagrams rendered after integration. Independent source-depth acceptance, live provider collectors and protected-merge fixture verification remain tracked in issues 793 and 794. The stored DealerInfo fingerprint matches Python 3.12 AST representation, unlike 3.13. New negative and positive fixtures added; exact-head GitHub CI remains required.",
   "exceptions": [],
   "modules": [
     "documentation-governance"

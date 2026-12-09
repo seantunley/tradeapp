@@ -1,0 +1,37 @@
+name: Documentation remediation
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: documentation-remediation-main
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.10'
+      - name: Plan and publish bounded deduplicated remediation issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/documentation/remediation.py --head "$GITHUB_SHA" --output "$RUNNER_TEMP/remediation.json" --publish >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: documentation-remediation-queue
+          path: ${{ runner.temp }}/remediation.json
+          if-no-files-found: ignore
+          retention-days: 7

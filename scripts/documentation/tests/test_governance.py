@@ -239,19 +239,71 @@ class Repository(unittest.TestCase):
         self.assertTrue(any('cannot regress' in e for e in result['errors']))
         self.assertTrue(any('section:Testing' in e for e in result['errors']))
 
-    def test_expired_exception_and_missing_approval_fail(self):
+    def test_routine_exception_fails_across_events_even_with_approval(self):
         from validate import exception_docs
-        report = {'new_modules':[], 'required_documents':[DOC], 'paths':[SOURCE], 'rules':['business'], 'head':'a'*40}
-        item = {'document':DOC,'rule':'business','component':SOURCE,'expires':'2026-12-08',
-                'justification':'This specific component changed formatting only and has no effect on the documented runtime behavior.'}
+        item = {'document':DOC,'rule':'business','component':SOURCE,'expires':'2026-12-10',
+                'justification':'This component change has no documented runtime effects but exceptions are disabled.'}
         value = {'classification':'review_required','exceptions':[item]}
-        with self.assertRaisesRegex(Invalid, 'expired'):
-            exception_docs(value, report, [], 'author', datetime.date(2026,12,9))
-        item['expires'] = '2026-12-10'
-        with self.assertRaisesRegex(Invalid, 'independent'):
-            exception_docs(value, report, [], 'author', datetime.date(2026,12,9))
         review = [{'state':'APPROVED','commit_id':'a'*40,'user':{'login':'seantunley'}}]
-        self.assertEqual(exception_docs(value,report,review,'author',datetime.date(2026,12,9)),{DOC})
+        for reviews in ([], review):
+            with self.assertRaisesRegex(Invalid, 'routine exceptions disabled'):
+                exception_docs(value, {}, reviews, 'author', datetime.date(2026,12,9))
+
+    def test_docs_only_without_declaration_still_checked(self):
+        self.update_doc()
+        head = self.commit()
+        self.assertEqual(validate(self.git, self.base, head)['errors'], [])
+        self.write(DOC, complete_doc() + '\n[Broken](missing.md)\n')
+        head = self.commit()
+        self.assertTrue(any('link-missing' in e for e in validate(self.git, self.base, head)['errors']))
+
+    def test_source_change_without_declaration_fails(self):
+        self.change()
+        with self.assertRaisesRegex(Invalid, 'declaration'):
+            validate(self.git, self.base, self.commit())
+
+    def test_material_rule_cannot_be_misclassified(self):
+        self.policy['impact_rules'][0]['classification'] = 'material'
+        self.write(REGISTRY, dump(self.policy))
+        self.change()
+        self.update_doc()
+        result = self.finish(classification='non_material')
+        self.assertTrue(any('material impact rule' in e for e in result['errors']))
+
+    def test_promotion_requires_evidence_and_substantive_document(self):
+        self.policy['modules'][0]['status'] = 'baseline'
+        self.write(REGISTRY, dump(self.policy))
+        self.base = self.commit()
+        self.policy['modules'][0]['status'] = 'accepted'
+        self.write(REGISTRY, dump(self.policy))
+        self.update_doc()
+        result = self.finish()
+        self.assertTrue(any('acceptance records' in e for e in result['errors']))
+
+    def test_promotion_with_source_evidence(self):
+        self.policy['modules'][0]['status'] = 'baseline'
+        self.write(REGISTRY, dump(self.policy))
+        self.base = self.commit()
+        self.policy['modules'][0]['status'] = 'accepted'
+        self.write(REGISTRY, dump(self.policy))
+        self.update_doc()
+        result = self.finish(acceptance={'thing':{'source_sha':self.base,
+            'review_scope':'Inspected the scoped handler and each documented data access boundary.',
+            'test_evidence':'Synthetic fixture verifies policy promotion and current source documentation.',
+            'remaining_unknowns':'Actual runtime and independent semantic reviewer evidence remain separate.'}})
+        self.assertEqual(result['errors'], [])
+
+    def test_remediation_queue_groups_baseline_and_stable_marker(self):
+        from remediation import plan, issue_body
+        self.policy['modules'][0]['status'] = 'baseline'
+        self.write(REGISTRY, dump(self.policy))
+        head = self.commit()
+        queue = plan(self.git, head)
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]['source_paths'], [SOURCE])
+        self.assertEqual(queue, plan(self.git, head))
+        self.assertIn(queue[0]['id'], issue_body(queue[0]))
+        self.assertIn('independent', issue_body(queue[0]))
 
     def test_config_fallback_change_is_detected(self):
         self.write(SOURCE, 'import os\nLIMIT = int(os.environ.get("LIMIT") or 10)\n')

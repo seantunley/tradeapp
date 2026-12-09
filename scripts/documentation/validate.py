@@ -22,11 +22,20 @@ def approved(review, head, author):
 
 def declaration(git, report):
     paths = [p for p in report["paths"] if p.startswith(DECLARATIONS) and p.endswith(".json")]
+    if not paths and not any(report[k] for k in ("required_documents", "unknown_paths", "module_candidates",
+                                                       "new_modules", "promoted_modules", "rules")) and not any(
+            c["status"][0] in "DR" for c in report["changes"]):
+        # Docs-only or exact preclassified test/asset changes with no source impact.
+        # All quality, link, diagram and static inventory checks still run.
+        return {"schema_version": 1, "base": report["merge_base"], "classification": "non_material",
+                "modules": [], "contracts": "", "documents": [], "evidence": "", "diagrams": "",
+                "candidates": {}, "exceptions": [], "retirements": [], "architectural_decision": False}
     if len(paths) != 1:
-        raise Invalid("change exactly one PR-specific docs/documentation-changes/<issue>.json declaration")
+        raise Invalid("material/unknown/retirement changes require exactly one PR-specific declaration")
     value = git.json(report["head"], paths[0])
     keys(value, ["schema_version", "base", "classification", "modules", "contracts", "documents",
-                 "evidence", "diagrams", "candidates", "exceptions", "retirements", "architectural_decision"])
+                 "evidence", "diagrams", "candidates", "exceptions", "retirements", "architectural_decision"],
+         optional=["acceptance"])
     if value["schema_version"] != 1 or value["base"] != report["merge_base"]:
         raise Invalid("declaration must bind to the exact merge base")
     if value["classification"] not in ("material", "review_required", "non_material"):
@@ -45,24 +54,38 @@ def declaration(git, report):
 
 
 def exception_docs(value, report, reviews, author, today):
-    allowed = set()
-    for item in value["exceptions"]:
-        keys(item, ["document", "rule", "justification", "expires", "component"])
-        if value["classification"] == "material" or report["new_modules"]:
-            raise Invalid("material or new-module changes cannot use routine exceptions")
-        if item["document"] not in report["required_documents"] or item["component"] not in report["paths"]:
-            raise Invalid("exception must identify an impacted document and exact changed component")
-        if item["rule"] not in report["rules"] or item["rule"] in {"security", "persistence", "api", "governance"}:
-            raise Invalid("exception cannot waive critical contract/governance controls")
-        if len(item["justification"].split()) < 12:
-            raise Invalid("exception justification is not specific")
-        expiry = datetime.date.fromisoformat(item["expires"])
-        if not today <= expiry <= today + datetime.timedelta(days=14):
-            raise Invalid("exception expired or exceeds 14 days")
-        if not approved(reviews, report["head"], author):
-            raise Invalid("exception requires independent owner APPROVED review on exact head")
-        allowed.add(item["document"])
-    return allowed
+    # Fail closed across PR, push, dispatch and merge-group events. Until an
+    # independently trusted durable attestation exists, no routine waiver is safe.
+    if value["exceptions"]:
+        raise Invalid("routine exceptions disabled until durable independent approval is verified across merge events")
+    return set()
+
+
+def acceptance_errors(git, report, policy, value, proposed):
+    errors = []
+    promotions = set(report["promoted_modules"])
+    records = value.get("acceptance", {})
+    if not isinstance(records, dict) or set(records) != promotions:
+        return ["acceptance records must exactly match promoted baseline module IDs"]
+    for module in policy["modules"]:
+        mid, path = module["id"], module["canonical_doc"]
+        if module["status"] == "accepted" and proposed.get(path):
+            errors.append("accepted reference cannot retain baseline exemptions: " + path)
+        if mid not in promotions:
+            continue
+        record = records[mid]
+        keys(record, ["source_sha", "review_scope", "test_evidence", "remaining_unknowns"])
+        source = git.commit(record["source_sha"])
+        ancestor, changes = git.comparison(source, report["head"])
+        if ancestor != source:
+            errors.append("acceptance evidence source must be an ancestor of exact head: " + mid)
+        from common import matches
+        if any(matches(path_, glob) for c in changes for path_ in c["paths"] for glob in module["source_globs"]):
+            errors.append("acceptance source changed after evidence commit: " + mid)
+        for name in ("review_scope", "test_evidence", "remaining_unknowns"):
+            if not isinstance(record[name], str) or len(record[name].split()) < 8:
+                errors.append("specific acceptance evidence required: " + mid + ":" + name)
+    return errors
 
 
 def validate(git, base, head, reviews=(), author="", today=None):
@@ -73,6 +96,8 @@ def validate(git, base, head, reviews=(), author="", today=None):
     if set(value["modules"]) != set(report["modules"]):
         errors.append("declaration module IDs must match detected union")
     errors += validate_candidates(report, policy, value)
+    if report["material_rules"] and value["classification"] != "material":
+        errors.append("material impact rule requires material classification")
     allowed = exception_docs(value, report, reviews, author, today or datetime.date.today())
     before = report["merge_base"]
     old_policy = registry(git, before) if REGISTRY in git.tree(before) else policy
@@ -112,6 +137,7 @@ def validate(git, base, head, reviews=(), author="", today=None):
         for path, rules in proposed.items():
             if set(rules) - set(baseline.get(path, [])):
                 errors.append("baseline cannot expand: " + path)
+    errors += acceptance_errors(git, report, policy, value, proposed)
     # Bootstrap records existing gaps only: no new document may be grandfathered.
     for path in proposed:
         if path not in git.tree(before):
@@ -147,8 +173,20 @@ def validate(git, base, head, reviews=(), author="", today=None):
                 pass
     errors += [path + ": " + rule for path, rules in issues.items() for rule in rules]
     expected = inventory(git, head)
-    if git.read(head, INVENTORY, optional=True) != dump(expected):
-        errors.append("static source inventory drift: run generate_reference.py inventory --head <SHA>")
+    saved = git.read(head, INVENTORY, optional=True)
+    if saved != dump(expected):
+        errors.append("static source inventory drift: regenerate with Python 3.12.10 for the exact head")
+        try:
+            known = json.loads(saved).get("files", {})
+            differences = sorted(p for p in set(known) | set(expected["files"])
+                                 if known.get(p) != expected["files"].get(p))
+            errors += ["inventory mismatch: " + p for p in differences[:40]]
+            if len(differences) > 40:
+                errors.append("additional inventory mismatch count: " + str(len(differences) - 40))
+            if not differences:
+                errors.append("inventory metadata or canonical serialization differs")
+        except (ValueError, TypeError, AttributeError):
+            errors.append("stored inventory is missing or malformed")
     old_inventory = inventory(git, before)
     contracts = sorted(p for p in set(old_inventory["files"]) | set(expected["files"])
                        if old_inventory["files"].get(p) != expected["files"].get(p))
