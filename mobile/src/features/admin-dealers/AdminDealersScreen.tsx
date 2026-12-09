@@ -39,7 +39,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const { user, logout } = useAuth();
   const { c } = useAdminUi();
   const admin = user?.role === "admin";
-  const regional = user?.role === "regional_manager";
+  const regional = (user?.role as string | undefined) === "regional_manager";
   const [tab, setTab] = useState<Tab>("active");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
