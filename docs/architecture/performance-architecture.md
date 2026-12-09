@@ -110,6 +110,28 @@ Begin with [bench_queries](../../backend/scripts/bench_queries.py), [measure_car
 
 Capacity budget: normal DB pool size 10 per process means 1 replica/1 worker at most 10 pooled application connections before separate ops/supplier/admin paths; 4 replicas/2 workers would demand up to 80 plus other clients. The observed PostgreSQL max_connections 901 is not a safe concurrency target. Neon CU scaling and Railway memory/CPU limit can dominate long before connection count. Use measured load curves, pool wait and CPU/memory headroom, not connection-limit arithmetic, to approve scaling. No performance target or baseline asserted measured. Recovery if regression: identify release and endpoint, preserve traces, compare plans and config, roll back only compatible revision, rerun synthetic scenario and record restored percentiles; do not disable security or use shared private response caches.
 
+## Invalidation costs and correctness before scaling
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`live_changes`](../../backend/core/live_changes.py) watches submissions, cover offers
+and cover declines. It increments the affected dealership scopes, queue audience and
+admin audience; the caller receives an epoch/digest, not a readable global count.
+The profile cache is bounded at 5,000 and 15 minutes, with invalidation fences so an
+authentication read started before membership invalidation cannot repopulate stale scope.
+This saves database reads for known active scope; unknown/null state forces an ordinary
+authorized list fetch. It is not shared between replicas.
+
+[`reloadGate`](../../mobile/src/redesign/reloadGate.ts) limits unchanged automatic reads
+to a five-minute freshness window. Measure both the lightweight version call and the
+avoided list bytes; counting fewer requests alone misses response-size and database
+cost. Explicit retries and change signals intentionally reload. A failure clears the
+gate rather than freezing a stale list behind a successful historical version.
+
+Before adding replicas, record per-process epoch changes, write/read routing and missed
+invalidation behavior under controlled fixtures. A shared signal design or bounded
+fallback must be demonstrated, together with database pool and supplier concurrency
+budgets. No synthetic timing or load result is supplied by this documentation change.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -119,3 +141,4 @@ Capacity budget: normal DB pool size 10 per process means 1 replica/1 worker at 
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

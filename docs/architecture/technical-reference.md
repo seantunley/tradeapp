@@ -6,6 +6,12 @@ This index is the entry point for maintainers. Diagrams are Mermaid text rendere
 
 ## Technical library
 
+- [Documentation governance maintainer runbook](../documentation-runbook.md)
+- [Documentation quality review status](../documentation-review-status.md)
+- [Documentation standard](../../DOCUMENTATION_STANDARD.md)
+- [Coverage and module registry](../documentation-registry.json)
+- [Static source facts](source-inventory.json)
+
 - [Neon live database catalog — 2026-12-09](neon-live-catalog-2026-12-09.md)
 - [Cloudflare live Worker and R2 configuration — 2026-12-09](cloudflare-live-configuration-2026-12-09.md)
 
@@ -64,7 +70,12 @@ These supplement cross-cutting architecture rather than duplicate it. Additional
 
 Each topic must describe implementation boundaries, concrete data and execution contracts, defaults and variable names, failure and recovery behavior, source/test references, and a dated evidence status. Use the configuration register for cross-cutting names; do not duplicate secret values. Update docs with exact deployed evidence when available, not merely a code commit. This revision expands all 19 new references; existing historical documents are preserved. Database catalog and deployed Cloudflare Worker source verified; EU R2 migration destination corroborated. Zone permissions, direct bucket management configuration, runtime connection values and restore tests remain outstanding.
 
-## Engineering-reference completion gate (not yet a CI gate)
+## Engineering-reference completion gate
+
+The governance implementation introduces the `documentation-governance` CI check,
+with a source-to-document registry, PR declarations, static inventories and offline
+Mermaid rendering. It is staged for review; protected-branch activation and independent
+source-depth acceptance are still required. See the runbook and review matrix above.
 
 Do not equate a topic heading, line count, or generated inventory with completion. A topic can be called source-complete only after it has been reviewed against this checklist and each nonapplicable item explained:
 
@@ -100,7 +111,7 @@ Every relevant PR must identify affected docs, update diagrams and explanations 
 | New report or entitlement | Reporting, billing, governance |
 | Significant architectural decision | Decision register and affected documents |
 
-Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, migrations and deployment evidence. Merge code and its documentation together; if a provider setting is not verified, label it unknown. Review the complete library at each major release, not merely annually. This PR adds a checklist, not an automated blocking CI policy.
+Maintainer rule: reviewer checks links, diagrams, claims against diff, migrations and deployment evidence. Merge code and its documentation together; if a provider setting is not verified, label it unknown. Review the complete library at each major release, not merely annually. Automated validation supplements this review; the required-branch policy is not claimed active until its owner-authorized activation is verified.
 
 
 ## Live provider evidence — 2026-12-09

@@ -220,6 +220,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ## Documentation and reporting
 
+- Follow [DOCUMENTATION_STANDARD.md](DOCUMENTATION_STANDARD.md) and [the governance runbook](docs/documentation-runbook.md). Include the PR-specific impact declaration, affected references and diagrams, registry/index entries for new modules and generated inventory updates. The documentation check and independent technical review complement each other; neither an unchecked checkbox nor a revision-date edit satisfies a material change. Branch enforcement activation remains a separately owner-authorized step.
+
 - **Docs are verified, not assumed** (2 Dec 2026). A document is current only after a full read-through where every status claim is checked against GitHub (`gh pr view N`) and the code on `main` (`git show origin/main:<file>`): summary, counts, callouts, tables, figures and prose. Derive counts from data. Mark target designs as "target" with a "Today" view; never let a target read as built. Name open PRs "in review".
 - **The technical pack** is the client's technical backup: one detailed architecture PDF per module, with diagrams. Update the pack docs that cover a module in the same piece of work that changes it, rebuild them, and add a HISTORY row. A doc that has drifted from the code is a defect. A new system gets its own doc. The repo's `docs/deployment/*.md` and design docs count as documentation too.
 - **Billed work log.** Fixing TradeAPP is billed work. Keep a daily log: for each item the problem, then the fix, then how it was verified, grouped as decisions, other work (W-n), fixes (F-n) and features (N-n). Comment on each fixed issue with what was wrong, what changed, and the commit or PR.

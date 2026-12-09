@@ -1,0 +1,43 @@
+{
+  "architectural_decision": true,
+  "base": "b323eea464c9064d2e4ae5b0eee508430d08ba95",
+  "candidates": {},
+  "classification": "material",
+  "contracts": "Adds deterministic source-to-document governance contracts, safe review metadata, a protected-review policy proposal and offline provider drift normalization. No application API, database, provider configuration or customer workflow changes. Existing architecture prose receives source-specific corrections and rendering normalization.",
+  "diagrams": "Adds governance component and sequence diagrams and new-module scaffold diagrams. Replaces historical HTML line breaks with plain labels without changing recorded topology. All existing diagrams rendered under pinned Mermaid; production topology and observations are not recertified.",
+  "documents": [
+    ".github/pull_request_template.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "DOCUMENTATION_STANDARD.md",
+    "docs/architecture/data-governance.md",
+    "docs/architecture/developer-onboarding.md",
+    "docs/architecture/disaster-recovery.md",
+    "docs/architecture/frontend-architecture.md",
+    "docs/architecture/ha-target.md",
+    "docs/architecture/hosted-development-2026-12-04.md",
+    "docs/architecture/integrations-architecture.md",
+    "docs/architecture/media-architecture.md",
+    "docs/architecture/performance-architecture.md",
+    "docs/architecture/pwa-architecture.md",
+    "docs/architecture/reporting-architecture.md",
+    "docs/architecture/security-architecture.md",
+    "docs/architecture/source-inventory.json",
+    "docs/architecture/technical-reference.md",
+    "docs/architecture/technical-roadmap.md",
+    "docs/architecture/workflow-architecture.md",
+    "docs/decisions/0001-documentation-governance.md",
+    "docs/documentation-exceptions/README.md",
+    "docs/documentation-review-status.md",
+    "docs/documentation-runbook.md",
+    "docs/templates/architecture-decision.md",
+    "docs/templates/module-architecture.md"
+  ],
+  "evidence": "Inspected main 7f4dd8cc5cb00583186e71567c43f6e9a03ce164 and initial architecture head 8d65a2cb55aa2265a755c1530d5de4ee97139d50. Integrated subsequent library expansions at b323eea464c9064d2e4ae5b0eee508430d08ba95. Local synthetic validator and renderer fixtures pass; 102 existing architecture diagrams rendered after integration. Independent source-depth acceptance, live provider collectors and protected-merge fixture verification remain tracked in issues 793 and 794.",
+  "exceptions": [],
+  "modules": [
+    "documentation-governance"
+  ],
+  "retirements": [],
+  "schema_version": 1
+}

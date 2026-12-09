@@ -113,6 +113,28 @@ Footprint calculation base64 4×ceil(size/3) used in total check; not exact phys
 
 [cartrust_store.py](../../backend/services/cartrust_store.py): callback top-level SAFE_META allowlisted by shape; all other content sealed, top-level links/IDs dropped; recursively strip URL fields/text links before sealing JSON; supplier original binary PDF/certificate remain whole and sealed (printed links/IDs can remain). Only admin original/certificate reads, dealer sanitized allowlist through cover_view; no dealer ID/passport/contact/address/link disclosure. Derived ownership_summary sealed. MAX_PDF_BYTES=10MiB, sealed callback cap2MiB. Historic plain reports need migration cartrust-seal-466, lease120s, step200, page100, renew20, pass pause5s, clean pass after600s; fenced resumable including trash, invalid cases surfaced (max200 listed). Prior plaintext backups remain until expiry; do not certify retroactive encryption. Links expire after hour per source comments; do not retain signed link to retry later. Callback transport HMAC, dedupe and certificate retry in [API](api-architecture.md). Report rendering privacy test: owner vs blind agent, admin original vs sanitized PDF, sealed key missing, stale fingerprint, build timeout concurrency, cross-user download, failed store capacity, old version prune, invalid certificate and tamper. No live reports downloaded or test suite executed.
 
+## Stored-PDF reuse and refusal sequence
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`stored_pdf`](../../backend/core/stored_documents.py) locks by submission/kind/audience,
+with a bounded waiter count and admission timeout. The stored fingerprint appends
+`BUILDER_CODE`, so matching input data alone cannot reuse a copy made by different
+builder code. `_matching` loads the candidate; a miss builds, then either commits a
+bounded version or serves an oversized result without persistence.
+
+For the enabled storage path, `_still_current` runs before an existing or oversized copy
+is returned; `_commit` also rechecks while committing. Its route-supplied preparation
+reloads user/access and document inputs. Changed audience or fingerprint produces 409;
+missing/access/availability checks preserve their route-specific refusal. The disabled
+storage branch returns `_build(build)` directly, so its authorization relies on the
+route and builder path; do not assume the storage-enabled recheck also runs there.
+
+Capacity errors must not be presented as a paid-order retry instruction. A 503 admission
+failure means the local build could not be admitted; a caller timeout does not establish
+that a running builder stopped. Confirm the existing request/version before adding
+parallel retries. The lock is process-local; database commit/total-cap locks provide
+different guarantees. Neither is evidence that arbitrary multi-replica deployment is safe.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -120,3 +142,4 @@ Footprint calculation base64 4×ceil(size/3) used in total check; not exact phys
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

@@ -100,7 +100,7 @@ live_changes.py watches submissions, cover_offers, cover_declines; process-local
 | --- | --- | --- |
 | EXPO_PUBLIC_BACKEND_URL | Vercel build | API base URL, public |
 | EXPO_PUBLIC_APP_ECONOMY_MODE | Vercel build | Development manual monitoring behavior |
-| EXPO_PUBLIC_DEALER_REDESIGN | Vercel build | UI rollout; visible preview and production names |
+| EXPO_PUBLIC_DEALER_REDESIGN | Historical provider name | Removed from current client source; not an effective rollout switch |
 | EXPO_PUBLIC_WEB_SESSION_COOKIE | Vercel build | exact true; paired with backend WEB_SESSION_COOKIE |
 | WEB_PUSH_VAPID_PRIVATE_KEY / WEB_PUSH_CONTACT | Railway | both required to enable Web Push; private key never frontend |
 | PUSH_IMAGE_URL | Railway | optional public notification logo |
@@ -148,6 +148,28 @@ Push handler accepts generic title≤80/body≤200, event_id regex word/hyphen1�
 
 Test fresh install, warm shell, slow response with/without cache, expired session, same-origin /api and /api/ paths, non-HTML navigation, private/no-store/cookie response, immutable cache count, update v2->next and rollback, hidden tab, offline logout, push wrong session, permission denied, iOS/Android browser install and native update gate. Source tests indexed in [testing](testing-and-quality.md), no browser/device run performed.
 
+## Session invalidation and offline recovery boundary
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`authGeneration.ts`](../../mobile/src/context/authGeneration.ts) maintains a process-local,
+monotonically increasing generation and notifies subscribed consumers when credentials
+change. It is not persisted or a substitute for backend session validation. The A→B→A
+case still invalidates work started under the first A. Service-worker cached shell bytes
+cannot establish a valid session or replay a trading mutation.
+
+[`reloadGate`](../../mobile/src/redesign/reloadGate.ts) treats a failed `/api/changes`
+request as a null version and therefore reloads the authorized list. It never interprets
+offline status as unchanged data. `FRESH_MS` is five minutes; a cache hit requires the
+same scope/filter key and non-null version. An explicit retry bypasses the automatic
+skip decision. These are in-memory request optimizations, not an offline data store.
+
+If a previously installed shell opens while the API is unavailable, verify cached shell
+delivery separately from session restoration and feature data. On reconnection retry
+the permitted read; for writes with uncertain outcome reconcile the original operation
+identifier. Test service-worker upgrade alongside account/dealership changes, rather
+than declaring success from the install prompt alone. No installed-device test was run
+as part of this source review.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -155,3 +177,4 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

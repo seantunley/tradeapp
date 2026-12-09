@@ -12,15 +12,15 @@ The HA plan, gap matrix and decisions are being refreshed separately (#374, in r
 
 ```mermaid
 flowchart TD
-  U["External testers / installed PWA"] -->|HTTPS / one public URL| E["Cloudflare Worker: tradeapp-test<br/>tradeapp-test.infrastructure-040.workers.dev"]
-  E -->|non-API; Vercel bypass secret| W["Vercel: tradeapp-dev.vercel.app<br/>static web / deployment protection"]
-  E -->|/api; origin secret + visitor IP| A["Railway development: tradeapp-api<br/>Amsterdam; FastAPI / single service"]
-  A -->|TLS / pool| D[("Neon PostgreSQL 18<br/>Frankfurt; authoritative writer")]
+  U["External testers / installed PWA"] -->|HTTPS / one public URL| E["Cloudflare Worker: tradeapp-test; tradeapp-test.infrastructure-040.workers.dev"]
+  E -->|non-API; Vercel bypass secret| W["Vercel: tradeapp-dev.vercel.app; static web / deployment protection"]
+  E -->|/api; origin secret + visitor IP| A["Railway development: tradeapp-api; Amsterdam; FastAPI / single service"]
+  A -->|TLS / pool| D[("Neon PostgreSQL 18; Frankfurt; authoritative writer")]
   A --> J["In-process jobs and operations"]
   X["Direct public requests"] -->|Vercel authentication| W
   X -->|403 for normal API paths| A
   H["Direct GET/HEAD health probes"] -->|exact live/ready paths only| A
-  E --> L["Cloudflare Observability<br/>stored security warnings"]
+  E --> L["Cloudflare Observability; stored security warnings"]
 ```
 
 The public Railway network endpoint still exists; origin enforcement is application-layer authentication, not a network firewall. Direct health probes are intentional exceptions (HEAD only if supported). The PWA uses the deployed web build; no separate native-app migration is assumed. Provider region and DB details are retained from the 2 December baseline, not re-read in Neon. External integrations, including any CarTrust callback, still require individual routing verification.
@@ -34,12 +34,12 @@ flowchart TD
   F -->|scan / disallowed method| B["403; edge_request_blocked"]
   F -->|invalid path encoding| I["400"]
   F -->|allowed| R{"Exact /api or /api/ prefix?"}
-  R -->|no| W["Vercel only<br/>inject Vercel credential"]
+  R -->|no| W["Vercel only; inject Vercel credential"]
   R -->|yes| H{"Exact GET/HEAD live or ready?"}
-  H -->|no| G["API_RATE_LIMITER<br/>300 / 60 s / IP"]
+  H -->|no| G["API_RATE_LIMITER; 300 / 60 s / IP"]
   G --> T{"POST authentication or sensitive route?"}
-  T -->|authentication| A["AUTH_RATE_LIMITER<br/>10 / 60 s / IP"]
-  T -->|sensitive| S["SENSITIVE_RATE_LIMITER<br/>5 / 60 s / IP"]
+  T -->|authentication| A["AUTH_RATE_LIMITER; 10 / 60 s / IP"]
+  T -->|sensitive| S["SENSITIVE_RATE_LIMITER; 5 / 60 s / IP"]
   T -->|other| O["Inject Railway credential + CF visitor IP"]
   A -->|allowed| O
   S -->|allowed| O
@@ -70,8 +70,8 @@ flowchart LR
   G["GitHub main / reviewed PRs"] --> CI["GitHub Actions CI"]
   CI --> R["Railway backend deploy"]
   G --> V["Vercel frontend build"]
-  D["Cloudflare dashboard<br/>Worker code + bindings"] --> E["Deployed edge version"]
-  E --> L["Observability<br/>warning and error events"]
+  D["Cloudflare dashboard; Worker code + bindings"] --> E["Deployed edge version"]
+  E --> L["Observability; warning and error events"]
   L -.-> Q["Production saved queries #275"]
   L -.-> A["Production alerts #276"]
   R --> O["Application operations console"]
@@ -94,13 +94,13 @@ Cloudflare Worker changes were made in the dashboard, not automatically released
 
 ```mermaid
 flowchart TD
-  U["Customers"] -.-> E["Custom domain / Cloudflare DNS + WAF<br/>production plan and rules to approve"]
+  U["Customers"] -.-> E["Custom domain / Cloudflare DNS + WAF; production plan and rules to approve"]
   E -.-> W["Isolated Vercel production"]
-  E -.-> A["Isolated Railway production<br/>single writer initially"]
+  E -.-> A["Isolated Railway production; single writer initially"]
   A -.-> D[("Separate Neon production database")]
   D -.-> B["Independent backups and restore drill #277"]
   E -.-> M["Saved queries / alerting #275 / #276"]
-  E -.-> HA["Optional HA pools and traffic steering<br/>only after multi-instance safety / load tests"]
+  E -.-> HA["Optional HA pools and traffic steering; only after multi-instance safety / load tests"]
   HA -.-> D
 ```
 

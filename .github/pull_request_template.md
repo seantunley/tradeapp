@@ -25,3 +25,22 @@
 - [ ] Clearly separated verified code, live configuration evidence and proposals; no secrets or customer records included.
 
 <!-- List impacted docs or explain no impact. -->
+
+## Documentation impact declaration
+
+<!-- Commit docs/documentation-changes/<issue>.json using docs/documentation-runbook.md.
+List declaration path, detected modules, material API/data/config changes, changed docs,
+diagram edits or exact reasons existing diagrams remain accurate, source/test evidence,
+new capability/helper classifications and retirement/migration records. Checkboxes alone
+do not satisfy this declaration. Include speed and cost trade-offs. -->
+
+## Independent technical documentation review
+
+- [ ] Compared changed source with affected route, schema, configuration and event contracts.
+- [ ] Checked diagram topology/order, process/storage and security/tenant boundaries.
+- [ ] Checked retries, partial failures, rollback, observability, performance and cost.
+- [ ] Distinguished source/default evidence, dated provider observations and unverified assumptions.
+- [ ] Rejected thin/generic prose; new modules have complete dedicated references and registry/index links.
+- [ ] Checked exceptions and baseline debt; no self-approval or unreviewed policy weakening.
+
+<!-- Reviewer records actual evidence on the reviewed head; author-ticked boxes are not approval. -->

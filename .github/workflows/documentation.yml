@@ -1,0 +1,98 @@
+name: Documentation governance
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Exact base commit SHA
+        required: true
+        type: string
+      head:
+        description: Exact head commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: context
+        run: python scripts/documentation/event_context.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.context.outputs.base }}
+          path: trusted-policy
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - name: Proposed validator tests
+        run: python -m unittest discover -s scripts/documentation/tests -v
+      - name: Collect independent review evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOC_REVIEW_OUTPUT: ${{ runner.temp }}/reviews.json
+        run: |
+          collector=scripts/documentation/review_context.py
+          if test -f trusted-policy/scripts/documentation/review_context.py; then collector=trusted-policy/scripts/documentation/review_context.py; fi
+          python "$collector"
+      - name: Validate with proposed policy
+        env:
+          DOC_BASE: ${{ steps.context.outputs.base }}
+          DOC_HEAD: ${{ steps.context.outputs.head }}
+        run: python scripts/documentation/validate.py --base "$DOC_BASE" --head "$DOC_HEAD" --review-context "$RUNNER_TEMP/reviews.json" --output "$RUNNER_TEMP/proposed.json" --render-input "$RUNNER_TEMP/diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Validate with base-trusted implementation
+        env:
+          DOC_BASE: ${{ steps.context.outputs.base }}
+          DOC_HEAD: ${{ steps.context.outputs.head }}
+        run: |
+          if test -f trusted-policy/scripts/documentation/validate.py; then
+            python trusted-policy/scripts/documentation/validate.py --repo "$GITHUB_WORKSPACE" --base "$DOC_BASE" --head "$DOC_HEAD" --review-context "$RUNNER_TEMP/reviews.json" --output "$RUNNER_TEMP/trusted.json" --render-input "$RUNNER_TEMP/trusted-diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Bootstrap only: base has no validator. Independent governance review and activation remain required.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install isolated pinned renderer
+        working-directory: .github/documentation-tools
+        run: npm ci --ignore-scripts && npm audit --audit-level=high && npx --no-install puppeteer browsers install chrome
+      - name: Render tests and every affected diagram (no network in browser)
+        working-directory: .github/documentation-tools
+        run: npm test && timeout 600 node render.mjs "$RUNNER_TEMP/diagrams.json"
+      - name: Render with base-trusted tooling after bootstrap
+        run: |
+          if test -f trusted-policy/.github/documentation-tools/package-lock.json; then
+            cd trusted-policy/.github/documentation-tools
+            npm ci --ignore-scripts
+            npm audit --audit-level=high
+            npx --no-install puppeteer browsers install chrome
+            timeout 600 node render.mjs "$RUNNER_TEMP/trusted-diagrams.json"
+          fi
+      - name: Retain sanitized JSON reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: documentation-governance-reports
+          path: |
+            ${{ runner.temp }}/proposed.json
+            ${{ runner.temp }}/trusted.json
+          if-no-files-found: ignore
+          retention-days: 7
+  documentation-governance:
+    name: documentation-governance
+    needs: [validate]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULT: ${{ needs.validate.result }}
+        run: test "$RESULT" = success

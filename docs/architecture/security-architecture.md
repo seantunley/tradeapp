@@ -218,6 +218,26 @@ Field-key values must decode to 32 bytes; comma-separated ring first key encrypt
 
 Operational acceptance: verify negative origin test, signed-in allowed route, cross-tenant denial, MFA recovery and invalidation, challenge expiry/replay, two-operator action/approval race, audit integrity under attempted mutation, field and R2 decryption with previous key, no credential leakage in logs. Evidence must include exact deployed revision and sanitized output; tests on isolated database only. See [audit implementation](audit-and-logging.md), [governance](data-governance.md) and [operations controls](operations-control-centre.md). No runtime tests executed by this review.
 
+## Key-ring and object binding failure semantics
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`field_crypto`](../../backend/core/field_crypto.py) decodes 32-byte keys and uses the
+first key for new encryption, while retained keys can open historical ciphertext.
+`seal` uses a fresh 12-byte nonce and binds a field name as associated data; the `fe1`
+envelope carries a short key identifier. `seal_bytes` binds the full object name for R2.
+Moving ciphertext to another field/object is therefore not a valid restore operation.
+
+Text `reveal` returns null and logs a field-specific failure for an unknown key or bad
+authentication tag. Binary `open_bytes` raises rather than returning partially trusted
+data. Callers must handle these different failure contracts without converting unreadable
+data into an empty business value. `open_text` retains compatibility with legacy plain
+values; the existence of crypto helpers does not certify every historical row migrated.
+
+Rotation acceptance requires synthetic old/new key reads, wrong-field/name rejection,
+corruption rejection and preservation of decrypt capability for approved retention.
+Key custody and recovery are private operational evidence. This source review neither
+retrieved key values nor verified live escrow, provider access control or rotation history.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -227,3 +247,4 @@ Operational acceptance: verify negative origin test, signed-in allowed route, cr
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

@@ -147,6 +147,27 @@ Repository utilities [r2_copy](../../backend/scripts/r2_copy.py), [r2_back_to_po
 
 Private drill record: source and destination IDs, timestamp/backup generation, approved credential custody, schema/index diff, count and invariant checks, manifest reconciliation counts (missing, mismatched, verified), key/decrypt coverage, independently verified audit anchor, synthetic workflow outcomes, external-side-effect reconciliation, elapsed RTO/RPO, failed checks and signed owner decision. Public architecture doc receives sanitized summary, not dump or secrets. Separate schedule for database/object copies and key escrow, retention and independent account/access boundary must be agreed and verified. No recovery drill, backup creation, provider setting changes or key retrieval performed here.
 
+## Object restore correctness beyond PostgreSQL PITR
+
+The source-level storage dependency reviewed at
+`8d65a2cb55aa2265a755c1530d5de4ee97139d50` is explicit: R2 encrypted bytes are bound to
+namespace/object name by [`field_crypto.open_bytes`](../../backend/core/field_crypto.py).
+Restoring the bytes under a newly invented name fails authenticated opening. Preserve
+manifest/pointer identity, exact key names and the corresponding encryption key ring.
+PostgreSQL record counts and R2 object counts alone are insufficient acceptance evidence.
+
+The [`Tiered`](../../backend/core/storage.py) adapter can read missing objects from its
+secondary store, but that does not prove complete independent backup coverage. Determine
+which objects were written after a cutover and whether PostgreSQL copies were dropped.
+Do not run `r2_drop_postgres_copies.py` as part of recovery validation. Its purpose is
+destructive cleanup after proof, not reconstruction of lost data.
+
+Resolve stale wording in earlier evidence rows by consulting the dated
+[Neon catalog](neon-live-catalog-2026-12-09.md): some backup configuration was observed
+there, while recovery effectiveness, key escrow and an actual coordinated drill remain
+unverified. Historical observation is not a new provider check. The recovery owner must
+select an isolated target and explicit acceptance window before executing any restore.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -156,3 +177,4 @@ Private drill record: source and destination IDs, timestamp/backup generation, a
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

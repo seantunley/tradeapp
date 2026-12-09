@@ -144,6 +144,24 @@ For each new field or integration record purpose, ownership, permitted readers/w
 
 [Public seller consent and deletion](public-valuation-architecture.md); [Voucher and referral privacy](rewards-architecture.md); [Scan data and telemetry](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Trash restoration and irreversible retention boundaries
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`trash.py`](../../backend/trash.py) separates `move_to_trash`, `restore` and `purge`.
+Restore obtains the trash row under lock so another restore/purge waits, and coordinates
+photo holders with the sweep protocol. Purge records `trash.purged`; it is a different
+operation from hiding an application record. `retention_loop` iterates only while
+`TRASH_RETENTION_DAYS > 0`. The zero default retains trash indefinitely; it is not
+proof that a live provider backup or any external supplier follows the same policy.
+
+For a new retained data class document the primary collection, related media/PDF holders,
+trash inclusion, restore conflicts, audit representation and independent provider copy.
+Deleting a row does not prove object deletion, and removing a live object does not prove
+its removal from snapshots/backups. Rights-request completion must record verified scope
+and lawful retention exceptions rather than treating a successful API response as total
+erasure. The proposed rights-request flow above remains an operating process, not an
+implemented automated cross-provider deletion service.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -151,3 +169,4 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 1.0–2.0 | Initial lifecycle and inventory |
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

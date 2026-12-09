@@ -218,6 +218,31 @@ Regression: stale quote, no quote, duplicate submit key across scope, retraction
 
 [Public valuation portal](public-valuation-architecture.md); [Rewards and referral ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Submission commit, replay and compensation boundary
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`create_submission`](../../backend/routes/submissions.py) first resolves an existing
+`Idempotency-Key` against `dealer_id`; the key header is optional, capped at 100 characters.
+Without a key the caller has no replay guarantee. Role, active account, dealership and
+inspection/catalogue checks precede reference allocation and `_valued`. `_prepared_media`
+runs before the guarded write. The `write_guard` block inserts the submission, stores
+its media, emits `submission.created`, and enqueues `saved-search-scan:<submission ID>`
+and the valuation reward. `notify_outbox.kick()` runs after the guard. The paid valuation
+and prepared media are not part of a single transaction spanning the external provider.
+
+A duplicate insert with a supplied key re-reads the existing submission; upload claims
+that expired during preparation produce 400. A client that loses the response should
+reuse its original key. It must not generate a new reference merely because its timeout
+expired. The early replay path and write-time recheck are separate branches and need
+independent authorization review when changing account/dealership behavior.
+
+Resubmission uses `cover_state_lock(original.id)` inside a docstore transaction to claim
+the old row with `retracted=true` and `resubmit_in_progress=new_id`. `_complete_resubmit`
+then performs the new-version work. An exception clears that same claimed identifier;
+the source does not establish a universal crash-recovery guarantee for process death.
+Inspect the old/new record pair, claim and stock backlink before retrying a stuck operation.
+Never repair it by deleting the old record or bypassing the cover lock.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -226,3 +251,4 @@ Regression: stale quote, no quote, duplicate submit key across scope, retraction
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

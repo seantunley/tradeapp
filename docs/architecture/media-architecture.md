@@ -130,6 +130,30 @@ Acceptance: wrong scope/upload ref, max size/pixels/invalid EXIF, cancellation s
 
 [Advertising image lifecycle](advertising-architecture.md); [Public valuation photos](public-valuation-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Tiered read failures and cancellation semantics
+
+Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
+[`Tiered`](../../backend/core/storage.py) writes only to its first store, reads missing
+keys from its second, and applies deletes/listings to both. With valid R2 configuration,
+`MEDIA_STORE=r2` selects R2 first; PostgreSQL mode reverses the order. Invalid/missing
+R2 configuration selects PostgreSQL and is surfaced through `configuration_problem`.
+Configuration is read at process startup; changing a provider setting alone does not
+reconstruct a running store. A non-missing primary error propagates; fallback is not a
+blanket suppression of network, authentication or decryption failures.
+
+[`R2Blobs._run`](../../backend/core/r2.py) submits synchronous calls to its bounded
+thread pool and shields the future. Cancellation attempts to cancel a queued call,
+but waits for an already-running call to finish before propagating cancellation. This
+keeps a held sweep/transaction lock from being released while the thread can still
+modify an object. Botocore timeout/retry limits bound this wait; cancellation is not
+proof that the external write did not occur.
+
+`_put` seals bytes under the full namespace/object name before upload. Content-MD5 is
+the transport integrity check over ciphertext; authenticated opening is a separate
+AES-GCM check. `_read` maps only recognized missing-object errors to no object, and
+raises on altered bytes, wrong object name or unknown key. Recovery therefore needs
+both original object names and decrypt-capable key history, not just matching counts.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -140,3 +164,4 @@ Acceptance: wrong scope/upload ref, max size/pixels/invalid EXIF, cancellation s
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |
