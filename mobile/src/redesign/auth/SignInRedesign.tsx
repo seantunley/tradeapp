@@ -13,7 +13,7 @@ import { signInError } from "@/src/features/auth/signInError";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { TYPE } from "../fonts";
 import { Logo } from "../TopBar";
-import { C } from "../tokens";
+import { C, COLUMN_MAX } from "../tokens";
 import { Btn, Field, PasswordField } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 import { SecondStepRedesign } from "./SecondStepRedesign";
@@ -150,7 +150,7 @@ export function SignInRedesign() {
 
 const s = StyleSheet.create({
   si: { flexGrow: 1, backgroundColor: C.void },
-  siDesk: { flexDirection: "row" },
+  siDesk: { flexDirection: "row", width: "100%", maxWidth: COLUMN_MAX, alignSelf: "center" }, // the prototype's `.si{max-width:var(--col);margin:0 auto}`
   photo: { overflow: "hidden", backgroundColor: C.slate },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
   // `.photo` (center/cover): a bundled photo carries its own size, so the box is pinned to the block's, centred crop.

@@ -89,9 +89,12 @@ export const stroke = { control: 1.5, hair: 1 } as const;
 /**
  * Layout (styles.css, desktop.css). Desktop starts at 960. The top bar is 56 high (desktop.css sets --bar:56px; DESIGN.md
  * still says 64) and the phone tab bar 72 plus the safe area. Gutters are 18 on the phone and 40 on desktop.
- * No centred column at any width (owner's standing rule): every page fills the window from its left gutter, and narrow
+ * The desktop page is a 1600 px column, centred (owner's exception of 7 Dec 2026, issue #476, as in the prototype; see gutterFor):
+ * every page fills it from its left gutter, and narrow
  * content stops short on the right.
  */
+/** The desktop column: the prototype's `--col`. Wider windows grow the side gutters instead of the content. */
+export const COLUMN_MAX = 1600;
 export const LAYOUT = { deskFrom: 960, bar: 56, tab: 72, gutter: 18, gutterDesk: 40, pageTop: 28, pageBottom: 20 } as const;
 
 /** Old name: the bar's side padding and the desktop breakpoint. */
@@ -110,6 +113,23 @@ export const railWidth = (windowWidth: number) => (windowWidth >= 1360 ? 380 : w
 /** True on the desktop layout (web, 960 wide and up). */
 export function useDesk(): boolean {
   return isDesk(useWindowDimensions().width);
+}
+
+/**
+ * The desktop side gutter (prototype desktop.css: `--gut: max(0, (100vw - var(--col)) / 2) + 40px`, `--col: 1600px`): 40 up to
+ * a 1600 window, then it grows by half of what is beyond 1600 on each side, so the content stays in a 1600 column, centred
+ * (owner's exception to the full-width rule, 7 Dec 2026, issue #476; restored in #756). The top bar and every page use it, so
+ * they line up, and the scroll bar stays at the window's edge. Phones and non-desktop widths keep the 18 px gutter.
+ */
+export function gutterFor(width: number, os: string = Platform.OS): number {
+  return isDesk(width, os) ? Math.max(0, (width - COLUMN_MAX) / 2) + LAYOUT.gutterDesk : LAYOUT.gutter;
+}
+export function useGutter(): number {
+  return gutterFor(useWindowDimensions().width);
+}
+/** The desktop gutter for a desktop-only layout (a screen that only builds its desktop layout when `desk`). */
+export function useDeskGutter(): number {
+  return Math.max(0, (useWindowDimensions().width - COLUMN_MAX) / 2) + LAYOUT.gutterDesk;
 }
 
 /** Easing and durations (DESIGN.md Motion). */

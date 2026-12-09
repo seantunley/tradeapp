@@ -15,7 +15,7 @@ import { ProfileModals } from "@/src/features/profile/ProfileModals";
 import { useFeatures } from "@/src/utils/features";
 import { body, heading, TYPE } from "../fonts";
 import { Page } from "../Page";
-import { C, LAYOUT, useDesk } from "../tokens";
+import { C, LAYOUT, useDesk, useDeskGutter } from "../tokens";
 import { Btn, Panel } from "../ui";
 import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
 import { cards, fullName, initials } from "./model";
@@ -68,6 +68,7 @@ function Danger({ v }: { v: V }) {
 
 function Desktop({ v }: { v: V }) {
   const features = useFeatures(); // no Rewards link while the module is off (#440)
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const scroll = useRef<ScrollView>(null);
   const at = useRef<number[]>([]);
   const u = v.user!;
@@ -77,7 +78,7 @@ function Desktop({ v }: { v: V }) {
   const rows: React.ReactNode[][] = [];
   for (let i = 0; i < list.length; i += 2) rows.push(list.slice(i, i + 2));
   return (
-    <View style={s.prof}>
+    <View style={[s.prof, { paddingHorizontal: dg }]}>
       <View style={s.nav} role="navigation" accessibilityLabel="Profile sections">
         <View style={s.who}>
           <View style={s.avatar}><Text style={[body(600), { fontSize: 18, color: C.white }]}>{initials(u)}</Text></View>

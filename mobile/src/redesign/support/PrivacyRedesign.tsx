@@ -10,7 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BLOCKS, type Block, LAST_UPDATED, tokenizeInline } from "@/src/features/legal/privacyPolicy";
 import { FontGate, useWide } from "../auth/parts";
 import { body, heading, TYPE } from "../fonts";
-import { C, LAYOUT, radius } from "../tokens";
+import { C, LAYOUT, radius, useDeskGutter } from "../tokens";
 import { PublicBar } from "./PublicBar";
 
 type Section = { title: string; blocks: Block[] };
@@ -81,6 +81,7 @@ function SectionBody({ section, onLayout }: { section: Section; onLayout?: (y: n
 
 function Privacy() {
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const article = useRef<ScrollView>(null);
   const at = useRef<number[]>([]);
   const head = (
@@ -95,7 +96,7 @@ function Privacy() {
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar />
       {wide ? (
-        <View style={s.pol}>
+        <View style={[s.pol, { paddingHorizontal: dg }]}>
           <View style={s.nav} role="navigation" accessibilityLabel="On this page">
             <Text style={[TYPE.textSm, { color: C.sand, marginHorizontal: 12, marginBottom: 8 }]}>On this page</Text>
             {SECTIONS.map((sec, i) => (

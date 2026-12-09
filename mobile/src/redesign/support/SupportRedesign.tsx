@@ -13,7 +13,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { FontGate, TextLink, useWide } from "../auth/parts";
 import { heading, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { C, LAYOUT, radius } from "../tokens";
+import { C, LAYOUT, radius, useDeskGutter } from "../tokens";
 import { Btn, Callout, Field, Panel } from "../ui";
 import { CONTACT, FAQ, matchesFaq } from "./content";
 import { PublicBar } from "./PublicBar";
@@ -56,6 +56,7 @@ function Question({ q, a, open, onPress, wide, i }: { q: string; a: string; open
 function Support() {
   const router = useRouter();
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const { user } = useAuth();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<number | null>(0);
@@ -109,7 +110,7 @@ function Support() {
   return (
     <SafeAreaView edges={wide ? [] : ["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar />
-      <ScrollView contentContainerStyle={wide ? s.row : s.phone} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={wide ? [s.row, { paddingHorizontal: dg }] : s.phone} keyboardShouldPersistTaps="handled">
         {faq}{side}
       </ScrollView>
     </SafeAreaView>

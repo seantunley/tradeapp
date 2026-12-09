@@ -13,7 +13,7 @@ import { TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { PhoneHead } from "../Page";
 import { Logo, TopBar } from "../TopBar";
-import { C, LAYOUT } from "../tokens";
+import { C, LAYOUT, useDeskGutter } from "../tokens";
 import { Btn } from "../ui";
 
 /**
@@ -40,11 +40,12 @@ function PhoneBack() {
 export function PublicBar({ right, signedOut }: { right?: React.ReactNode; back?: unknown; signedOut?: boolean }) {
   const router = useRouter();
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const { user } = useAuth();
   if (user && !signedOut) return wide ? <TopBar /> : <><PhoneHead /><PhoneBack /></>;
   return (
     <>
-      <View style={[s.bar, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} role="banner">
+      <View style={[s.bar, { paddingHorizontal: wide ? dg : LAYOUT.gutter }]} role="banner">
         <Pressable onPress={() => router.push("/(auth)/login")} accessibilityRole="link" accessibilityLabel="TradeApp, sign in">
           <Logo height={wide ? 26 : 22} />
         </Pressable>

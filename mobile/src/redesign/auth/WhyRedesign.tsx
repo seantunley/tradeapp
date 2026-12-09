@@ -12,7 +12,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/src/context/AuthContext";
 import { body, TYPE } from "../fonts";
 import { PublicBar } from "../support/PublicBar";
-import { C, LAYOUT, radius } from "../tokens";
+import { C, LAYOUT, radius, useDeskGutter } from "../tokens";
 import { Btn } from "../ui";
 import { FontGate, useWide } from "./parts";
 
@@ -29,6 +29,7 @@ export const POINTS: [string, string, number][] = [
 function Why() {
   const router = useRouter();
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const { height } = useWindowDimensions();
   const { user } = useAuth();
   const signIn = () => router.push("/(auth)/login");
@@ -39,7 +40,7 @@ function Why() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={right} />
-      <ScrollView contentContainerStyle={wide ? { paddingTop: 28, paddingHorizontal: LAYOUT.gutterDesk, gap: 24 } : null}>
+      <ScrollView contentContainerStyle={wide ? { paddingTop: 28, paddingHorizontal: dg, gap: 24 } : null}>
         {POINTS.map(([title, line, photo], i) => {
           const first = i === 0;
           return (
@@ -47,7 +48,7 @@ function Why() {
               <Image source={photo} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />
               <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
               <Text style={s.stock}>Stock photo</Text>
-              <View style={[s.in, wide ? { left: 40, bottom: 36 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
+              <View style={[s.in, wide ? { left: dg, bottom: 36 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
                 <Text accessibilityRole="header" style={[first ? TYPE.displayLg : TYPE.displayMd, { color: C.white }]}>{title}</Text>
                 <Text style={[wide ? TYPE.textMd : TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>{line}</Text>
               </View>

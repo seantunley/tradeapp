@@ -16,7 +16,7 @@ import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { TYPE } from "../fonts";
 import { rand } from "../format";
 import { Page } from "../Page";
-import { C, LAYOUT, radius, useDesk } from "../tokens";
+import { C, LAYOUT, radius, useDesk, useDeskGutter } from "../tokens";
 import { Btn } from "../ui";
 import { Bars, Done, Next, Rail, Review, type Sent, sentFrom, Summary } from "./Frame";
 import { provinceFor, type Step, stepsFor } from "./model";
@@ -56,6 +56,7 @@ export function SubmitRedesign() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const desk = useDesk();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const steps = stepsFor(desk);
   const last = steps.length as Step;
   const cols = desk ? 3 : width >= 600 ? 2 : 1;
@@ -134,7 +135,7 @@ export function SubmitRedesign() {
   );
   if (desk) {
     return (
-      <View style={s.wz}>
+      <View style={[s.wz, { paddingHorizontal: dg }]}>
         <Rail step={step} go={go} back={() => router.push("/get-cover" as never)} onSave={save} onReset={reset} saving={vm.savingDraft} />
         <View style={s.form}>
           <View style={s.top}>

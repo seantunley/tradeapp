@@ -11,13 +11,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
 import { TYPE } from "../fonts";
 import { PublicBar } from "../support/PublicBar";
-import { C, LAYOUT } from "../tokens";
+import { C, LAYOUT, useDeskGutter } from "../tokens";
 import { Back, Btn, Field } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
 
 function Forgot() {
   const router = useRouter();
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -47,7 +48,7 @@ function Forgot() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={<View />} />
-      <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? dg : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
         {sent ? (
           <View testID="forgot-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Check your email</Text>

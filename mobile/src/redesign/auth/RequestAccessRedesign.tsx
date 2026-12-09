@@ -12,7 +12,7 @@ import { apiFetch } from "@/src/api";
 import { body, TYPE } from "../fonts";
 import { Select } from "../submit/controls";
 import { PublicBar } from "../support/PublicBar";
-import { C, LAYOUT } from "../tokens";
+import { C, LAYOUT, useDeskGutter } from "../tokens";
 import { Btn, Field, Panel } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 
@@ -33,6 +33,7 @@ export function requestProblem(f: { first_name: string; surname: string; dealers
 function RequestAccess() {
   const router = useRouter();
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const { ref } = useLocalSearchParams<{ ref?: string }>();
   const [f, setF] = useState({ first_name: "", surname: "", dealership: "", email: "", mobile: "", province: "Gauteng",
     role: "Dealer principal", referral_code: (Array.isArray(ref) ? ref[0] : ref ?? "").toUpperCase() });
@@ -60,7 +61,7 @@ function RequestAccess() {
   const pair = (a: React.ReactNode, b: React.ReactNode) => (wide
     ? <View style={s.pair}><View style={s.half}>{a}</View><View style={s.half}>{b}</View></View>
     : <>{a}{b}</>);
-  const pad = wide ? LAYOUT.gutterDesk : LAYOUT.gutter;
+  const pad = wide ? dg : LAYOUT.gutter;
 
   const content = done ? (
     <View style={[s.done, { paddingHorizontal: pad }]} testID="ra-done">

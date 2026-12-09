@@ -10,7 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
-import { C, LAYOUT, railWidth, useDesk } from "./tokens";
+import { C, LAYOUT, railWidth, useDeskGutter, useDesk } from "./tokens";
 
 type PageProps = {
   children: React.ReactNode;
@@ -25,8 +25,9 @@ type PageProps = {
 export function Page({ children, fit, head = true, style, testID }: PageProps) {
   const desk = useDesk();
   const { height } = useWindowDimensions();
-  if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, s.fit, style]}>{children}</View>;
-  if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
+  const gut = { paddingHorizontal: useDeskGutter() }; // the 1600 column (tokens gutterFor)
+  if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, gut, s.fit, style]}>{children}</View>;
+  if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, gut, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
       <ScrollView testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>

@@ -13,7 +13,7 @@ import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
 import { MENU, activeKey, shownWith } from "./nav";
 import { NavIcon } from "./NavIcon";
-import { C, LAYOUT, useDesk } from "./tokens";
+import { C, LAYOUT, useDesk, useDeskGutter } from "./tokens";
 
 /**
  * The Option 1 logo, sized as the prototype's <img>: the SVG's box is 355 units high around a 259-unit mark, so a
@@ -80,9 +80,10 @@ function HoverLink({ href, style, children, ...rest }: {
 export function TopBar() {
   const active = activeKey(usePathname() || "/");
   const features = useFeatures();
+  const gut = useDeskGutter(); // the 1600 column: the bar lines up with the pages (tokens gutterFor)
   return (
     <View style={s.wrap} testID="web-top-nav">
-      <View style={s.bar}>
+      <View style={[s.bar, { paddingHorizontal: gut }]}>
         <Logo height={26} />
         <View style={s.menu} accessibilityRole="menubar">
           {shownWith(MENU, features).map((i) => {
@@ -113,7 +114,7 @@ const s = StyleSheet.create({
   wrap: { backgroundColor: C.void, borderBottomWidth: 1, borderBottomColor: C.mist },
   bar: {
     width: "100%", height: LAYOUT.bar - 1, flexDirection: "row", alignItems: "center", gap: 28,
-    paddingHorizontal: LAYOUT.gutterDesk,
+    paddingHorizontal: LAYOUT.gutterDesk, // the smallest it gets; TopBar widens it on a wide window
   },
   menu: { flex: 1, minWidth: 0, flexDirection: "row", gap: 2, alignSelf: "stretch", overflow: "hidden" },
   item: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, borderBottomWidth: 2, flexShrink: 1, minWidth: 0 },

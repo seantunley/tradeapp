@@ -11,7 +11,7 @@ import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading, TYPE } from "../fonts";
 import { km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
-import { C, LAYOUT, radius, useDesk } from "../tokens";
+import { C, LAYOUT, radius, useDesk, useDeskGutter } from "../tokens";
 import { Btn, Callout, Plate, Row, Rows } from "../ui";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
@@ -167,11 +167,12 @@ export const sentFrom = (vm: SubmitVehicleVM): Sent => ({ model: vm.model, plate
 /** `.landed`: the car's photo under a scrim, its plate, "Submitted for cover" and the two ways on. */
 export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => void; onAnother: () => void }) {
   const desk = useDesk();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   return (
-    <View style={[s.landed, desk ? s.landedDesk : s.landedPhone]} testID="submitted">
+    <View style={[s.landed, desk ? [s.landedDesk, { marginHorizontal: dg }] : s.landedPhone]} testID="submitted">
       {sent.photo ? <Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
-      <View style={[s.landedIn, desk ? { left: 40, bottom: 40 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
+      <View style={[s.landedIn, desk ? { left: dg, bottom: 40 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
         {sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>

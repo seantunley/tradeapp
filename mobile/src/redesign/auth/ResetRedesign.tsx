@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
 import { TYPE } from "../fonts";
 import { PublicBar } from "../support/PublicBar";
-import { C, LAYOUT } from "../tokens";
+import { C, LAYOUT, useDeskGutter } from "../tokens";
 import { Back, Btn, Callout, PasswordField } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
 
@@ -30,6 +30,7 @@ export function resetProblem(token: string, password: string, confirm: string): 
 function Reset() {
   const router = useRouter();
   const wide = useWide();
+  const dg = useDeskGutter(); // the 1600 column (tokens gutterFor)
   const params = useLocalSearchParams<{ token?: string }>();
   const token = (params?.token || "").toString();
   const [password, setPassword] = useState("");
@@ -64,7 +65,7 @@ function Reset() {
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
       <PublicBar signedOut right={<View />} />
-      <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? dg : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
         {done ? (
           <View testID="reset-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Password updated</Text>
