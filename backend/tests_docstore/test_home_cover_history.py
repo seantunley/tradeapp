@@ -11,6 +11,7 @@ def test_monthly_history_sast_scope_and_deleted_car(monkeypatch):
         rows = [
             {"id": "in", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 1000, "created_at": start.isoformat(), "status": "declined"},
             {"id": "out", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 2000, "created_at": (start - timedelta(seconds=1)).isoformat()},
+            {"id": "future", "submission_id": "sub-b", "agent_user_id": "ua", "created_at": (now + timedelta(days=1)).isoformat()},
             {"id": "deleted", "submission_id": "deleted-car", "agent_user_id": "ua", "created_at": now.isoformat()},
             {"id": "other", "submission_id": "sub-b", "agent_user_id": "ub", "created_at": now.isoformat()},
         ]

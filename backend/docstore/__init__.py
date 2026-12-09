@@ -1125,10 +1125,10 @@ class Collection:
         async with _acquire(pool) as conn, (conn.transaction() if _TX_CONN.get() is not None
                                            else conn.transaction(isolation="repeatable_read", readonly=True)):
             count = await conn.fetchrow(common + """
-                SELECT count(*) FILTER (WHERE at >= $2 AND at < $3) AS n,
+                SELECT count(*) FILTER (WHERE at >= $2 AND at < $3 AND at <= $4) AS n,
                        count(*) FILTER (WHERE at IS NULL) AS unknown
                 FROM timed
-            """, agent_id, start, end)
+            """, agent_id, start, end, as_of)
             if count["unknown"]:
                 return {"count": None, "complete": False, "recent": []}
             recent = await conn.fetch(common + """
