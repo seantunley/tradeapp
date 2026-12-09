@@ -51,7 +51,17 @@ const SERVICE: Record<string, string> = {
 };
 export const serviceLabel = (sub: any) => SERVICE[sub?.service_history] ?? null;
 
-export const valuationOf = (sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
+/** The car's M&M code for its details strip (owner, 9 Dec 2026, #707): TransUnion's, else the one its catalogue row
+ *  gave it; none for an empty or placeholder code. */
+export function mmCodeOf(sub: any): string | null {
+  for (const v of [sub?.tu_values_mm_code, sub?.mm_code]) {
+    const s = v == null ? "" : String(v).trim();
+    if (s && s !== "[]" && s !== "0") return s;
+  }
+  return null;
+}
+
+export const valuationOf =(sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
 
 export const metaLine = (sub: any) =>
   [sub?.mileage != null ? km(sub.mileage) : null, conditionLabel(sub), sub?.dealership_province,

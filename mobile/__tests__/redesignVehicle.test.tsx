@@ -3,7 +3,7 @@ import { describe, expect, it } from "@jest/globals";
 import { rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
 import {
-  bestCoverId, buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, openCovers, outcomeBody, recordedOutcome,
+  bestCoverId, buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, mmCodeOf, openCovers, outcomeBody, recordedOutcome,
   resolveDraft, stageOf, versus,
 } from "@/src/redesign/vehicle/model";
 
@@ -137,5 +137,15 @@ describe("phone tab bar", () => {
     expect(hidesTabBar("/cover/abc")).toBe(false); // the covering dealer's car page keeps it, as the prototype does (#621)
     expect(hidesTabBar("/cover")).toBe(false);
     expect(hidesTabBar("/")).toBe(false);
+  });
+});
+
+describe("details strip M&M code (#707)", () => {
+  it("is TransUnion's, else the catalogue row's, never a placeholder", () => {
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", mm_code: "5020560" })).toBe("64027891");
+    expect(mmCodeOf({ tu_values_mm_code: "[]", mm_code: "5020560" })).toBe("5020560");
+    expect(mmCodeOf({ mm_code: 5020560 })).toBe("5020560");
+    expect(mmCodeOf({ tu_values_mm_code: "0", mm_code: " " })).toBeNull();
+    expect(mmCodeOf(null)).toBeNull();
   });
 });

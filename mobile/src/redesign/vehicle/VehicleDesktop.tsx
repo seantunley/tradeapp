@@ -20,7 +20,7 @@ import { TransUnionLogo } from "../TransUnionLogo";
 import { C } from "../tokens";
 import { useNow } from "../useNow";
 import { Back, Btn, Panel, Plate, Tag, TabsBar } from "../ui";
-import { bestCoverId, isOpen, type Cover } from "./model";
+import { bestCoverId, isOpen, mmCodeOf, type Cover } from "./model";
 import { Overlays } from "./Overlays";
 import { BuyIn, Contact, CoverGauge, DealerCell, feedLine, OutcomeSheets, StateCallout, StatusCell, Timeline } from "./parts";
 import { HistoryTab, MarketTab, ReconTab, ReportsTab, tabsFor } from "./Tabs";
@@ -112,7 +112,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
       <Panel style={s.specs}>
         <View style={s.dl}>
           {[...x.specs.filter((sp) => sp.k !== "Condition"), ...(x.sub?.vin ? [{ k: "VIN", v: x.sub.vin, mono: true }] : []),
-            ...(x.sub?.body_type ? [{ k: "Body type", v: x.sub.body_type }] : [])].map((sp: { k: string; v: string; mono?: boolean }) => (
+            ...(mmCodeOf(x.sub) ? [{ k: "M&M code", v: mmCodeOf(x.sub) as string, mono: true }] : [])].map((sp: { k: string; v: string; mono?: boolean }) => (
             <View key={sp.k}>
               <Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{sp.k}</Text>
               <Text style={sp.mono ? [heading(600), { fontSize: 16, lineHeight: 21, letterSpacing: 1, color: C.white }] : [TYPE.textSm, { fontFamily: TYPE.textXs.fontFamily, color: C.white }]}>{sp.v}</Text>
