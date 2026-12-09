@@ -8,8 +8,9 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { WorkspaceControls, WorkspaceGrid, type ViewMode } from "../WorkspaceControls";
+import { km } from "../format";
 import { STATUS } from "../carStatus";
-import { heading, TYPE } from "../fonts";
+import { body, heading, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
@@ -41,30 +42,31 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   });
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const COLS: Col<Card>[] = [
-    { key: "photo", label: "", width: 72, render: (c) => <Thumb uri={c.thumbnail} w={72} h={48} r={8} /> },
-    { key: "car", label: "Car", flex: 1.5, render: (c) => (
-      <View style={{ gap: 2 }}>
-        <Text style={s.car}>{c.title}</Text>
-        <Text style={s.sand}>{c.sub}</Text>
+    { key: "car", label: "Vehicle", flex: 2.5, render: (c) => (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, width: "100%" }}>
+        <Thumb uri={c.thumbnail} w={70} h={42} r={5} />
+        <View style={{ flex: 1, minWidth: 0 }}><Text style={s.car}>{c.title}</Text><Text style={s.sand}>{c.raw.reference ?? ""}</Text></View>
       </View>
     ) },
-    { key: "submitted", label: "Submitted", width: 110, render: (c) => c.submitted },
-    { key: "covers", label: "Covers", width: 60, align: "right", render: (c) => fig(c.covers) },
-    { key: "top", label: "Top cover", width: 100, align: "right", render: (c) => fig(c.top) },
+    { key: "ref", label: "Reference", flex: 0.9, render: c => c.raw.reference ?? "—" },
+    { key: "mileage", label: "Mileage", flex: 0.85, render: c => c.raw.mileage != null ? km(c.raw.mileage) : "—" },
+    { key: "submitted", label: "Submitted", flex: 1.05, render: (c) => c.submitted },
+    { key: "covers", label: "Covers", flex: 0.45, align: "right", render: (c) => fig(c.covers) },
+    { key: "top", label: "Top cover", flex: 1, align: "right", render: (c) => fig(c.top) },
     { key: "where", label: "Where it stands", flex: 1.2, render: (c) => <Text style={s.sand}>{c.standing}</Text> },
-    { key: "status", label: "Status", width: 150, render: (c) => <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
+    { key: "status", label: "Status", flex: 1.25, render: (c) => <Tag label={STATUS[c.stage].label} tone={c.stage === "decide" || c.stage === "done" ? "green" : c.stage === "await" ? "amber" : STATUS[c.stage].tone} /> },
     { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} /> },
   ];
   return (
     <Page fit={mode === "list"} testID="subs-page">
-      <PageHead title="Submissions" right={
+      <PageHead title="Submissions" sub="Your dealership submissions and cover activity" right={
         <>
           <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />
         </>
       } />
       <WorkspaceControls query={q} onQuery={setQ} placeholder="Search vehicle, reference or VIN" filtersOpen={filtersOpen} onFilters={() => setFiltersOpen(v => !v)} sortLabel={oldest ? "Submitted (oldest)" : "Submitted (newest)"} onSort={() => setOldest(v => !v)} mode={mode} onMode={setMode} searchID="subs-search" />
       {filtersOpen ? <Filters cards={cards} f={f} setF={setF} cut={cut} /> : cut ? <Text style={s.sand} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
-      {mode === "grid" ? <WorkspaceGrid rows={shown} rowKey={c => c.id} columns={COLS} photo={c => c.thumbnail} onOpen={open} empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} /> : <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+      {mode === "grid" ? <WorkspaceGrid rows={shown} rowKey={c => c.id} columns={COLS} photo={c => c.thumbnail} onOpen={open} empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} /> : <DTable compact label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
         empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} />}
     </Page>
   );
@@ -124,9 +126,9 @@ export function SubmissionsRedesign() {
 }
 
 const s = StyleSheet.create({
-  car: { ...heading(600), fontSize: 16, lineHeight: 18, color: C.white },
+  car: { ...body(700), fontSize: 14, lineHeight: 18, color: C.white },
   sand: { ...TYPE.textSm, color: C.sand },
-  fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
+  fig: { ...body(700), fontSize: 16, lineHeight: 22, color: C.white },
   search: { width: 340, minHeight: 36, fontSize: 14 },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
   pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },

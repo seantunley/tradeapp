@@ -39,6 +39,7 @@ type Props<T> = {
   expand?: (row: T) => React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
   flat?: boolean;
+  compact?: boolean;
   /** Sortable heads (prototype `.give-desk th button`): every labelled column's head is a button; the sorted one says
    * its order (aria-sort) and shows an arrow, in white (desktop.css). `dir` 1 is ascending. */
   sort?: { key: string; dir: 1 | -1 };
@@ -64,7 +65,7 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, compact, sort, onSort, style, testID }: Props<T>) {
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -88,8 +89,8 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
   };
 
   const pad = (i: number) => ({
-    paddingLeft: i === 0 ? (flat ? 0 : 22) : 12,
-    paddingRight: i === columns.length - 1 ? (flat ? 0 : 22) : 12,
+    paddingLeft: compact ? 7 : i === 0 ? (flat ? 0 : 22) : 12,
+    paddingRight: compact ? 7 : i === columns.length - 1 ? (flat ? 0 : 22) : 12,
   });
   const cell = (c: Col<T>, i: number): ViewStyle => ({
     ...(c.width ? { width: c.width + pad(i).paddingLeft + pad(i).paddingRight } : { flex: c.flex ?? 1, minWidth: 0 }),
@@ -100,12 +101,12 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
   return (
     <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
       <View role="rowgroup">
-        <View style={[s.head, !flat && { backgroundColor: C.head }]} role="row">
+        <View style={[s.head, !flat && { backgroundColor: compact ? C.slate : C.head }]} role="row">
           {columns.map((c, i) => {
             const on = sort?.key === c.key;
             if (!onSort || !c.label) {
               return (
-                <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
+                <View key={c.key} style={[cell(c, i), s.th, compact && { paddingVertical: 5 }]} role="columnheader">
                   <Text style={[body(500), s.thText]}>{c.label}</Text>
                 </View>
               );
@@ -138,7 +139,7 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
                 testID={testID ? `${testID}-row-${k}` : undefined}
                 style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }]}>
                 {columns.map((c, j) => (
-                  <View key={c.key} style={[cell(c, j), s.td]} role="cell">
+                  <View key={c.key} style={[cell(c, j), s.td, compact && { paddingVertical: 4 }]} role="cell">
                     {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
                   </View>
                 ))}

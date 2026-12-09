@@ -16,13 +16,13 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { ago, rand } from "../format";
 import { VIN_RULE, vinProblem } from "@/src/utils/vin";
-import { heading, TYPE } from "../fonts";
+import { body, heading, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Chips, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
+import { Btn, Chips, Field, Labelled, Panel, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
 import { feedLeft, maskPhone, STATUS, vinCheck } from "./model";
@@ -223,7 +223,9 @@ function GetCover() {
     // My phone: the SMS scan link (BulkSMS); the details land here.
     const mins = minutesLeft(link?.expires_at);
     return (
-      <View style={s.gsIn}>
+      <View style={s.phoneStage}>
+        <NavIcon name="phone" size={24} color={C.green} />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         {link?.phase === "used" ? (
           <StageText title="Scan with your phone" text="This link was used. Send a new one to scan another car." />
         ) : link?.phase === "expired" ? (
@@ -242,6 +244,7 @@ function GetCover() {
           <StageText title="Scan with your phone" text={`We'll text a scan link to ${phone}. The details land here as soon as the disc is read.`} />
         )}
         {link?.reconnecting ? <Text style={[TYPE.textSm, { color: C.sand }]}>Reconnecting…</Text> : null}
+        </View>
         <View style={s.gsRow}>
           <Btn kind={link?.phase === "waiting" ? "ghost" : "primary"} small icon={link ? undefined : "link"} onPress={send} disabled={sending}
             label={link?.phase === "waiting" ? "Send a new link" : link ? "Send a new link" : "Send scan link"} testID="send-scan-link" />
@@ -256,7 +259,7 @@ function GetCover() {
     ) },
     { key: "car", label: "Car", flex: 2.2, render: (c) => (
       <View style={{ gap: 2 }}>
-        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name)}</Text>
+        <Text style={[body(700), { fontSize: 15, lineHeight: 19, color: C.white }]}>{carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name)}</Text>
         <Text style={[TYPE.textSm, { color: C.sand }]}>{[c.license_number, c.reference].filter(Boolean).join(" · ")}</Text>
       </View>
     ) },
@@ -285,14 +288,15 @@ function GetCover() {
           <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>{"Pick how you'll read it. Everything on the disc fills in for you."}</Text>
           <View role="group" accessibilityLabel="How to read the disc">
             <Chips>
-              {MODES.map(([k, l, i]) => <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: mode === k }} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} style={[s.scanTile, mode === k && { borderColor: C.white, backgroundColor: C.slate }]}>
-                <NavIcon name={i} size={22} color={mode === k ? C.white : C.sand} />
+              {MODES.map(([k, l, i]) => <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: mode === k }} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} style={[s.scanTile, mode === k && { borderColor: C.green, backgroundColor: C.greenTint }]}>
+                <NavIcon name={i} size={22} color={mode === k ? C.green : C.white} />
                 <Text style={[TYPE.textSm, { color: C.white, textAlign: "center" }]}>{l}</Text>
+                {mode === k ? <View style={s.scanCheck}><NavIcon name="check" size={12} color={C.void} /></View> : null}
                 {k === "phone" ? <Text style={[TYPE.textXs, { color: C.sand }]}>Recommended</Text> : null}
               </Pressable>)}
             </Chips>
           </View>
-          <View style={s.stage} testID={`stage-${mode}`}>
+          <View style={[s.stage, mode === "phone" && s.stagePhone]} testID={`stage-${mode}`}>
             {mode === "cam" ? <View style={s.vring} aria-hidden importantForAccessibility="no-hide-descendants"><View style={s.vringIn} /></View> : null}
             {stage}
           </View>
@@ -300,28 +304,31 @@ function GetCover() {
         <Panel title="Enter it yourself" style={[desk && { flex: 1 }]} testID="enter-it">
           <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>Type them from the disc or the logbook.</Text>
           <Labelled label="Registration">
-            <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" autoCapitalize="characters" autoCorrect={false}
+            <Field style={s.lightField} placeholderTextColor={C.fog} value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" autoCapitalize="characters" autoCorrect={false}
               onSubmitEditing={go} testID="enter-reg" />
           </Labelled>
           <Labelled label="VIN" hint={check.error ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
             <Field value={vinText} onChangeText={setVin} placeholder="17 characters" autoCapitalize="characters" autoCorrect={false}
-              style={{ letterSpacing: 1 }} onSubmitEditing={go} testID="enter-vin" />
+              style={[s.lightField, { letterSpacing: 1 }]} placeholderTextColor={C.fog} onSubmitEditing={go} testID="enter-vin" />
           </Labelled>
-          <Btn label="Continue to vehicle details" onPress={go} disabled={!check.ok} style={{ alignSelf: "flex-start", marginTop: 8 }} testID="enter-continue" />
+          <Btn kind="primary" block label="Continue to vehicle details" onPress={go} disabled={!check.ok} style={{ marginTop: 2 }} testID="enter-continue" />
         </Panel>
       </View>
-      <View style={[s.recent, !desk && { minHeight: 0 }]}>
-        <Sec title="Current covers" style={{ marginTop: 8 }} right={<TextLink label="All submissions" onPress={() => router.push("/submissions" as never)} />} />
-        <DTable label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/vehicle/${c.id}` as never)}
+      <Panel title="Current covers" style={[s.recent, !desk && { minHeight: 0 }]} right={<TextLink label="All submissions" onPress={() => router.push("/submissions" as never)} style={{ color: C.green }} />}>
+        <DTable compact label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/vehicle/${c.id}` as never)}
           empty={<Text style={[TYPE.textSm, { color: C.sand, padding: 22 }]}>No covers yet</Text>} testID="current" />
-      </View>
+      </Panel>
     </Page>
   );
 }
 
 const s = StyleSheet.create({
+  lightField: { backgroundColor: C.white, color: C.void, minHeight: 36, borderRadius: 7 },
+  stagePhone: { minHeight: 76, marginBottom: 0, borderWidth: 1, borderColor: C.mist, backgroundColor: C.ink },
+  phoneStage: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, padding: 10 },
+  scanCheck: { position: "absolute", right: 6, top: 6, borderRadius: 10, width: 18, height: 18, alignItems: "center", justifyContent: "center", backgroundColor: C.green },
   top: { flexDirection: "row", gap: 16, alignItems: "stretch" },
-  scanTile: { flex: 1, minWidth: 100, minHeight: 86, padding: 10, gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: C.mist, borderRadius: 14 },
+  scanTile: { flex: 1, minWidth: 90, minHeight: 86, padding: 10, gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: C.mist, borderRadius: 14 },
   scan: { minWidth: 0 },
   stage: { minHeight: 220, borderRadius: 14, overflow: "hidden", justifyContent: "center", backgroundColor: "#17191D", marginBottom: 10,
     ...(Platform.OS === "web" ? ({ backgroundImage: "radial-gradient(80% 90% at 50% 45%,#22262E 0%,#141518 70%)" } as object) : {}) },
@@ -332,6 +339,6 @@ const s = StyleSheet.create({
   vringIn: { position: "absolute", top: 8, left: 8, right: 8, bottom: 8, borderRadius: 100, borderWidth: 1, borderStyle: "dashed", borderColor: "rgba(255,255,255,0.35)" },
   drop: { flex: 1, minHeight: 220, alignSelf: "stretch", justifyContent: "center", gap: 8, paddingVertical: 28, paddingHorizontal: 32, borderWidth: 1.5,
     borderStyle: "dashed", borderRadius: 14 },
-  recent: { height: 420, gap: 0 },
+  recent: { height: 360, gap: 8, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10 },
   thumb: { width: 72, height: 48, borderRadius: 8, overflow: "hidden", backgroundColor: C.slate },
 });

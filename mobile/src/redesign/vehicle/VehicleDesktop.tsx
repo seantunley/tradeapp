@@ -13,8 +13,8 @@ import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
 import { rand, signed } from "../format";
-import { heading, TYPE } from "../fonts";
-import { Columns, Main, Page, Rail } from "../Page";
+import { body, heading, TYPE } from "../fonts";
+import { Page } from "../Page";
 import { DTable, type Col } from "../Table";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C } from "../tokens";
@@ -58,12 +58,13 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const plate = x.sub?.license_number;
 
   const columns: Col<Cover>[] = [
+    { key: "rank", label: "#", width: 20, render: c => String(x.covers.indexOf(c) + 1) },
     { key: "dealer", label: "Dealer", flex: 1.6, render: (c) => <DealerCell c={c} best={c.id === best} deal={deal} now={now} /> },
-    { key: "status", label: x.committed ? "Result" : "Status", width: 150, align: "right", render: (c) => <StatusCell c={c} deal={deal} /> },
-    { key: "vs", label: "Vs trade value", width: 110, align: "right", render: (c) => (x.valuation != null ? (c.price_zar === x.valuation ? "at valuation" : signed(c.price_zar - x.valuation)) : "—") },
-    { key: "cover", label: "Cover", width: 100, align: "right", render: (c) => <Text style={s.fig}>{rand(c.price_zar)}</Text> },
+    { key: "status", label: x.committed ? "Result" : "Status", flex: 0.8, align: "right", render: (c) => <StatusCell c={c} deal={deal} /> },
+    { key: "vs", label: "Vs trade value", flex: 0.9, align: "right", render: (c) => (x.valuation != null ? (c.price_zar === x.valuation ? "at valuation" : signed(c.price_zar - x.valuation)) : "—") },
+    { key: "cover", label: "Cover", flex: 1, align: "right", render: (c) => <Text style={s.fig}>{rand(c.price_zar)}</Text> },
     // Contact only (owner, 9 Dec 2026): no Sell to or Decline per cover; Deal done records who covered it.
-    { key: "act", label: "", width: 120, align: "right", render: (c) => (
+    { key: "act", label: "", width: 92, align: "right", render: (c) => (
       <View style={s.act}><Contact name={c.agent_name || "the dealer"} phone={c.agent_phone} /></View>
     ) },
   ];
@@ -78,62 +79,45 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
       </Text>
       {x.canEdit ? (
         <View style={s.btns}>
-          <Btn small label="Deal done" onPress={record} style={s.btn} testID="record-sale" />
-          <Btn small label="No deal" onPress={noDeal} style={s.btn} testID="no-deal" />
+          <Btn small kind="primary" label="Deal done" onPress={record} style={s.btn} testID="record-sale" />
+          <Btn small kind="primary" label="No deal" onPress={noDeal} style={s.btn} testID="no-deal" />
         </View>
       ) : <Text style={sand}>A manager at your dealership records the outcome.</Text>}
     </>
   );
 
   return (
-    <Page style={{ paddingTop: 16, gap: 12 }}>
-      <Back label="Submissions" onPress={() => router.push("/(app)/submissions" as never)} testID="back" />
+    <Page style={{ paddingTop: 14, gap: 10 }}>
+      <View style={{ flexDirection: width >= 1280 ? "row" : "column", alignItems: "flex-start", gap: 14 }}>
+        <View style={s.detailColumn}>
+          <Back label="Submissions" onPress={() => router.push("/(app)/submissions" as never)} testID="back" />
       <View style={{ minWidth: 0, gap: 8 }}>
-          <Text accessibilityRole="header" numberOfLines={2} style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
+          <Text accessibilityRole="header" numberOfLines={2} style={[body(700), { fontSize: 25, lineHeight: 30, color: C.white }]}>{x.title}</Text>
           <View style={s.line}>
             <Tag label={x.stageLabel} tone={STAGE_TONE[x.stage]} />
             {plate ? <Plate small text={plate} /> : null}
             <Text style={[TYPE.textMd, { color: C.sand }]}>{[x.condition, x.reference].filter(Boolean).join(" · ")}</Text>
           </View>
         </View>
-      <View style={{ flexDirection: width >= 1280 ? "row" : "column", gap: 12, alignItems: "stretch" }}>
-        <Panel style={{ flex: 1, minWidth: 0 }}>
+
         {photos.length ? <View style={{ minWidth: 0, gap: 8 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Btn small icon="back" label="Previous" disabled={current === 0} onPress={() => setPhotoIndex(current - 1)} />
-            <Text style={sand}>{current + 1} / {photos.length}</Text>
-            <Btn small icon="chevron" label="Next" disabled={current >= photos.length - 1} onPress={() => setPhotoIndex(current + 1)} />
-          </View>
+          
           <View>
           <Pressable onPress={() => x.openPhoto(photos[current])} accessibilityRole="button" accessibilityLabel={`See ${photos.length} photo${photos.length === 1 ? "" : "s"}`}
             style={({ hovered }: any) => [s.thumb, hovered && { borderColor: C.sand }]}>
             <Image source={{ uri: photos[current] }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-            <Text style={s.count}>{`${photos.length} photo${photos.length === 1 ? "" : "s"}`}</Text>
+            <Text style={s.count}>{`${current + 1} / ${photos.length} · ${photos.length} photo${photos.length === 1 ? "" : "s"}`}</Text>
           </Pressable>
+          <View style={[s.galleryArrow, { left: 10 }]}><Btn small icon="back" label="" accessibilityLabel="Previous photo" disabled={current === 0} onPress={() => setPhotoIndex(current - 1)} style={{ backgroundColor: C.overPhoto }} /></View>
+          <View style={[s.galleryArrow, { right: 10 }]}><Btn small icon="chevron" label="" accessibilityLabel="Next photo" disabled={current >= photos.length - 1} onPress={() => setPhotoIndex(current + 1)} style={{ backgroundColor: C.overPhoto }} /></View>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
             {photos.map((uri, index) => <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}`} accessibilityState={{ selected: index === current }} onPress={() => setPhotoIndex(index)} style={{ width: 64, height: 44, borderRadius: 8, overflow: "hidden", borderWidth: 2, borderColor: index === current ? C.white : C.mist }}><Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /></Pressable>)}
           </ScrollView>
         </View> : null}
-          <Timeline track={x.track} />
-        </Panel>
-        <Panel style={{ flex: width >= 1280 ? 0.72 : undefined, minWidth: 0 }}>
-        <View style={s.actBlock}>
-          {action}
-          {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
-          <BuyIn x={x} inline />
-        </View>
-        </Panel>
-      </View>
+
+          <Panel title="Submission timeline" style={s.compactPanel}><Timeline track={x.track} /></Panel>
       <Panel style={[s.specs, { zIndex: 5 }]}>
-        <View style={s.dl}>
-          {stripItems(x.specs, x.sub).map((sp) => (
-            <View key={sp.k}>
-              <Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{sp.k}</Text>
-              <Text style={sp.mono ? [heading(600), { fontSize: 16, lineHeight: 21, letterSpacing: 1, color: C.white }] : [TYPE.textSm, { fontFamily: TYPE.textXs.fontFamily, color: C.white }]}>{sp.v}</Text>
-            </View>
-          ))}
-        </View>
         {x.tu.estimate ? (
           // No TransUnion trade and retail: the estimate by M&M code, year and model, never under TransUnion's name (#704)
           <View style={s.tu} testID="spec-estimate"
@@ -160,25 +144,41 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         ) : null}
         <Btn small icon="download" label={x.v.downloadingPdf ? "Preparing…" : "Trust Report PDF"} onPress={x.v.handleDownloadPdf} disabled={!!x.v.downloadingPdf} testID="download-pdf" />
       </Panel>
-      <Columns style={{ gap: 16, flex: 0, minHeight: 480 }}>
-        <Main style={{ minHeight: 480 }}>
-          {x.covers.length ? (
-            <DTable label="Covers on this car, highest first" columns={columns} rows={x.covers} rowKey={(c) => c.id} testID="covers" />
+
+          <Panel title="Vehicle details" style={s.compactPanel}>        <View style={s.dl}>
+          {stripItems(x.specs, x.sub).map((sp) => (
+            <View key={sp.k}>
+              <Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{sp.k}</Text>
+              <Text style={sp.mono ? [heading(600), { fontSize: 16, lineHeight: 21, letterSpacing: 1, color: C.white }] : [TYPE.textSm, { fontFamily: TYPE.textXs.fontFamily, color: C.white }]}>{sp.v}</Text>
+            </View>
+          ))}
+        </View>
+</Panel>
+        </View>
+        <View style={s.detailColumn}>
+          <Panel style={s.compactPanel}>        <View style={s.actBlock}>
+          {action}
+          {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
+          <BuyIn x={x} inline />
+        </View>
+</Panel>
+          <Panel title="Cover comparison (highest first)" style={s.compactPanel}>          {x.covers.length ? (
+            <DTable compact style={{ flex: 0, height: Math.min(320, 37 + x.covers.length * 52) }} label="Covers on this car, highest first" columns={columns} rows={x.covers} rowKey={(c) => c.id} testID="covers" />
           ) : (
             <Panel title="Covers"><Text style={sand}>{"No covers yet. Dealers in the network will see this vehicle and place covers without seeing each other's."}</Text></Panel>
           )}
-        </Main>
-        <Rail width={width >= 1440 ? 360 : width >= 1280 ? 400 : 320}>
+</Panel>
           <Panel title="Where the covers sit"><CoverGauge x={x} compact /></Panel>
-          <Panel style={{ minHeight: 220 }}>
+          <Panel style={s.compactPanel}>
             {/* `.mc-tabs .tabsbar`: one line that scrolls sideways when the rail is narrow. */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginHorizontal: -12 }} contentContainerStyle={{ flexGrow: 1 }}>
               <View style={{ flexGrow: 1 }}><TabsBar label="Car details" tabs={tabsFor(true)} value={x.tab === "photos" ? "market" : x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" /></View>
             </ScrollView>
             <View role="tabpanel"><TabBody x={x} /></View>
           </Panel>
-        </Rail>
-      </Columns>
+
+        </View>
+      </View>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </Page>
@@ -186,16 +186,19 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
 }
 
 const s = StyleSheet.create({
+  detailColumn: { flex: 1, minWidth: 0, alignSelf: "stretch", gap: 8 },
+  compactPanel: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, gap: 8, borderRadius: 8 },
+  galleryArrow: { position: "absolute", top: "42%" },
   head: { flexDirection: "row", alignItems: "center", gap: 24, paddingTop: 14, paddingBottom: 14, paddingHorizontal: 20, zIndex: 2 },
-  thumb: { width: "100%", aspectRatio: 1.8, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate, borderWidth: 2, borderColor: "transparent", justifyContent: "flex-end", padding: 6 },
-  count: { ...TYPE.textXs, alignSelf: "flex-start", color: C.white, backgroundColor: "rgba(10,10,10,0.7)", paddingVertical: 3, paddingHorizontal: 8, borderRadius: 999, overflow: "hidden" },
+  thumb: { width: "100%", aspectRatio: 2.7, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate, borderWidth: 2, borderColor: "transparent", justifyContent: "flex-end", padding: 6 },
+  count: { ...TYPE.textXs, alignSelf: "flex-end", color: C.white, backgroundColor: "rgba(10,10,10,0.7)", paddingVertical: 3, paddingHorizontal: 8, borderRadius: 999, overflow: "hidden" },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   actBlock: { alignItems: "stretch", gap: 10 },
   btns: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  btn: { minWidth: 130 },
+  btn: { flex: 1, minWidth: 100 },
   specs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 20, paddingTop: 12, paddingBottom: 12, paddingHorizontal: 20 },
   dl: { flex: 1, flexDirection: "row", flexWrap: "wrap", rowGap: 6, columnGap: 22 },
-  tu: { flexDirection: "row", alignItems: "center", gap: 22, paddingHorizontal: 22, borderLeftWidth: 1, borderRightWidth: 1, borderColor: C.mist },
+  tu: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, flex: 1 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 24, color: C.white },
   tag: { marginTop: 4 },
   act: { flexDirection: "row", alignItems: "center", gap: 6 },

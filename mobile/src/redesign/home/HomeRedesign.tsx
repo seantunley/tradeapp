@@ -78,7 +78,7 @@ function NewBanner({ h }: { h: Home }) {
         <Text style={sand}>Any cover can be chosen.</Text>
         {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
       </View>
-      <TextLink label="See what's new →" onPress={() => router.push("/since" as never)} testID="home-since" style={{ color: C.green }} />
+      <TextLink label="See what's new" onPress={() => router.push("/since" as never)} testID="home-since" style={{ color: C.green }} />
     </View>
   );
 }
@@ -388,7 +388,7 @@ export function HomeRedesign() {
 
 const s = StyleSheet.create({
   newBanner: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: C.greenTint, borderColor: C.green, borderWidth: 1, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 6 },
-  cardGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 10 },
+  cardGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start", gap: 10 },
   homeCard: { borderWidth: 1, borderColor: C.mist, borderRadius: 10, overflow: "hidden", backgroundColor: C.ink },
   cardPhoto: { aspectRatio: 3.35, backgroundColor: C.slate },
   photoBadges: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 8, gap: 6 },
