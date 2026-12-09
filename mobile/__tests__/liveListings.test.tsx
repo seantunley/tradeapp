@@ -297,6 +297,41 @@ describe("exact model, filters and figures (#377)", () => {
     expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();
   });
 
+  test("a car whose own year has no exact advert opens on the exact adverts of other years, labelled (#718)", async () => {
+    // the car is a 2021; the exact adverts read are 2016 and 2026 only (WeBuyCars had 2022-2024 for a 2025 BMW X1)
+    const others = LISTINGS.filter((l) => l.match === "exact" && l.year !== 2021);
+    expect(others.length).toBeGreaterThan(0);
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: LISTINGS.filter((l) => l.match !== "exact" || l.year !== 2021) });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findByTestId("live-listings-other-years-note")).toBeTruthy();
+    expect(screen.getByTestId("live-listings-other-years-note").props.children).toMatch(/No exact match for 2021.*other years/);
+    expect(rows()).toHaveLength(others.length);                                  // the exact adverts of the other years
+    expect(screen.queryByTestId("live-listings-none")).toBeNull();               // no "no figure" dead end
+    await fireEvent.press(screen.getByTestId(`live-listings-year-${others[0].year}`)); // choosing a year narrows it
+    expect(screen.queryByTestId("live-listings-other-years-note")).toBeNull();
+  });
+
+  test("a car with an exact advert in its own year opens on that year, with no other-years note", async () => {
+    mockApiFetch.mockResolvedValue(JIMNY);
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findByTestId("live-listings-summary")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-other-years-note")).toBeNull();
+  });
+
+  test("otherYears and openingFilters: the span of the other years, and only when the car's own year has none", () => {
+    const { otherYears, openingFilters, yearSpan, ALL } = require("@/src/components/vehicle/LiveListingsResults");
+    const ex = (year: number) => ({ ...LISTINGS[0], year, match: "exact" });
+    const rows = [ex(2022), ex(2023), ex(2024), ex(2024), { ...ex(2023), match: "wider" }];
+    expect(otherYears(rows, 2025)).toEqual({ n: 4, from: 2022, to: 2024 });       // exact ones only
+    expect(otherYears([ex(2025)], 2025)).toBeNull();                              // only its own year
+    expect(otherYears(rows, null)).toBeNull();
+    expect(yearSpan({ from: 2022, to: 2024 })).toBe("2022–2024");
+    expect(yearSpan({ from: 2023, to: 2023 })).toBe("2023");
+    expect(openingFilters(rows, 2025).year).toBe(ALL);                            // none for 2025: other years
+    expect(openingFilters([...rows, ex(2025)], 2025).year).toBe("2025");          // one for 2025: its own year
+    expect(openingFilters([], 2025).year).toBe("2025");                           // nothing at all: unchanged
+  });
+
   test("an exact figure that rests on unstated details says so, and each advert names what it leaves out", async () => {
     // #519 review: under the owner's rule an exact advert may leave its drive (or generation, or body) unstated.
     const unstated = { ...jimny(2021, "1.5 GLX", 310000, "exact", "Gen 4", ["drive"]) };

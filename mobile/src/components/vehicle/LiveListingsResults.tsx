@@ -90,6 +90,24 @@ export function defaultFilters(carYear?: number | null): Filters {
   return { match: "exact", year: carYear ? String(carYear) : ALL, trim: ALL, gen: ALL };
 }
 
+/** Exact adverts of other years than the car's own: how many, and from which year to which (owner, 9 Dec 2026, #718:
+ *  WeBuyCars had 8 exact BMW X1s from 2022 to 2024 and none for 2025, and said only "0 exact matches"). None: null. */
+export function otherYears(all: Listing[], carYear?: number | null): { n: number; from: number; to: number } | null {
+  if (!carYear) return null;
+  const years = all.filter((l) => l.match === "exact" && l.year && l.year !== carYear).map((l) => l.year as number);
+  return years.length ? { n: years.length, from: Math.min(...years), to: Math.max(...years) } : null;
+}
+
+/** The view the pop-up opens on: the car's own year, unless it has no exact advert and other years do: then those, each
+ *  labelled with its year, so there is something to compare (#718). Prices of other years are never the car's own figure. */
+export function openingFilters(all: Listing[], carYear?: number | null): Filters {
+  const own = defaultFilters(carYear);
+  return applyFilters(all, own).length === 0 && otherYears(all, carYear) ? { ...own, year: ALL } : own;
+}
+
+/** "2022" or "2022–2024". */
+export const yearSpan = (o: { from: number; to: number }) => (o.from === o.to ? String(o.from) : `${o.from}–${o.to}`);
+
 /** Price and mileage figures for exactly these listings (the same figures as the backend's summarise). */
 export function summarise(rows: Listing[]): Summary {
   const prices = rows.map((l) => l.price).filter((p): p is number => !!p).sort((a, b) => a - b);
@@ -220,7 +238,9 @@ export function LiveListingsResults({
   }
 
   const all = r.listings || [];
-  const f: Filters = { ...defaultFilters(carYear), ...(chosen.key === key ? chosen.f : {}) };
+  const picked = chosen.key === key; // the person has chosen a filter themselves
+  const f: Filters = { ...openingFilters(all, carYear), ...(picked ? chosen.f : {}) };
+  const other = !picked && f.year === ALL && carYear ? otherYears(all, carYear) : null; // opened on other years (#718)
   const rows = applyFilters(all, f);
   const s = summarise(rows);  // every figure is for exactly the listings shown
   const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
@@ -255,6 +275,11 @@ export function LiveListingsResults({
           </View>
         );
       })}
+      {other ? (
+        <Text style={styles.wider} testID="live-listings-other-years-note">
+          {`No exact match for ${carYear}. Showing the exact matches from other years (${yearSpan(other)}), each with its own year. These figures mix years, so they are not ${carYear}'s value: choose a year to narrow them.`}
+        </Text>
+      ) : null}
       {widened ? (
         <Text style={styles.wider} testID="live-listings-wider-note">
           {f.match === "wider"
