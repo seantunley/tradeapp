@@ -80,12 +80,12 @@ export function AdminShell() {
       (resume) => {
         const off = onAppVisible(resume);
         const visible = () => { if (document.visibilityState === "visible") resume(); };
-        if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
-        if (typeof window !== "undefined") window.addEventListener("online", resume);
+        if (typeof document !== "undefined" && typeof document.addEventListener === "function") document.addEventListener("visibilitychange", visible);
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("online", resume);
         return () => {
           off();
-          if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
-          if (typeof window !== "undefined") window.removeEventListener("online", resume);
+          if (typeof document !== "undefined" && typeof document.removeEventListener === "function") document.removeEventListener("visibilitychange", visible);
+          if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("online", resume);
         };
       });
     return () => { stop(); controller.abort(); };
