@@ -52,3 +52,13 @@ describe("submissions rows", () => {
     expect(pick(cards, "all", "aht123").length).toBe(3);
   });
 });
+
+
+it("counts every chip in a large mixed list without mutating rows", () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => card({ ...car, id: String(i),
+    status: i % 2 ? "pending" : "priced" }, NOW));
+  const first = rows[0];
+  expect(counts(rows)).toEqual({ all: 1000, decide: 500, await: 500, done: 0, nodeal: 0, none: 0 });
+  expect(rows[0]).toBe(first);
+  expect(counts([])).toEqual({ all: 0, decide: 0, await: 0, done: 0, nodeal: 0, none: 0 });
+});

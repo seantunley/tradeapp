@@ -11,6 +11,7 @@
     "lint": "expo lint",
     "test": "jest",
     "postinstall": "node scripts/copy-zxing-wasm.js",
+    "measure:web": "node scripts/measure-web-build.mjs dist",
     "build:web": "expo export --platform web --output-dir dist --clear && node scripts/copy-zxing-wasm.js --check dist/zxing_reader.wasm",
     "expo": "EXPO_TOKEN=\"${EXPO_TOKEN:-$(cat /root/.expo/token 2>/dev/null)}\" node ./node_modules/expo/bin/cli",
     "build": "echo '[frontend] prebuilt; ls dist/'; ls dist/ 2>/dev/null || true"

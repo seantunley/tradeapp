@@ -3,7 +3,7 @@
  * desktop.css). Desktop: the title with search and New submission, filter chips and a table that fits the window.
  * Phone: the chips and a list. A row opens the car, where the outcome is recorded.
  */
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -43,6 +43,7 @@ const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
+  const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   const COLS: Col<Card>[] = [
     { key: "photo", label: "", width: 72, render: (c) => <Thumb uri={c.thumbnail} w={72} h={48} r={8} /> },
     { key: "car", label: "Car", flex: 1.5, render: (c) => (
@@ -69,14 +70,14 @@ function Desktop({ cards, q, setQ, f, setF, state, cut }: { cards: Card[]; q: st
       } />
       <ListNotice state={state} />
       <Filters cards={cards} f={f} setF={setF} cut={cut} ready={state.ready} />
-      <DTable label="Your submissions" columns={COLS} rows={pick(cards, f, q)} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+      <DTable label="Your submissions" columns={COLS} rows={shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
         empty={<Empty text={emptyLabel(state)} />} />
     </Page>
   );
 }
 
 function Filters({ cards, f, setF, cut, ready }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean; ready: boolean }) {
-  const n = counts(cards);
+  const n = useMemo(() => counts(cards), [cards]);
   const more = cut ? "+" : "";
   return (
     <View role="group" accessibilityLabel="Filter">
@@ -92,7 +93,7 @@ function Filters({ cards, f, setF, cut, ready }: { cards: Card[]; f: Filter; set
 
 function Phone({ cards, f, setF, state, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; state: LoadState; cut: boolean }) {
   const router = useRouter();
-  const shown = pick(cards, f, "");
+  const shown = useMemo(() => pick(cards, f, ""), [cards, f]);
   return (
     <Page testID="subs-page">
       <PageHead title="Submissions" />

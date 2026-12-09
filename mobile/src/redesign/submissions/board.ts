@@ -50,8 +50,11 @@ export function card(s: Row, now = Date.now()) {
 export type Card = ReturnType<typeof card>;
 
 /** How many cars each chip would show. */
-export const counts = (cards: Card[]) =>
-  Object.fromEntries(FILTERS.map((f) => [f.key, f.key === "all" ? cards.length : cards.filter((c) => c.stage === f.key).length])) as Record<Filter, number>;
+export function counts(cards: Card[]): Record<Filter, number> {
+  const result: Record<Filter, number> = { all: cards.length, decide: 0, await: 0, done: 0, nodeal: 0, none: 0 };
+  for (const c of cards) result[c.stage] += 1;
+  return result;
+}
 
 /** The cars a chip and the search show. */
 export function pick(cards: Card[], f: Filter, q: string) {
