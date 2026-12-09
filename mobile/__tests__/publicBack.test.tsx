@@ -47,6 +47,18 @@ describe("the phone's Back on the public pages", () => {
     expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/login");
   });
 
+  it("a signed-in dealer on a page that shows the public bar (Why TradeAPP) with nothing to go back to goes to More, not sign-in", async () => {
+    mockRouter.canGoBack.mockReturnValue(false);
+    await render(<PublicBar signedOut />); // signedOut is how the page is presented; the user is still signed in
+    await fireEvent.press(screen.getByTestId("public-back"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/(app)/more");
+    mockRouter.replace.mockClear();
+    mockUser = null; // and a visitor really signed out still goes to sign-in
+    await render(<PublicBar signedOut />);
+    await fireEvent.press(screen.getAllByTestId("public-back").at(-1)!);
+    expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/login");
+  });
+
   it("a router that can't say whether it can go back still gets out", async () => {
     (mockRouter as { canGoBack?: unknown }).canGoBack = undefined;
     await render(<PublicBar />);

@@ -21,8 +21,10 @@ import { Btn } from "../ui";
  * dealer on the phone has no tab bar there; this goes back when there is a page to go back to (More, mostly) and
  * otherwise to More (signed in) or sign-in (signed out), so a reload or a direct link still has a way out.
  */
-function PhoneBack({ signedIn }: { signedIn: boolean }) {
+function PhoneBack() {
   const router = useRouter();
+  const { user } = useAuth();
+  const signedIn = !!user; // who is signed in, whatever the page shows (Why TradeAPP shows the public bar to everyone, #692 review)
   const back = () => {
     if (typeof router.canGoBack === "function" && router.canGoBack()) router.back();
     else router.replace((signedIn ? "/(app)/more" : "/(auth)/login") as never);
@@ -39,7 +41,7 @@ export function PublicBar({ right, signedOut }: { right?: React.ReactNode; back?
   const router = useRouter();
   const wide = useWide();
   const { user } = useAuth();
-  if (user && !signedOut) return wide ? <TopBar /> : <><PhoneHead /><PhoneBack signedIn /></>;
+  if (user && !signedOut) return wide ? <TopBar /> : <><PhoneHead /><PhoneBack /></>;
   return (
     <>
       <View style={[s.bar, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} role="banner">
@@ -50,7 +52,7 @@ export function PublicBar({ right, signedOut }: { right?: React.ReactNode; back?
           {right ?? <Btn small label="Sign in" onPress={() => router.push("/(auth)/login")} testID="pubbar-signin" />}
         </View>
       </View>
-      {wide ? null : <PhoneBack signedIn={false} />}
+      {wide ? null : <PhoneBack />}
     </>
   );
 }
