@@ -101,6 +101,7 @@ function RequestAccess() {
         {field("referral_code", "Referral code (optional)", { autoCapitalize: "characters" })}
         {error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="ra-error">{error}</Text> : null}
         <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy} testID="ra-send" />
+        <Btn label="Complete full dealer application" onPress={() => router.push({ pathname: "/onboarding", params: { ref: f.referral_code } } as never)} />
         <Text style={[TYPE.textSm, { color: C.sand }]}>
           {"By requesting access you agree to the "}
           <TextLink label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
