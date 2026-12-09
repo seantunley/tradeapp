@@ -1,5 +1,5 @@
 import { afterEach, expect, jest, test } from "@jest/globals";
-import { SessionReadStore, READ_MAX_AGE_MS, READ_MAX_ENTRIES, READ_FRESH_MS } from "@/src/redesign/sessionReadStore";
+import { SessionReadStore, READ_MAX_AGE_MS, READ_MAX_ENTRIES, READ_FRESH_MS, READ_MAX_ENTRY_BYTES, READ_MAX_TOTAL_BYTES } from "@/src/redesign/sessionReadStore";
 afterEach(() => { jest.useRealTimers(); });
 
 function deferred<T>() {
@@ -73,5 +73,35 @@ test("LRU is bounded and distinct resource keys are never merged", async () => {
   for (let i = 0; i <= READ_MAX_ENTRIES; i++) await store.read(String(i), async () => i);
   expect(store.peek("0")).toBeNull();
   expect(store.peek(String(READ_MAX_ENTRIES))?.value).toBe(READ_MAX_ENTRIES);
+  store.clear();
+});
+
+test("oversized primary results are returned but never retained; aggregate budget evicts older snapshots", async () => {
+  const store = new SessionReadStore<string>();
+  const oversized = "x".repeat(READ_MAX_ENTRY_BYTES);
+  await expect(store.read("large", async () => oversized)).resolves.toBe(oversized);
+  expect(store.peek("large")).toBeNull();
+  const value = "x".repeat(READ_MAX_ENTRY_BYTES / 2 - 10);
+  const count = Math.floor(READ_MAX_TOTAL_BYTES / READ_MAX_ENTRY_BYTES);
+  for (let i = 0; i <= count; i++) await store.read(String(i), async () => value);
+  expect(store.peek("0")).toBeNull();
+  expect(store.peek(String(count))?.value).toBe(value);
+  store.clear();
+});
+
+test("expiry is measured from upstream start and record disappearance clears retained data", async () => {
+  jest.useFakeTimers();
+  const store = new SessionReadStore<number>();
+  const d = deferred<number>();
+  const pending = store.read("a", () => d.promise);
+  await jest.advanceTimersByTimeAsync(READ_MAX_AGE_MS - 100);
+  d.resolve(42);
+  await pending;
+  expect(store.peek("a")?.value).toBe(42);
+  await jest.advanceTimersByTimeAsync(100);
+  expect(store.peek("a")).toBeNull();
+  await store.read("a", async () => 1);
+  await expect(store.read("a", async () => { throw Object.assign(new Error("gone"), { status: 404 }); }, undefined, true)).rejects.toThrow("gone");
+  expect(store.peek("a")).toBeNull();
   store.clear();
 });

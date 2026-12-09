@@ -5,9 +5,15 @@
 export const READ_FRESH_MS = 15_000;
 export const READ_MAX_AGE_MS = 120_000;
 export const READ_MAX_ENTRIES = 8;
+// Conservative serialized UTF-16 storage estimate, not JS heap measurement.
+export const READ_MAX_ENTRY_BYTES = 512 * 1024;
+export const READ_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+function retainedBytes(value: unknown): number {
+  try { return (JSON.stringify(value)?.length ?? Infinity) * 2; } catch { return Infinity; }
+}
 export type ReadSnapshot<T> = Readonly<{ value: T; at: number }>;
 type Flight<T> = { controller: AbortController; promise: Promise<T>; consumers: number };
-type Entry<T> = { dirty?: boolean; snapshot: ReadSnapshot<T> | null; flight?: Flight<T>; expiry?: ReturnType<typeof setTimeout> };
+type Entry<T> = { dirty?: boolean; bytes?: number; snapshot: ReadSnapshot<T> | null; flight?: Flight<T>; expiry?: ReturnType<typeof setTimeout> };
 
 export function readCancelled() {
   return Object.assign(new Error("Read cancelled"), { name: "AbortError", cancelled: true });
@@ -21,6 +27,34 @@ export class SessionReadStore<T> {
     return () => { this.listeners.delete(fn); };
   };
   private notify() { this.listeners.forEach((fn) => fn()); }
+  private clearSnapshot(e: Entry<T>) {
+    if (e.expiry) clearTimeout(e.expiry);
+    e.expiry = undefined;
+    e.snapshot = null;
+    e.bytes = 0;
+  }
+  private retain(key: string, e: Entry<T>, value: T, started: number) {
+    this.clearSnapshot(e);
+    const bytes = retainedBytes(value);
+    const age = Date.now() - started;
+    if (bytes > READ_MAX_ENTRY_BYTES || age >= READ_MAX_AGE_MS) return;
+    let total = [...this.entries.values()].reduce((n, entry) => n + (entry.bytes ?? 0), 0);
+    for (const [other, entry] of this.entries) {
+      if (total + bytes <= READ_MAX_TOTAL_BYTES) break;
+      if (other === key || !entry.snapshot) continue;
+      total -= entry.bytes ?? 0;
+      this.clearSnapshot(entry); // do not cancel another consumer's pending request
+      if (!entry.flight) this.entries.delete(other);
+    }
+    if (total + bytes > READ_MAX_TOTAL_BYTES) return;
+    e.bytes = bytes;
+    e.snapshot = { value, at: started };
+    e.expiry = setTimeout(() => {
+      this.clearSnapshot(e);
+      if (!e.flight && this.entries.get(key) === e) this.entries.delete(key);
+      this.notify();
+    }, READ_MAX_AGE_MS - age);
+  }
   peek(key: string): ReadSnapshot<T> | null {
     const snapshot = this.entries.get(key)?.snapshot ?? null;
     return snapshot && Date.now() - snapshot.at < READ_MAX_AGE_MS ? snapshot : null;
@@ -29,8 +63,7 @@ export class SessionReadStore<T> {
     const entry = this.entries.get(key);
     if (!entry) return;
     this.entries.delete(key);
-    if (entry.expiry) clearTimeout(entry.expiry);
-    entry.snapshot = null;
+    this.clearSnapshot(entry);
     entry.flight?.controller.abort();
   }
   invalidate(key: string) { this.drop(key); this.notify(); }
@@ -67,27 +100,19 @@ export class SessionReadStore<T> {
     const e = entry;
     if (!e.flight) {
       const controller = new AbortController();
+      const started = Date.now();
       const flight: Flight<T> = { controller, consumers: 0, promise: Promise.resolve().then(() => {
         if (controller.signal.aborted) throw readCancelled();
         return load(controller.signal);
       }).then((value) => {
         if (controller.signal.aborted || this.entries.get(key) !== e || e.flight !== flight) throw readCancelled();
-        if (e.expiry) clearTimeout(e.expiry);
         e.dirty = false;
-        e.snapshot = { value, at: Date.now() };
-        e.expiry = setTimeout(() => {
-          e.expiry = undefined;
-          e.snapshot = null;
-          if (!e.flight && this.entries.get(key) === e) this.entries.delete(key);
-          this.notify();
-        }, READ_MAX_AGE_MS);
+        this.retain(key, e, value, started);
         this.notify();
         return value;
       }).catch((error) => {
-        if (this.entries.get(key) === e && e.flight === flight && (error?.status === 401 || error?.status === 403)) {
-          if (e.expiry) clearTimeout(e.expiry);
-          e.expiry = undefined;
-          e.snapshot = null;
+        if (this.entries.get(key) === e && e.flight === flight && [401, 403, 404].includes(error?.status)) {
+          this.clearSnapshot(e);
           this.notify();
         }
         throw error;
