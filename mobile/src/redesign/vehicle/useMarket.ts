@@ -12,18 +12,20 @@ export const SITES: { site: ListingsSite; label: string }[] = [
 ];
 
 /** `unstated`: how many of the `count` exact matches leave a generation, drive or body unstated (#519 review).
- *  `close`: same trim, this car's year, but its engine size, fuel or gearbox isn't stated (#662). */
+ *  `close`: same trim, this car's year, but its engine size, fuel or gearbox isn't stated (#662).
+ *  `similar`: another trim of this model with the same engine, fuel and gearbox, this car's year (#712). */
 export type SiteSummary = {
   site: ListingsSite; label: string; price: number | null; count: number | null; unstated?: number | null;
-  close?: number | null; loading: boolean;
+  close?: number | null; similar?: number | null; loading: boolean;
 };
-type Found = { price: number | null; count: number | null; unstated: number | null; close: number | null };
+type Found = { price: number | null; count: number | null; unstated: number | null; close: number | null; similar: number | null };
 
 /** A site's count as a car card says it: "3 exact matches", or "0 exact · 16 close" when none is exact but some
- *  are close (#662, owner's choice): never a bare 0 while close adverts exist. */
+ *  are close (#662, owner's choice), with "· 40 similar" for other trims of this model with the same engine, fuel and
+ *  gearbox (#712): never a bare 0 while adverts to compare with exist. */
 export function countText(x: SiteSummary): string {
   const n = x.count ?? 0;
-  if (!n && x.close) return `0 exact · ${x.close} close`;
+  if (!n && (x.close || x.similar)) return ["0 exact", x.close ? `${x.close} close` : "", x.similar ? `${x.similar} similar` : ""].filter(Boolean).join(" · ");
   return `${n} exact match${n === 1 ? "" : "es"}`;
 }
 
@@ -65,14 +67,16 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           const close = all ? applyFilters(all, { ...year, match: "wider" }).length - (rows?.length ?? 0) : null;
           const s = rows ? summarise(rows) : null;
           const unstated = rows ? rows.filter((l: any) => l.unconfirmed?.length).length : null;
-          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close });
+          // Similar (#712): other trims of this model with the same engine, fuel and gearbox, beyond the close ones.
+          const similar = all ? applyFilters(all, { ...year, match: "similar" }).length - applyFilters(all, { ...year, match: "wider" }).length : null;
+          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar });
         })
-        .catch(() => live && put(site, { price: null, count: null, unstated: null, close: null }));
+        .catch(() => live && put(site, { price: null, count: null, unstated: null, close: null, similar: null }));
     }
     return () => { live = false; };
     // the vehicle's identity is folded into subId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, subId]);
   const mine = found.id === subId ? found.sites : {};
-  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null }), loading: !(site in mine) }));
+  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null }), loading: !(site in mine) }));
 }

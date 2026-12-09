@@ -228,11 +228,29 @@ describe("exact model, filters and figures (#377)", () => {
   test("each filter lists its options with counts, given the others", () => {
     const f = defaultFilters(2021);
     const label = (g: any, d: string) => filterOptions(LISTINGS, g, d).map((o: any) => `${o.label} (${o.count})`).join(" · ");
-    expect(label(f, "match")).toBe("Exact match (1) · Same trim, not confirmed (2)");
+    expect(label(f, "match")).toBe("Exact match (1) · Same trim, not confirmed (2) · Similar trims (2)");
     expect(label(f, "year")).toBe("2026 (1) · 2021 (1) · 2016 (0)");
     const everything = { ...f, match: "all" };
     expect(label(everything, "trim")).toBe("1.5 GLX (2) · 1.5 GL (1) · 1.5 GA (1) · 1.3 (0)");
     expect(label(everything, "gen")).toBe("Gen 4 (3) · Not stated (1) · Gen 3 (0)");
+  });
+
+  test("similar trims (#712) include the exact and close adverts and the other trims, never the others", () => {
+    const rows = [
+      { ...LISTINGS[0], match: "exact", similar: false, price: 1 },
+      { ...LISTINGS[0], match: "wider", similar: false, price: 2 },
+      { ...LISTINGS[0], match: null, similar: true, price: 3 },     // another trim of the model, same engine, fuel, gearbox
+      { ...LISTINGS[0], match: null, similar: false, price: 4 },    // another engine or vehicle
+    ];
+    const f = { match: "exact", year: "all", trim: "all", gen: "all" };
+    const prices = (match: string) => applyFilters(rows, { ...f, match }).map((l: any) => l.price);
+    expect(prices("exact")).toEqual([1]);
+    expect(prices("wider")).toEqual([1, 2]);      // unchanged: similar adverts never widen the close tier
+    expect(prices("similar")).toEqual([1, 2, 3]);
+    expect(prices("all")).toEqual([1, 2, 3, 4]);
+    expect(summarise(applyFilters(rows, { ...f, match: "similar" })).count).toBe(3);
+    const options = filterOptions(rows, f, "match").map((o: any) => `${o.label} (${o.count})`).join(" · ");
+    expect(options).toBe("Exact match (1) · Same trim, not confirmed (2) · Similar trims (3)");
   });
 
   test("the figures are recalculated on every filter change, and a wider view is labelled", async () => {

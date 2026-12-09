@@ -757,7 +757,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"], "car": car, "cached": cached,
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
             "wider_summary": summarise([x for x in listings if x["match"]]),
-            "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2), x["price"] or 0))}
+            "similar_summary": summarise([x for x in listings if x["similar"]]),
+            "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
 
 
 def describe(derivative: str, make: str = "", model: str = "", car_model: str = "",
@@ -802,8 +803,31 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
             ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
         match = "wider" if {"engine", "fuel", "gearbox"} & set(unconfirmed) else "exact"
+    similar = match is None and similar_trim(akey, okey, x, c, car, got)
     return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
-            "exact": match == "exact"}
+            "exact": match == "exact", "similar": similar}
+
+
+def _designations(key: str) -> set[str]:
+    """A trim key's engine designations: words that carry both letters and digits and are not an engine size ("sdrive18i",
+    "320i", "m35i"): a different one is a different engine, whatever the trim."""
+    return {w for w in key.split() if re.search(r"\d", w) and re.search(r"[a-z]", w) and not _ENGINE.fullmatch(w)}
+
+
+def similar_trim(akey: str, okey: str, x: dict, c: Criteria, car: dict, got: dict) -> bool:
+    """An advert that is not this car's trim but is a fair car to compare with (owner, 9 Dec 2026, #712: matching exact
+    trims alone left cars with nothing to compare): the same make and model (the search), the fuel and gearbox we
+    searched stated and the same, the same engine size and engine designation ("sDrive18i" is not "sDrive20i"), and
+    nothing it states about generation, drive, body, load or doors differing from ours. Only its trim differs. Labelled
+    "similar" everywhere; never part of an exact or close figure, and never used in the market estimate."""
+    if not okey or not akey:  # a car or an advert with no trim words has nothing to be similar by
+        return False
+    engine = lambda key: sorted(w for w in key.split() if _ENGINE.fullmatch(w))  # noqa: E731
+    if engine(akey) != engine(okey) or _designations(akey) != _designations(okey):
+        return False
+    if any(car[a] and got[a] and car[a] != got[a] for a in got):
+        return False
+    return criteria_verified(x, c)  # the fuel and gearbox we searched, each stated and the same
 
 
 async def comparables(source: str, make: str, model: str, derivative: str, year: int, c: Criteria, *,
