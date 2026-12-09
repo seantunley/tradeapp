@@ -52,7 +52,7 @@ export function useGiveCover() {
   const waiting = useSessionList("/api/cover/submissions");
   const given = useSessionList("/api/cover/mine");
   const declined = useSessionList("/api/cover/declined-submissions");
-  const { data: loaded, error, loading, reload } = useScopedLoad((signal, visit, _publish, hint) => loadGive(signal, visit,
+  const { data: loaded, error, loading, reload } = useScopedLoad<Awaited<ReturnType<typeof loadGive>>>((signal, visit, _publish, hint) => loadGive(signal, visit,
     waiting.enabled ? { waiting: waiting.read, given: given.read, declined: declined.read } : undefined, hint),
     { watch: true, watchLocalWrites: waiting.enabled, projections: FEED_PROJECTIONS, expiresAt: waiting.enabled ? (value) => value.expiresAt : undefined }); // preserve visit semantics and focused reconciliation
   const warm = useMemo(() => {
