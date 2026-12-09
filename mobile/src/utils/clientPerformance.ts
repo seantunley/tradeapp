@@ -21,6 +21,7 @@ export const clock = () => typeof performance !== "undefined" && typeof performa
 export function apiTarget(path: string): Target | null {
   const p = path.split("?")[0];
   switch (p) {
+    case "/api/submissions/board":
     case "/api/submissions/my": return "submissions";
     case "/api/cover/submissions": return "cover_queue";
     case "/api/cover/mine": return "cover_history";

@@ -11,7 +11,7 @@ import { resourceAffected, subscribeListInvalidation } from "./listInvalidation"
 import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
-type Path = "/api/submissions/my" | "/api/cover/submissions" | "/api/cover/mine" | "/api/cover/declined-submissions";
+type Path = "/api/submissions/board" | "/api/submissions/my" | "/api/cover/submissions" | "/api/cover/mine" | "/api/cover/declined-submissions";
 const starts = new WeakMap<object, number>();
 export function listReadStarted(value: unknown, fallback: number) {
   return value && typeof value === "object" ? starts.get(value) ?? fallback : fallback;
@@ -131,7 +131,14 @@ function useResource<T>(path: Path | PreviewPath | "/api/dashboard/home", parse:
     if (!authenticated && (sharedListsEnabled() || path === "/api/dashboard/home")) throw readCancelled();
     const fetchValue = async (s?: AbortSignal) => {
       const started = Date.now();
-      const value = await apiFetch(path, { signal: s, generation });
+      let value: any;
+      try { value = await apiFetch(path, { signal: s, generation }); }
+      catch (error: any) {
+        // The legacy endpoint is used only for an explicitly unsupported new
+        // route. It is projected to the board contract BEFORE memory retention.
+        if (path !== "/api/submissions/board" || ![404, 405].includes(error?.status) || s?.aborted) throw error;
+        value = await apiFetch("/api/submissions/my", { signal: s, generation });
+      }
       if (s?.aborted || generation !== authGeneration()) throw readCancelled();
       const parsed = parse(value);
       if (parsed && typeof parsed === "object") starts.set(parsed, started);
@@ -144,7 +151,29 @@ function useResource<T>(path: Path | PreviewPath | "/api/dashboard/home", parse:
   const invalidate = useCallback(() => store.invalidate(key), [key]);
   return { enabled, snapshot, read, scope, generation, invalidate };
 }
+const BOARD_KEYS = ["id", "status", "retracted", "bucket", "reference", "year", "year_registered", "make_name",
+  "model_name", "derivative_name", "mileage", "vin", "created_at", "submitted_at", "priced_at", "declined_at",
+  "front_photo", "thumbnail", "feed_until", "cover_count", "top_cover_zar", "highest_cover_zar", "can_place_cover"];
+export function parseBoard(value: any): ListReply {
+  const raw = parseList(value), rows = Array.isArray(raw) ? raw : raw.submissions;
+  if (rows.some(row => !row || typeof row.id !== "string" || !row.id)) throw new Error("Invalid board card");
+  const submissions = rows.map(row => {
+    const out = Object.fromEntries(BOARD_KEYS.filter(k => k in row).map(k => [k, row[k]]));
+    const d = row.deal;
+    if (d && typeof d === "object" && !Array.isArray(d)) {
+      out.deal = Object.fromEntries(["done", "sold_at", "purchased_at", "updated_at", "sale_price_zar"].filter(k => k in d).map(k => [k, d[k]]));
+      if (typeof d.buyer?.kind === "string") out.deal.buyer = { kind: d.buyer.kind };
+    }
+    return out;
+  });
+  return Array.isArray(raw) ? submissions : { submissions, truncated: raw.truncated };
+}
 export function useSessionList(path: Path) { return useResource(path, parseList); }
+export function useSessionBoard() {
+  // Use existing opt-in compact-core rollout as the compatibility gate.
+  return useResource(homeCoreEnabled() && sharedListsEnabled() ? "/api/submissions/board" : "/api/submissions/my",
+    homeCoreEnabled() && sharedListsEnabled() ? parseBoard : parseList);
+}
 export function useSessionHomeCore() { return useResource("/api/dashboard/home", parseHomeCore, homeCoreEnabled()); }
 export const rowsOf = (r: ListReply | null | undefined) => Array.isArray(r) ? r : r?.submissions ?? [];
 export const cutOf = (r: ListReply | null | undefined) => !Array.isArray(r) && !!r?.truncated;

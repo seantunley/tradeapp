@@ -395,12 +395,28 @@ _HOME_FIELDS = {**_BUCKET_FIELDS, **dict.fromkeys((
     "mileage", "deal", "resubmit_in_progress", "thumbnail"), 1)}
 
 
+# Exact dealer board projection: VIN is needed for own-vehicle search; buyer identity,
+# contacts, financial breakdowns, reports and recon payloads are not.
+_BOARD_FIELDS = {**_BUCKET_FIELDS, **dict.fromkeys((
+    "reference", "year", "year_registered", "make_name", "model_name", "derivative_name",
+    "mileage", "vin", "thumbnail", "deal.done", "deal.buyer.kind", "deal.sold_at",
+    "deal.purchased_at", "deal.updated_at", "deal.sale_price_zar"), 1)}
+
+
+@router.get("/submissions/board")
+async def get_submission_board(response: Response, current: dict = Depends(get_current_user)):
+    """Compact dealer board cards in the same scope and order as My Submissions."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await _read_my_submissions(current, board_core=True)
+
+
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
     return await _read_my_submissions(current)
 
 
-async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Optional[datetime] = None):
+async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Optional[datetime] = None,
+                               board_core: bool = False):
     # Fetch full docs so we can pluck just the front photo for the list card,
     # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -433,17 +449,22 @@ async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Op
     # The narrow membership scan already provides ordering fields. For the Home
     # projection, limit the second query's IDs BEFORE binding the $in parameters.
     # Preserve docstore's exact descending order, including legacy types/ties.
-    if home_core:
+    compact = home_core or board_core
+    # The exact canonical ID path is bounded before the second query. If a
+    # legacy row has an unusual/duplicate ID, retain the original membership
+    # and sorting contract rather than silently omit a candidate.
+    bounded = compact and all(isinstance(d["id"], str) for d in active) and len({d["id"] for d in active}) == len(active)
+    if bounded:
         from docstore.updates import _sorted
         active = _sorted(active, [("created_at", -1)])
     total_active = len(active)
-    shown = [d["id"] for d in (active[:MY_CAP + 1] if home_core else active)]
-    projection = _HOME_FIELDS if home_core else {**_LIST_FIELDS, "reconditioning_items": 1}
+    shown = [d["id"] for d in (active[:MY_CAP + 1] if bounded else active)]
+    projection = _HOME_FIELDS if home_core else _BOARD_FIELDS if board_core else {**_LIST_FIELDS, "reconditioning_items": 1}
     cursor = db.submissions.find({"$and": [query, {"id": {"$in": shown}}]}, projection).sort("created_at", -1)
-    if home_core:
+    if compact:
         cursor.limit(MY_CAP + 1)
     subs = await cursor.to_list(MY_CAP + 1) if shown else []
-    truncated = len(subs) > MY_CAP or (home_core and total_active > MY_CAP)  # display coverage, not monthly totals
+    truncated = len(subs) > MY_CAP or (bounded and total_active > MY_CAP)  # display coverage, not monthly totals
     subs = subs[:MY_CAP]
     _warn_if_capped(subs, MY_CAP, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
@@ -463,6 +484,10 @@ async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Op
                 s["deal"] = {k: deal[k] for k in ("done", "sold_at", "purchased_at", "updated_at") if k in deal}
             else:
                 s.pop("deal", None)
+            if bucket not in ("archived", "retracted"):
+                visible.append(s)
+            continue
+        if board_core:
             if bucket not in ("archived", "retracted"):
                 visible.append(s)
             continue
@@ -498,6 +523,9 @@ async def _read_my_submissions(current: dict, home_core: bool = False, as_of: Op
     if home_core:
         from core.deals import enrich_home_cover_summary
         await enrich_home_cover_summary(visible)
+    elif board_core:
+        from core.deals import enrich_board_cover_summary
+        await enrich_board_cover_summary(visible)
     else:
         await _enrich_submissions_with_covers(visible)
     result = {"submissions": visible, "truncated": truncated, "limit": MY_CAP}

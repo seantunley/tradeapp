@@ -121,7 +121,7 @@ async def run(args):
         # Explicit matrix contract: FastAPI may nest included routes, so app.routes
         # introspection is not proof that the new route is unavailable.
         if args.expect_dashboard:
-            paths += ["/api/dashboard/home", "/api/cover/home-history"]
+            paths += ["/api/dashboard/home", "/api/cover/home-history", "/api/submissions/board"]
         for name in originals:
             setattr(asyncpg.Connection, name, intercept(name))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://test") as api:
