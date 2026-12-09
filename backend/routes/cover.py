@@ -35,7 +35,7 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
@@ -452,6 +452,30 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),
     }
+
+
+# Explicit fields only: no photos/grants, VIN, vendor/report payloads or owner/agent identity.
+_PREVIEW_FIELDS = ("id", "reference", "make_name", "model_name", "derivative_name", "year_registered",
+                   "year_of_production", "mileage", "fuel_type", "transmission", "service_history",
+                   "overall_condition", "mechanical_condition", "cosmetic_condition", "interior_condition",
+                   "extras_fitted", "marked_panels", "reconditioning_total_zar")
+
+
+@router.get("/cover/submissions/{sub_id}/preview")
+async def cover_submission_preview(sub_id: str, response: Response, current: dict = Depends(require_pricing_agent)):
+    """Read an authorised vehicle preview without reports, media, vendor calls or write permissions."""
+    response.headers["Cache-Control"] = "private, no-store"
+    # Read the fields used by the actual detail route's access check with the preview in one query.
+    sub = await db.submissions.find_one({"id": sub_id}, {**_CAR_CHECK, **dict.fromkeys(_PREVIEW_FIELDS, 1)})
+    if not sub or await in_scope(current, sub):
+        raise HTTPException(404, "Submission not found")
+    if not open_for_cover(sub):
+        mine = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1})
+        if not mine:
+            raise HTTPException(404, "Submission not found")
+    # Reuse field-level sanitization then narrow again: no extra fields or grant can slip through.
+    safe = cover_view.for_cover_agent({k: sub[k] for k in _PREVIEW_FIELDS if k in sub})
+    return {"submission": {k: safe[k] for k in _PREVIEW_FIELDS if k in safe}}
 
 
 MAX_SAVED_CARS = 300  # cars one agent can keep saved for later (routes/saved_cars.py, #687)

@@ -16,9 +16,11 @@ import { GiveMobile } from "./GiveMobile";
 import { OpenCar, PlaceSheet } from "./OpenCar";
 import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
+import { useCoverPreviewPrefetch } from "./useCoverPreviewPrefetch";
 
 export function GiveRedesign() {
   const g = useGiveCover();
+  const prefetch = useCoverPreviewPrefetch();
   const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
   const { user } = useAuth();
@@ -96,7 +98,7 @@ export function GiveRedesign() {
   return (
     <>
       {wide ? (
-        <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select}
+        <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select} onIntent={(c) => prefetch.start(c.id)} onIntentEnd={(c) => prefetch.cancel(c.id)}
           renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.tab} session={session} onProcessed={processedRow} saved={g.savedCars} />} />
       ) : (
         <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />

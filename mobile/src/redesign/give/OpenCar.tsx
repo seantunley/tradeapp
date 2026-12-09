@@ -149,15 +149,17 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const d = useCarDetail(car.id, session);
   const title = carTitle(car);
   const sub = d.sub;
+  // Preview only enriches read-only facts; CoverAction and gallery still require full detail.
+  const factsSub = sub ?? d.preview;
   const action = <CoverAction d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
     onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />;
   const facts: [string, string][] = [
     ["Condition", conditionLabel(car) || "—"],
-    ["Service history", serviceLabel(sub ?? car) || "—"],
+    ["Service history", serviceLabel(factsSub ?? car) || "—"],
     ["Gearbox · fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(" · ") || "—"],
-    ["Extras fitted", extrasText(sub) || "—"], // #631
-    ["Body panels", panelsText(sub) || "—"],
-    ["Recon estimate", sub ? rand(reconTotal(sub)) : "—"],
+    ["Extras fitted", extrasText(factsSub) || "—"], // #631
+    ["Body panels", panelsText(factsSub) || "—"],
+    ["Recon estimate", factsSub ? rand(reconTotal(factsSub)) : "—"],
     ["Where", car.dealership_province || "—"],
   ];
 

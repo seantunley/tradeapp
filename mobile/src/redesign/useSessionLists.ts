@@ -12,6 +12,25 @@ import { readPermissions } from "@/src/context/readPermissions";
 
 export const sharedListsEnabled = () => process.env.EXPO_PUBLIC_SHARED_LISTS === "true";
 type Path = "/api/submissions/my" | "/api/cover/submissions";
+type PreviewPath = `/api/cover/submissions/${string}/preview`;
+const previewPath = (id: string): PreviewPath => `/api/cover/submissions/${encodeURIComponent(id)}/preview`;
+const previewEnabled = () => sharedListsEnabled() && process.env.EXPO_PUBLIC_PERF_PREFETCH === "true";
+function parsePreview(value: any): { submission: Record<string, any> } {
+  if (!value?.submission || typeof value.submission.id !== "string") throw new Error("Invalid preview");
+  return value;
+}
+export function readCoverPreview(scope: string, generation: number, id: string, signal: AbortSignal) {
+  if (!previewEnabled() || !id || generation !== authGeneration()) return Promise.reject(readCancelled());
+  const path = previewPath(id);
+  return store.read(JSON.stringify([scope, path]), async (s) => {
+    const result = parsePreview(await apiFetch(path, { signal: s, generation }));
+    if (result.submission.id !== id || s.aborted || generation !== authGeneration()) throw readCancelled();
+    return result;
+  }, signal);
+}
+export function useSessionCoverPreview(id: string | null) {
+  return useResource(previewPath(id ?? ""), parsePreview, !!id && previewEnabled());
+}
 export type ListReply = { submissions: Record<string, any>[]; truncated?: boolean } | Record<string, any>[];
 const store = new SessionReadStore<unknown>();
 subscribeAuthGeneration(() => store.clear());
@@ -54,7 +73,7 @@ export function parseHomeCore(value: any): CoreReply {
 export const homeCoreEnabled = () => process.env.EXPO_PUBLIC_HOME_CORE === "true";
 
 /** Different projections have different keys, even when they contain some of the same vehicles. */
-function useResource<T>(path: Path | "/api/dashboard/home", parse: (value: any) => T, active = true) {
+function useResource<T>(path: Path | PreviewPath | "/api/dashboard/home", parse: (value: any) => T, active = true) {
   const { scope, generation, authenticated } = useReadScope();
   const enabled = sharedListsEnabled() && authenticated && active;
   const key = JSON.stringify([scope, path]);
