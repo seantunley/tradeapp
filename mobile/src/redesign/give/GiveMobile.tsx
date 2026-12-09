@@ -123,6 +123,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
               </View>
               <View style={s.rail}>
                 {takesCovers(c) && onPlace ? <Glyph primary icon="plus" label={again ? "Give another price" : "Place cover"} onPress={() => onPlace(c)} testID={`place-${c.id}`} /> : null}
+                <Glyph icon="bookmark" label={g.savedCars.has(c.id) ? "Saved" : "Save"} onPress={() => void g.savedCars.toggle(c.id)} testID={`save-${c.id}`} />
                 <Glyph icon="info" label="Details" onPress={() => open(c)} testID={`details-${c.id}`} />
                 <Glyph icon="downArrow" label="Skip" onPress={() => go(i + 1)} testID={`skip-${c.id}`} />
               </View>

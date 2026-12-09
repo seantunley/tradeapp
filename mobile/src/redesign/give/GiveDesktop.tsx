@@ -56,7 +56,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       return (
         <View style={{ minWidth: 0 }}>
           <Text style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{carTitle(c)}</Text>
-          <Text style={sand}>{[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}</Text>
+          <Text style={sand}>{[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}</Text>
           {tag ? <Tag label={tag.label} tone={tag.tone} style={{ marginTop: 4 }} /> : null}
         </View>
       );

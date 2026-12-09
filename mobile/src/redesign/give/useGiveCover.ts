@@ -5,6 +5,7 @@ import { apiFetch } from "@/src/api";
 import { useScopedLoad } from "../useScopedLoad";
 import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
+import { useSavedCars } from "./useSavedCars";
 
 export type Tab = "waiting" | "given" | "declined";
 const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
@@ -38,9 +39,10 @@ export function useGiveCover() {
   const view = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
+  const savedCars = useSavedCars(); // cars saved for later (#687)
   const [flashText, setFlashText] = useState<string | null>(null);
   return {
-    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved,
+    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
     cut: data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),
     setAll: (x: Filters) => setF(x),
