@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { authGeneration, bumpAuthGeneration } from "./authGeneration";
+import { readPermissions } from "./readPermissions";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
@@ -207,13 +209,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
+    const generation = authGeneration();
     try {
-      const data = await apiFetch("/api/auth/me");
+      const data = await apiFetch("/api/auth/me", { generation });
+      if (generation !== authGeneration()) return;
+      if (readPermissions(user) !== readPermissions(data.user)) bumpAuthGeneration();
       setUser(data.user);
     } catch {
       /* silent — the caller can decide how to handle */
     }
-  }, []);
+  }, [user]);
 
   // One stable object, so screens that read the session re-render only when it changes, not every time this
   // provider's parent renders.

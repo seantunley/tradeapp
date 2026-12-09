@@ -21,13 +21,15 @@ export function useBoard() {
   const [q, setQ] = useState("");
   const loads = useRef(0);
   const flight = useRef<AbortController | null>(null);
+  const reconcile = useRef(false);
 
   const [gate] = useState(reloadGate);
   /** `auto` (on focus): skipped while nothing changed since the last good load (#556). */
-  const load = useCallback((auto = false) => {
+  const load = useCallback(function runLoad(auto = false) {
     const at = ctxRef.current;
     const requested = loads.current;
     if (auto && flight.current) return;
+    if (!auto && enabled && flight.current) { reconcile.current = true; return; }
     void (enabled ? Promise.resolve({ v: null, fresh: false }) : gate.check(at)).then((g) => {
       if (requested !== loads.current || at !== ctxRef.current || generation !== authGeneration()) return;
       // Skipped before it takes a turn, so a skipped focus load never cancels a load under way (#574 review).
@@ -48,11 +50,18 @@ export function useBoard() {
           gate.loaded(at, null);
           setHeld((h) => (e?.status === 401 || e?.status === 403 ? null : h && h.ctx === at ? h : { ctx: at, rows: [] }));
           toast.error("Couldn't load your submissions", e);
-        }).finally(() => { if (flight.current === controller) flight.current = null; });
+        }).finally(() => {
+          if (flight.current !== controller) return;
+          flight.current = null;
+          if (reconcile.current && !controller.signal.aborted && generation === authGeneration()) {
+            reconcile.current = false;
+            runLoad(false);
+          }
+        });
     });
   }, [gate, enabled, read, generation]);
   useEffect(() => { ctxRef.current = ctx; }, [ctx]); // before the reload below, which reads it
-  useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; flight.current?.abort(); flight.current = null; }; }, [load]));
+  useFocusEffect(useCallback(() => { load(true); return () => { loads.current++; flight.current?.abort(); flight.current = null; reconcile.current = false; }; }, [load]));
   useChangeWatch(load); // covers and changes show without a refresh (#332)
   const seen = useRef(false);
   useEffect(() => {

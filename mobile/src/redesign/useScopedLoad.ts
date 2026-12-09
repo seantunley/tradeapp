@@ -31,14 +31,19 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
   const { scope, generation } = useReadScope();
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
+  const reconcile = useRef(false);
   const loader = useRef({ load, key });
   useEffect(() => { loader.current = { load, key }; });
   const [gate] = useState(reloadGate);
 
-  const refresh = useCallback((auto: boolean) => {
+  const refresh = useCallback(function runRefresh(auto: boolean) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
-    if (auto && skipUnchanged && flight.current) return;
+    if (auto && flight.current) return;
+    if (!auto && !skipUnchanged && flight.current && !loader.current.key) {
+      reconcile.current = true; // one trailing reload after a change during an in-flight read
+      return;
+    }
     flight.current?.abort();
     const c = new AbortController();
     const current = () => !c.signal.aborted && generation === authGeneration() && flight.current === c;
@@ -59,7 +64,14 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
         gate.loaded(k, null); // a failure: the next automatic load tries again
         setState((s) => ({ scope, data: s.scope === scope && e?.status !== 401 && e?.status !== 403 ? s.data : null, error: e?.message || "Couldn't load" }));
       },
-    ).finally(() => { if (flight.current === c) flight.current = null; });
+    ).finally(() => {
+      if (flight.current !== c) return;
+      flight.current = null;
+      if (reconcile.current && !c.signal.aborted && generation === authGeneration()) {
+        reconcile.current = false;
+        runRefresh(false);
+      }
+    });
   }, [scope, generation, skipUnchanged, gate]);
 
   useFocusEffect(useCallback(() => {
@@ -69,6 +81,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       sub?.remove();
       flight.current?.abort();
       flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
+      reconcile.current = false;
     };
   }, [refresh]));
   useChangeWatch(() => refresh(false), watch);
