@@ -3,7 +3,7 @@ import { adminVehicleRequests, mergeAdminVehicle } from "@/src/features/admin-da
 
 const mockFetch = jest.fn<any>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
-beforeEach(() => mockFetch.mockReset());
+beforeEach(() => { mockFetch.mockReset(); });
 
 test("core vehicle opens without waiting for media or VIN", async () => {
   let finishMedia: (v: any) => void = () => {};
