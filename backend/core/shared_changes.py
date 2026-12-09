@@ -52,7 +52,8 @@ class Replica:
         self.pending = []
         self.worker = None
         self.waiting = set()
-        self.health = {"batches": 0, "failed": 0, "busy": 0}
+        self.recovering = set()
+        self.health = {"batches": 0, "failed": 0, "busy": 0, "profile_recoveries": 0}
 
     async def before_auth(self, db, claims: dict) -> tuple[str, str] | None:
         uid = claims.get("sub")
@@ -64,6 +65,32 @@ class Replica:
             self.health["failed"] += 1
             # Only disable the hint. The normal canonical authentication still runs.
             return None
+
+    def forget(self, token: str, acting: str | None):
+        self.profiles.pop(_identity(token, acting), None)
+
+    async def recover_profile(self, db, token, acting, claims):
+        """An ordinary signed session may land on a replica that has never seen it.
+        Recover once through canonical authentication, not from token roles. Limit
+        concurrent recoveries; wait loops never call this method or hold a DB connection.
+        A failed fence leaves no usable profile.
+        """
+        if self._profile(token, acting, claims) is not None:
+            return
+        identity = _identity(token, acting)
+        if identity in self.recovering or len(self.recovering) >= BATCH_MAX:
+            self.health["busy"] += 1
+            return
+        from core.auth import _user_from_token
+        self.recovering.add(identity)
+        self.health["profile_recoveries"] += 1
+        try:
+            await asyncio.wait_for(_user_from_token(token, acting=acting), QUERY_TIMEOUT * 2)
+        except TimeoutError:
+            self.health["failed"] += 1
+            self.forget(token, acting)
+        finally:
+            self.recovering.discard(identity)
 
     def remember(self, token: str, acting: str | None, user: dict, fence: tuple[str, str]):
         key = _identity(token, acting)

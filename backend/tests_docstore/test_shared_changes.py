@@ -65,3 +65,98 @@ def test_batch_coalesces_and_fails_closed(monkeypatch):
         assert await replica.version(db, "0", None, claims) is None
         assert replica.health["failed"] == 1
     run(monkeypatch, scenario)
+
+
+
+def test_two_independent_api_processes_share_committed_versions(monkeypatch):
+    """Real separate interpreters, pools, and API authentication; synthetic schema only."""
+    import json
+    import os
+    import sys
+    from pathlib import Path
+    from test_api_core import run as api_run
+
+    monkeypatch.setenv("DURABLE_CHANGE_ENABLED", "true")
+    monkeypatch.setenv("DURABLE_CHANGE_TRANSPORT_ENABLED", "true")
+    monkeypatch.setenv("CHANGE_WAIT_ENABLED", "true")
+    monkeypatch.setenv("APP_ECONOMY_MODE", "false")
+
+    # The subprocess helper is intentionally not a production route. Its IPC
+    # accepts only test commands, signed synthetic sessions and synthetic rows.
+    helper = str(Path(__file__).with_name("shared_change_process.py"))
+
+    async def scenario(api, tokens, db):
+        await durable.prepare(db)
+        monkeypatch.setattr(docstore, "CHANGE_HOOK", durable.record)
+        processes = []
+
+        async def launch():
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, helper,
+                cwd=str(Path(__file__).resolve().parents[1]),
+                env={**os.environ, "DB_NAME": db.name, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=None,
+            )
+            processes.append(proc)
+            return proc
+
+        async def command(proc, **payload):
+            proc.stdin.write((json.dumps(payload) + "\n").encode())
+            await proc.stdin.drain()
+            async def response():
+                while True:
+                    line = await proc.stdout.readline()
+                    if not line:
+                        raise AssertionError("Test API process stopped before answering")
+                    if line.startswith(b"TEST_RESULT "):
+                        return json.loads(line[len(b"TEST_RESULT "):])
+            result = await asyncio.wait_for(response(), 30)
+            assert "error" not in result, result
+            return result
+
+        async def version(proc, who="a"):
+            result = await command(proc, op="get", path="/api/changes", token=tokens[who])
+            assert result["status"] == 200
+            return result["body"]["version"]
+
+        try:
+            a, b = await launch(), await launch()
+            start = await version(a)
+            # B has never authenticated this session: canonical profile recovery,
+            # rather than alternating between an available signal and null.
+            assert start and await version(b) == start
+            assert (await command(a, op="write", id="foreign", dealership="DB"))["ok"]
+            assert await version(b) == start
+            assert (await command(a, op="write", id="rolled-back", dealership="DA", rollback=True))["ok"]
+            assert await version(b) == start
+            pending = asyncio.create_task(command(b, op="get", path="/api/changes/wait?since=" + start, token=tokens["a"]))
+            assert (await command(a, op="write", id="committed", dealership="DA"))["ok"]
+            updated = await pending
+            end = updated["body"]["version"]
+            assert updated["status"] == 200 and end and end != start
+            assert await version(a) == end
+            # Restart a process: its new memory and pool must recover the same
+            # durable epoch and the latest committed digest.
+            b.stdin.close()
+            await asyncio.wait_for(b.wait(), 15)
+            b = await launch()
+            assert await version(b) == end
+            assert (await command(a, op="revoke", uid="ua"))["ok"]
+            assert await version(b) is None
+            refused = await command(b, op="get", path="/api/changes", token=tokens["a"])
+            assert refused["status"] in (401, 403)
+            # No lingering long-poll or recovery task.
+            health = await command(b, op="health")
+            assert health["waiting"] == health["recovering"] == 0
+        finally:
+            for proc in processes:
+                if proc.returncode is None:
+                    proc.terminate()
+                    try:
+                        await asyncio.wait_for(proc.wait(), 10)
+                    except TimeoutError:
+                        proc.kill()
+                        await proc.wait()
+
+    api_run(monkeypatch, scenario)

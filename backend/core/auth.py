@@ -268,7 +268,14 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     durable_fence = None
     if decoded.get("typ") != "download" and not writing and shared_changes.enabled():
         durable_fence = await shared_changes.replica.before_auth(db, decoded)
-    user = await _user_for_claims(decoded, acting, writing)
+    try:
+        user = await _user_for_claims(decoded, acting, writing)
+    except BaseException:
+        if decoded.get("typ") != "download" and shared_changes.enabled():
+            shared_changes.replica.forget(token, acting)
+        raise
+    if decoded.get("typ") != "download" and not writing and shared_changes.enabled() and durable_fence is None:
+        shared_changes.replica.forget(token, acting)
     governance.set_actor(user)
     if decoded.get("typ") != "download":
         live_changes.remember(user, decoded["sv"], fenced_at)  # what GET /api/changes may answer, without the database
