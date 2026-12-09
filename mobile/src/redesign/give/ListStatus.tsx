@@ -21,6 +21,12 @@ export function ListStatus({ g }: { g: Give }) {
         </View>
       ) : null}
       {g.cut ? line(`Showing the newest ${g.cut} only. There are more than the list can hold.`, "give-cut") : null}
+      {g.unavailable.length ? (
+        <View style={s.row} testID="give-saved-gone">
+          {line(`${g.unavailable.length} saved car${g.unavailable.length === 1 ? " is" : "s are"} no longer available.`, "give-saved-gone-text")}
+          <Btn label="Remove" kind="link" size={13} onPress={g.forgetUnavailable} testID="give-saved-forget" />
+        </View>
+      ) : null}
       {manualMonitoring() && !g.error ? (
         <View style={s.row}>
           {line("Automatic refresh is off (economy mode).", "give-economy")}

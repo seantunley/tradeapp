@@ -75,6 +75,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
       <View role="tablist" aria-label="Give cover lists">
         <Chips>
           {TABS.map(([k, l]) => <Chip key={k} label={`${l} · ${g.counts[k]}`} on={g.tab === k} onPress={() => { setCur(0); g.setTab(k); }} testID={`give-tab-${k}`} />)}
+          <Chip label={`Saved · ${g.savedN}`} on={g.savedOnly} onPress={() => { setCur(0); g.setSavedOnly(!g.savedOnly); }} testID="give-saved" />
         </Chips>
       </View>
     </View>

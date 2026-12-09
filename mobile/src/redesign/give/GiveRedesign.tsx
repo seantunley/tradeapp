@@ -97,7 +97,7 @@ export function GiveRedesign() {
     <>
       {wide ? (
         <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select}
-          renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.tab} session={session} onProcessed={processedRow} />} />
+          renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.tab} session={session} onProcessed={processedRow} saved={g.savedCars} />} />
       ) : (
         <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />
       )}

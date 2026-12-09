@@ -93,6 +93,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
           <Chips>
             <Chip label={`All cars · ${g.counts[g.tab]}`} on={!g.f.newOnly} onPress={() => g.set({ newOnly: false })} testID="give-all" />
             <Chip label={`New since your last visit · ${newN}`} on={g.f.newOnly} onPress={() => g.set({ newOnly: true })} testID="give-new" />
+            <Chip label={`Saved · ${g.savedN}`} on={g.savedOnly} onPress={() => g.setSavedOnly(!g.savedOnly)} testID="give-saved" />
           </Chips>
         </View>
         <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
