@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { measurePhase } from "@/src/utils/performancePhases";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
@@ -84,7 +85,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     const c = new AbortController();
     mediaFlight.current = c;
     const put = (m: any) => setSub((p: any) => (p?.id === mediaId ? { ...p, ...mediaSnapshot(m) } : p));
-    apiFetch(`/api/submissions/${mediaId}/media`, { signal: c.signal }).then(
+    measurePhase("vehicle_media", "optional", c.signal, () => apiFetch(`/api/submissions/${mediaId}/media`, { signal: c.signal })).then(
       (r: any) => { if (!c.signal.aborted) put(r?.media); },
       (e: any) => { if (!c.signal.aborted && (e?.status === 401 || e?.status === 403)) put(null); },
     );

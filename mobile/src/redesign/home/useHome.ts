@@ -7,6 +7,7 @@ import { sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
@@ -121,8 +122,12 @@ export function useHome() {
   const coreOn = homeCoreEnabled();
   const { data: loadedData, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
-    const loadGiven = () => (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
-      .then((value) => ({ value, error: null as unknown }), (error: unknown) => ({ value: null, error }));
+    const loadGiven = () => {
+      const end = agent ? startPhase("cover_home_history", "optional") : undefined;
+      return (agent ? givenThisMonth(signal, new Date(at)) : Promise.resolve(null))
+        .then((value) => { end?.(signal.aborted ? "cancelled" : value?.cut ? "failed" : "ok"); return { value, error: null as unknown }; },
+          (error: unknown) => { end?.(phaseOutcome(error, signal)); return { value: null, error }; });
+    };
     const legacy = (): Promise<[ListReply, ListReply | null]> => Promise.all([
       mineResource.read(signal, !auto), agent ? queueResource.read(signal, !auto) : null,
     ]);
@@ -141,10 +146,15 @@ export function useHome() {
     if (signal.aborted) throw new Error("Cancelled");
     if (agent || ready.length) publishInitial({ ...core, given: null, givenCut: false, covers: {},
       unread: allReady.length, detailsPending: true });
-    const [covers, givenResult] = await Promise.all([readHomeCovers(ready.map((row) => row.id), signal), givenPromise]);
+    const finishCovers = ready.length ? startPhase("received_covers_batch", "optional") : undefined;
+    const coverPromise = readHomeCovers(ready.map((row) => row.id), signal).then((covers) => {
+      finishCovers?.(signal.aborted ? "cancelled" : Object.keys(covers).length === ready.length ? "ok" : "failed");
+      return covers;
+    }, (error) => { finishCovers?.(phaseOutcome(error, signal)); throw error; });
+    const [covers, givenResult] = await Promise.all([coverPromise, givenPromise]);
     return { ...core, given: givenResult.value?.rows ?? null, givenCut: !!givenResult.value?.cut, covers,
       unread: allReady.length - Object.keys(covers).length, detailsPending: false, givenFailed: !!givenResult.error };
-  }, { watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, skipUnchanged: !mineResource.enabled && !coreOn });
+  }, { performanceTarget: "home", watch: true, watchLocalWrites: mineResource.enabled || coreResource.enabled, skipUnchanged: !mineResource.enabled && !coreOn });
 
   const cachedCore = coreOn ? coreResource.snapshot : null;
   const mineCached = cachedCore ? { value: cachedCore.value.mine, at: cachedCore.at } : mineResource.snapshot;

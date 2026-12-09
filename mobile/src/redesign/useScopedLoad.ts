@@ -12,6 +12,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
+import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
+import type { Target } from "@/src/utils/clientPerformance";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useReadScope } from "./useSessionLists";
 import { manualMonitoring } from "@/src/features/operations/economy";
@@ -25,9 +27,9 @@ const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options = { watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string };
+type Options = { performanceTarget?: Target; watchLocalWrites?: boolean; watch?: boolean; skipUnchanged?: boolean; key?: () => string };
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key }: Options = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWrites = false, skipUnchanged = false, key, performanceTarget }: Options = {}) {
   const { scope, generation } = useReadScope();
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
@@ -35,6 +37,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
   const loader = useRef({ load, key });
   useEffect(() => { loader.current = { load, key }; });
   const [gate] = useState(reloadGate);
+  const lastLoaded = useRef<string | null>(null);
 
   const refresh = useCallback(function runRefresh(auto: boolean) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
@@ -53,13 +56,18 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
     const run = async () => {
       const g = skipUnchanged ? await gate.check(k) : null;
       if (!current() || (auto && g?.fresh)) return SKIP;
+      const finish = performanceTarget && lastLoaded.current === scope ? startPhase(performanceTarget, "background", generation) : undefined;
+      try {
       const data = await fn(c.signal, auto, (partial) => {
         if (!current()) return;
         setState((previous) => !c.signal.aborted && generation === authGeneration() &&
           (previous.scope !== scope || previous.data === null) ? { scope, data: partial, error: null } : previous);
       });
       if (g && current()) gate.loaded(k, g.v);
+      if (current()) lastLoaded.current = scope;
+      finish?.(current() ? "ok" : "cancelled");
       return data;
+      } catch (error) { finish?.(phaseOutcome(error, c.signal)); throw error; }
     };
     run().then(
       (data) => { if (data !== SKIP && current()) setState({ scope, data: data as T, error: null }); },
@@ -77,7 +85,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, watchLocalWri
         runRefresh(false);
       }
     });
-  }, [scope, generation, skipUnchanged, gate]);
+  }, [scope, generation, skipUnchanged, gate, performanceTarget]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);

@@ -1,10 +1,11 @@
+import { MeasuredImage } from "@/src/components/MeasuredImage";
 /**
  * My car, phone (Car Feed #479, app.js vCar): the photo hero with the title, the timeline and state, the covers
  * highest first (no rank numbers; Call and WhatsApp on each), the buy-in, the tabs, Close the trade, the
  * specs and the Trust Report PDF. A Deal done / No deal bar sticks to the foot once the page is scrolled.
  */
 import React, { useState } from "react";
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -85,7 +86,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
       <ScrollView onScroll={(e) => setBar(showBar(e.nativeEvent.contentOffset.y))} scrollEventThrottle={64} contentContainerStyle={{ paddingBottom: canClose ? 96 : 28 }}>
         <PhoneHead />
         <View style={s.hero}>
-          {photos[0] ? <Image source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+          {photos[0] ? <MeasuredImage target="vehicle" source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
           <LinearGradient colors={["rgba(10,10,10,0.05)", "rgba(10,10,10,0.55)", C.void]} locations={[0.3, 0.7, 1]} style={StyleSheet.absoluteFill} />
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push("/(app)/submissions" as never))} accessibilityRole="button"
             accessibilityLabel="Back" style={s.back}>

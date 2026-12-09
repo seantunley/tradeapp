@@ -1,3 +1,4 @@
+import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { measureNavigation } from "@/src/utils/navigationPerformance";
 /**
  * A car opened in place under its row in the desktop table (Car Feed #478 / #615, app.js giveBody's `.xrow` and
@@ -43,7 +44,7 @@ export function Gallery({ sub, title, height, thumbs = true, flat }: { sub: any;
   return (
     <View style={{ gap: 8 }}>
       <View style={box}>
-        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
+        <MeasuredImage target="cover_detail" source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
         {list.length > 1 ? (
           <>
             <Pressable onPress={() => nav(-1)} accessibilityRole="button" accessibilityLabel="Previous photo" style={[s.round, { left: 10, top: (height - 40) / 2 }]}><NavIcon name="back" size={18} color={C.white} /></Pressable>
