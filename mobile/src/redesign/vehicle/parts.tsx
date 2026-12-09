@@ -128,8 +128,8 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
       <Text style={sand}>My offer</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
-        onPress={() => setTip((v) => !v)} hitSlop={6} style={{ padding: 4 }}>
-        <InfoIcon size={20} active={tip} />
+        onPress={() => setTip((v) => !v)} hitSlop={8} style={{ padding: 6 }}>
+        <InfoIcon active={tip} />
         {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{TIP}</Text> : null}
       </Pressable>
       <View style={{ width: 150 }}>{field}</View>
