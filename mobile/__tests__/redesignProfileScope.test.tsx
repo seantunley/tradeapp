@@ -8,6 +8,7 @@ import { act, renderHook } from "@testing-library/react-native";
 
 import { useDetails } from "@/src/redesign/profile/useDetails";
 import { usePrefs } from "@/src/redesign/profile/usePrefs";
+import { bumpAuthGeneration, authGeneration } from "@/src/context/authGeneration";
 
 type Call = { path: string; init: any; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockCalls: Call[] = [];
@@ -125,6 +126,22 @@ describe("Profile notification switches", () => {
     expect(puts()).toHaveLength(2);
   });
 
+  it("drops queued choices on a generation change even without unmounting", async () => {
+    const h = await load();
+    await act(async () => { h.result.current.flip("a"); h.result.current.flip("a"); });
+    const first = puts()[0];
+    const previous = authGeneration();
+    await act(async () => { bumpAuthGeneration(); });
+    expect(first.init.signal.aborted).toBe(true);
+    expect(h.result.current.shown).toEqual({});
+    const reload = mockCalls[mockCalls.length - 1];
+    expect(reload.init.generation).toBe(previous + 1);
+    await reply(first, {});
+    expect(puts()).toHaveLength(1);
+    await reply(reload, { catalog: { a: { label: "A" } }, preferences: { a: false } });
+    expect(h.result.current.shown).toEqual({ a: false });
+  });
+
   it("never sends a queued choice after an account switch; the new account loads its own settings", async () => {
     const h = await load();
     await act(async () => { h.result.current.flip("a"); });
@@ -132,7 +149,7 @@ describe("Profile notification switches", () => {
     await act(async () => { h.unmount(); });                // signed in as someone else (or another dealership)
     const next = await renderHook(() => usePrefs());
     const reload = mockCalls[mockCalls.length - 1];
-    expect(reload.init).toBeUndefined();                    // a fresh GET for the new session
+    expect(reload.init.method).toBeUndefined();                    // a fresh GET for the new session
     await reply(puts()[0], {});                             // the old session's first save answers
     expect(puts()).toHaveLength(1);                         // its queued choice is dropped, not sent
     await reply(reload, { catalog: { a: { label: "A" } }, preferences: { a: false } });
