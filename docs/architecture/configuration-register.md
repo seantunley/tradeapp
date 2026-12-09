@@ -1,6 +1,6 @@
 # Configuration register — living infrastructure and application variables
 
-**v2.1 | 2026-12-09 | repository baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+**v2.2 | 2026-12-09 | repository baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
 
 This register covers every unique variable in backend/.env.example plus observed provider names. The example file is CI checked by test_env_example.py. Example values below are not claimed to be code defaults or deployed settings; use the relevant technical reference for verified defaults. Railway OAuth returns names only. Vercel returns visible variable names and target scope. Never commit actual secret values, DSNs, recovery keys, customer data or provider bypass credentials. "Present" means a name was returned, not that its value is nonblank, correct or enabled. "Not listed" means not returned, not necessarily absent from runtime. Provider-injected names and image defaults can differ.
 
@@ -213,9 +213,13 @@ EXPO_PUBLIC_* variables are bundled into client JS if used; encrypted/sensitive 
 5. Update example file and CI contract, this register, feature document and deployment snapshot. Record PR, actual deployed revision and redacted evidence. No live environment was modified by this document.
 
 
+## Cloudflare binding and R2 endpoint evidence
+
+Worker v12 bindings: API_RATE_LIMITER 300/60s, AUTH_RATE_LIMITER 10/60s, SENSITIVE_RATE_LIMITER 5/60s; TRADEAPP_ORIGIN_SECRET and VERCEL_PROTECTION_BYPASS secret_text. R2 copy records corroborate bucket tradeapp-dev-media on the connected account's EU endpoint https://<account-id>.eu.r2.cloudflarestorage.com; do not infer effective Railway R2_ENDPOINT or MEDIA_STORE values. No secret values exposed.
+
 ## Live provider evidence — 2026-12-09
 
-See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
 
 ## Revision history
 
@@ -223,3 +227,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | --- | --- | --- |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
+| 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |

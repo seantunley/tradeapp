@@ -1,6 +1,6 @@
 # Hosted development — verified configuration snapshot
 
-**2026-12-09 | v2.1 | read-only provider observations**. Complements [2026-12-04 architecture snapshot](hosted-development-2026-12-04.md). This is a historical record; add a new dated snapshot when deployment changes. Source baseline is main 7f4dd8cc; deployed API revision differs.
+**2026-12-09 | v2.2 | read-only provider observations**. Complements [2026-12-04 architecture snapshot](hosted-development-2026-12-04.md). This is a historical record; add a new dated snapshot when deployment changes. Source baseline is main 7f4dd8cc; deployed API revision differs.
 
 ```mermaid
 flowchart TD
@@ -8,7 +8,7 @@ flowchart TD
  C --> V[Vercel tradeapp-dev web]
  C --> R[Railway tradeapp-dev development API]
  R --> N[(Neon PostgreSQL 18.7 - verified)]
- R --> B[(Cloudflare R2 - variables present, bucket verification pending)]
+ R --> B[(Cloudflare R2 EU - migration records corroborated)]
  R --> S[External suppliers]
 ```
 
@@ -62,7 +62,7 @@ Provider response did not expose root/build/install/output override fields or li
 
 Neon: connection endpoint type, actual database/schema/branch, PostgreSQL version, region, compute/suspend settings, limits, indexes, roles/grants, TLS from deployed service, backups and PITR. See the dated Neon catalog for current evidence; runtime connection settings and restore are outstanding.
 
-Cloudflare: Worker version, bindings and observability now verified; route source, WAF/DDoS, TLS, actual cache behavior, R2 account/jurisdiction/lifecycle and recovery remain outstanding. Railway variable presence does not validate these. Verify via read-only connector or redacted export. Do not expose secret values.
+Cloudflare: Worker version, bindings, observability and downloaded route/cache source verified. EU R2 destination corroborated by 11 sealed copy marks; direct bucket configuration, WAF/DDoS (zone.read missing), runtime TLS, actual cache behavior and recovery remain outstanding. Railway variable presence does not validate these. Verify via read-only connector or redacted export. Do not expose secret values.
 
 ## Operational risk register
 
@@ -80,4 +80,4 @@ Evidence: Railway describe-environment, get-service-config, list-variables and l
 
 ## Live provider evidence — 2026-12-09
 
-See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.

@@ -1,6 +1,6 @@
 # Security and data protection
 
-**Living reference — v2.1 | 2026-12-09**  
+**Living reference — v2.2 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## 1. Boundaries
@@ -150,9 +150,13 @@ Test sources under backend/tests_docstore: test_origin_guard, test_origin_visito
 If breach suspected: freeze affected access, record request/deployment timestamps and scope, preserve redacted logs and audit evidence, revoke sessions, rotate only affected credentials in correct dependency order, validate negative tests and recovery, notify authorized incident owner. A key compromise may require historical data re-encryption; do not discard old decrypt keys before an approved migration/restore validation. Check live WAF, direct origin refusal, TLS, audit key provisioning and role grants, MFA bypass, cookie flags and object access before claiming assurance.
 
 
+## Edge verification
+
+Deployed Worker v12 source confirms fixed HTTPS origins, destination-specific secrets, stripping spoofable headers, visitor-IP rate limits, path/method screening, fail-closed missing credentials and private cache policy. This is not zone WAF or proof that the backend origin gate is enabled. Zone read permission missing. R2 EU migration marks corroborate historical sealed copies; private access and current object state remain unverified. See detailed Cloudflare reference.
+
 ## Live provider evidence — 2026-12-09
 
-See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 remains operator-confirmed but API verification is blocked, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
 
 ## Revision history
 
@@ -161,3 +165,4 @@ See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) a
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
+| 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
