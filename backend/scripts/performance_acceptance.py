@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 import platform
 import sys
+import subprocess
+import tempfile
 from urllib.parse import urlsplit
 
 # Import the measured revision, not the acceptance harness checkout.
 sys.path.insert(0, str(Path.cwd()))
 
-ORIGIN = "http://localhost:8765"
+ORIGIN = "https://localhost:8765"
 PRIMARY = "perf-primary"
 FIXTURE = 1000
 
@@ -100,7 +102,17 @@ async def run(args):
 
     # No production lifespan or background services; canonical route middleware,
     # session authorization and PostgreSQL queries still execute.
+    # Real secure-cookie transport on loopback. Ephemeral self-signed certificate
+    # never enters a log, build, repository or artifact.
+    tls = tempfile.TemporaryDirectory(prefix="tradeapp-perf-tls-")
+    cert, key = Path(tls.name) / "cert.pem", Path(tls.name) / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256",
+                    "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                    "-addext", "subjectAltName=DNS:localhost",
+                    "-keyout", str(key), "-out", str(cert)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8765,
+                                       ssl_certfile=str(cert), ssl_keyfile=str(key),
                                        lifespan="off", access_log=False, log_level="warning"))
     server_task = asyncio.create_task(uv.serve())
     samples = {k: [] for k in ("cold_authenticated_home", "home_to_submissions", "submissions_to_home",
@@ -162,7 +174,7 @@ async def run(args):
                 # service worker disabled: the dedicated PWA/offline gate remains separate.
                 for i in range(5):
                     context = await browser.new_context(viewport={"width": 1440, "height": 900},
-                                                        service_workers="block")
+                                                        service_workers="block", ignore_https_errors=True)
                     try:
                         async def allow_local(route):
                             if urlsplit(route.request.url).hostname not in {"localhost", "127.0.0.1"}:
@@ -170,7 +182,7 @@ async def run(args):
                             else:
                                 await route.continue_()
                         await context.route("**/*", allow_local)
-                        await context.add_cookies([{"name": COOKIE, "value": token, "url": ORIGIN,
+                        await context.add_cookies([{"name": COOKIE, "value": token, "url": ORIGIN + "/",
                                                     "httpOnly": True, "secure": True, "sameSite": "Strict"}])
                         await context.add_init_script("""() => {
                           window.__perfLongTasks = 0;
@@ -224,7 +236,8 @@ async def run(args):
             "flags": {k: os.environ.get(k) for k in ("EXPO_PUBLIC_SHARED_LISTS", "EXPO_PUBLIC_HOME_CORE",
                         "EXPO_PUBLIC_PERF_PREFETCH", "EXPO_PUBLIC_CHANGE_WAIT", "EXPO_PUBLIC_WEB_SESSION_COOKIE")},
             "method": "Playwright action to visible authorized content plus two animation frames; includes automation overhead; not a direct GPU paint measure",
-            "service_worker": "blocked; PWA/offline acceptance separate", "page_errors": errors,
+            "service_worker": "blocked; PWA/offline acceptance separate", "http_cache": "disabled by Playwright request interception; application memory still exercised",
+            "tls": "ephemeral self-signed loopback only", "page_errors": errors,
             "blocked_external_server_calls": denied_external,
             "journeys": {k: summary(v) for k, v in samples.items()},
         }
@@ -232,6 +245,7 @@ async def run(args):
         uv.should_exit = True
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(server_task, 10)
+        tls.cleanup()
         await docstore.close_loop_pools()
 
 

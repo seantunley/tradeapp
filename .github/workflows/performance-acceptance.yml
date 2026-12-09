@@ -44,10 +44,10 @@ jobs:
       ADMIN_PASSWORD: ci-only-admin-password
       PUBLIC_PDF_SECRET: ci-only-not-a-real-pdf-link-secret-0000000000
       WEB_SESSION_COOKIE: 'true'
-      CORS_ALLOWED_ORIGINS: http://localhost:8765
+      CORS_ALLOWED_ORIGINS: https://localhost:8765
       APP_ECONOMY_MODE: 'false'
       EXPO_PUBLIC_APP_ECONOMY_MODE: 'false'
-      EXPO_PUBLIC_BACKEND_URL: http://localhost:8765
+      EXPO_PUBLIC_BACKEND_URL: https://localhost:8765
       EXPO_PUBLIC_WEB_SESSION_COOKIE: 'true'
       EXPO_PUBLIC_SHARED_LISTS: 'true'
       EXPO_PUBLIC_HOME_CORE: 'true'
