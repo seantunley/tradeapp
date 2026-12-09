@@ -13,8 +13,8 @@ jest.mock("@/src/redesign/reloadGate", () => ({ reloadGate: () => ({ check: asyn
 jest.mock("expo-router", () => ({ useFocusEffect: (fn: () => void | (() => void)) => require("react").useEffect(fn, [fn]) }));
 
 describe("Submissions readiness", () => {
-  beforeEach(() => { mockApiFetch.mockReset(); bumpAuthGeneration(); });
-  afterEach(() => { bumpAuthGeneration(); });
+  beforeEach(() => { mockApiFetch.mockReset(); mockApiFetch.mockResolvedValue({ submissions: [] }); bumpAuthGeneration(); });
+  afterEach(async () => { await act(async () => { bumpAuthGeneration(); }); });
   it("does not present an unsuccessful cold read as a confirmed zero", async () => {
     mockApiFetch.mockRejectedValueOnce(new Error("offline"));
     const h = await renderHook(() => useBoard());

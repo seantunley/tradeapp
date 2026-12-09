@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { scheduleListPrefetch } from "../src/redesign/useIdleListPrefetch";
 
+jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
+
 describe("idle prefetch", () => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.useRealTimers(); });
