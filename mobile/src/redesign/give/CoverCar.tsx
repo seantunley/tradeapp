@@ -15,7 +15,8 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
-import { carValues, ESTIMATE_LINE, ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
@@ -114,9 +115,7 @@ function TuStrip({ sub, sites, reports, onReports }: { sub: any; sites: SiteSumm
         <View style={[s.cell, { flex: 0.9 }]}>
           <TransUnionLogo height={18} color={C.white} />
           <Text style={sand}>Vehicle values</Text>
-          {v.estimate ? <View style={{ alignSelf: "flex-start", gap: 6 }} testID="tu-strip-estimate">
-            <Tag label={ESTIMATE_TAG} tone="amber" /><Text style={sand}>{ESTIMATE_LINE}</Text>
-          </View> : null}
+          {v.estimate ? <View testID="tu-strip-estimate" style={{ zIndex: 2 }}><EstimateTag below /></View> : null}
         </View>
         {cells.map(([k, v, code]) => (
           <View key={k} style={[s.cell, s.cellLine]}>

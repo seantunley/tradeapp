@@ -10,7 +10,8 @@ import { useRouter } from "expo-router";
 import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { ESTIMATE_LINE, ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { rand, signed } from "../format";
 import { heading, TYPE } from "../fonts";
 import { Columns, Main, Page, Rail } from "../Page";
@@ -122,10 +123,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           // No TransUnion trade and retail: the estimate by M&M code, year and model, never under TransUnion's name (#704)
           <View style={s.tu} testID="spec-estimate"
             accessibilityLabel={`${ESTIMATE_TAG}. Estimated trade ${rand(trade ?? null)}, estimated retail ${rand(retail ?? null)}`}>
-            <View style={{ gap: 6, flexShrink: 1 }}>
-              <Tag label={ESTIMATE_TAG} tone="amber" />
-              <Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily, maxWidth: 360 }]}>{ESTIMATE_LINE}</Text>
-            </View>
+            <EstimateTag below />
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{valueLabel("trade", true)}</Text><Text style={s.fig}>{rand(trade ?? null)}</Text></View>
             <View><Text style={[TYPE.textXs, { color: C.sand, fontFamily: TYPE.textSm.fontFamily }]}>{valueLabel("retail", true)}</Text><Text style={s.fig}>{rand(retail ?? null)}</Text></View>
           </View>

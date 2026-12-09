@@ -11,7 +11,8 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { carValues, ESTIMATE_LINE, ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -226,7 +227,7 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
                 <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[TYPE.displaySm, { color: C.white }]}>{rand(v)}</Text></View>
               ))}
             </View>
-            {carValues(d.sub).estimate ? <Text style={[TYPE.textSm, { color: C.amber }]} testID="open-estimate">{`${ESTIMATE_TAG}. ${ESTIMATE_LINE}`}</Text> : null}
+            {carValues(d.sub).estimate ? <View testID="open-estimate" style={{ zIndex: 2 }}><EstimateTag below /></View> : null}
             {again ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
             <CoverField d={d} />
             <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.</Text>

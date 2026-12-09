@@ -5,7 +5,8 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { ESTIMATE_LINE, ESTIMATE_TAG, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { dayMonthTime, rand } from "../format";
@@ -13,7 +14,7 @@ import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
-import { Btn, Row, Rows, Tag } from "../ui";
+import { Btn, Row, Rows } from "../ui";
 import { countText, type SiteSummary } from "./useMarket";
 
 export type TabKey = "market" | "recon" | "photos" | "reports" | "history";
@@ -65,12 +66,11 @@ export function MarketTab({ trade, retail, note, previous, estimate, sites, onOp
     <View>
       {estimate ? (
         <>
-          <View style={{ alignSelf: "flex-start", marginBottom: 8 }}><Tag label={ESTIMATE_TAG} tone="amber" /></View>
+          <View style={{ marginBottom: 8, zIndex: 2 }}><EstimateTag below /></View>
           <Rows>
             <Row label={valueLabel("trade", true)} value={<Text testID="market-estimate-trade" style={s.fig}>{rand(trade)}</Text>} />
             <Row label={valueLabel("retail", true)} value={<Text style={s.fig}>{rand(retail ?? null)}</Text>} />
           </Rows>
-          <Text style={[sand, { marginTop: 8 }]} testID="market-estimate-note">{ESTIMATE_LINE}</Text>
         </>
       ) : (
         <Rows>
