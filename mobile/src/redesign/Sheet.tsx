@@ -9,7 +9,8 @@
  * focus trap and restore fought this one). The title takes the first focus (never a destructive button); Tab and
  * Shift+Tab wrap over the visible controls inside; focus that wanders out comes back; Esc closes the newest dialog
  * only; on close the focus goes back to what opened it. The veil closes it on a click but is never focused.
- * On iOS and Android the layer is a Modal (its own window; the back button closes it). The dialog and the app's
+ * The title and a Close mark are pinned at the top and the buttons at the bottom; only the content between them scrolls, so a
+ * long dialog (the listings) never hides its Close. On iOS and Android the layer is a Modal (its own window; the back button closes it). The dialog and the app's
  * toast host sit together inside the modal part, so a toast raised while it is open shows above it and is read out;
  * the veil is outside it, hidden from screen readers.
  */
@@ -20,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { body, heading } from "./fonts";
 import { Layer } from "./Layer";
+import { NavIcon } from "./NavIcon";
 import { C, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
@@ -135,12 +137,20 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
           <Animated.View style={box} role="dialog" accessibilityLabel={title} testID={testID} {...web({ "aria-modal": true, "aria-labelledby": titleId })}>
             <View ref={attachBox as never} style={s.inner} {...({ onKeyDown } as object)}>
               {desk ? null : <View style={s.grab} />}
-              <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: desk ? 12 : 0 }}>
+              {/* The title and a Close mark stay in view; only the content scrolls; the buttons are pinned below it (owner,
+                  9 Dec 2026: a long dialog hid its Close at the very end of the scroll). */}
+              <View style={s.head}>
                 <Text ref={attachHead as never} nativeID={titleId} role="heading" {...web({ tabIndex: -1 })}
-                  style={[heading(700), desk ? { fontSize: 24, lineHeight: 28 } : { fontSize: 40, lineHeight: 46 }, { color: C.white }]}>{title}</Text>
+                  style={[heading(700), desk ? { fontSize: 24, lineHeight: 28 } : { fontSize: 40, lineHeight: 46 }, { color: C.white, flex: 1 }]}>{title}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6} style={s.x}
+                  testID={testID ? `${testID}-x` : undefined}>
+                  <NavIcon name="x" size={20} color={C.sand} />
+                </Pressable>
+              </View>
+              <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: desk ? 12 : 0, paddingTop: desk ? 12 : 8 }}>
                 {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
-                {actions ? <View style={desk ? s.actionsDesk : s.actionsPhone}>{actions}</View> : null}
               </ScrollView>
+              {actions ? <View style={[desk ? s.actionsDesk : s.actionsPhone, s.foot]} testID={testID ? `${testID}-actions` : undefined}>{actions}</View> : null}
             </View>
           </Animated.View>
           <ToastHost />
@@ -157,6 +167,9 @@ const s = StyleSheet.create({
   dialog: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 24, paddingHorizontal: 28 },
   sheet: { backgroundColor: C.ink, borderTopLeftRadius: radius.panel, borderTopRightRadius: radius.panel, borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 10, paddingHorizontal: 22 },
   grab: { width: 44, height: 5, borderRadius: 3, backgroundColor: C.mist, alignSelf: "center", marginBottom: 6 },
+  head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  x: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: C.mist },
+  foot: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.mist },
   actionsDesk: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" },
-  actionsPhone: { gap: 12, marginTop: 12 },
+  actionsPhone: { gap: 12 },
 });
