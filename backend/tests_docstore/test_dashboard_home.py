@@ -89,3 +89,39 @@ def test_month_summary_preserves_active_membership_and_is_independent_of_display
         assert reply.json()["mine"]["month_summary"]["submitted"] == 3
         assert reply.json()["mine"]["month_summary"]["done"] is None
     run(monkeypatch, scenario)
+
+
+def test_compact_board_preserves_list_cards_scope_status_and_cover_amounts(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "status": "priced", "dealer_email": "private@example.invalid", "vin": "SYNTHETICVIN",
+            "deal": {"done": True, "sale_price_zar": 120000, "buyer": {"kind": "stock", "name": "Private Buyer"}},
+            "reconditioning_items": [{"amount_zar": 900}], "market_values": {"secret": "never-return"},
+        }})
+        await db.submissions.insert_one({"id": "sub-a", "dealership_id": "DA", "dealer_id": "ua",
+            "status": "priced", "created_at": RECENT, "make_name": "Ford", "model_name": "Ranger"})
+        await db.cover_offers.insert_many([
+            {"id": "c1", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": 100000, "status": "active"},
+            {"id": "c2", "submission_id": "sub-b", "agent_user_id": "other", "price_zar": 110000, "status": "withdrawn"},
+            {"id": "c3", "submission_id": "sub-b", "agent_user_id": "other2", "price_zar": 140000, "status": "declined"},
+        ])
+        legacy = (await api.get("/api/submissions/my", headers=auth(tokens["b"]))).json()["submissions"][0]
+        result = await api.get("/api/submissions/board", headers=auth(tokens["b"]))
+        assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+        board = result.json()
+        assert [r["id"] for r in board["submissions"]] == ["sub-b"]
+        row = board["submissions"][0]
+        for key in ("id", "status", "vin", "cover_count", "top_cover_zar", "highest_cover_zar", "feed_until"):
+            assert row[key] == legacy[key]
+        assert row["top_cover_zar"] == 100000 and row["highest_cover_zar"] == 110000
+        assert row["deal"] == {"done": True, "sale_price_zar": 120000, "buyer": {"kind": "stock"}}
+        assert not {"dealer_email", "reconditioning_items", "market_values", "top_cover_id", "top_cover_by"} & row.keys()
+        assert "Private Buyer" not in str(board)
+        # Legacy falsy status/missing prices trigger the old exact sorting path.
+        await db.cover_offers.update_one({"id": "c1"}, {"$set": {"status": False}, "$unset": {"price_zar": ""}})
+        a = (await api.get("/api/submissions/my", headers=auth(tokens["b"]))).json()["submissions"][0]
+        b = (await api.get("/api/submissions/board", headers=auth(tokens["b"]))).json()["submissions"][0]
+        for key in ("cover_count", "top_cover_zar", "highest_cover_zar"):
+            assert a[key] == b[key]
+        assert (await api.get("/api/submissions/board")).status_code == 401
+    run(monkeypatch, scenario)

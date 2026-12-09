@@ -46,7 +46,7 @@ export function resourceAffected(key: string, hint?: MutationHint) {
   if (!hint) return true;
   const [, path] = JSON.parse(key) as [string, string];
   const exact: Record<string, Projection> = {
-    "/api/dashboard/home": "home", "/api/submissions/my": "submissions",
+    "/api/dashboard/home": "home", "/api/submissions/my": "submissions", "/api/submissions/board": "submissions",
     "/api/cover/submissions": "waiting", "/api/cover/mine": "given", "/api/cover/declined-submissions": "declined",
   };
   if (exact[path]) return hint.projections.includes(exact[path]);

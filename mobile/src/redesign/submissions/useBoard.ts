@@ -4,7 +4,7 @@ import { useFocusEffect } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { useSessionList, rowsOf, cutOf } from "../useSessionLists";
+import { useSessionBoard, rowsOf, cutOf } from "../useSessionLists";
 import { authGeneration } from "@/src/context/authGeneration";
 import { reloadGate } from "../reloadGate";
 import { useChangeWatch } from "../useChangeWatch";
@@ -15,7 +15,7 @@ import { card, type Row } from "./board";
  * list arrives, and answers meant for an old context are dropped (#236). */
 const BOARD_PROJECTIONS = ["submissions"] as const;
 export function useBoard() {
-  const resource = useSessionList("/api/submissions/my");
+  const resource = useSessionBoard();
   const { scope: ctx, enabled, snapshot, read, generation } = resource;
   const ctxRef = useRef(ctx);
   const [held, setHeld] = useState<{ ctx: string; rows: Row[]; cut?: boolean } | null>(null);
@@ -48,7 +48,9 @@ export function useBoard() {
           if (!controller.signal.aborted && generation === authGeneration() && n === loads.current && at === ctxRef.current) {
             gate.loaded(at, g.v);
             setFailure(null);
-            setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
+            // The shared snapshot is authoritative in enabled builds. Do not
+            // copy every row into an unused second local list on cache hits.
+            if (!enabled) setHeld({ ctx: at, rows: (Array.isArray(r) ? r : r?.submissions ?? []).filter((s: Row) => !s.retracted), cut: !!r?.truncated });
           }
         })
         .catch((e: any) => {

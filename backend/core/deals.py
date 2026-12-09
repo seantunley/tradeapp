@@ -355,6 +355,26 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
             s["dealer_offer_at"] = deal.get("dealer_offer_at")
 
 
+async def enrich_board_cover_summary(subs: list) -> None:
+    """Only the amounts and count displayed by the board. No agent names or action-bearing offer IDs."""
+    ids = [s["id"] for s in subs if s.get("id")]
+    aggregate = await db.cover_offers.home_cover_summary(ids, board=True) if ids else {}
+    if aggregate is None:
+        # Exact existing legacy ordering (including missing prices and tie rules).
+        await _enrich_submissions_with_covers(subs)
+        keep = {"cover_count", "top_cover_zar", "highest_cover_zar", "feed_until"}
+        remove = {"highest_cover_id", "highest_cover_by", "open_cover_count", "top_cover_id",
+                  "top_cover_by", "top_cover_version", "deal_buyer_name", "last_cover_at",
+                  "last_cover_by", "last_cover_zar", "dealer_offer_zar", "dealer_offer_at"}
+        for sub in subs:
+            for field in remove - keep:
+                sub.pop(field, None)
+        return
+    for sub in subs:
+        count, _, top, high = aggregate.get(sub.get("id"), [0, 0, None, None])
+        sub.update(cover_count=count, top_cover_zar=top, highest_cover_zar=high, feed_until=feed_until(sub))
+
+
 async def enrich_home_cover_summary(subs: list) -> None:
     """Home needs counts and the highest open price, not agent names or full offers.
 

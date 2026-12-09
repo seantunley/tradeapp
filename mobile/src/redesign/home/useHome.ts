@@ -16,7 +16,7 @@ import { statusOf } from "../carStatus";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
 import { useIdleListPrefetch } from "../useIdleListPrefetch";
-import { useSessionList, useSessionHomeCore, homeCoreEnabled, homeCoreOrLegacy, cutOf, type ListReply } from "../useSessionLists";
+import { useSessionList, useSessionBoard, useSessionHomeCore, homeCoreEnabled, homeCoreOrLegacy, cutOf, type ListReply } from "../useSessionLists";
 import { readyCars, todo, type Row } from "./model";
 
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
@@ -139,6 +139,7 @@ export function useHome() {
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
   const mineResource = useSessionList("/api/submissions/my");
+  const boardResource = useSessionBoard();
   const queueResource = useSessionList("/api/cover/submissions");
   const coreResource = useSessionHomeCore();
   const coreOn = homeCoreEnabled();
@@ -193,7 +194,7 @@ export function useHome() {
       unread: readyCars(mine).length, mineCut: cutOf(mineCached.value), queueCut: cutOf(queueCached?.value),
       at: mineCached.at, mineR: mineCached.value, queueR: queueCached?.value ?? null, detailsPending: true, source,
     };
-  useIdleListPrefetch(mineResource.enabled && coreOn && data?.source === "core" && !data.detailsPending, mineResource.read);
+  useIdleListPrefetch(boardResource.enabled && coreOn && data?.source === "core", boardResource.read);
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
   const items = data ? todo(data.mine, data.queue, data.covers, since) : [];
