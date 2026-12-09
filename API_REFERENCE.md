@@ -183,8 +183,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/submissions` | admin | List all submissions with a `bucket` field and counts per bucket. |
-| GET | `/api/admin/submissions/counts` | admin | Lightweight counts-only endpoint for the admin cockpit home tile. |
+| GET | `/api/admin/submissions` | admin | Legacy callers retain the 4,000-row cap; opt-in pages read only their selected bucket. Counts cover all rows, not just the returned page. |
+| GET | `/api/admin/submissions/counts` | admin | Count all submissions using the same classifier as the list, without media or cover enrichment. |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
