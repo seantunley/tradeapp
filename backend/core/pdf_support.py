@@ -40,6 +40,9 @@ MAKE_ICON_WHITELIST: frozenset[str] = frozenset({
 
 
 _MAKE_ICON_DIR = str(ROOT_DIR.parent / "mobile" / "assets" / "make-icons")
+# The reports' full-colour make logos (#685, owner 9 Dec 2026): car-logos-dataset v2.8.0 (MIT), held here and in R2,
+# never fetched from anywhere at run time (mobile/assets/make-logos/SOURCE.md). For a light background.
+MAKE_LOGO_DIR = ROOT_DIR.parent / "mobile" / "assets" / "make-logos"
 
 
 def _normalise_make_key(raw: str | None) -> str:
@@ -65,6 +68,26 @@ def _resolve_make_icon_path(make_name: str | None) -> str | None:
     if not os.path.exists(path):
         return None
     return path
+
+
+_LOGO_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # ASCII words joined by single hyphens: no dot, slash, NUL or space
+
+
+def _resolve_make_logo_path(make_name: str | None) -> str | None:
+    """The make's full-colour logo for a report (drawn on white), when we hold one; else None, and the report uses the
+    white icon on charcoal (_resolve_make_icon_path) or none. The make comes from a dealer's submission, so it is
+    never trusted as a path (#686 review): it must be a plain ASCII slug, and the file a regular file directly inside
+    MAKE_LOGO_DIR (a link or anything else resolving elsewhere is refused). Every file there is a real logo (no stand-in
+    labels), so MAKE_ICON_WHITELIST, which keeps the white pack's placeholders out, doesn't apply."""
+    slug = _normalise_make_key(make_name)
+    if not slug or len(slug) > 40 or not _LOGO_SLUG.fullmatch(slug):
+        return None
+    try:
+        real = (MAKE_LOGO_DIR / f"{slug}.png").resolve(strict=True)
+        folder = MAKE_LOGO_DIR.resolve(strict=True)
+    except (OSError, ValueError):
+        return None
+    return str(real) if real.parent == folder and real.is_file() else None
 
 
 # The TradeApp logo for PDF headers (owner, 8 Dec 2026, #677): the green kit's lockups, as the app ships them.

@@ -119,7 +119,7 @@ jobs:
           from core.config import KREDO_SPECS_PATH
           from core.util import _read_kredo_specs
           from routes.vehicles import _write_kredo_specs
-          from core.pdf_support import MAKE_ICON_WHITELIST, _resolve_make_icon_path
+          from core.pdf_support import MAKE_ICON_WHITELIST, _resolve_make_icon_path, _resolve_make_logo_path
           from pdf_valuation import build_valuation_pdf
 
           async def smoke():
@@ -138,7 +138,23 @@ jobs:
               logo = Path("/app/mobile/assets/images/logo-tradeapp.png")
               for make in MAKE_ICON_WHITELIST:
                   assert _resolve_make_icon_path(make), make
-              icon = _resolve_make_icon_path("Toyota")
+              # The reports' colour make logos ship (#685): Toyota's is drawn, and the set is there (77 at the time
+              # of writing; a make without one keeps its white icon).
+              icon = _resolve_make_logo_path("Toyota")
+              assert icon, "No colour make logo for Toyota"
+              logos = Path("/app/mobile/assets/make-logos")
+              listed = dict(reversed(line.split("  ", 1)) for line in (logos / "MANIFEST.sha256").read_text().splitlines())
+              assert set(listed) == {p.name for p in logos.glob("*.png")} and len(listed) >= 70, "make logos and manifest differ"
+              import hashlib
+              for name, digest in listed.items():  # every logo ships intact and decodes fully (#686 review)
+                  assert hashlib.sha256((logos / name).read_bytes()).hexdigest() == digest, name
+                  with Image.open(logos / name) as im:
+                      im.load()
+              assert (logos / "LICENSE").is_file(), "the make logos' licence notice must ship with them"
+              # A make that isn't a plain slug, or has no logo, never becomes a path or a logo: the report falls back.
+              for bad in ("../make-icons/toyota", "/etc/passwd", "toyota\x00", "Zorbo Motors", ""):
+                  assert _resolve_make_logo_path(bad) is None, bad
+              assert _resolve_make_icon_path("BAW") and _resolve_make_logo_path("BAW") is None  # white icon fallback
               with Image.open(logo) as img:
                   logo_size = img.size
               with Image.open(icon) as img:

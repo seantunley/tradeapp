@@ -79,6 +79,7 @@ BUILDER_FILES = sorted([
     _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "sast.py", _BACKEND / "core" / "report_catalog.py",
     _BACKEND / "pdf_safety.py", _BACKEND / "services" / "cartrust_ownership.py",  # the cleaner the reports print through
     *([LOGO] if LOGO.exists() else []), *([LOGO_LIGHT] if LOGO_LIGHT.exists() else []),
+    *sorted((_BACKEND.parent / "mobile" / "assets" / "make-logos").glob("*.png")),  # the reports' make logos (#685)
 ])
 BUILDER_CODE = hashlib.sha256(b"".join(p.read_bytes() for p in BUILDER_FILES)).hexdigest()[:16]
 
