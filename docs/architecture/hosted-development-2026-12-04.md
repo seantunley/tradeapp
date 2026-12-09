@@ -180,7 +180,7 @@ A user reports about two seconds of `Checking…` on Home and visible half-secon
 
 ## 11. Application responsiveness programme — 9 December 2026
 
-**Proposed implementation, not a deployed architecture change.** Main remains at the inspected baseline `754001bef6961727fc4e7482fafdb58286903020`. Integration candidate [#753](https://github.com/seantunley/tradeapp/pull/753) incorporates the Home, shared-read, event-wait, media-worker and preference stacks; integration head at this checkpoint is `c9818a0d11462ccdbdbdb562c89f3ccad8cef18d`. Individual CI successes do not establish integration correctness or real-world performance.
+**Proposed implementation, not a deployed architecture change.** Main remains at the inspected baseline `754001bef6961727fc4e7482fafdb58286903020`. Integration candidate [#753](https://github.com/seantunley/tradeapp/pull/753) incorporates the Home, shared-read, event-wait, media-worker and preference stacks; integration head at this checkpoint is `44e9aa5e0a2c4e518a722864e32155401a840168`. Individual CI successes do not establish integration correctness or real-world performance.
 
 ```mermaid
 flowchart LR
@@ -198,6 +198,39 @@ flowchart LR
   P --> R
   S --> X[Clear on logout or scope change]
   X --> R
+```
+
+### Follow-up implementation checkpoint (9 December 2026)
+
+These are inspected GitHub heads and workflow states, not independent approvals. #758–#760 remain sibling follow-ups to #753; #761 is stacked on #760. Do not merge both the independent and integrated copies into main.
+
+| Candidate | Exact head | State | CI | Container validation |
+| --- | --- | --- | --- | --- |
+| [#753](https://github.com/seantunley/tradeapp/pull/753) | `44e9aa5e0a2c4e518a722864e32155401a840168` | open (draft) | [success](https://github.com/seantunley/tradeapp/actions/runs/48309040144) | [success](https://github.com/seantunley/tradeapp/actions/runs/48309040141) |
+| [#758](https://github.com/seantunley/tradeapp/pull/758) | `b65a2e4bdbe974344e3d3dcc937d6b626155f8b8` | open | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48316714714) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48316714835) |
+| [#759](https://github.com/seantunley/tradeapp/pull/759) | `dfd832122d5c943b964d1cb1ac6c92757f0d85ee` | open | [success](https://github.com/seantunley/tradeapp/actions/runs/48316279568) | [success](https://github.com/seantunley/tradeapp/actions/runs/48316279755) |
+| [#760](https://github.com/seantunley/tradeapp/pull/760) | `52829be8121926f7e6f2e8083bc2c2262c6682bf` | open | [success](https://github.com/seantunley/tradeapp/actions/runs/48316429845) | [success](https://github.com/seantunley/tradeapp/actions/runs/48316429807) |
+| [#761](https://github.com/seantunley/tradeapp/pull/761) | `1664fcc58e969a30b09c4a61a775ea6310e5952f` | open (draft) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317016926) | [in_progress](https://github.com/seantunley/tradeapp/actions/runs/48317016796) |
+
+- #758 adds validation of every Cover Feed tab before publishing the composite, hard expiry of retained feed data based on the oldest upstream read, mounted-state invalidation on a lost change signal, and scope-bound filter and saved-car state. Visit requests remain separate. Remaining: warm composite publication and targeted invalidation, enabled-path race/revocation review.
+- #759 classifies its SELECT aggregate as read-only in the audit inventory and excludes future-dated offers from monthly counts as of the same instant. SQL/raw legacy parity and safe query plans are still release gates.
+- #760 reuses the existing coverable-car authorization and explicit preview projection. Full detail fences response identity and effective scope, evicts preview on 401/403/404, and retains server authority for financial actions. Tenancy inventory has a specifically tested agent exception; no deployment approval. The previous log-scan failure needs isolation evidence even if the newer run passes.
+- #761 shares a single speculative consumer slot across idle and deliberate intent, with priority and cancellation. It is a candidate, not a measured benefit; bootstrap initiation and enabled-path lifecycle tests are still required.
+
+```mermaid
+flowchart TD
+  A[Authenticated effective scope] --> B[Primary authorized request]
+  B --> C[Usable content]
+  C --> D[Idle candidate]
+  I[Deliberate row focus or hover] --> E[One speculative slot]
+  D --> E
+  E --> F[Exact shared read projection]
+  F --> G[Memory-only scope store]
+  G --> H[Read-only preview or warm list]
+  H --> J[Full authorized detail before actions]
+  K[Scope change or refusal or expiry] --> L[Cancel and evict]
+  L --> G
+  M[Future shared durable change signal] -. not implemented .-> N[Reauthorize and reconcile]
 ```
 
 ### Data lifecycle and security
@@ -226,10 +259,10 @@ These are candidate flags, not verified deployed environment values. Do not enab
 | Package | Candidate PRs | Outstanding acceptance or implementation |
 | --- | --- | --- |
 | PERF-01 telemetry | #731 | Full intent/paint/startup/image timings, request correlation and matched device samples |
-| PERF-02 scoped reads | #732, #733, #736 | Remaining queue/detail migrations, scope and revocation integration tests |
+| PERF-02 scoped reads | #732, #733, #736, #758, #760 | Remaining queue/detail migrations, scope and revocation integration tests |
 | PERF-03 revalidation | #734, #739 | Enabled-path race tests, cold-path and stale/error behaviour |
-| PERF-04 dashboard | #735, #736 | Monthly aggregate and real SQL EXPLAIN, fixture parity and measured payload |
-| PERF-05 loading/prefetch | #730, #737, #698 | Bootstrap and deliberate detail prefetch, cancellation and device verification |
+| PERF-04 dashboard | #735, #736, #759 | Monthly aggregate candidate; remaining core SQL summaries, legacy parity, real SQL EXPLAIN and measured payload |
+| PERF-05 loading/prefetch | #730, #737, #698, #760, #761 | Authenticated bootstrap, owner/admin progression, shared scheduler review and device verification |
 | PERF-06 media | #740, #697 | Real image bytes/decode measurements; separate edge review/deployment |
 | PERF-07 event delivery | #743, #744 | Cross-instance design, reconnect/revocation/fallback and live latency tests |
 | PERF-08 navigation | #741 | Scope-local scroll and browser/native lifecycle/accessibility measurements |
