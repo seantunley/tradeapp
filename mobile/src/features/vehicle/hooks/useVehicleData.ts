@@ -4,7 +4,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
+import { type KredoHistory, type CoverOffer, type CoverActivitySummary, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
@@ -236,25 +236,33 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // response so pricing agents / other dealers get [] here.
   const coverSubId = sub?.id;
   const coverFlight = useRef<AbortController | null>(null);
-  const loadCoverOffers = useCallback(async () => {
+  const coverScope = `${view}|${coverSubId ?? ""}`;
+  const activityScope = useRef<string | null>(null);
+  const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null } | null>(null);
+  const loadCoverOffers = useCallback(async (withActivity = false) => {
     if (!coverSubId) return false;
+    // After opening the desk, subsequent reloads for this car (including a sale conflict) keep the same payload.
+    if (withActivity) activityScope.current = coverScope;
+    const query = activityScope.current === coverScope ? "?activity=1" : "";
     coverFlight.current?.abort();
     const request = new AbortController();
     coverFlight.current = request;
     try {
-      const r = await apiFetch(`/api/submissions/${coverSubId}/covers`, { signal: request.signal });
+      const r = await apiFetch(`/api/submissions/${coverSubId}/covers${query}`, { signal: request.signal });
       if (request.signal.aborted) return false;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
+      setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null });
       setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
       return true;
     } catch (error: any) {
       if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) {
         setCoverOffers([]);
+        setActivitySnapshot(null);
         setTotalCoverOffers(null);
       }
       return false;
     }
-  }, [coverSubId, setCoverOffers]);
+  }, [coverScope, coverSubId, setCoverOffers]);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => { if (active) void loadCoverOffers(); });
@@ -311,6 +319,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     loadCartrustStatus,
     coverSubId,
     loadCoverOffers,
+    coverActivity: activitySnapshot?.scope === coverScope ? activitySnapshot.summary : null,
     totalCoverOffers,
     loadCoverMeta,
     orderCartrust,

@@ -44,6 +44,16 @@ export type KredoHistory = {
     source: "kredo" | "cache";
   };
 
+export type CoverPriceRevision = { at: string; from_zar: number; to_zar: number };
+
+export type CoverActivitySummary = {
+  latest_placed_at: string | null;
+  latest_revision_at: string | null;
+  placement_incomplete: boolean;
+  revision_incomplete: boolean;
+  truncated: boolean;
+};
+
 export // Cover Offers received on this submission (from Pricing Agents).
   // Visible only to the owning dealer + admins — the backend enforces
   // this and simply returns [] for non-authorised users.
@@ -53,6 +63,9 @@ export // Cover Offers received on this submission (from Pricing Agents).
     note?: string | null;
     status?: string;
     created_at: string;
+    updated_at?: string;
+    price_revision?: CoverPriceRevision | null;
+    price_history_incomplete?: boolean;
     agent_name?: string | null;
     agent_phone?: string | null;
     agent_dealership_name?: string | null;

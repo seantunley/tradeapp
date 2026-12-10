@@ -43,6 +43,7 @@ jest.mock("expo-router", () => {
   const router = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true, setParams: jest.fn() };
   return {
     useRouter: () => router,
+    useIsFocused: () => true,
     router,
     useLocalSearchParams: () => ({ id: "sub-1" }),
     useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, []),
