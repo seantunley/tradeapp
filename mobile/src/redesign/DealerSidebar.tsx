@@ -6,6 +6,7 @@ import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
 import Clock from "lucide-react-native/icons/clock";
+import Bell from "lucide-react-native/icons/bell";
 import CarFront from "lucide-react-native/icons/car-front";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
@@ -63,8 +64,9 @@ export function DealerSidebar() {
       <ScrollView style={s.menu} contentContainerStyle={s.items}>
         {links.map(item => (
           <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-            active={active === item.key || (item.key === "home" && path === "/since")} testID={`web-nav-${item.key}`} />
+            active={path !== "/since" && active === item.key} testID={`web-nav-${item.key}`} />
         ))}
+        <SidebarLink href="/since" label="Alerts" icon={Bell} active={path === "/since"} testID="web-nav-alerts" />
       </ScrollView>
       <View style={s.footer}>
         {group ? (

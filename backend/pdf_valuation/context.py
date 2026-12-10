@@ -20,6 +20,7 @@ class PdfContext:
     # fingerprint covers exactly what is printed, core/stored_documents). None: read here.
     submitter: Optional[dict] = None
     dealership: Optional[dict] = None
+    cover_agent: bool = False
 
     @property
     def unseen(self) -> bool:

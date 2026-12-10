@@ -540,6 +540,17 @@ async def with_originals(sub: dict) -> dict:
     return await with_recon({**await originals(sub["id"]), **sub}, original=True)
 
 
+async def with_cover_report_photos(sub: dict) -> dict:
+    """Restore the display copies for projection into a covering dealer's report."""
+    if "photos" not in sub:
+        from core.cover_view import PHOTO_SLOTS
+        doc = await _manifest(sub["id"], ("photos",))
+        if doc and _photos_field(doc.get("photos")):
+            slots = doc["photos"]["slots"]
+            sub = {**sub, "photos": await display_values({k: slots[k] for k in PHOTO_SLOTS if k in slots})}
+    return await with_recon(sub)
+
+
 def _slots(doc: dict, fields) -> list:
     """(field, slot, entry) for every photo of `fields` the manifest holds (slot None for the disc)."""
     out = []

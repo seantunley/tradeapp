@@ -7,7 +7,7 @@
  * live feed is read-only (#454).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -29,6 +29,7 @@ import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
 import { CoverCarDesktop } from "./CoverCarDesktop";
+import { TrustReportSheet } from "./TrustReportSheet";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
 import { timeLeft } from "./filters";
 import { carTitle, CoverAction, Gallery } from "./OpenCar";
@@ -132,6 +133,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
   const [reports, setReports] = useState(openReportsOnLoad);
+  const [trustReport, setTrustReport] = useState(false);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -146,6 +148,16 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   useEffect(() => { if (ownStock) router.replace(`/vehicle/${id}` as never); }, [ownStock, id, router]);
   const sub = d.sub;
   const title = carTitle(sub);
+  const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/trust-report.pdf`;
+  const trustReportFilename = `TradeAPP_Trust_Report_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
+  const openTrustReport = () => {
+    if (Platform.OS === "web") {
+      setTrustReport(true);
+    } else {
+      void openGuardedPdf(trustReportPath, trustReportFilename, "view", { isCurrent: () => alive.current, title: "Trust Report" })
+        .catch(error => { if (alive.current) toast.error("Couldn't open the Trust Report", error); });
+    }
+  };
   const at = queue.indexOf(id);
   const go = (to: string) => router.replace(`/cover/${to}` as never);
   const back = () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
@@ -183,6 +195,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
       <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); show(r); }} />
       <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
       {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub} /> : null}
+      {trustReport ? <TrustReportSheet path={trustReportPath} filename={trustReportFilename} onClose={() => setTrustReport(false)} /> : null}
     </>
   );
 
@@ -190,7 +203,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
     return (
       <>
         <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back}
-          onReports={() => setReports(true)} onListings={site => setListingSite(site.site)}
+          onReports={() => setReports(true)} onListings={site => setListingSite(site.site)} onTrustReport={openTrustReport}
           queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}
       </>
@@ -207,6 +220,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
         <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
         <View style={s.body}>
           <Title d={d} now={now} />
+          <Btn block kind="primary" icon="vinReports" label="Trust Report" testID="open-trust-report" onPress={openTrustReport} />
           {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />

@@ -201,6 +201,8 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const spec: GiveCar = { ...car, ...sub };
   const facts = [
     { icon: CalendarDays, label: "Year", value: yearOf(spec) },
+    { icon: CarFront, label: "Plate", value: spec.license_number },
+    { icon: Settings2, label: "M&M code", value: spec.tu_values_mm_code ?? spec.mm_code },
     { icon: Fuel, label: "Fuel", value: fuelOf(spec) },
     { icon: Settings2, label: "Transmission", value: transOf(spec) },
     { icon: CarFront, label: "Body type", value: spec.body_type },

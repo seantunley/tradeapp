@@ -3,7 +3,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
-import { km, rand } from "../format";
+import { km, plateMatches, rand } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -136,7 +136,8 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
       </View>
       <View style={s.desktopCardBody}>
         <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
-        <Text style={s.cardMeta}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage) : null, row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
+        <Text style={s.cardMeta}>{[row.s.reference, row.s.license_number, row.s.mileage != null ? km(row.s.mileage) : null,
+          row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
         {note ? <Text style={s.cardMeta}>{note}</Text> : null}
         <View style={s.desktopCardFooter}><HomeAction row={row} onPress={onPress} /></View>
       </View>
@@ -162,13 +163,15 @@ function Desktop({ h }: { h: Home }) {
   const overviewWidth = Math.min(428, Math.max(298, Math.round((width - DEALER_SIDEBAR_WIDTH - 50) * 0.32)));
   const q = query.trim().toLowerCase();
   const matching = h.items.filter(row => matches(filter, row, now)
-    && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q)));
+    && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q) || plateMatches(row.s.license_number, q)));
   const sortBy = (key: string) => { setSort(previous => nextTableSort(previous, key)); setLimit(CARD_PAGE); };
   const columns: Col<Todo>[] = [
     { key: "car", label: "Vehicle", flex: 1.6, sortValue: row => titleOf(row.s), render: row => (
       <View style={s.worklistRow}>
         <Thumb uri={photo(row.s)} w={72} h={44} r={7} contain />
-        <View style={s.worklistDetails}><Text style={s.desktopCar}>{titleOf(row.s)}</Text><Text style={sand}>{row.s.reference}</Text></View>
+        <View style={s.worklistDetails}><Text style={s.desktopCar}>{titleOf(row.s)}</Text>
+          <Text style={sand}>{[row.s.reference, row.s.license_number].filter(Boolean).join(" · ")}</Text>
+        </View>
       </View>
     ) },
     { key: "status", label: "Status", flex: 1, sortValue: homeStatus, render: row => <Tag label={homeStatus(row)} tone={homeTone(row)} /> },
@@ -218,8 +221,8 @@ function Desktop({ h }: { h: Home }) {
             <View style={s.desktopTools} role="group" accessibilityLabel="Find an open vehicle">
               <View style={s.search}>
                 <View pointerEvents="none" aria-hidden style={s.searchIcon}><NavIcon name="search" size={18} color={C.fog} /></View>
-                <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, reference or VIN"
-                  accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="home-search" style={s.searchField} placeholderTextColor={C.fog} />
+                <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, plate, reference or VIN"
+                  accessibilityLabel="Search vehicle, plate, reference or VIN" autoCorrect={false} testID="home-search" style={s.searchField} placeholderTextColor={C.fog} />
               </View>
               <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
               {layout.layout === "grid" ? <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
@@ -358,7 +361,7 @@ function PhoneCars({ h }: { h: Home }) {
               <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={[TYPE.textMd, { color: C.white }]} numberOfLines={1}>{titleOf(t.s)}</Text>
-                <Text style={sand} numberOfLines={1}>{[t.s.reference, sub(t)].filter(Boolean).join(" · ")}</Text>
+                <Text style={sand} numberOfLines={1}>{[t.s.reference, t.s.license_number, sub(t)].filter(Boolean).join(" · ")}</Text>
               </View>
               <Text style={sand}>{feed(t)}</Text>
             </Pressable>

@@ -390,6 +390,8 @@ MY_CAP = 1000
 
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
+    from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
+
     # Fetch full docs so we can pluck just the front photo for the list card,
     # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -412,7 +414,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
     subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
-                                     {**_LIST_FIELDS, "reconditioning_items": 1}).sort(
+                                     {**_LIST_FIELDS, "reconditioning_items": 1, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}).sort(
         "created_at", -1).to_list(MY_CAP + 1) if shown else []
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
@@ -424,6 +426,12 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     visible = []
     for s in subs:
         without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
+        plate = _extract_plate_from_license_disk(s)
+        for key in PLATE_INPUT_FIELDS:
+            if key != "license_number":
+                s.pop(key, None)
+        if plate and not s.get("license_number"):
+            s["license_number"] = plate
         bucket = compute_bucket(s)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)

@@ -16,7 +16,6 @@ import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, radius } from "../tokens";
-import { HeaderActions } from "../TopBar";
 import { Back, Btn, Panel, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { conditionLabel } from "../vehicle/model";
@@ -92,8 +91,9 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
   const identities: VehicleFact[] = [
     { Icon: CarFront, label: "Make / Model", value: [sub.make_name || sub.make, sub.model_name || sub.model, sub.derivative_name || sub.derivative].filter(Boolean).join(" ") },
     { Icon: CalendarDays, label: "Year", value: yearOf(sub) },
-    { Icon: Barcode, label: "VIN", value: sub.vin, code: true },
+    { Icon: CarFront, label: "Plate", value: sub.license_number, code: true },
     { Icon: Settings2, label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code, code: true },
+    { Icon: Barcode, label: "VIN", value: sub.vin, code: true },
     { Icon: Settings2, label: "Engine no.", value: sub.engine_number, code: true },
   ];
   const specs: VehicleFact[] = [
@@ -124,10 +124,11 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
   );
 }
 
-export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onListings, queue, status, cover }: {
+export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onListings, onTrustReport, queue, status, cover }: {
   d: CarDetail; title: string; now: number; market: SiteSummary[];
   onBack: () => void; onReports: () => void; queue: QueueNavigation | null;
   onListings: (site: SiteSummary) => void;
+  onTrustReport: () => void;
   status: React.ReactNode; cover: React.ReactNode;
 }) {
   const { width } = useWindowDimensions();
@@ -142,7 +143,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
       <View style={s.header}>
         <View style={s.headerLine}>
           <Back label="Back to Give cover" onPress={onBack} testID="cover-back" />
-          <HeaderActions activity />
+          <Btn small kind="primary" icon="vinReports" label="Trust Report" testID="open-trust-report" onPress={onTrustReport} />
         </View>
         <Text accessibilityRole="header" style={s.title}>{title}</Text>
         <View style={s.headerLine}>
@@ -236,13 +237,13 @@ const s = StyleSheet.create({
   specColumn: { flex: 1, minWidth: 0, gap: 5 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
   fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
-  factLabel: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 17, flexShrink: 0 },
-  factValue: { ...body(500), color: C.white, fontSize: 12, lineHeight: 17, flex: 1, minWidth: 0, textAlign: "right" },
+  factLabel: { ...body(400), color: C.paper, fontSize: 14, lineHeight: 19, flexShrink: 0 },
+  factValue: { ...body(500), color: C.white, fontSize: 14, lineHeight: 19, flex: 1, minWidth: 0, textAlign: "right" },
   code: { ...mono, letterSpacing: 0.3 },
-  mileage: { flex: 1.45, alignItems: "flex-start", paddingLeft: 15, gap: 4 },
+  mileage: { flex: 1.15, alignItems: "flex-start", paddingLeft: 12, gap: 4 },
   mileageTitle: { flexDirection: "row", alignItems: "center", gap: 6 },
   mileageLabel: { ...body(700), color: C.white, fontSize: 15, lineHeight: 20 },
-  mileageValue: { ...body(700), color: C.white, fontSize: 31, lineHeight: 36, fontVariant: ["tabular-nums"] },
+  mileageValue: { ...body(700), color: C.white, fontSize: 27, lineHeight: 32, fontVariant: ["tabular-nums"] },
   mileageBand: { ...body(700), fontSize: 13, lineHeight: 19, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5, overflow: "hidden" },
   heatRail: { width: "100%", backgroundColor: "#0B0D10", paddingHorizontal: 4, borderWidth: 1, borderTopColor: "#101318",
     borderBottomColor: "#48515A", borderLeftColor: "#2A3038", borderRightColor: "#2A3038", borderRadius: 7 },

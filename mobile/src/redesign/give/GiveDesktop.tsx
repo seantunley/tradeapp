@@ -18,7 +18,6 @@ import { NavIcon } from "../NavIcon";
 import { Page, PageControls } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
-import { HeaderActions } from "../TopBar";
 import { useNow } from "../useNow";
 import { Btn, Callout, Empty, Field, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
@@ -100,7 +99,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       const tag = rowTag(c, g.tab);
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
-          description={[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}>
+          description={[c.reference, c.license_number, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}>
           {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
         </VehicleRowPreview>
       );
@@ -138,17 +137,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             <Text accessibilityRole="header" style={s.title}>{searches ? "Saved searches" : "Give cover"}</Text>
             <Text style={s.subtitle}>{searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}</Text>
           </View>
-          <View style={s.headerActions}>
-            {!searches ? (
-              <View style={s.search}>
-                <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.sand} /></View>
-                <Field value={g.f.q} onChangeText={q => g.set({ q })} placeholder="Search make, model, derivative or reference"
-                  accessibilityLabel="Search make, model, derivative or reference" testID="give-search"
-                  onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
-              </View>
-            ) : null}
-            <HeaderActions activity />
-          </View>
+          {!searches ? (
+            <View style={s.search}>
+              <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.sand} /></View>
+              <Field value={g.f.q} onChangeText={q => g.set({ q })} placeholder="Search vehicle, plate or reference"
+                accessibilityLabel="Search vehicle, plate or reference" testID="give-search"
+                onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
+            </View>
+          ) : null}
         </View>
         {searches ? (
             <View style={s.tools}>
@@ -208,7 +204,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const values = carValues(c);
                 const expanded = c.id === openId;
                 const mileage = c.mileage == null ? null : km(c.mileage);
-                const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
+                const description = [c.reference, c.license_number, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
                   <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description}
                     action={expanded ? "Hide details" : "View details"} expanded={expanded}
@@ -247,7 +243,6 @@ const s = StyleSheet.create({
   page: { gap: 10 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 4 },
   headerCopy: { flex: 1, minWidth: 0 },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { ...body(700), color: C.white, fontSize: 28, lineHeight: 32, letterSpacing: -0.7 },
   subtitle: { ...TYPE.textSm, color: C.paper },
   tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },

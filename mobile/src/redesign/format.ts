@@ -9,6 +9,12 @@ export const randK = (n: number) => `R ${Math.round(n / 1000)}k`;
 
 export const km = (n: number | null | undefined) => (n == null ? "—" : `${group(n)} km`);
 
+export function plateMatches(plate: string | null | undefined, query: string): boolean {
+  const compact = (text: string) => text.replace(/[\s-]/g, "").toUpperCase();
+  const part = compact(query);
+  return !!part && !!plate && compact(plate).includes(part);
+}
+
 /** A signed difference: "+R 8 000", "−R 8 000" (long) or "+R 8k" (short). */
 export const signed = (n: number, short = false) => `${n >= 0 ? "+" : "−"}${short ? randK(Math.abs(n)) : rand(Math.abs(n))}`;
 

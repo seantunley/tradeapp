@@ -35,7 +35,7 @@ type Submission = {
 
 const photo = (car: Submission) => car.front_photo || car.thumbnail;
 const description = (car: Submission) => [
-  car.reference, car.license_number, car.mileage != null ? km(car.mileage).replace(/ /g, "\u00a0") : null,
+  car.reference, car.license_number ? `Plate ${car.license_number}` : null, car.mileage != null ? km(car.mileage).replace(/ /g, "\u00a0") : null,
 ].filter(Boolean).join(" · ");
 const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);

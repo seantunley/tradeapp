@@ -1,7 +1,6 @@
 /**
  * Give cover car detail sections (#6c): identity, mileage indicator, condition & service, recalls, recon, reports,
- * TransUnion values and live listings. Only what a cover agent may see (core/cover_view.py): no registration or
- * licence-disc dates, which the allowlist keeps from other dealerships.
+ * TransUnion values and live listings. Uses the cover detail view's approved registration and vehicle facts.
  */
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
@@ -48,7 +47,8 @@ const muted55 = (mode: string) => (mode === "dark" ? "rgba(244,244,242,0.55)" : 
 
 export function Identity({ sub, columns = 3 }: { sub: any; columns?: number }) {
   const t = useTokens();
-  const rows = [["VIN", sub?.vin], ["Engine no", sub?.engine_number], ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
+  const rows = [["Plate", sub?.license_number], ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
+    ["VIN", sub?.vin], ["Engine no", sub?.engine_number],
     ["Colour", sub?.colour], ["Gearbox · fuel", [transOf(sub), fuelOf(sub)].filter(Boolean).join(" · ")], ["Year", yearOf(sub)]];
   return (
     <Section title="Identity & licence" right={<Tag label="From licence disc" tone="neutral" />}>

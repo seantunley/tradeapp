@@ -372,7 +372,7 @@ def main():
         expect(mileage.get_by_text("48 200 km")).to_be_visible()
         assert mileage.bounding_box()["x"] > details.get_by_text("Colour", exact=True).bounding_box()["x"]
         assert abs(mileage.bounding_box()["y"] - details.get_by_text("Colour", exact=True).bounding_box()["y"]) < 5
-        expect(mileage.get_by_text("48 200 km")).to_have_css("font-size", "31px")
+        expect(mileage.get_by_text("48 200 km")).to_have_css("font-size", "27px")
         expect(page.get_by_test_id("cover-condition-panels")).to_be_visible()
         page.keyboard.press("Escape")
         bid = page.get_by_test_id("cover-panel").bounding_box()
