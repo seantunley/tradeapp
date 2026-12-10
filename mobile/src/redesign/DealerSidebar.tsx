@@ -32,8 +32,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined} style={[s.link, active && s.selected]}>
-      {active && <View style={s.indicator} aria-hidden />}
-      <Icon size={19} color={active ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
+      <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[s.label, active && s.labelActive]}>{label}</Text>
     </Link>
   );
@@ -58,7 +57,7 @@ export function DealerSidebar() {
   const accountName = showUser ? `${userName} · ${name}` : name;
   const accountTooltip = { dataSet: { tooltip: accountName } } as object;
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
-  const account = <Account name={name} userName={showUser ? userName.split(/\s+/, 1)[0] : undefined} initials={initials} />;
+  const account = <Account name={name} initials={initials} />;
   const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
   const signOut = async () => {
     await logout();
@@ -71,6 +70,11 @@ export function DealerSidebar() {
         <Wordmark height={36} tone="onDark" tagline={false} />
       </Link>
       <ScrollView style={s.menu} contentContainerStyle={s.items}>
+        <View style={s.welcome} testID="dealer-sidebar-welcome">
+          <Text style={s.greeting}>Welcome</Text>
+          <Text style={s.welcomeName}>{userName || name}</Text>
+          {showUser ? <Text style={s.welcomeDealer}>{name}</Text> : null}
+        </View>
         {links.map(item => (
           <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
             active={path !== "/since" && active === item.key} testID={`web-nav-${item.key}`} />
@@ -130,17 +134,11 @@ export function DealerSidebar() {
   );
 }
 
-function Account({ name, userName, initials }: { name: string; userName?: string; initials: string }) {
+function Account({ name, initials }: { name: string; initials: string }) {
   return (
     <>
       <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
-      <View style={s.accountNames}>
-        {userName ? <>
-          <Text numberOfLines={1} style={s.user}>{userName}</Text>
-          <Text aria-hidden style={s.accountDivider}>·</Text>
-        </> : null}
-        <Text numberOfLines={1} style={[s.dealer, !!userName && s.withUser]}>{name}</Text>
-      </View>
+      <Text numberOfLines={1} style={s.dealer}>{name}</Text>
     </>
   );
 }
@@ -150,10 +148,13 @@ const s = StyleSheet.create({
   brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 66, flexShrink: 0, textDecorationLine: "none" },
   menu: { flex: 1, minHeight: 0 },
   items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
+  welcome: { paddingHorizontal: 12, paddingTop: 7, paddingBottom: 14, gap: 3 },
+  greeting: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
+  welcomeName: { ...body(700), fontSize: 23, lineHeight: 28, color: C.white },
+  welcomeDealer: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
   link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
-  selected: { backgroundColor: "#303236" },
+  selected: { backgroundColor: "#213C32" },
   hover: { backgroundColor: C.slate },
-  indicator: { position: "absolute", left: 2, top: 9, bottom: 9, width: 2, borderRadius: 2, backgroundColor: C.paper },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
   footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
@@ -165,10 +166,6 @@ const s = StyleSheet.create({
   signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
   avatar: { width: 23, height: 23, borderRadius: 12, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },
-  accountNames: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 3 },
-  user: { ...body(700), fontSize: 11, lineHeight: 16, color: C.white, maxWidth: "46%", minWidth: 0 },
-  accountDivider: { ...body(500), fontSize: 11, lineHeight: 16, color: C.sand, flexShrink: 0 },
   dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
-  withUser: { ...body(500), fontSize: 11, color: C.paper },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
 });
