@@ -6,8 +6,6 @@ import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
 import Clock from "lucide-react-native/icons/clock";
-import Bell from "lucide-react-native/icons/bell";
-import CarFront from "lucide-react-native/icons/car-front";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
@@ -24,7 +22,7 @@ import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, vinReports: CarFront, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
 export const DEALER_SIDEBAR_WIDTH = 248;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -75,11 +73,10 @@ export function DealerSidebar() {
           <Text style={s.welcomeName}>{userName || name}</Text>
           {showUser ? <Text style={s.welcomeDealer}>{name}</Text> : null}
         </View>
-        {links.map(item => (
+        {links.map(item => item.key === "vinReports" ? null : (
           <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-            active={path !== "/since" && active === item.key} testID={`web-nav-${item.key}`} />
+            active={active === item.key} testID={`web-nav-${item.key}`} />
         ))}
-        <SidebarLink href="/since" label="Recent activity" icon={Bell} active={path === "/since"} testID="web-nav-alerts" />
       </ScrollView>
       <View style={s.footer}>
         {group ? (

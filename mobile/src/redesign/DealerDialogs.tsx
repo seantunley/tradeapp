@@ -15,7 +15,7 @@ import { Btn } from "./ui";
 import { useScopeKey } from "./useScopeKey";
 
 const titles = { profile: "Profile", help: "Help & support", settings: "Settings" };
-const settingsItems = MORE_LIST.filter(item => ["/suppliers", "/privacy", "/why"].includes(item.to));
+const settingsItems = MORE_LIST.filter(item => ["/vin-reports", "/suppliers", "/privacy", "/why"].includes(item.to));
 
 export function DealerDialogs({ children, enabled = true }: { children: React.ReactNode; enabled?: boolean }) {
   const [dialog, setDialog] = useState<DealerDialog | null>(null);
