@@ -16,18 +16,18 @@ import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 export default function CoverDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const { user } = useAuth();
   if (!user || !id) return null; // a cold link waits for the account: nothing is read or redirected before it
-  if (user.role !== "admin") return <CoverOpening id={id} />;
+  if (user.role !== "admin") return <CoverOpening id={id} reportsTab={tab === "reports"} />;
   return <AdminRedirect id={id} />;
 }
 
-function CoverOpening({ id }: { id: string }) {
+function CoverOpening({ id, reportsTab }: { id: string; reportsTab: boolean }) {
   const scope = useScopeKey();
   const queue = useQueue(scope);
   const opening = `${scope}|${id}`; // a change remounts the page; so does A after B (B's page replaced A's)
-  return <CoverCar key={opening} id={id} opening={opening} queue={queue} />;
+  return <CoverCar key={`${opening}|${reportsTab}`} id={id} opening={opening} queue={queue} initialTab={reportsTab ? "reports" : undefined} />;
 }
 
 function AdminRedirect({ id }: { id?: string }) {

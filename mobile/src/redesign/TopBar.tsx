@@ -40,13 +40,17 @@ const initials = (u: User | null) => {
 };
 
 /** Help (`.pill`, to Support) and the profile button (`.round`): 44 on the phone, 36 on desktop. */
-export function HeaderActions() {
+export function HeaderActions({ activity }: { activity?: boolean } = {}) {
   const desk = useDesk();
   const { user } = useAuth();
-  const h = desk ? 36 : 44;
+  const h = activity || desk ? 36 : 44;
   return (
     <View style={s.actions}>
-      <HoverLink href="/support" accessibilityLabel="Help and FAQs"
+      {activity ? (
+        <HoverLink href="/since" accessibilityLabel="Recent activity" style={(hover) => [s.activity, hover && { backgroundColor: C.wash }]}>
+          {() => <NavIcon name="bell" size={22} color={C.white} />}
+        </HoverLink>
+      ) : <HoverLink href="/support" accessibilityLabel="Help and FAQs"
         style={(hover) => [s.pill, { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
         {() => (
           <>
@@ -54,8 +58,8 @@ export function HeaderActions() {
             <Text style={[body(600), s.small]}>Help</Text>
           </>
         )}
-      </HoverLink>
-      <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, hover && { borderColor: C.sand }]}>
+      </HoverLink>}
+      <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, activity && s.activityProfile, hover && { borderColor: C.sand }]}>
         {() => <Text style={[body(600), s.small]}>{initials(user)}</Text>}
       </HoverLink>
     </View>
@@ -110,6 +114,8 @@ export function TopBar() {
 }
 
 const s = StyleSheet.create({
+  activity: { width: 36, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  activityProfile: { borderRadius: 8, backgroundColor: C.slate, borderColor: C.mist },
   wrap: { backgroundColor: C.void, borderBottomWidth: 1, borderBottomColor: C.mist },
   bar: {
     width: "100%", height: LAYOUT.bar - 1, flexDirection: "row", alignItems: "center", gap: 28,

@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
-from check_vehicle_detail_mockup import BASE, install, launch, state
+from check_vehicle_detail_mockup import BASE, PHOTOS, install, launch, state
 
 
 def with_dealer_lists(context, data):
@@ -35,7 +35,9 @@ def with_dealer_lists(context, data):
         "/api/drafts/mock-draft": {"draft": draft},
         "/api/history": {"submissions": [car]},
         "/api/cover/submissions": {"submissions": [queue_car]},
-        "/api/cover/submissions/mock-queue": {"submission": queue_car},
+        "/api/cover/submissions/mock-queue": {
+            "submission": {**queue_car, "photos": {key: f"{BASE}/__mock_photos/{file}.png" for key, file in PHOTOS.items()}},
+        },
         "/api/cover/mine": {"submissions": [], "has_more": False},
         "/api/cover/declined-submissions": {"submissions": []},
         "/api/cover/saved-searches": {
@@ -64,6 +66,10 @@ def with_dealer_lists(context, data):
 
     def route_fixture(route):
         path = urlparse(route.request.url).path
+        if path == "/api/submissions/mock-queue/covers" and route.request.method == "POST":
+            data["writes"].append(route.request.post_data_json)
+            route.fulfill(json={})
+            return
         if path in replies:
             route.fulfill(json=replies[path])
         else:
@@ -87,7 +93,8 @@ def main():
     with sync_playwright() as p:
         browser = launch(p)
         context = browser.new_context(viewport={"width": 1440, "height": 900})
-        with_dealer_lists(context, state())
+        data = state()
+        with_dealer_lists(context, data)
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -121,7 +128,38 @@ def main():
         page.get_by_test_id("subs-open-mock-car").click()
         expect(page.get_by_test_id("covers-row-ocean")).to_be_visible()
         page.get_by_test_id("web-nav-giveCover").click()
-        expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
+        row = page.get_by_test_id("give-table-row-mock-queue")
+        expect(row).to_be_visible()
+        for filter_id in ("give-prov", "give-body", "give-band"):
+            expect(page.get_by_test_id(filter_id)).to_be_visible()
+        row.click()
+        expect(row).to_have_attribute("aria-expanded", "true")
+        photo = page.get_by_test_id("give-open-photos")
+        cover = page.get_by_test_id("cover-value")
+        expect(photo).to_have_text("Photos (5)")
+        assert cover.bounding_box()["x"] > photo.bounding_box()["x"]
+        photo.click()
+        photos = page.get_by_test_id("give-photos-sheet")
+        expect(photos).to_be_visible()
+        photos.get_by_role("button", name="Next photo").click()
+        expect(photos.get_by_text("2 of 5", exact=False)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(photos).to_be_hidden()
+        cover.fill("415000")
+        page.get_by_role("button", name="Add R 1 000").click()
+        expect(cover).to_have_value("416 000")
+        expect(page.get_by_text("-1.0%")).to_be_visible()
+        page.get_by_test_id("cover-give").click()
+        expect(page.get_by_test_id("confirm-cover")).to_be_visible()
+        assert data["writes"] == []
+        page.get_by_test_id("confirm-cover").click()
+        expect(page.get_by_test_id("give-flash")).to_be_visible()
+        assert data["writes"] == [{"price_zar": 416000}]
+        row.click()
+        page.get_by_test_id("give-open-reports").click()
+        expect(page.get_by_role("tab", name="Reports", exact=True)).to_have_attribute("aria-selected", "true")
+        page.get_by_test_id("web-nav-giveCover").click()
+        expect(row).to_be_visible()
         page.get_by_test_id("give-searches").click()
         page.get_by_role("button", name="Run search").click()
         expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
@@ -153,6 +191,13 @@ def main():
             page.set_viewport_size({"width": 960, "height": 800})
             expect(page.get_by_test_id(marker)).to_be_visible()
             expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
+            if path == "/cover":
+                row.click()
+                place = page.get_by_test_id("cover-give")
+                expect(place).to_be_visible()
+                place.scroll_into_view_if_needed()
+                assert place.evaluate("(el) => el.getBoundingClientRect().right") <= row.evaluate("(el) => el.getBoundingClientRect().right")
+                contained(page)
             contained(page)
         page.set_viewport_size({"width": 390, "height": 844})
         visit(page, "/", "home-page")

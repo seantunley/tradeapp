@@ -39,6 +39,7 @@ type Props<T> = {
   expand?: (row: T) => React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
   flat?: boolean;
+  compact?: boolean;
   /** Sortable heads (prototype `.give-desk th button`): every labelled column's head is a button; the sorted one says
    * its order (aria-sort) and shows an arrow, in white (desktop.css). `dir` 1 is ascending. */
   sort?: { key: string; dir: 1 | -1 };
@@ -64,7 +65,7 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, compact, sort, onSort, style, testID }: Props<T>) {
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -100,23 +101,23 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
   return (
     <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
       <View role="rowgroup">
-        <View style={[s.head, !flat && { backgroundColor: C.head }]} role="row">
+        <View style={[s.head, !flat && { backgroundColor: compact ? C.slate : C.head }]} role="row">
           {columns.map((c, i) => {
             const on = sort?.key === c.key;
             if (!onSort || !c.label) {
               return (
-                <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
+                <View key={c.key} style={[cell(c, i), s.th, compact && s.thCompact]} role="columnheader">
                   <Text style={[body(500), s.thText]}>{c.label}</Text>
                 </View>
               );
             }
             return (
-              <View key={c.key} style={[cell(c, i), s.th]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
+              <View key={c.key} style={[cell(c, i), s.th, compact && s.thCompact]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
                 testID={testID ? `${testID}-head-${c.key}` : undefined}>
                 <Pressable role="button" onPress={() => onSort(c.key)} testID={testID ? `${testID}-sort-${c.key}` : undefined}
                   style={[s.sortBtn, c.align === "right" && { justifyContent: "flex-end" }]}>
                   <Text style={[body(500), s.thText, on && { color: C.white }]}>{c.label}</Text>
-                  {on ? <NavIcon name={sort!.dir === 1 ? "chevUp" : "down"} size={16} color={C.white} /> : null}
+                  {on ? <NavIcon name={compact ? (sort!.dir === 1 ? "downArrow" : "up") : (sort!.dir === 1 ? "chevUp" : "down")} size={compact ? 13 : 16} color={C.white} /> : null}
                 </Pressable>
               </View>
             );
@@ -136,15 +137,15 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
                 aria-selected={on} {...(expand ? { "aria-expanded": !!open } : {})}
                 onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
                 testID={testID ? `${testID}-row-${k}` : undefined}
-                style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }]}>
+                style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }, compact && !!open && s.openCompact]}>
                 {columns.map((c, j) => (
-                  <View key={c.key} style={[cell(c, j), s.td]} role="cell">
-                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
+                  <View key={c.key} style={[cell(c, j), s.td, compact && s.tdCompact]} role="cell">
+                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={[s.tdText, compact && s.tdTextCompact]}>{v}</Text> : v; })()}
                   </View>
                 ))}
               </Pressable>
               {open ? (
-                <View role="row" style={[s.xrow, !last && s.line, { paddingHorizontal: flat ? 0 : 22 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
+                <View role="row" style={[s.xrow, !last && s.line, { paddingHorizontal: flat ? 0 : 22 }, compact && s.xrowCompact]} testID={testID ? `${testID}-open-${k}` : undefined}>
                   <View role="cell" style={{ flex: 1, minWidth: 0 }}>{open}</View>
                 </View>
               ) : null}
@@ -161,6 +162,7 @@ const s = StyleSheet.create({
   flat: { flex: 1, minHeight: 0 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
+  thCompact: { paddingVertical: 6 },
   thText: { fontSize: 12, lineHeight: 18, color: C.sand },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   body: { flex: 1, minHeight: 0 },
@@ -169,4 +171,8 @@ const s = StyleSheet.create({
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   td: { paddingVertical: 10, justifyContent: "center" },
   tdText: { ...body(400), fontSize: 14, lineHeight: 21, color: C.white },
+  tdCompact: { paddingVertical: 5 },
+  tdTextCompact: { fontSize: 13, lineHeight: 17 },
+  openCompact: { backgroundColor: C.greenTint, borderBottomColor: C.green, outlineStyle: "solid", outlineWidth: 1, outlineColor: C.green, outlineOffset: -1, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
+  xrowCompact: { paddingHorizontal: 7, paddingTop: 6, paddingBottom: 8, backgroundColor: C.head },
 });

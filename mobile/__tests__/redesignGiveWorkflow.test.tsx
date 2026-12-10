@@ -26,7 +26,7 @@ jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/give/CarDetailView", () => ({ CarDetailView: () => null })); // its own tests: redesignGiveDetail
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
 const mockPush = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), Link: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
@@ -91,7 +91,7 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
     await render(<GiveRedesign />);
     for (const h of ["Car", "Province", "Mileage", "Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
-    expect(screen.queryByText("Gearbox · fuel")).toBeNull();
+    expect(screen.queryByText("Transmission")).toBeNull();
     expect(screen.getByText("R 250 000")).toBeTruthy();
     expect(screen.getByText("R 290 000")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
@@ -106,10 +106,16 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     expect(row().props.accessibilityState?.expanded).toBe(true);
     const open = screen.getByTestId("give-table-open-b");
     expect(within(open).getByTestId("open-car")).toBeTruthy();
-    for (const k of ["Condition", "Service history", "Gearbox · fuel", "Recon estimate", "Where"]) expect(within(open).getByText(k)).toBeTruthy();
+    for (const k of ["Year", "Fuel", "Transmission", "Body type", "Colour", "Mileage", "Service history", "Recon estimate"]) {
+      expect(within(open).getByText(k)).toBeTruthy();
+    }
     expect(within(open).getByText("R 3 200")).toBeTruthy();
     expect(within(open).getByTestId("cover-value")).toBeTruthy();
-    for (const k of ["Take off R 5 000", "Take off R 1 000", "Add R 1 000", "Add R 5 000"]) expect(within(open).getByLabelText(k)).toBeTruthy();
+    await fireEvent.press(within(open).getByLabelText("Add R 1 000"));
+    expect(within(open).getByTestId("cover-value").props.value).toBe("251 000");
+    expect(within(open).getByText("+0.4%")).toBeTruthy();
+    await fireEvent.press(within(open).getByLabelText("Take off R 1 000"));
+    expect(within(open).getByTestId("cover-value").props.value).toBe("250 000");
     expect(within(open).getByText(/other dealers never do/)).toBeTruthy();
     expect(within(open).getByTestId("cover-decline")).toBeTruthy();
     expect(within(open).getByTestId("cover-give")).toBeTruthy();
@@ -138,11 +144,13 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     expect(mockG.savedCars.toggle).toHaveBeenCalledWith("b");
   });
 
-  it("\"Details, reports and photos\" goes to the full car page", async () => {
+  it("opens the full car page and lets the dealer go directly to reports", async () => {
     await render(<GiveRedesign />);
     await openRow("a");
-    await fireEvent.press(screen.getByText("Details, reports and photos"));
+    await fireEvent.press(screen.getByTestId("open-details"));
     expect(mockPush).toHaveBeenCalledWith("/cover/a");
+    await fireEvent.press(screen.getByTestId("give-open-reports"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/cover/[id]", params: { id: "a", tab: "reports" } });
   });
 });
 
@@ -167,10 +175,10 @@ describe("Give cover on the desktop: sorting by the column heads, as the prototy
 
 describe("Give cover at every desktop width (review #618)", () => {
   it("opens a car in three columns when wide, two from the narrowest desktop window, stacked below", () => {
-    expect(layoutFor(1216).cols).toBe(3); // 420 photos + 220 facts + 520 cover + gaps
-    expect(layoutFor(1215).cols).toBe(2);
-    expect(layoutFor(960 - 124).cols).toBe(2); // a 960 window less the gutters and the table's padding
-    expect(layoutFor(767).cols).toBe(1);
+    expect(layoutFor(874).cols).toBe(3);
+    expect(layoutFor(873).cols).toBe(2);
+    expect(layoutFor(620).cols).toBe(2);
+    expect(layoutFor(619).cols).toBe(1);
   });
 
   it("slims the table as the window narrows: the province joins the car's line, then the photo goes", () => {

@@ -199,7 +199,10 @@ export function nextTab(keys: string[], current: string, key: string): string | 
 /** `.tabsbar{overflow-x:auto;scrollbar-width:none}`: tabs wider than a phone scroll in their own row, never clipped. */
 const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
 
-export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string }) {
+export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
+  tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void;
+  label?: string; testID?: string; segmented?: boolean;
+}) {
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -211,15 +214,17 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
   return (
-    <View style={[s.tabsbar, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
+    <View style={[s.tabsbar, segmented && s.segmented, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
-            <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
+            style={segmented ? [s.segment, on && { backgroundColor: C.white }] : [s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
+            <Text style={[body(600), segmented
+              ? { fontSize: 13, lineHeight: 18, color: on ? C.void : C.white }
+              : { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
         );
       })}
@@ -484,6 +489,8 @@ const s = StyleSheet.create({
   knob: { width: 22, height: 22, borderRadius: 11 },
   tabsbar: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
   tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, flexShrink: 0 }, // no -1 overlap: the row clips (as the prototype's)
+  segmented: { alignSelf: "flex-start", maxWidth: "100%", borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 2, backgroundColor: C.slate, gap: 2 },
+  segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 5, alignItems: "center" },
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },
   tagLine: { borderWidth: 1.5, borderColor: C.mist },
   plate: { alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 9, borderWidth: 1.5, borderColor: C.white, borderRadius: radius.plate },

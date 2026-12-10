@@ -168,7 +168,9 @@ function Title({ d, now }: { d: CarDetail; now: number }) {
  * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
  * opening started answers into a page that is gone (useCarDetail's writes and this page's PDFs check that).
  */
-export function CoverCar({ id, opening, queue }: { id: string; opening: string; queue: string[] }) {
+export function CoverCar({ id, opening, queue, initialTab = "market" }: {
+  id: string; opening: string; queue: string[]; initialTab?: "market" | "reports";
+}) {
   const desk = useDesk();
   const { width } = useWindowDimensions();
   const router = useRouter();
@@ -176,7 +178,7 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   const d = useCarDetail(id, `${opening}#car`);
   const market = useMarket(d.sub, !!d.sub);
   const [reports, setReports] = useState(false);
-  const [tab, setTab] = useState("market");
+  const [tab, setTab] = useState<string>(initialTab);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);

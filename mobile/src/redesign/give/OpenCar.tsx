@@ -7,20 +7,29 @@ import { carName } from "@/src/utils/carName";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
+import Fuel from "lucide-react-native/icons/fuel";
+import Settings2 from "lucide-react-native/icons/settings-2";
+import CarFront from "lucide-react-native/icons/car-front";
+import Palette from "lucide-react-native/icons/palette";
+import Gauge from "lucide-react-native/icons/gauge";
+import Wrench from "lucide-react-native/icons/wrench";
+import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
+import Maximize from "lucide-react-native/icons/maximize";
 
-import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
-import { rand } from "../format";
+import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
+import { km, rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { C } from "../tokens";
-import { Btn, Callout, TextLink } from "../ui";
-import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { C, LAYOUT } from "../tokens";
+import { Btn, Callout } from "../ui";
+import { serviceLabel } from "../vehicle/model";
 import { CoverBox, CoverField } from "./CoverBox";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
@@ -30,50 +39,83 @@ import { reconTotal, takesCovers } from "./view";
 
 export const carTitle = (c: GiveCar | null) => (c ? carName(yearOf(c), c.make_name, c.model_name, c.derivative_name) : "");
 
-/** exGallery: the photo with Previous and Next, "1 of 3 · Front Quarter", and a thumbnail for each photo. */
-export function Gallery({ sub, title, height, thumbs = true, flat }: { sub: any; title: string; height: number; thumbs?: boolean; flat?: boolean }) {
+const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
+  PHOTO_ORDER.flatMap(p => {
+    const uri = resolvePhoto(photos, p.key, p.fallback);
+    return uri ? [{ uri, label: p.label }] : [];
+  });
+
+/** Previous and Next, the current photo's name, and selectable thumbnails. */
+export function Gallery({ sub, photos, title, height, thumbs = true, flat, preview }: {
+  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height: number; thumbs?: boolean; flat?: boolean;
+  preview?: { open: boolean; setOpen: (open: boolean) => void };
+}) {
   const box = [s.photo, { height }, flat && { borderRadius: 0 }];
-  const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label })).filter((p) => p.uri);
+  const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
   const nav = (d: number) => setI((at + d + list.length) % list.length);
+  const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
+    <Pressable onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
+      <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />
+    </Pressable>
+  );
+  const start = Math.max(0, Math.min(list.length - 5, at - 2));
+  const thumbnails = (from: number, to: number) => list.slice(from, to).map((p, k) => {
+    const index = k + from;
+    return (
+      <Pressable key={p.label} onPress={() => setI(index)} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}: ${p.label}`}
+        aria-current={index === at} style={({ hovered }: any) => [s.thumb, preview && s.previewThumb, index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 }]}>
+        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      </Pressable>
+    );
+  });
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: preview ? 6 : 8 }}>
       <View style={box}>
         <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
-        {list.length > 1 ? (
+        {!preview && list.length > 1 ? (
           <>
-            <Pressable onPress={() => nav(-1)} accessibilityRole="button" accessibilityLabel="Previous photo" style={[s.round, { left: 10, top: (height - 40) / 2 }]}><NavIcon name="back" size={18} color={C.white} /></Pressable>
-            <Pressable onPress={() => nav(1)} accessibilityRole="button" accessibilityLabel="Next photo" style={[s.round, { right: 10, top: (height - 40) / 2 }]}><NavIcon name="chevron" size={18} color={C.white} /></Pressable>
+            {arrow(-1, [s.round, { left: 10, top: (height - 40) / 2 }])}
+            {arrow(1, [s.round, { right: 10, top: (height - 40) / 2 }])}
           </>
         ) : null}
-        <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
+        {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
+          <Maximize size={16} color={C.white} aria-hidden />
+        </Pressable> : <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>}
       </View>
-      {thumbs ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {list.map((p, k) => (
-          <Pressable key={p.label} onPress={() => setI(k)} accessibilityRole="button" accessibilityLabel={`Photo ${k + 1}: ${p.label}`}
-            aria-current={k === at} style={({ hovered }: any) => [s.thumb, k === at ? s.thumbOn : hovered ? { opacity: 0.85 } : null]}>
-            <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          </Pressable>
-        ))}
-      </View> : null}
+      {thumbs && (!preview || list.length > 1) ? (
+        <View style={preview ? s.filmstrip : s.thumbs}>
+          {preview ? arrow(-1, s.arrow) : null}
+          {thumbnails(preview ? start : 0, preview ? start + 5 : list.length)}
+          {preview ? arrow(1, s.arrow) : null}
+        </View>
+      ) : null}
+      {preview ? (
+        <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
+          <View style={s.largePhoto}>
+            <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={`${title}, ${cur.label}`} />
+          </View>
+          <View style={s.lightboxNav}>
+            {list.length > 1 ? arrow(-1, s.arrow) : null}
+            <Text style={s.factLabel}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
+            {list.length > 1 ? arrow(1, s.arrow) : null}
+          </View>
+        </Sheet>
+      ) : null}
     </View>
   );
 }
 
-/** Narrowest the cover form takes: the 200px gauge, 20 apart, and the field with its four buttons. */
-const COVER_MIN = 440;
-/**
- * desktop.css `.ex` at the width the row has (review #618): three columns (photos, facts, cover) when the facts keep
- * at least 220px beside a 420px gallery and the 520px form, two (photos over facts, then the form) down to 760, and
- * stacked below. Give cover and Decline stay whole at every width; nothing is clipped by the table.
- */
+const COVER_MIN = 280;
+
+/** Keep the gallery, facts and cover form side by side while all three have room. */
 export function layoutFor(width: number) {
-  if (width >= 420 + 220 + 520 + 56) return { cols: 3, photo: 280 } as const;
-  if (width >= 300 + 28 + COVER_MIN) return { cols: 2, photo: 240 } as const;
-  return { cols: 1, photo: 240 } as const;
+  if (width >= 874) return { cols: 3, photo: 232 } as const;
+  if (width >= 620) return { cols: 2, photo: 200 } as const;
+  return { cols: 1, photo: 220 } as const;
 }
 
 /**
@@ -81,8 +123,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, compact }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; compact?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, compact, inline }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; compact?: boolean; inline?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
@@ -90,7 +132,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   const sub = d.sub;
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
-  const label = declinedMine ? "Give another price" : "Give cover";
+  const label = declinedMine ? "Give another price" : inline ? "Place cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
@@ -115,7 +157,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = (
       <>
         {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} compact={compact} />
+        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} compact={compact} inline={inline} />
       </>
     );
   }
@@ -143,58 +185,78 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
 }) {
   const router = useRouter();
   const { width: win } = useWindowDimensions();
-  // The width the open row has: measured, and until then the window less the page gutters and the table padding.
+  // Start with the available content width until the expanded row is measured.
   const [measured, setMeasured] = useState(0);
-  const layout = layoutFor(measured || Math.min(win, 1600) - 124);
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const layout = layoutFor(measured || Math.min(win, 1600) - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk - 16);
   const d = useCarDetail(car.id, session);
   const title = carTitle(car);
   const sub = d.sub;
-  const action = <CoverAction d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
-    onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />;
-  const facts: [string, string][] = [
-    ["Condition", conditionLabel(car) || "—"],
-    ["Service history", serviceLabel(sub ?? car) || "—"],
-    ["Gearbox · fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(" · ") || "—"],
-    ["Extras fitted", extrasText(sub) || "—"], // #631
-    ["Body panels", panelsText(sub) || "—"],
-    ["Recon estimate", sub ? rand(reconTotal(sub)) : "—"],
-    ["Where", car.dealership_province || "—"],
+  const spec: GiveCar = { ...car, ...sub };
+  const facts = [
+    { icon: CalendarDays, label: "Year", value: yearOf(spec) },
+    { icon: Fuel, label: "Fuel", value: fuelOf(spec) },
+    { icon: Settings2, label: "Transmission", value: transOf(spec) },
+    { icon: CarFront, label: "Body type", value: spec.body_type },
+    { icon: Palette, label: "Colour", value: spec.colour },
+    { icon: Gauge, label: "Mileage", value: km(spec.mileage) },
+    { icon: ClipboardCheck, label: "Service history", value: serviceLabel(spec) },
+    { icon: Wrench, label: "Recon estimate", value: sub ? rand(reconTotal(sub)) : null },
   ];
 
-  const gallery = sub ? <Gallery sub={sub} title={title} height={layout.photo} /> : <View style={[s.photo, { height: layout.photo }]}><Hatch /></View>;
-  const details = (
-    <View>
-      {facts.map(([k, v]) => (
-        <View key={k} style={s.fact}>
-          <Text style={[TYPE.textSm, { color: C.sand, flexShrink: 0 }]}>{k}</Text>
-          <Text style={[body(600), { flexShrink: 1, fontSize: 14, lineHeight: 21, color: C.white, textAlign: "right" }]}>{v}</Text>
-        </View>
-      ))}
-      <View style={{ paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-        <TextLink size={14} label="Details, reports and photos" testID="open-details"
-          onPress={() => router.push(`/cover/${car.id}` as never)} />
-        {saved ? <TextLink size={14} label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
-          onPress={() => void saved.toggle(car.id)} /> : null}
-      </View>
+  const photos = vehiclePhotos(sub?.photos);
+  const widePanel = layout.cols === 3 && s.fillPanel;
+  const gallery = (
+    <View style={[s.panel, widePanel, s.galleryPanel]}>
+      <Gallery photos={photos.length ? photos : car.thumbnail ? [{ uri: car.thumbnail, label: "Vehicle thumbnail" }] : []}
+        title={title} height={layout.photo} preview={{ open: photosOpen, setOpen: setPhotosOpen }} />
     </View>
   );
-  const cover = <View style={{ gap: 12 }}>{action}</View>;
+  const details = (
+    <View style={[s.panel, widePanel]}>
+      <Text accessibilityRole="header" style={s.panelTitle}>Vehicle details</Text>
+      {facts.map(({ icon: Icon, label, value }) => (
+        <View key={label} style={s.fact}>
+          <Icon size={15} color={C.paper} aria-hidden />
+          <Text style={s.factLabel}>{label}</Text>
+          <Text style={s.factValue}>{value || "—"}</Text>
+        </View>
+      ))}
+      <View style={s.links}>
+        <Btn small icon="submissions" label="Details" testID="open-details" style={[s.button, s.link]} textStyle={s.buttonText}
+          onPress={() => router.push(`/cover/${car.id}` as never)} />
+        <Btn small icon="vinReports" label="Reports" testID="give-open-reports" style={[s.button, s.link]} textStyle={s.buttonText}
+          onPress={() => router.push({ pathname: "/cover/[id]", params: { id: car.id, tab: "reports" } })} />
+        <Btn small icon="gallery" label={photos.length > 0 ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
+          style={[s.button, s.link]} textStyle={s.buttonText} disabled={!photos.length && !car.thumbnail} onPress={() => setPhotosOpen(true)} />
+      </View>
+      {saved ? <Btn small icon="bookmark" label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
+        style={s.button} textStyle={s.buttonText} onPress={() => void saved.toggle(car.id)} /> : null}
+    </View>
+  );
+  const cover = (
+    <View style={[s.panel, widePanel, s.coverPanel]}>
+      <Text accessibilityRole="header" style={s.panelTitle}>Place your cover</Text>
+      <CoverAction inline d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
+        onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />
+    </View>
+  );
 
   return (
     <View testID="open-car" onLayout={(e) => setMeasured(Math.round(e.nativeEvent.layout.width))}>
       {layout.cols === 3 ? (
-        <View style={s.row}>
-          <View style={{ flexBasis: 420, flexShrink: 1, minWidth: 300 }}>{gallery}</View>
-          <View style={{ flex: 1, minWidth: 220 }}>{details}</View>
-          <View style={{ flexBasis: 520, flexShrink: 1, minWidth: COVER_MIN }}>{cover}</View>
+        <View style={[s.row, s.panelRow]}>
+          <View style={{ flex: 1.18, minWidth: 310 }}>{gallery}</View>
+          <View style={{ flex: 0.92, minWidth: 244 }}>{details}</View>
+          <View style={{ flex: 1.02, minWidth: COVER_MIN }}>{cover}</View>
         </View>
       ) : layout.cols === 2 ? (
         <View style={s.row}>
-          <View style={{ flex: 1, minWidth: 0, gap: 16 }}>{gallery}{details}</View>
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>{gallery}{details}</View>
           <View style={{ width: COVER_MIN }}>{cover}</View>
         </View>
       ) : (
-        <View style={{ gap: 18 }}>{gallery}{details}{cover}</View>
+        <View style={{ gap: 8 }}>{gallery}{details}{cover}</View>
       )}
     </View>
   );
@@ -239,11 +301,31 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 28 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  panelRow: { alignItems: "stretch" },
+  fillPanel: { flex: 1 },
+  panel: { borderWidth: 1, borderColor: C.mist, borderRadius: 9, backgroundColor: C.ink, padding: 9 },
+  galleryPanel: { padding: 5 },
+  coverPanel: { gap: 8 },
+  panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
   round: { position: "absolute", width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
   count: { ...TYPE.textXs, position: "absolute", top: 10, left: 10, color: C.white, backgroundColor: "rgba(10,10,10,0.65)", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, overflow: "hidden" },
   thumb: { width: 72, height: 46, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate, opacity: 0.55, borderWidth: 2, borderColor: "transparent" },
   thumbOn: { opacity: 1, borderColor: C.white },
-  fact: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.mist },
+  thumbs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  filmstrip: { flexDirection: "row", alignItems: "center", gap: 4 },
+  previewThumb: { flex: 1, minWidth: 0, height: 36, opacity: 0.75, borderWidth: 1 },
+  previewThumbOn: { borderColor: C.green, opacity: 1 },
+  zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
+  arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34 },
+  largePhoto: { position: "relative", minHeight: 200, maxHeight: 500, aspectRatio: 1.7, backgroundColor: C.void },
+  lightboxNav: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 6 },
+  fact: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },
+  factLabel: { ...body(400), fontSize: 12, lineHeight: 15, color: C.paper },
+  factValue: { ...body(500), flex: 1, fontSize: 12, lineHeight: 15, color: C.white, textAlign: "right" },
+  links: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 7, marginBottom: 6 },
+  link: { flexGrow: 1 },
+  button: { minHeight: 30, borderRadius: 7, paddingHorizontal: 5, gap: 4, borderColor: C.fog },
+  buttonText: { fontSize: 12, lineHeight: 16 },
 });

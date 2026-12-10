@@ -4,9 +4,9 @@
  * in once when the gauge first shows and moves to a new amount after that; with reduced motion it simply sits there.
  * Every figure comes from the caller (the backend): the gauge draws, it never values a car.
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, G, LinearGradient, Path, Stop, Text as SvgText } from "react-native-svg";
 
 import { body, heading, TYPE } from "./fonts";
 import { C } from "./tokens";
@@ -33,6 +33,8 @@ type Props = {
   caption: string;
   /** In a form beside the cover field: bigger scale labels, no title or amount under it. */
   compact?: boolean;
+  /** Compares a cover with the trade value under a small dial. */
+  coverComparison?: { estimated: boolean };
   width?: number;
 };
 
@@ -40,7 +42,7 @@ const cx = 130, cy = 132, r = 100;
 const SWEEP_MS = 1100;
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 4); // close to the prototype's cubic-bezier(.16,1,.3,1)
 
-export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption, compact, width = 320 }: Props) {
+export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption, compact, width = 320, coverComparison }: Props) {
   const t = (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min || 1)));
   const pt = (v: number, rad: number) => { const a = Math.PI * t(v); return [cx - rad * Math.cos(a), cy - rad * Math.sin(a)] as const; };
   const arc = (v1: number, v2: number, rad: number) => { const [x1, y1] = pt(v1, rad), [x2, y2] = pt(v2, rad); return `M${x1} ${y1} A${rad} ${rad} 0 0 1 ${x2} ${y2}`; };
@@ -52,6 +54,7 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
   const reduce = useReduceMotion();
   const [swept, setDeg] = useState(-90);
   const from = useRef(-90);
+  const gradient = useId().replace(/[^\w-]/g, "");
   useEffect(() => {
     if (reduce || typeof requestAnimationFrame === "undefined") { from.current = target; return; }
     let raf = 0;
@@ -67,6 +70,30 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
     return () => cancelAnimationFrame(raf);
   }, [target, reduce]);
   const deg = reduce || typeof requestAnimationFrame === "undefined" ? target : swept;
+
+  if (coverComparison) {
+    return (
+      <View style={{ width: "100%", maxWidth: width, alignItems: "center" }}>
+        <Svg viewBox="20 20 220 112" width="100%" style={{ aspectRatio: 220 / 112 }} aria-hidden>
+          <Defs>
+            <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="0%">
+              <Stop offset="0%" stopColor={C.green} />
+              <Stop offset="100%" stopColor={C.amber} />
+            </LinearGradient>
+          </Defs>
+          <Path d={arc(min, max, r)} fill="none" stroke={C.fog} strokeWidth={20} />
+          <Path d={arc(min, hi, r)} fill="none" stroke={`url(#${gradient})`} strokeWidth={20} />
+          <G transform={`rotate(${deg} ${cx} ${cy})`}>
+            <Path d={`M${cx - 4} ${cy} L${cx} ${cy - r + 13} L${cx + 4} ${cy} Z`} fill={C.white} />
+          </G>
+        </Svg>
+        <Text style={[body(700), { color: C.green, fontSize: 18, lineHeight: 21 }]}>{caption}</Text>
+        <Text style={[body(400), { color: C.paper, fontSize: 11, lineHeight: 15 }]}>
+          {coverComparison.estimated ? "vs estimated trade value" : "vs trade value"}
+        </Text>
+      </View>
+    );
+  }
 
   const lbl = (v: number, rad: number) => {
     const [x, y] = pt(v, rad), a = t(v);

@@ -36,7 +36,8 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
   };
   return (
     <>
-      <Btn small label="Save this search" onPress={() => setForm({ name: autoName(g.f), channels: ["Push"] })} testID="save-search" />
+      <Btn small label={desk ? "Save search" : "Save this search"} icon={desk ? "bookmark" : undefined}
+        style={desk ? s.saveButton : undefined} onPress={() => setForm({ name: autoName(g.f), channels: ["Push"] })} testID="save-search" />
       {showChips && sv.rows?.length ? (
         <>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Saved searches</Text>
@@ -118,6 +119,7 @@ export function PingCard({ ping, onView, onClose }: { ping: Ping; onView: (c: Gi
 }
 
 const s = StyleSheet.create({
+  saveButton: { borderRadius: 7 },
   del: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   ping: { position: "absolute", top: 70, right: 24, width: 370, maxWidth: "92%", padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.mist, backgroundColor: C.slate,
     flexDirection: "row", gap: 12, zIndex: 10 },
