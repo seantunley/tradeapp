@@ -1,6 +1,6 @@
 # Trading desk pilot
 
-Trading desk is a dealer worklist at `/trading-desk`. Receiving links to Covers received and Giving links to Give cover details. Those destinations handle cover and outcome changes.
+Trading desk is a dealer worklist at `/trading-desk`. Receiving links to the submitted vehicle’s detail page and Giving links to Give cover details. Those destinations handle cover and outcome changes.
 
 ## Release sequence
 

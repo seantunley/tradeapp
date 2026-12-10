@@ -45,9 +45,7 @@ export function givingValues(car: DeskCar, now: number) {
 }
 
 export function deskDestination(pane: Pane, car: DeskCar) {
-  return pane === "giving" ? { pathname: "/cover/[id]" as const, params: { id: car.id, from: "trading-desk" } }
-    : { pathname: "/covers/[id]" as const, params: { id: car.id, from: "trading-desk",
-      ...(car.latest?.kind !== "placed" && car.latest?.cover_id ? { focus: car.latest.cover_id } : {}) } };
+  return { pathname: pane === "giving" ? "/cover/[id]" as const : "/vehicle/[id]" as const, params: { id: car.id, from: "trading-desk" } };
 }
 
 export function holdOrder(previous: string[], next: string[]) {

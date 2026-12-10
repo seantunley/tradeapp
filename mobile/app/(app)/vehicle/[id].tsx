@@ -15,6 +15,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { VehicleRedesign } from "@/src/redesign/vehicle/VehicleRedesign";
 import { CarUnavailable } from "@/src/redesign/vehicle/CarUnavailable";
 import { useScopeKey } from "@/src/redesign/useScopeKey";
+import { useDeskBack } from "@/src/redesign/trading-desk/useDeskBack";
 
 
 // LayoutAnimation is opt-in on Android — enable it once at module load
@@ -43,18 +44,19 @@ function downloadSnapshot(id: string, isCurrent: () => boolean) {
  */
 export default function VehicleDetail() {
   const { user, loading } = useAuth();
-  const { id, cover } = useLocalSearchParams<{ id: string; cover?: string }>();
+  const { id, cover, from } = useLocalSearchParams<{ id: string; cover?: string; from?: string }>();
   const scope = useScopeKey();
   if (loading && !user) return null; // a cold link waits for the account: nothing is read or redirected before it
   // Only a cover agent can use a cover page: anyone else on a cover link is, if anything, the car's owner (#626 review).
   const coverAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   if (user && user.role !== "admin" && coverAgent && (cover === "1" || cover === "true")) return <Redirect href={`/cover/${id}` as never} />;
   // One screen per user, acting dealership and car: a download or late answer for one car never lands on another.
-  return <VehicleDetailScreen key={`${scope}|${id}`} />;
+  return <VehicleDetailScreen key={`${scope}|${id}`} fromDesk={from === "trading-desk"} />;
 }
 
-function VehicleDetailScreen() {
+function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
   const vm = useVehicleDetail();
+  const backToDesk = useDeskBack(fromDesk);
   const alive = useRef(true); // a snapshot download answers only while this screen is open
   useEffect(() => () => { alive.current = false; }, []);
   const isCurrent = () => alive.current;
@@ -70,12 +72,15 @@ function VehicleDetailScreen() {
     setLoading,
     loadSub,
   } = vm;
+  const noLongerOwned = fromDesk && !loading && !!sub && !vm.isOwningDealer;
+  const failedToLoad = (loading || !sub) && (expired || loadError);
+  if (!vm.isAdmin && (failedToLoad || noLongerOwned)) {
+    return <CarUnavailable expired={!!expired}
+      error={noLongerOwned ? "This vehicle is no longer available as a submission for this dealership." : loadError || null}
+      onBack={fromDesk ? backToDesk : () => router.back()} onRetry={() => { setLoading(true); loadSub(); }}
+      onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push("/(app)/submit" as any)} />;
+  }
   if (loading || !sub) {
-    // Dealers: the Car Feed versions (#621); the snapshot download is the same one.
-    if (!vm.isAdmin && (expired || loadError)) {
-      return <CarUnavailable expired={!!expired} error={loadError || null} onBack={() => router.back()}
-        onRetry={() => { setLoading(true); loadSub(); }} onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push("/(app)/submit" as any)} />;
-    }
     // "Expired" branch — sub was fetched and came back 404 (retention
     // window elapsed / archived). Show a friendly notice instead of
     // silently redirecting or leaving the previously-viewed vehicle
@@ -189,7 +194,7 @@ function VehicleDetailScreen() {
 
   const view = deriveVehicleDetailView({ ...vm, sub });
   // Dealers: their own car in the Car Feed page; another dealership's car is the covering dealer's page (#621).
-  if (!vm.isAdmin) return vm.isOwningDealer ? <VehicleRedesign view={view} /> : <Redirect href={`/cover/${id}` as never} />;
+  if (!vm.isAdmin) return vm.isOwningDealer ? <VehicleRedesign view={view} backToDesk={fromDesk ? backToDesk : undefined} /> : <Redirect href={`/cover/${id}` as never} />;
   // Admins on a phone or narrow web (#622): a wide web admin always gets the cockpit (AdminShell), never this route.
   return <VehicleDetailMobile view={view} />;
 }

@@ -67,7 +67,7 @@ export function CoverItem({ c, best, deal, valuation, now, last }: {
   );
 }
 
-export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
+export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const now = useNow();
   const router = useRouter();
   const [bar, setBar] = useState(false);
@@ -88,8 +88,8 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
         <View style={s.hero}>
           {photos[0] ? <Image source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
           <LinearGradient colors={["rgba(10,10,10,0.05)", "rgba(10,10,10,0.55)", C.void]} locations={[0.3, 0.7, 1]} style={StyleSheet.absoluteFill} />
-          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push("/(app)/submissions" as never))} accessibilityRole="button"
-            accessibilityLabel="Back" style={s.back}>
+          <Pressable onPress={backToDesk ?? (() => (router.canGoBack() ? router.back() : router.push("/(app)/submissions" as never)))} accessibilityRole="button"
+            accessibilityLabel={backToDesk ? "Back to Trading desk" : "Back"} style={s.back}>
             <NavIcon name="back" size={22} color={C.white} />
           </Pressable>
           {photos.length ? (

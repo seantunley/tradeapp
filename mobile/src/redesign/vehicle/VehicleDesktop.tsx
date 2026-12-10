@@ -78,7 +78,7 @@ function DetailPanels({ x }: { x: VehicleScreen }) {
   );
 }
 
-export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
+export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
@@ -86,7 +86,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader testID="vehicle-header"
-        back={<Pressable onPress={() => router.push("/(app)/submissions" as never)} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>Back to Submissions</Text></Pressable>}
+        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to Submissions"}</Text></Pressable>}
         report={<TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />}>
         <Text accessibilityRole="header" style={ds.title}>{x.title}</Text>
         <View style={ds.meta}>

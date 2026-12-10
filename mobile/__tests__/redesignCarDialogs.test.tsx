@@ -23,7 +23,7 @@ jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchPar
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
   const R = jest.requireActual<typeof import("react")>("react");
   return R.createElement(Text, { testID: "redirect" }, href);
-}, usePathname: () => "/", Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
+}, usePathname: () => "/", useFocusEffect: () => {}, Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 jest.mock("@/src/redesign/Sheet", () => {
   const { View, Text } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");

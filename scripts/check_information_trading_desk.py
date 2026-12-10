@@ -66,7 +66,7 @@ def main():
     with sync_playwright() as p:
         browser = launch(p)
         context = browser.new_context(viewport={"width": 1366, "height": 768}, reduced_motion="reduce")
-        data, responses = fixture(context)
+        _, responses = fixture(context)
         page = open_desk(context)
         print("Opened the enabled desk from its direct route.")
         owner = page.get_by_test_id("desk-receiving-row-mock-car")
@@ -88,14 +88,14 @@ def main():
 
         owner.focus()
         page.keyboard.press("Enter")
-        expect(page).to_have_url(re.compile(r"/covers/mock-car\?.*focus=metro"))
-        expect(page.get_by_test_id("covers-received-table-row-metro")).to_have_attribute("aria-selected", "true")
+        expect(page).to_have_url(re.compile(r"/vehicle/mock-car\?.*from=trading-desk"))
+        expect(page.get_by_test_id("vehicle-detail-desktop")).to_be_visible()
+        expect(page.get_by_test_id("covers-row-metro")).to_be_visible()
+        expect(page.get_by_test_id("cover-trading-desk")).to_have_count(0)
         page.go_back()
         expect(owner).to_be_focused()
-        data["covers"] = [cover for cover in data["covers"] if cover["id"] != "metro"]
         owner.click()
-        expect(page.get_by_text("The cover from Trading desk is no longer available.", exact=False)).to_be_visible()
-        page.go_back()
+        page.get_by_role("link", name="Back to Trading desk").click()
         expect(owner).to_be_focused()
 
         receiving_scroll = page.get_by_test_id("desk-scroll-receiving")
@@ -140,6 +140,12 @@ def main():
         expect(page.get_by_test_id("cover-panel").get_by_text("You covered R 495 000", exact=True)).to_be_visible()
         page.get_by_test_id("cover-back").click()
         expect(other).to_be_focused()
+        page.get_by_test_id("desk-tabs-receiving").click()
+        owner.click()
+        expect(page.get_by_test_id("vehicle-status")).to_be_visible()
+        expect(page.get_by_test_id("cover-trading-desk")).to_have_count(0)
+        page.get_by_role("button", name="Back to Trading desk").click()
+        expect(owner).to_be_focused()
         assert responses["writes"] == []
         context.close()
 
