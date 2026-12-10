@@ -33,7 +33,7 @@ export function HomeStats({ h }: { h: Home }) {
   const stats: { label: string; value: string; icon: IconName; note?: string }[] = [
     { label: "Ready to sell", value: marked(h.ready, mineCut), icon: "check", note: `${marked(h.calls, mineCut)} with open covers` },
     { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
-    ...(h.agent ? [{ label: "Cars needing cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
+    ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
     { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: "On ready-to-sell cars" },
     ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const, note: "By your account" }] : []),
     { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history", note: "From listed submissions" },
