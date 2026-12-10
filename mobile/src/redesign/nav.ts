@@ -5,19 +5,23 @@ export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "histor
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };
 
 const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label, icon: key, to });
+const home = item("home", "Home", "/");
+const giveCover = item("giveCover", "Give cover", "/cover");
+const submissions = item("submissions", "Submissions", "/submissions");
+const history = item("history", "History", "/history");
 
 export const MENU: NavItem[] = [
-  item("home", "Home", "/"),
+  home,
+  item("tradingDesk", "Trading desk", "/trading-desk"),
   item("getCover", "Get cover", "/get-cover"),
-  item("giveCover", "Give cover", "/cover"),
-  item("submissions", "Submissions", "/submissions"),
-  item("history", "History", "/history"),
+  giveCover,
+  submissions,
+  history,
   item("vinReports", "VIN reports", "/vin-reports"),
   item("rewards", "Rewards", "/rewards"),
-  item("tradingDesk", "Trading desk", "/trading-desk"),
 ];
 
-export const TABS: NavItem[] = [MENU[0], MENU[3], MENU[2], MENU[4], item("more", "More", "/more")];
+export const TABS: NavItem[] = [home, submissions, giveCover, history, item("more", "More", "/more")];
 
 /** The phone's "More" list, in the prototype's order and icons (app.js vMore, #485); Sign out is added by the screen. */
 export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [

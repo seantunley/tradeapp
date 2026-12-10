@@ -71,7 +71,9 @@ def main():
         print("Opened the enabled desk from its direct route.")
         owner = page.get_by_test_id("desk-receiving-row-mock-car")
         other = page.get_by_test_id("desk-giving-row-hilux-desk")
-        expect(page.get_by_role("navigation", name="Dealer navigation").get_by_role("link", name="Trading desk")).to_be_visible()
+        menu_links = page.get_by_role("navigation", name="Dealer navigation").get_by_role("link")
+        expect(menu_links.get_by_text("Trading desk", exact=True)).to_be_visible()
+        assert menu_links.all_text_contents()[1:4] == ["Home", "Trading desk", "Get cover"]
         expect(owner).to_contain_text("R 425 000 → R 435 000")
         expect(owner).to_contain_text("16:42 SAST")
         expect(other).to_contain_text("42m left")
