@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globa
 import { act, render, screen } from "@testing-library/react-native";
 
 let mockRole = "dealer";
+let mockLoading = false;
 let mockWidth = 1280;
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
@@ -21,7 +22,11 @@ jest.mock("expo-router", () => {
   };
 });
 jest.mock("@/src/context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u1", role: mockRole, name: "Test User" }, logout: jest.fn() }),
+  useAuth: () => ({
+    user: mockLoading ? null : { id: "u1", role: mockRole, name: "Test User" },
+    loading: mockLoading,
+    logout: jest.fn(),
+  }),
 }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
   DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {},
@@ -48,6 +53,7 @@ beforeEach(() => { Platform.OS = "web"; });
 afterEach(async () => {
   Platform.OS = realOS;
   mockRole = "dealer";
+  mockLoading = false;
   mockWidth = 1280;
   await act(async () => {
     let list: { id: number }[] = [];
@@ -57,6 +63,17 @@ afterEach(async () => {
 });
 
 describe("app layout", () => {
+  test("mounts the tab navigator only after the signed-in shell is known", async () => {
+    const Layout = require("@/app/(app)/_layout").default;
+    mockLoading = true;
+    const { rerender } = await render(<Layout />);
+    expect(screen.queryByText("screen")).toBeNull();
+    mockLoading = false;
+    await rerender(<Layout />);
+    expect(screen.getByText("screen")).toBeTruthy();
+    expect(screen.getByTestId("dealer-sidebar")).toBeTruthy();
+  });
+
   test("dealer, flag off: Skip to content first, the content area is main and takes focus without being a Tab stop", async () => {
     const Layout = require("@/app/(app)/_layout").default;
     await render(<><ToastHost /><Layout /></>);

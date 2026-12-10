@@ -15,7 +15,7 @@ import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
   const colors = useThemeColors();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
   const { width } = useWindowDimensions();
   const isDealer = user?.role === "dealer";
@@ -40,8 +40,9 @@ export default function AppLayout() {
     );
   }
 
-  // The fonts are bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
-  if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  // Mount the navigator after we know its shell. Switching from the classic wrapper to the dealer
+  // wrapper during session bootstrap remounts the tabs and can drop the incoming deep link.
+  if (loading || (redesign && !fontsReady)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,
