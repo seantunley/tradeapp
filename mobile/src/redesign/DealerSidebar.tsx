@@ -18,11 +18,12 @@ import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/f
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
 import { useDealerDialog } from "./dealerDialogContext";
-import { MENU, activeKey, shownWith } from "./nav";
+import { MENU, activeKey, shownWith, type NavKey } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
+const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { submissions: "My Valuations", history: "Valuation History" };
 export const DEALER_SIDEBAR_WIDTH = 248;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -74,7 +75,7 @@ export function DealerSidebar() {
           {showUser ? <Text style={s.welcomeDealer}>{name}</Text> : null}
         </View>
         {links.map(item => item.key === "vinReports" ? null : (
-          <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
+          <SidebarLink key={item.key} href={item.to as Href} label={SIDEBAR_LABELS[item.key] ?? item.label} icon={ICONS[item.key]}
             active={active === item.key} testID={`web-nav-${item.key}`} />
         ))}
       </ScrollView>
