@@ -2,29 +2,40 @@
 import React from "react";
 import { Platform, Text, useWindowDimensions, View } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { CoversDesktop } from "@/src/redesign/covers/CoversDesktop";
 import { CoversMobile } from "@/src/redesign/covers/CoversMobile";
 import { useCoversScreen } from "@/src/redesign/covers/useCoversScreen";
 import { useAuth } from "@/src/context/AuthContext";
+import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { COLUMN, useTokens } from "@/src/redesign/tokens";
+import { Btn } from "@/src/redesign/ui";
+import { useVehicleSupport } from "@/src/redesign/dealerDialogContext";
 
 export default function CoversReceived() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
+  const scope = useScopeKey();
+  if (!user || !id) return null;
   if (user?.role === "admin") return <Redirect href={`/vehicle/${id}` as never} />;
-  return <Screen id={id} />;
+  return <Screen key={`${scope}|${id}`} id={id} />;
 }
 
 function Screen({ id }: { id: string }) {
   const x = useCoversScreen(id);
+  useVehicleSupport(x.sub?.reference, "Covers received");
+  const router = useRouter();
   const t = useTokens();
   const { width } = useWindowDimensions();
   if (!x.sub) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}>
-        {x.error ? <Text style={{ color: t.text }}>{x.error}</Text> : <TradeAppLoading color={t.text} />}
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg, gap: 12, padding: 20 }}>
+        {x.error ? <>
+          <Text role="alert" style={{ color: t.text, textAlign: "center" }}>{x.error}</Text>
+          {x.unavailable ? null : <Btn kind="primary" label="Retry" onPress={x.reload} testID="covers-retry" />}
+          <Btn label="Back to submissions" onPress={() => router.replace("/submissions")} />
+        </> : <TradeAppLoading color={t.text} accessibilityLabel="Loading the vehicle and its covers" />}
       </View>
     );
   }

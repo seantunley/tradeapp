@@ -35,7 +35,7 @@ export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean })
 }
 
 export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail }: {
-  d: CarDetail; label: string; onGive: () => void; onDecline: () => void; compact?: boolean; inline?: boolean; detail?: boolean;
+  d: CarDetail; label: string; onGive: () => void; onDecline?: () => void; compact?: boolean; inline?: boolean; detail?: boolean;
 }) {
   const v = carValues(d.sub); // TransUnion's, or the estimate (its label is the hint's, #704)
   const g = coverGauge(v.trade, v.retail, d.val);
@@ -85,7 +85,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
         </View>
         {d.val != null && v.retail != null && d.val > v.retail ? <Text style={[s.inlineText, { color: C.amber }]}>{d.hint}</Text> : null}
         <View style={s.inlineActions}>
-          <Btn small kind="graphite" label="Decline this car" onPress={onDecline} disabled={d.busy} style={[s.action, detail && s.detailAction]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-decline" />
+          {onDecline ? <Btn small kind="graphite" label="Decline this car" onPress={onDecline} disabled={d.busy} style={[s.action, detail && s.detailAction]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-decline" /> : null}
           <Btn small kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={[s.action, detail && s.detailPrimary]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-give" />
         </View>
       </View>
@@ -96,7 +96,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
       <View style={s.bar}>
         <CoverField d={d} />
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Btn label="Decline" onPress={onDecline} disabled={d.busy} style={{ width: 120 }} testID="cover-decline" />
+          {onDecline ? <Btn label="Decline" onPress={onDecline} disabled={d.busy} style={{ width: 120 }} testID="cover-decline" /> : null}
           <Btn kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={{ flex: 1 }} testID="cover-give" />
         </View>
       </View>
@@ -118,7 +118,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
         </View>
       </View>
       <View style={s.two}>
-        <Btn label="Decline this car" onPress={onDecline} disabled={d.busy} style={{ width: 200 }} testID="cover-decline" />
+        {onDecline ? <Btn label="Decline this car" onPress={onDecline} disabled={d.busy} style={{ width: 200 }} testID="cover-decline" /> : null}
         <Btn kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={{ flex: 1 }} testID="cover-give" />
       </View>
     </View>

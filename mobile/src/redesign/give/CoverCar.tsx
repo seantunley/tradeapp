@@ -18,6 +18,7 @@ import type { ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { km, rand } from "../format";
+import { useVehicleSupport } from "../dealerDialogContext";
 import { body, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
 import { Sheet } from "../Sheet";
@@ -111,8 +112,8 @@ function CoverStatus({ d }: { d: CarDetail }) {
  *  reference and how long it stays in the live feed. */
 function Title({ d, now }: { d: CarDetail; now: number }) {
   const sub = d.sub;
-  const left = timeLeft({ id: "", open_until: d.feedUntil ?? undefined }, now).replace(/ left$/, "");
-  const soon = /^\d+h$/.test(left);
+  const deadline = timeLeft({ id: "", open_until: d.feedUntil ?? undefined, can_place_cover: d.canPlace }, now);
+  const soon = /^\d+(h|m) left$/.test(deadline);
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{carTitle(sub)}</Text>
@@ -120,7 +121,7 @@ function Title({ d, now }: { d: CarDetail; now: number }) {
         <CoverStatus d={d} />
         <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>
           {[km(sub?.mileage), conditionLabel(sub), serviceLabel(sub), sub?.dealership_province, sub?.reference].filter(Boolean).join(" · ")}
-          {d.canPlace && left ? <Text style={{ color: soon ? C.amber : C.sand }}>{` · leaves the live feed in ${left}`}</Text> : null}
+          <Text style={{ color: soon ? C.amber : C.sand }}>{` · ${deadline}`}</Text>
         </Text>
       </View>
     </View>
@@ -139,6 +140,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const router = useRouter();
   const now = useNow();
   const d = useCarDetail(id, `${opening}#car`);
+  useVehicleSupport(d.sub?.reference, "Give cover vehicle");
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
   const [reportView, setReportView] = useState<"preferred" | "trust" | "vin" | null>(openReportsOnLoad ? "preferred" : null);

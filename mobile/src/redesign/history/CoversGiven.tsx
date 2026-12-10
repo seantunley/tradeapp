@@ -121,7 +121,7 @@ function GivenList() {
               {[s.reference, dayMonthYear(s.my_cover?.updated_at || s.my_cover?.created_at)].filter(Boolean).join(" · ")}
             </Text>
           </View>
-          <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{rand(s.my_cover?.price_zar ?? 0)}</Text>
+          <Text style={[heading(600), { fontSize: 16, color: t.text }]}>{rand(s.my_cover?.price_zar)}</Text>
           <Tag label={givenOutcome(s.my_cover?.status)} tone={s.my_cover?.status === "accepted" ? "white" : "neutral"} />
         </Pressable>
       ))}

@@ -32,6 +32,7 @@ jest.mock("@/src/utils/guardedPdf", () => ({
   openGuardedPdf: (...args: unknown[]) => new Promise((_ok, reject) => { mockPdf.push({ args, reject }); }),
 }));
 jest.mock("expo-router", () => ({
+  useFocusEffect: (effect: React.EffectCallback) => jest.requireActual<typeof React>("react").useEffect(effect, [effect]),
   useRouter: () => mockRouter, useLocalSearchParams: () => mockParams,
   Redirect: ({ href }: { href: string }) => {
     const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -172,6 +173,22 @@ describe("the covering dealer's car page (#621)", () => {
     await answer("/api/cover/submissions/c1", detail("c1", { my_cover: { price_zar: 251000, status: "active" } }));
     expect(screen.getAllByText("You covered R 251 000").length).toBeGreaterThan(0);
     expect(screen.queryByTestId("cover-give")).toBeNull();
+  });
+
+  it.each([
+    ["255000", "+R 5 000", "Confirm revised cover"],
+    ["245000", "−R 5 000", "Confirm revised cover"],
+    ["250000", "Same amount", "Confirm renewal"],
+  ])("reviews an updated amount of %s against the previous cover", async (amount, change, action) => {
+    await open("c1", detail("c1", { my_cover: { status: "active", price_zar: 250000 } }));
+    await fireEvent.press(screen.getByTestId("revise-cover"));
+    await fireEvent.changeText(screen.getByTestId("cover-value"), amount);
+    await fireEvent.press(screen.getByTestId("cover-give"));
+    expect(screen.getByText(`Your previous cover R 250 000 · ${change}`)).toBeTruthy();
+    expect(screen.getByText(action)).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    expect(posts().map(p => [p.path, JSON.parse(p.body!)])).toEqual([["/api/submissions/c1/covers", { price_zar: Number(amount) }]]);
   });
 
   it("declines through the existing endpoint and goes back to Give cover", async () => {

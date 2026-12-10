@@ -34,7 +34,7 @@ const failText = (o: Order) => (o.status === "failed" && o.error ? withoutSource
 /** A ready report's button: as in the prototype (`viewreport`), it opens the report sheet, which has the PDF. */
 function Pdf({ o, v }: { o: Order; v: VinReports }) {
   if (o.status !== "completed") return null;
-  return <Btn small label="Download PDF" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`Download PDF: ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
+  return <Btn small label="View report" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`View ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
 }
 
 const GONE = "This report isn't available.";
@@ -198,6 +198,12 @@ function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boole
 /** The make list: a select drawn as `.input` with its chevron on the web; the wheel sheet on iOS and Android. */
 function MakeSelect({ v, bad }: { v: VinReports; bad: boolean }) {
   const desk = useDesk();
+  if (v.makesError) return <View style={s.inline}>
+    <Text role="alert" style={[sand, { flexShrink: 1 }]}>Couldn’t load vehicle makes.</Text>
+    <Btn small label="Retry" onPress={v.retryMakes} testID="vin-makes-retry" />
+  </View>;
+  if (v.makesLoading) return <Text role="status" style={sand}>Loading vehicle makes…</Text>;
+  if (!v.makes.length) return <Text style={sand}>No vehicle makes are available.</Text>;
   if (Platform.OS !== "web") return <Select title="Make" value={v.make || null} options={v.makes} onChange={v.setMake} placeholder="Choose a make" testID="vin-make" />;
   return (
     <View style={{ justifyContent: "center" }}>
@@ -207,7 +213,7 @@ function MakeSelect({ v, bad }: { v: VinReports; bad: boolean }) {
           value: v.make, "data-testid": "vin-make", "aria-label": "Make", "aria-invalid": bad || undefined,
           onChange: (e: { target: { value: string } }) => e.target.value && v.setMake(e.target.value),
           style: {
-            height: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, border: `1.5px solid ${bad ? C.red : C.mist}`, backgroundColor: C.ink,
+            height: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, border: `1.5px solid ${bad ? C.red : C.fog}`, backgroundColor: C.ink,
             color: C.white, fontFamily: TYPE.textMd.fontFamily, fontSize: 16, padding: "0 40px 0 14px", width: "100%", minWidth: 0,
             appearance: "none", WebkitAppearance: "none", colorScheme: "dark", cursor: "pointer",
           },

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { deadlineRows, type DeadlineCar } from "@/src/redesign/give/feedDeadlines";
 import { alertsLabel, bandOf, browse, countLine, filtersOn, FIRST_SORT, fuelOf, makeCounts, nextSort, NO_FILTERS, savedMessage, sortGive, timeLeft, transOf } from "@/src/redesign/give/filters";
+import { ago } from "@/src/redesign/format";
 
 const NOW = new Date("2026-12-03T10:00:00Z");
 const cars = [
@@ -100,6 +101,17 @@ describe("Give cover browse", () => {
   it("says how long a car stays open", () => {
     expect(timeLeft({ id: "x", open_until: "2026-12-17T10:00:00Z" }, NOW.getTime())).toBe("14d 0h left");
     expect(timeLeft({ id: "x", open_until: "2026-12-04T04:00:00Z" }, NOW.getTime())).toBe("18h left");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T10:59:00Z" }, NOW.getTime())).toBe("59m left");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T10:00:01" }, NOW.getTime())).toBe("1m left");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T09:59:00Z" }, NOW.getTime())).toBe("Feed ended");
+    expect(timeLeft({ id: "x", can_place_cover: false }, NOW.getTime())).toBe("Feed ended");
+    expect(timeLeft({ id: "x", can_place_cover: true }, NOW.getTime())).toBe("Deadline unavailable");
+  });
+
+  it("uses the same instant for UTC, a SAST offset and legacy zone-less UTC", () => {
+    for (const at of ["2026-12-03T09:00:00Z", "2026-12-03T11:00:00+02:00", "2026-12-03T09:00:00"]) {
+      expect(ago(at, NOW.getTime())).toBe("1h ago");
+    }
   });
 });
 

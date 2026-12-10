@@ -12,7 +12,7 @@ const DECLINE_ALL = "Covers too low";
 
 export function useCoversScreen(id: string | undefined) {
   const { user } = useAuth();
-  const { sub, setSub, covers, reloadCovers, error } = useCarCovers(id);
+  const { sub, setSub, covers, reloadCovers, error, unavailable } = useCarCovers(id);
   const o = useOutcome(sub, setSub, covers, reloadCovers);
   const open = openCovers(covers);
   const [pickId, setPick] = useState<string | null>(null);
@@ -22,7 +22,7 @@ export function useCoversScreen(id: string | undefined) {
   const winner = covers.find((c) => c.id === deal.buyer?.cover_id) ?? null;
   const kind = deal.buyer?.kind;
   return {
-    sub, covers, open, error, pick, setPick, state, winner,
+    sub, covers, open, error, unavailable, reload: reloadCovers, pick, setPick, state, winner,
     saving: o.saving,
     canEdit: !!(user?.is_manager ?? user?.is_pricing_agent),
     doneTitle: `${winner ? "Cover accepted" : "Deal done"} · ${rand(deal.sale_price_zar)}`,

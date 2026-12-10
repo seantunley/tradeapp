@@ -185,15 +185,18 @@ export function Seg({ options, value, onChange, testID }: {
 }
 
 /** `.toggle`: a 52 by 30 switch; mist with a sand knob, white with a void knob when on. */
-export function Toggle({ value, onChange, label, testID }: { value: boolean; onChange: (v: boolean) => void; label: string; testID?: string }) {
+export function Toggle({ value, onChange, label, testID, disabled }: {
+  value: boolean; onChange: (v: boolean) => void; label: string; testID?: string; disabled?: boolean;
+}) {
   const reduce = useReduceMotion();
   const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
     Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
   }, [value, reduce, x]);
   return (
-    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value}
-      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }]}>
+    <Pressable onPress={() => onChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }} aria-checked={value}
+      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }, disabled && { opacity: 0.5 }]}>
       <Animated.View style={[s.knob, { backgroundColor: value ? C.void : C.sand, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </Pressable>
   );
@@ -345,7 +348,7 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   const info = useContext(FieldInfo);
   const [focus, setFocus] = useState(false);
   const invalid = !!(bad || info?.error);
-  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.mist }];
+  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.fog }];
   // The visible label names the field; a field given its own name keeps it (and never two names at once).
   const own = props.accessibilityLabel;
   const named = info ? (Platform.OS === "web"

@@ -12,7 +12,7 @@ import { useNow } from "../useNow";
 import { rand, signed } from "../format";
 import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
-import { telHref, waHref, coverDealerName, coverStatus } from "./view";
+import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
 import { coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { COVER_TABLE, D, ds } from "./desktopStyles";
@@ -80,9 +80,14 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
           <ScrollRegion style={ds.tableFill} role="rowgroup" testID="cover-comparison-scroll">
             {covers.map(c => {
               const status = coverStatus(c, x.sub?.deal);
+              const agent = coverAgentName(c);
               const delta = trade != null ? c.price_zar - trade : null;
               return <View key={c.id} role="row" style={ds.tableRow} testID={`covers-row-${c.id}`}>
-                <View role="cell" style={[ds.cell, ds.dealer]}><Text style={ds.td}>{coverDealerName(c)}</Text>{status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}</View>
+                <View role="cell" style={[ds.cell, ds.dealer]}>
+                  <Text style={ds.td}>{coverDealerName(c)}</Text>
+                  {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
+                  {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
+                </View>
                 <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
@@ -115,7 +120,7 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
         <Btn kind="graphite" label="WhatsApp" icon="chat" iconColor={C.whatsapp} onPress={() => void Linking.openURL(waHref(contactPhone))} style={s.contactAction} />
       </> : undefined}>
       <View style={s.contact}>
-        <Text style={ds.small}>{contact?.agent_name && contact.agent_name !== coverDealerName(contact) ? contact.agent_name : "Phone number"}</Text>
+        <Text style={ds.small}>{(contact && coverAgentName(contact)) || "Phone number"}</Text>
         <Text selectable style={s.number}>{contactPhone}</Text>
       </View>
     </Sheet>

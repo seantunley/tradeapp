@@ -5,13 +5,15 @@ import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 
 import { parseTime, sastStartOfDay } from "@/src/utils/sast";
-import { statusOf } from "../carStatus";
+import { statusOf, type CarStatus } from "../carStatus";
 import { body, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { NavIcon, type IconName } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
+import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
-import { Panel, TextLink } from "../ui";
+import { Btn, Panel, TextLink } from "../ui";
+import { titleOf } from "../vehicle/model";
 import { activity, inFilter, month, when } from "./model";
 import type { Home } from "./useHome";
 
@@ -94,23 +96,25 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
 }
 
 function Pipeline({ h, now }: { h: Home; now: number }) {
+  const router = useRouter();
   const [period, setPeriod] = useState<string | null>("30");
+  const [selectedStatus, setSelectedStatus] = useState<CarStatus | null>(null);
   const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
     && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
-  const covered = own.filter(row => statusOf(row.s) === "decide").length;
-  const waiting = own.filter(row => statusOf(row.s) === "waiting").length;
-  const progress = own.filter(row => row.k === "mine" && statusOf(row.s) === "await").length;
   const series = [
-    { label: "Ready to sell", value: covered, color: MARK },
-    { label: "Awaiting covers", value: waiting, color: "#9BCC49" },
-    { label: "In progress", value: progress, color: "#648A2B" },
-    { label: "Check submissions", value: own.length - covered - waiting - progress, color: C.amber },
-  ];
+    { key: "decide", label: "Ready to sell", color: MARK },
+    { key: "waiting", label: "Awaiting covers", color: "#9BCC49" },
+    { key: "await", label: "In progress", color: "#648A2B" },
+    { key: "none", label: "Check submissions", color: C.amber },
+  ] as const;
+  const categories = series.map(part => ({ ...part, rows: own.filter(row => statusOf(row.s) === part.key) }));
+  const selected = categories.find(part => part.key === selectedStatus);
+  const partial = !!h.data?.mineCut;
   const circumference = 2 * Math.PI * 47;
   let offset = 0;
   return (
     <Panel style={s.panel} testID="home-pipeline">
-      <PanelTitle title="Pipeline (cover funnel)">
+      <PanelTitle title="Open vehicles by status">
         <SelectBox label="Pipeline period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All open cars" }]}
           onChange={value => { if (value) setPeriod(value); }} />
       </PanelTitle>
@@ -118,8 +122,8 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
         <View style={s.donut}>
           <Svg width={118} height={118} viewBox="0 0 118 118" aria-hidden>
             <Circle cx={59} cy={59} r={47} strokeWidth={17} stroke={C.mist} fill="none" />
-            {series.filter(part => part.value > 0).map(part => {
-              const length = part.value / own.length * circumference;
+            {categories.filter(part => part.rows.length > 0).map(part => {
+              const length = part.rows.length / own.length * circumference;
               const start = offset;
               offset += length;
               return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={17} stroke={part.color} fill="none"
@@ -127,21 +131,29 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
             })}
           </Svg>
           <View style={s.donutCaption}>
-            <Text style={s.statValue}>{marked(own.length, !!h.data?.mineCut)}</Text>
+            <Text style={s.statValue}>{marked(own.length, partial)}</Text>
             <Text style={s.small}>cars</Text>
           </View>
         </View>
         <View style={s.legend}>
-          {series.map(part => (
-            <View key={part.label} style={s.pipelineRow}>
+          {categories.map(part => (
+            <Pressable key={part.key} disabled={!part.rows.length} accessibilityRole={part.rows.length ? "button" : undefined}
+              accessibilityLabel={`${part.label} · ${part.rows.length}`} onPress={() => setSelectedStatus(part.key)} style={s.pipelineRow}>
               <View style={[s.swatch, { backgroundColor: part.color }]} aria-hidden />
               <Text style={[s.text, s.activityCopy]}>{part.label}</Text>
-              <Text style={s.text}>{part.value}</Text>
-              <Text style={[s.small, s.percent]}>{own.length ? `${Math.round(part.value / own.length * 100)}%` : "—"}</Text>
-            </View>
+              <Text style={s.text}>{part.rows.length}</Text>
+              <Text style={[s.small, s.percent]}>{own.length ? `${Math.round(part.rows.length / own.length * 100)}%` : "—"}</Text>
+            </Pressable>
           ))}
         </View>
       </View>
+      {partial ? <Text style={s.small}>Percentages are of vehicles shown. Older submissions may be outside this list.</Text> : null}
+      <Sheet open={!!selected} title={selected?.label ?? "Open vehicles"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
+        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All open cars"} · ${selected?.rows.length ?? 0} shown`}</Text>
+        {selected?.rows.map(({ id, s: vehicle }) => <Btn key={id} small kind="graphite" label={titleOf(vehicle)}
+          accessibilityLabel={`Open ${titleOf(vehicle)} ${vehicle.reference ?? ""}`.trim()}
+          onPress={() => { setSelectedStatus(null); router.push(`/vehicle/${id}` as never); }} />)}
+      </Sheet>
     </Panel>
   );
 }

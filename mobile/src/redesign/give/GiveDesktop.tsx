@@ -23,7 +23,7 @@ import { Sheet } from "../Sheet";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Callout, Chip, Chips, Empty, Tag, TabsBar, Toggle } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Plate, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
@@ -48,9 +48,9 @@ export function tableFit(window: number, sidebar = 0) {
   const narrow = width < 1000;
   const compact = window < VEHICLE_PREVIEW_COMPACT_AT;
   return {
-    compact, province: !narrow,
+    compact, summary: window < 1800, province: !narrow,
     km: compact ? 76 : narrow ? 90 : 92, money: compact ? 82 : narrow ? 100 : 104,
-    covers: compact ? 46 : 52, left: compact ? 92 : narrow ? 106 : 112,
+    covers: compact ? 46 : 52,
   };
 }
 
@@ -77,12 +77,6 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const [deadlines, setDeadlines] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
   const rows = sortGive(g.res, g.sort, carTitle);
-  const changeLayout = (layout: typeof vehicleLayout.layout) => {
-    if (layout === vehicleLayout.layout) return;
-    const open = rows.find(car => car.id === openId);
-    if (open) onSelect(open);
-    vehicleLayout.change(layout);
-  };
   const showSearch = (search: Saved) => {
     g.setAll({ ...NO_FILTERS, ...search.filters, newOnly: false });
     g.setTab("waiting");
@@ -109,7 +103,11 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
-          {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
+          {fit.summary ? <View style={s.compactIdentity}>
+            {c.reference || c.mileage != null ? <Text style={s.controlText}>{[c.reference, c.mileage != null ? km(c.mileage) : null].filter(Boolean).join(" · ")}</Text> : null}
+            {c.license_number ? <Plate text={c.license_number} small /> : null}
+          </View> : null}
+          {!fit.summary && tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
           {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
         </VehicleRowPreview>
       );
@@ -127,13 +125,26 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green, textAlign: "right" }]}>incl. yours</Text> : null}
       </View>
     ) },
-    { key: "left", label: "Leaves feed in", width: fit.left, align: "right", render: (c) => {
-      const left = timeLeft(c, now).replace(/ left$/, "");
-      const soon = /^\d+h$/.test(left);
-      return <Text style={[s.figure, { color: !left ? C.sand : soon ? C.amber : C.white }]}>{left || "Out of the feed"}</Text>;
+    { key: "left", label: "Feed deadline", width: 112, align: "right", render: (c) => {
+      const deadline = timeLeft(c, now);
+      const running = deadline.endsWith(" left");
+      return <Text style={running ? [s.figure, /^\d+(h|m) left$/.test(deadline) && s.soon] : s.controlText}>{deadline}</Text>;
     } },
-    { key: "expand", label: "", width: 18, render: c => <NavIcon name={c.id === openId ? "chevUp" : "down"} size={18} color={C.paper} /> },
+    { key: "expand", label: "", width: fit.summary ? 58 : 18, render: c => (
+      <View style={s.rowAction}>
+        {fit.summary ? <Text style={s.controlText}>{c.id === openId ? "Close" : "Open"}</Text> : null}
+        <NavIcon name={c.id === openId ? "chevUp" : "down"} size={16} color={C.paper} />
+      </View>
+    ) },
   ];
+  const priority = ["car", "left", "status", "expand", "report", "trade", "retail", "source", "covers", "prov", "ref", "plate", "km"];
+  const statusColumn: Col<GiveCar> = { key: "status", label: "Your cover", width: 122, render: c => {
+    const tag = rowTag(c, g.tab);
+    return <Text style={[s.controlText, tag?.tone === "green" && { color: C.green }]}>{tag?.label ?? "Waiting for your cover"}</Text>;
+  } };
+  const listColumns = fit.summary ? priority.filter(key => fit.province || key !== "prov")
+    .flatMap(key => [statusColumn, ...columns].filter(column => column.key === key))
+    : columns.filter(column => fit.province || column.key !== "prov");
   const label = `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
   const empty = g.loading ? null : (
     <Empty text={g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
@@ -183,7 +194,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               </>}>
               <Btn small kind="graphite" icon="filter" label={panelFilterCount ? `Filters (${panelFilterCount})` : "Filters"}
                 expanded={filterOpen} onPress={() => setFilterOpen(true)} testID="give-filters" />
-              <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
+              <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
             </ListToolbar>
             {flash ? (
               <Callout tone="ok" testID="give-flash">
@@ -203,14 +214,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const tag = rowTag(c, g.tab);
                 const values = carValues(c);
                 const expanded = c.id === openId;
-                const countdown = Date.parse(c.open_until ?? "") > now ? timeLeft(c, now) : "";
+                const countdown = timeLeft(c, now);
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
                   <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description} plate={c.license_number}
                     photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
-                    titleBadge={<Tag label={countdown || "Out of the feed"} tone={countdown ? "amber" : "dim"} />}
-                    plateAside={valuationSource(values)}
+                    titleBadge={<Tag label={countdown} tone={countdown.endsWith(" left") ? "amber" : "dim"} />}
+                    plateAside={valuationSource(values, null)}
                     action={expanded ? "Hide details" : "View details"} expanded={expanded}
                     onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
                     {tag || g.savedCars.has(c.id) ? (
@@ -228,7 +239,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 );
               }} />
           ) : (
-            <DTable spacious label={label} columns={fit.province ? columns : columns.filter(c => c.key !== "prov")}
+            <DTable spacious label={label} columns={listColumns}
               rows={rows} rowKey={c => c.id} onOpen={onSelect}
               sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
               expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
@@ -260,9 +271,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   );
 }
 
-function valuationSource(values: ReturnType<typeof carValues>) {
+function valuationSource(values: ReturnType<typeof carValues>, missing: string | null = "—") {
   const source = valueSource(values);
-  if (!source) return "—";
+  if (!source) return missing;
   const description = source === "TransUnion"
     ? "The trade and retail figures shown come from TransUnion."
     : estimateLine(values.answered);
@@ -293,6 +304,9 @@ const s = StyleSheet.create({
   filterOn: { borderColor: C.green, backgroundColor: C.greenTint },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.green },
   controlText: { ...body(600), color: C.paper, fontSize: 12, lineHeight: 16 },
+  compactIdentity: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  rowAction: { flexDirection: "row", alignItems: "center", gap: 4 },
+  soon: { color: C.amber },
   button: { borderRadius: 7 },
   linkText: { fontSize: 12, color: C.paper },
   figure: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },

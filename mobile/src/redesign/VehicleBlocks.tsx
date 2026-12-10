@@ -47,13 +47,13 @@ const modes = [
 export function VehicleLayoutSwitch({ layout, onChange, accent }: { layout: Layout; onChange: (next: Layout) => void; accent?: string }) {
   return (
     <View role="group" accessibilityLabel="Vehicle layout" style={s.switch}>
-      {(accent ? [...modes].reverse() : modes).map(({ key, label, Icon }) => {
+      {modes.map(({ key, label, Icon }) => {
         const active = layout === key;
         const color = active ? C.void : C.paper;
         return (
           <Pressable key={key} accessibilityRole="button" aria-pressed={active} testID={`vehicle-layout-${key}`}
             onPress={() => onChange(key)} style={({ hovered }) => [s.choice, accent && s.iconChoice, hovered && s.choiceHover,
-              active && (accent ? { backgroundColor: accent } : s.choiceActive)]} accessibilityLabel={label}>
+              active && (accent ? { backgroundColor: accent } : s.choiceActive)]} accessibilityLabel={key === "list" ? "List view" : "Grid view"}>
             <Icon size={16} color={color} aria-hidden />
             {accent ? null : <Text style={[TYPE.textXs, { color }]}>{label}</Text>}
           </Pressable>

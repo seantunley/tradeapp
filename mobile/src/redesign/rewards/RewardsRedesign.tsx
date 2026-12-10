@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Clipboard from "expo-clipboard";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -88,12 +89,38 @@ function useRewards(email: string, userId: string) {
 /** The prototype leaves the voucher tile's points line in its button's own font (the browser's Arial). */
 const ARIAL = Platform.OS === "web" ? { fontFamily: "Arial, sans-serif" } : body(400);
 
-async function shareCode(code: string, url?: string | null) {
-  const message = referralMessage(code, url);
-  try {
-    if (Platform.OS !== "web" || (typeof navigator !== "undefined" && (navigator as any).share)) await Share.share({ message });
-    else { await navigator.clipboard.writeText(message); toast.success("Link copied", "Paste it to a dealer you know."); }
-  } catch { /* cancelled */ }
+function ReferralShare({ code, url, small }: { code: string; url?: string | null; small?: boolean }) {
+  const [failure, setFailure] = useState<string | null>(null);
+  const share = async () => {
+    setFailure(null);
+    const message = referralMessage(code, url);
+    try {
+      if (Platform.OS !== "web" || (typeof navigator !== "undefined" && "share" in navigator)) {
+        await Share.share({ message }); // A native dismissal resolves quietly.
+      } else {
+        if (!await Clipboard.setStringAsync(message)) throw new Error("Copy denied");
+        toast.success("Link copied", "Paste it to a dealer you know.");
+      }
+    } catch (e) {
+      if (!(e instanceof Error && e.name === "AbortError")) setFailure("Couldn’t share the referral. You can copy the code instead.");
+    }
+  };
+  const copy = async () => {
+    try {
+      if (!await Clipboard.setStringAsync(code)) throw new Error("Copy denied");
+      setFailure(null);
+      toast.success("Referral code copied");
+    } catch { setFailure("Couldn’t copy. Select the code and copy it manually."); }
+  };
+  const t = useTokens();
+  return <View style={{ flexShrink: 1, alignItems: "flex-start", gap: 6 }}>
+    <Btn small={small} label={small ? "Share code" : "Share"} onPress={share} testID="rewards-share" />
+    {failure ? <>
+      <Text role="status" style={[TYPE.textSm, { color: t.muted }]}>{failure}</Text>
+      <Text selectable style={[mono, { color: t.text }]}>{code}</Text>
+      <Btn small label="Copy code" onPress={copy} testID="rewards-copy-code" />
+    </> : null}
+  </View>;
 }
 
 function RewardsPage() {
@@ -178,7 +205,7 @@ function RewardsPage() {
               <Panel title="Refer a dealer" style={s.dashboardCard}>
                 <Text selectable style={[mono, { fontSize: 23, color: t.text }]}>{d.referral_code || "—"}</Text>
                 <Text style={[TYPE.textSm, { color: t.muted }]}>{`Dealers referred · ${d.referred_dealers?.length ?? 0}`}</Text>
-                {d.referral_code ? <Btn small label="Share code" onPress={() => shareCode(d.referral_code!, d.referral_url)} style={{ alignSelf: "flex-start" }} testID="rewards-share" /> : null}
+                {d.referral_code ? <ReferralShare small code={d.referral_code} url={d.referral_url} /> : null}
               </Panel>
             </View>
             <View style={s.dashboard}>
@@ -215,10 +242,10 @@ function RewardsPage() {
           <View style={[box, s.referral]}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={small}>Referral code</Text>
-              <Text style={[mono, { fontSize: 20, fontWeight: "600", color: t.text }]}>{d.referral_code || "—"}</Text>
+              <Text selectable style={[mono, { fontSize: 20, fontWeight: "600", color: t.text }]}>{d.referral_code || "—"}</Text>
               <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`Dealers you've referred · ${d.referred_dealers?.length ?? 0}`}</Text>
             </View>
-            {d.referral_code ? <Btn label="Share" onPress={() => shareCode(d.referral_code!, d.referral_url)} testID="rewards-share" /> : null}
+            {d.referral_code ? <ReferralShare code={d.referral_code} url={d.referral_url} /> : null}
           </View>
         </View>
       </View>

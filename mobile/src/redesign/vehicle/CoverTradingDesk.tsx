@@ -14,7 +14,7 @@ import { coverEvents, offerAge, type CoverEvent } from "./coverActivity";
 import { detailTime, feedCountdown } from "./desktopModel";
 import { isOpen, openCovers, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
-import { coverDealerName, coverStatus } from "./view";
+import { coverAgentName, coverDealerName, coverStatus } from "./view";
 
 function Metric({ label, value, detail, tone = C.white }: { label: string; value: string | number; detail?: string; tone?: string }) {
   return <View style={s.metric}>
@@ -29,14 +29,20 @@ const eventLabel = { placed: "Cover placed", raised: "Cover raised", reduced: "C
 const eventColor = { placed: C.sky, raised: C.green, reduced: C.amber } as const;
 const ACTIVITY_PAGE = 15;
 
+function AgentName({ cover }: { cover: Cover }) {
+  const agent = coverAgentName(cover);
+  return agent ? <Text style={s.label} testID={`desk-agent-${cover.id}`}>{agent}</Text> : null;
+}
+
 export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   x: VehicleScreen; open: boolean; now: number; onClose: () => void; onContact: (cover: Cover) => void;
 }) {
   const { width, height } = useWindowDimensions();
   const split = width >= 1070;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const [activityLimit, setActivityLimit] = useState(ACTIVITY_PAGE);
-  const [sync, setSync] = useState<{ busy: boolean; last: string | null; failed: boolean }>({ busy: false, last: null, failed: false });
+  const [sync, setSync] = useState<{ busy: boolean; last: string | null; message: string | null }>({ busy: false, last: null, message: null });
   const sequence = useRef(0);
   const { loadCoverOffers, loadSub, totalCoverOffers } = x.v;
   const activity = useMemo(() => coverEvents(x.covers), [x.covers]);
@@ -44,9 +50,13 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     setSync(previous => ({ ...previous, busy: true }));
-    const [ok] = await Promise.all([loadCoverOffers(), loadSub()]).catch(() => [false]);
+    const [covers, vehicle] = await Promise.allSettled([loadCoverOffers(), loadSub()]);
+    const coversCurrent = covers.status === "fulfilled" && covers.value === true;
+    const vehicleCurrent = vehicle.status === "fulfilled" && vehicle.value === true;
+    const message = coversCurrent && vehicleCurrent ? null : coversCurrent ? "Covers updated · vehicle refresh failed"
+      : vehicleCurrent ? "Vehicle updated · covers refresh failed" : "Vehicle and covers refresh failed";
     if (request === sequence.current) {
-      setSync(previous => ({ busy: false, last: ok ? new Date().toISOString() : previous.last, failed: !ok }));
+      setSync(previous => ({ busy: false, last: message ? previous.last : new Date().toISOString(), message }));
     }
   }, [loadCoverOffers, loadSub]);
   useEffect(() => {
@@ -85,7 +95,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
         ) : null}
         {canDecide ? <>
           <Btn kind="graphite" icon="info" iconColor={C.amber} label="No deal" disabled={updating} onPress={x.sheet.noDeal} testID="desk-no-deal" />
-          <Btn kind="graphite" icon="check" iconColor={C.green} label={canReview ? "Review sale to selected dealer" : "Review sale"}
+          <Btn kind="graphite" icon="check" iconColor={C.green} label={canReview && selected ? `Review sale · ${coverDealerName(selected)} · ${rand(selected.price_zar)}` : "Review sale"}
             style={s.review} disabled={updating} testID="desk-review-sale" onPress={() => canReview && selected ? x.sheet.recordCover(selected) : x.sheet.record()} />
         </> : null}
       </>}>
@@ -96,9 +106,9 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
         </View>
         <View style={s.sync}>
           <View style={s.syncStatus} role="status" testID="desk-sync-status">
-            <View style={[s.dot, sync.failed && s.dotFailed, sync.busy && s.dotBusy]} />
-            <Text style={[s.label, sync.failed && s.warning]}>{sync.busy ? "Checking offers…" : sync.failed ? "Refresh failed" :
-              sync.last ? `Synced ${detailTime(sync.last)}` : "Waiting for first refresh"}</Text>
+            <View style={[s.dot, sync.message && s.dotFailed, sync.busy && s.dotBusy]} />
+            <Text style={[s.label, sync.message && s.warning]}>{sync.busy ? "Checking vehicle and covers…" : sync.message ?? (
+              sync.last ? `Synced ${detailTime(sync.last)}` : "Waiting for first refresh")}</Text>
           </View>
           <Btn small kind="graphite" icon="history" label="Refresh" disabled={updating} onPress={() => void refresh()} testID="desk-refresh" />
         </View>
@@ -124,12 +134,14 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
           {activity.length ? (
             <ScrollRegion style={split ? s.scrollingPanel : { maxHeight: workspaceHeight }} testID="desk-timeline-scroll">
               {activity.slice(0, activityLimit).map(event => (
-                <Pressable key={event.key} accessibilityRole="button" onPress={() => setSelectedId(event.cover.id)}
-                  style={({ hovered }) => [s.activityRow, hovered && s.hover]} testID={`desk-event-${event.cover.id}-${event.kind}`}>
+                <Pressable key={event.key} accessibilityRole="button" accessibilityState={{ selected: event.key === selectedEvent }}
+                  aria-pressed={event.key === selectedEvent} onPress={() => { setSelectedId(event.cover.id); setSelectedEvent(event.key); }}
+                  style={({ hovered }) => [s.activityRow, hovered && s.hover, event.key === selectedEvent && s.selectedEvent]} testID={`desk-event-${event.cover.id}-${event.kind}`}>
                   <Text style={s.eventTime}>{detailTime(eventTime(event))}</Text>
                   <View style={[s.dot, { backgroundColor: eventColor[event.kind] }]} />
                   <View style={s.activityText}>
                     <Text style={s.dealerName}>{coverDealerName(event.cover)}</Text>
+                    <AgentName cover={event.cover} />
                     <Text style={s.label}>{eventLabel[event.kind]}</Text>
                   </View>
                   <View style={s.eventValues}>
@@ -152,6 +164,8 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
               <Text style={s.label}>{selected?.id && selected.id === lead?.id ? "Leading offer" : "Selected cover"}</Text>
               {selected ? <>
                 <Text style={s.heading} testID="desk-selected-dealer">{coverDealerName(selected)}</Text>
+                <AgentName cover={selected} />
+                <Text style={s.label}>Current cover</Text>
                 <Text style={s.selectedPrice}>{rand(selected.price_zar)}</Text>
                 {trade != null ? <Text style={s.label}>{signed(selected.price_zar - trade)} vs {x.tu.estimate ? "estimated trade" : "trade"}</Text> : null}
                 <Text style={s.label}>{status(selected)} · Placed {detailTime(selected.created_at)}</Text>
@@ -173,11 +187,12 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
             <View testID="desk-covers">
               {(x.committed ? x.covers : offers).map((cover, index) => (
                 <Pressable key={cover.id} accessibilityRole="button" accessibilityState={{ selected: cover.id === selected?.id }}
-                  onPress={() => setSelectedId(cover.id)} style={({ hovered }) => [s.offerRow, hovered && s.hover]}
+                  onPress={() => { setSelectedId(cover.id); setSelectedEvent(null); }} style={({ hovered }) => [s.offerRow, hovered && s.hover]}
                   testID={`desk-covers-row-${cover.id}`}>
                   <Text style={s.rank}>{index + 1}</Text>
                   <View style={s.activityText}>
                     <Text style={[s.dealerName, cover.id === selected?.id && s.leading]}>{coverDealerName(cover)}</Text>
+                    <AgentName cover={cover} />
                     <Text style={s.label}>{x.committed ? status(cover) : `Placed ${detailTime(cover.created_at)}`}</Text>
                   </View>
                   <Text style={s.numeric}>{rand(cover.price_zar)}</Text>
@@ -235,6 +250,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1, borderColor: C.mist },
   more: { paddingTop: 8, alignItems: "flex-start" },
   hover: { backgroundColor: C.slate },
+  selectedEvent: { backgroundColor: C.greenTint },
   activityText: { flex: 1, minWidth: 0, gap: 2 },
   empty: { ...TYPE.textSm, color: C.sand, paddingVertical: 8 },
 });

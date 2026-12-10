@@ -2,7 +2,12 @@
 import { rand } from "../format";
 import { coverResult, isOpen, type Cover } from "./model";
 
-export const coverDealerName = (c: Cover) => c.agent_dealership_name || c.agent_name || "Dealer";
+export const coverDealerName = (c: Cover) => c.agent_dealership_name?.trim() || c.agent_name?.trim() || "Dealer";
+
+export function coverAgentName(c: Cover) {
+  const agent = c.agent_name?.trim();
+  return agent && agent.toLowerCase() !== coverDealerName(c).toLowerCase() ? agent : null;
+}
 
 /** "R 322 000–R 338 000" over the open covers (one amount when they agree), or null when none is open. */
 export function coverRange(covers: Cover[]) {

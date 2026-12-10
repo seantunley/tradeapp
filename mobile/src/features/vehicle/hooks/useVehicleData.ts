@@ -132,15 +132,20 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
   // (State is set only in the .then callbacks, as in the media effect above: the lint counts an async body as synchronous.)
-  const readSub = useCallback((): Promise<void> => {
+  const readSub = useCallback((): Promise<boolean> => {
     flight.current?.abort();
     mediaFlight.current?.abort();
-    if (!id) return Promise.resolve();
+    if (!id) return Promise.resolve(false);
     const c = new AbortController();
     flight.current = c;
     return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal }).then(
-      (r: any) => { if (!c.signal.aborted) applySub(r?.submission); },
-      (e: any) => { if (!c.signal.aborted) failSub(e); },
+      (r: any) => {
+        if (c.signal.aborted) return false;
+        if (!r?.submission) { failSub(new Error("The vehicle response was empty.")); return false; }
+        applySub(r.submission);
+        return true;
+      },
+      (e: any) => { if (!c.signal.aborted) failSub(e); return false; },
     );
   }, [id, applySub, failSub]);
   const loadSub = useCallback(() => {

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -15,6 +15,7 @@ import { forgetQuotes } from "@/src/features/submit/useTuQuote";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
+  const [submittedId, setSubmittedId] = useState<string | null>(null);
   const {
     colors,
     styles,
@@ -244,6 +245,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       Keyboard.dismiss();
       submitKey.current = null; // the next vehicle is a new attempt
       setSubmittedReference(submittedRef);
+      const id = resp?.submission?.id ?? resp?.id ?? resp?.submission_id;
+      setSubmittedId(typeof id === "string" && id.trim() ? id : null);
       setSubmitting(false);
       setSubmittedModalOpen(true);
     } catch (e: any) {
@@ -403,6 +406,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     submitKey,
     performSubmit,
     handleSubmit,
+    submittedId,
     Field,
     RatingDots,
     wheelOptionsFor,

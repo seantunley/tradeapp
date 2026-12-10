@@ -33,7 +33,7 @@ import { serviceLabel } from "../vehicle/model";
 import { CoverBox, CoverField } from "./CoverBox";
 import { CoverConfirmation } from "./CoverConfirmation";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
-import { useCarDetail, type CarDetail } from "./useCarDetail";
+import { useCarDetail, type CarDetail, type CoverDraft } from "./useCarDetail";
 import type { Tab } from "./useGiveCover";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { reconTotal, takesCovers } from "./view";
@@ -130,22 +130,23 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, detail }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; detail?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, detail, editingDraft }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; detail?: boolean; editingDraft?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(!!editingDraft);
   const sub = d.sub;
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
-  const label = declinedMine ? "Give another price" : inline || detail ? "Place cover" : "Give cover";
+  const label = declinedMine ? "Give another price" : mine ? "Review cover" : inline || detail ? "Place cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
     if (!canGive) return; // a confirmation left open after the car left the live feed sends nothing (the API refuses too)
-    const m = `Cover given · ${title} · ${rand(d.val)}`;
-    d.give().then((ok) => { setConfirm(false); if (ok) onGiven(m); });
+    const m = `${mine ? d.val === mine.price_zar ? "Cover renewed" : "Cover revised" : "Cover given"} · ${title} · ${rand(d.val)}`;
+    d.give().then((ok) => { setConfirm(false); if (ok) { setEditing(false); onGiven(m); } });
   };
   const decline = () => { const m = `Declined · ${title}`; d.decline().then((ok) => { if (ok) onDeclined(m); }); };
 
@@ -158,13 +159,17 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
-  } else if (mine && !declinedMine) {
-    action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>It stays open until the dealer records the outcome.</Callout>;
+  } else if (mine && !declinedMine && !editing) {
+    action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>
+      <Text style={[TYPE.textSm, { color: C.paper }]}>It stays open until the dealer records the outcome.</Text>
+      {mine.status !== "closed" && mine.status !== "accepted" ? <Btn small kind="graphite" label="Revise or renew cover"
+        onPress={() => setEditing(true)} testID="revise-cover" /> : null}
+    </Callout>;
   } else {
     action = (
       <>
         {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} inline={inline} detail={detail} />
+        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} detail={detail} />
       </>
     );
   }
@@ -172,15 +177,16 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     <>
       {action}
       <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
-        amount={d.val} onClose={() => setConfirm(false)} onConfirm={give} />
+        amount={d.val} previous={mine?.price_zar} onClose={() => setConfirm(false)} onConfirm={give} />
     </>
   );
 }
 
-export function OpenCar({ car, tab, session, onProcessed, saved }: {
+export function OpenCar({ car, tab, session, onProcessed, saved, draft }: {
   car: GiveCar; tab: Tab; session: string;
   /** Save for later (#687), when the page has it: the car's state and a toggle. */
   saved?: { has: (id: string) => boolean; toggle: (id: string) => unknown };
+  draft?: CoverDraft;
   /** A cover was given or the car declined in this opening (`session`, which the caller checks is still the open one). */
   onProcessed: (id: string, message: string, session: string) => void;
 }) {
@@ -190,7 +196,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const [measured, setMeasured] = useState(0);
   const [photosOpen, setPhotosOpen] = useState(false);
   const layout = layoutFor(measured || Math.min(win, 1600) - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk - 16);
-  const d = useCarDetail(car.id, session);
+  const d = useCarDetail(car.id, session, draft);
   const title = carTitle(car);
   const sub = d.sub;
   const spec: GiveCar = { ...car, ...sub };
@@ -245,7 +251,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const cover = (
     <View style={[s.panel, widePanel, s.coverPanel]}>
       <Text accessibilityRole="header" style={s.panelTitle}>Place your cover</Text>
-      <CoverAction inline d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
+      <CoverAction inline d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"} editingDraft={draft?.amount !== undefined}
         onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />
     </View>
   );

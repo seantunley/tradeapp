@@ -57,7 +57,7 @@ const HOUR = 3_600_000;
 
 /** "2h ago", "Yesterday", "3d ago". */
 export function ago(iso: string | null | undefined, now = Date.now()) {
-  const t = iso ? Date.parse(iso) : NaN;
+  const t = parseTime(iso)?.getTime() ?? NaN;
   if (Number.isNaN(t)) return "";
   const h = Math.max(0, Math.floor((now - t) / HOUR));
   if (h < 1) return "Just now";
@@ -68,7 +68,7 @@ export function ago(iso: string | null | undefined, now = Date.now()) {
 
 /** Whole days left until a date (never negative). */
 export const daysLeft = (iso: string | null | undefined, now = Date.now()) => {
-  const t = iso ? Date.parse(iso) : NaN;
+  const t = parseTime(iso)?.getTime() ?? NaN;
   return Number.isNaN(t) ? null : Math.max(0, Math.ceil((t - now) / (24 * HOUR)));
 };
 

@@ -1,5 +1,6 @@
 /** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
 import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { parseTime } from "@/src/utils/sast";
 import { km, plateSortValue, vehicleMatchesSearch } from "../format";
 import { sortTableRows } from "../Table";
 import { conditionLabel } from "../vehicle/model";
@@ -116,7 +117,7 @@ const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string):
     case "retail": return carValues(c).retail;
     case "source": return valueSource(carValues(c));
     case "covers": return c.open_cover_count ?? null;
-    case "left": { const t = c.open_until ? Date.parse(c.open_until) : NaN; return Number.isNaN(t) ? null : t; }
+    case "left": return parseTime(c.open_until)?.getTime() ?? null;
   }
 };
 
@@ -141,9 +142,12 @@ export function makeCounts(cars: GiveCar[], f: Filters, lastVisit: string | null
 
 /** "13d 4h left" / "18h left": until the car stops taking covers. */
 export function timeLeft(c: GiveCar, now = Date.now()) {
-  const t = c.open_until ? Date.parse(c.open_until) : NaN;
-  if (Number.isNaN(t)) return "";
-  const h = Math.max(0, Math.floor((t - now) / 3_600_000));
+  const end = parseTime(c.open_until)?.getTime();
+  if (c.can_place_cover === false || (end != null && end <= now)) return "Feed ended";
+  if (end == null || !Number.isFinite(end)) return "Deadline unavailable";
+  const minutes = Math.ceil((end - now) / 60_000);
+  const h = Math.floor((end - now) / 3_600_000);
+  if (!h) return `${Math.min(minutes, 59)}m left`;
   return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h left` : `${h}h left`;
 }
 

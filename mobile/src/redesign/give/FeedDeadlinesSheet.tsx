@@ -85,7 +85,7 @@ function CoverDetails({ row, onView, wide, height }: { row: DeadlineRow; onView:
   const facts = [
     ["First placed", detailTime(car.my_cover.created_at)],
     ...(car.my_cover.updated_at && car.my_cover.updated_at !== car.my_cover.created_at
-      ? [["Last revised", detailTime(car.my_cover.updated_at)]] : []),
+      ? [["Last updated", detailTime(car.my_cover.updated_at)]] : []),
     ["Time in feed", duration(row.elapsed)],
     [row.earlyClose ? "Scheduled feed close" : "Feed closes", fullTime(row.end)],
   ];
