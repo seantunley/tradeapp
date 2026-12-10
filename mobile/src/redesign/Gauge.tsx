@@ -72,7 +72,6 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
   useEffect(() => {
     if (reduce || atReference || typeof requestAnimationFrame === "undefined") {
       from.current = target;
-      setDeg(target);
       return;
     }
     let raf = 0;

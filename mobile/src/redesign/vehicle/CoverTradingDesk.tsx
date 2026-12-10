@@ -61,8 +61,9 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   }, [loadCoverOffers, loadSub]);
   useEffect(() => {
     if (!open) return;
-    void refresh();
-    return () => { sequence.current += 1; };
+    let active = true;
+    queueMicrotask(() => { if (active) void refresh(); });
+    return () => { active = false; sequence.current += 1; };
   }, [open, refresh]);
   useChangeWatch(() => { if (!x.outcome.saving) void refresh(); }, open);
 

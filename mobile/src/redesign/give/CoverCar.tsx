@@ -168,8 +168,13 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const showVin = reportView === "vin" || (reportView === "preferred" && !d.hasTrustReport);
   useEffect(() => {
     if (!sub || !showTrust || Platform.OS === "web") return;
-    setReportView(null);
-    openNativeTrustReport();
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setReportView(null);
+      openNativeTrustReport();
+    });
+    return () => { active = false; };
   }, [sub, showTrust, openNativeTrustReport]);
   const at = queue.indexOf(id);
   const go = (to: string) => router.replace(`/cover/${to}` as never);
