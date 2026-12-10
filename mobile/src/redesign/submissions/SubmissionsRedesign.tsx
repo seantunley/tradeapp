@@ -4,11 +4,12 @@
  * Phone: the chips and a list. A row opens the car, where the outcome is recorded.
  */
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
+import { SelectBox } from "../give/SelectBox";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
@@ -31,34 +32,43 @@ const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
 function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const wide = width >= 1240;
+  const [oldest, setOldest] = useState(false);
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
-  const COLS: Col<Card>[] = [
-    { key: "photo", label: "", width: 72, render: (c) => <Thumb uri={c.thumbnail} w={72} h={48} r={8} /> },
-    { key: "car", label: "Car", flex: 1.5, render: (c) => (
-      <View style={{ gap: 2 }}>
-        <Text style={s.car}>{c.title}</Text>
-        <Text style={s.sand}>{c.sub}</Text>
+  const columns: Col<Card>[] = [
+    { key: "car", label: "Vehicle", flex: 1.8, render: (c) => (
+      <View style={s.vehicle}>
+        {wide ? <Thumb uri={c.thumbnail} w={54} h={38} r={7} /> : null}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={s.car}>{c.title}</Text>
+          <Text style={s.sand}>{c.sub}</Text>
+        </View>
       </View>
     ) },
-    { key: "submitted", label: "Submitted", width: 110, render: (c) => c.submitted },
-    { key: "covers", label: "Covers", width: 60, align: "right", render: (c) => fig(c.covers) },
-    { key: "top", label: "Top cover", width: 100, align: "right", render: (c) => fig(c.top) },
-    { key: "where", label: "Where it stands", flex: 1.2, render: (c) => <Text style={s.sand}>{c.standing}</Text> },
-    { key: "status", label: "Status", width: 150, render: (c) => <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
+    { key: "submitted", label: "Submitted", width: 91, render: (c) => c.submitted },
+    { key: "covers", label: "Covers", width: 45, align: "right", render: (c) => fig(c.covers) },
+    { key: "top", label: "Highest cover", width: 90, align: "right", render: (c) => fig(c.top) },
+    ...(wide ? [{ key: "where", label: "Where it stands", flex: 1, render: (c: Card) => <Text style={s.sand}>{c.standing}</Text> }] : []),
+    { key: "status", label: "Status", width: 132, render: (c) => <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
     { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} /> },
   ];
+  const shown = pick(cards, f, q);
   return (
     <Page fit testID="subs-page">
-      <PageHead title="Submissions" right={
-        <>
+      <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover."
+        right={<Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit")} testID="subs-new" />} />
+      <View style={s.tools}>
+        <View style={{ flex: 1, minWidth: 180 }}>
           <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
             autoCorrect={false} testID="subs-search" style={s.search} />
-          <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit" as never)} testID="subs-new" />
-        </>
-      } />
+        </View>
+        <SelectBox label="Newest first" value={oldest ? "oldest" : null} options={[{ value: "oldest", label: "Oldest first" }]}
+          onChange={value => setOldest(value === "oldest")} testID="subs-sort" />
+      </View>
       <Filters cards={cards} f={f} setF={setF} cut={cut} />
-      <DTable label="Your submissions" columns={COLS} rows={pick(cards, f, q)} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
-        empty={<Empty text={loading ? "Loading your submissions…" : EMPTY} />} />
+      <DTable label="Your submissions" columns={columns} rows={oldest ? shown.slice().reverse() : shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+        empty={<Empty text={loading ? "Loading your submissions…" : q.trim() ? "No submissions match your search." : EMPTY} />} />
     </Page>
   );
 }
@@ -119,7 +129,9 @@ const s = StyleSheet.create({
   car: { ...heading(600), fontSize: 16, lineHeight: 18, color: C.white },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
-  search: { width: 340, minHeight: 36, fontSize: 14 },
+  search: { minHeight: 36, fontSize: 14 },
+  tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  vehicle: { flexDirection: "row", alignItems: "center", gap: 9, width: "100%" },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
   pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
   pamt: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },

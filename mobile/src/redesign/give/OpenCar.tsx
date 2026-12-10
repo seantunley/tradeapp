@@ -81,8 +81,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, compact }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; compact?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
@@ -115,7 +115,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = (
       <>
         {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} />
+        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} compact={compact} />
       </>
     );
   }

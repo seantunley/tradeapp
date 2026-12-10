@@ -21,7 +21,7 @@ const CHANNELS: Channel[] = ["Push", "Email", "WhatsApp"];
 
 export type Ping = { s: Saved; car: GiveCar } | null;
 
-export function SaveSearch({ g, onPing }: { g: Give; onPing?: (p: Ping) => void }) {
+export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: (p: Ping) => void; showChips?: boolean }) {
   const desk = useDesk();
   const sv = g.saved;
   const [form, setForm] = useState<{ name: string; channels: Channel[] } | null>(null);
@@ -37,7 +37,7 @@ export function SaveSearch({ g, onPing }: { g: Give; onPing?: (p: Ping) => void 
   return (
     <>
       <Btn small label="Save this search" onPress={() => setForm({ name: autoName(g.f), channels: ["Push"] })} testID="save-search" />
-      {sv.rows?.length ? (
+      {showChips && sv.rows?.length ? (
         <>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Saved searches</Text>
           {sv.rows.map((x) => (

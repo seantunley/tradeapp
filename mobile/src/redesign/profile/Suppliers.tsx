@@ -18,6 +18,7 @@ import { useAuth, type User } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { body, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
+import { DTable, type Col } from "../Table";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
@@ -49,6 +50,8 @@ function Screen() {
   const [target, setTarget] = useState<Supplier | null>(null); // null: a new supplier
   const [form, setForm] = useState(EMPTY_FORM);
   const [nameError, setNameError] = useState<string | undefined>();
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const flight = useRef(false);
   const deleting = useRef(new Set<string>()); // a supplier's delete runs once, however often it is pressed
@@ -153,17 +156,42 @@ function Screen() {
     </Rows>
   );
 
+  const q = query.trim().toLowerCase();
+  const shown = (list ?? []).filter(supplier =>
+    (!category || supplier.categories.includes(category)) &&
+    (!q || [supplier.name, supplier.contact_name, supplier.contact_phone, ...supplier.categories].join(" ").toLowerCase().includes(q)));
+  const columns: Col<Supplier>[] = [
+    { key: "name", label: "Supplier", flex: 1.25, render: supplier => supplier.name },
+    { key: "service", label: "Categories of work", flex: 1.5, render: supplier => supplier.categories.join(" · ") || "—" },
+    { key: "contact", label: "Contact", render: supplier => [supplier.contact_name, supplier.contact_phone].filter(Boolean).join(" · ") || "—" },
+    ...(canEdit ? [{ key: "act", label: "Actions", width: 151, align: "right" as const, render: (supplier: Supplier) => (
+      <View style={st.actions}>
+        <Btn small label="Edit" onPress={() => openForm(supplier)} accessibilityLabel={`Edit ${supplier.name}`} testID={`supplier-edit-${supplier.id}`} />
+        <Btn small kind="danger" label="Delete" onPress={() => { void remove(supplier); }} accessibilityLabel={`Delete ${supplier.name}`} testID={`supplier-delete-${supplier.id}`} />
+      </View>
+    ) }] : []),
+  ];
+
   return (
-    <Page testID="suppliers-page">
+    <Page fit={desk} testID="suppliers-page">
       <PageHead title="Recon suppliers"
         sub={canEdit
           ? "Shared across your dealership. Assign one to each reconditioning line after a deal is done: the printed Reconditioning Sheet shows who's doing the work."
           : "Your dealership's suppliers. Only managerial users can add, edit or remove them."}
         right={canEdit ? <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" /> : null}
         style={desk ? { maxWidth: 1100 } : null} />
-      <Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} style={desk ? { maxWidth: 1100 } : null} testID="suppliers-list">
-        {content}
-      </Panel>
+      {desk ? (
+        <>
+          <Field value={query} onChangeText={setQuery} placeholder="Search supplier, service or contact"
+            accessibilityLabel="Search suppliers" style={{ maxWidth: 620 }} />
+          <Chips scroll>
+            <Chip label="All services" on={category == null} onPress={() => setCategory(null)} />
+            {categories.map(name => <Chip key={name} label={name} on={category === name} onPress={() => setCategory(name)} />)}
+          </Chips>
+          <DTable label="Recon suppliers" testID="suppliers-list" columns={columns} rows={shown} rowKey={supplier => supplier.id}
+            empty={list?.length ? <Empty text="No suppliers match these filters." /> : content} />
+        </>
+      ) : <Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} testID="suppliers-list">{content}</Panel>}
       <Sheet open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"
         actions={(
           <>

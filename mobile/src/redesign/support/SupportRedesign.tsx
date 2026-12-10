@@ -6,7 +6,6 @@
 import React, { useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
@@ -16,7 +15,7 @@ import { NavIcon } from "../NavIcon";
 import { C, LAYOUT, radius } from "../tokens";
 import { Btn, Callout, Field, Panel } from "../ui";
 import { CONTACT, FAQ, matchesFaq } from "./content";
-import { PublicBar } from "./PublicBar";
+import { SupportShell } from "./SupportShell";
 
 function useFeedback() {
   const [text, setText] = useState("");
@@ -63,7 +62,7 @@ function Support() {
   const shown = FAQ.map((item, i) => [item, i] as const).filter(([item]) => matchesFaq(q, item));
   const faq = (
     <View style={wide ? { flex: 1.5, minWidth: 0 } : null}>
-      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Support</Text>
+      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{wide ? "Help & support" : "Support"}</Text>
       <Field value={q} onChangeText={setQ} placeholder="Search help" accessibilityLabel="Search help" style={{ marginVertical: 14 }} testID="faq-search" />
       <View style={wide ? s.faqBlock : null}>
         {shown.length ? shown.map(([[question, answer], i], n) => (
@@ -107,12 +106,11 @@ function Support() {
     </View>
   );
   return (
-    <SafeAreaView edges={wide ? [] : ["top"]} style={{ flex: 1, backgroundColor: C.void }}>
-      <PublicBar />
+    <SupportShell>
       <ScrollView contentContainerStyle={wide ? s.row : s.phone} keyboardShouldPersistTaps="handled">
         {faq}{side}
       </ScrollView>
-    </SafeAreaView>
+    </SupportShell>
   );
 }
 
@@ -121,7 +119,7 @@ export function SupportRedesign() {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48 },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 20, paddingBottom: 32, gap: 28 },
   faqBlock: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingHorizontal: 22 },
   acc: { borderBottomWidth: 1, borderBottomColor: C.mist },

@@ -7,7 +7,7 @@
  * live feed is read-only (#454).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -24,7 +24,7 @@ import { Sheet } from "../Sheet";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C, LAYOUT, useDesk } from "../tokens";
 import { useNow } from "../useNow";
-import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
+import { Back, Btn, Callout, Panel, Row, Rows, TabsBar, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { ReportSheet } from "../vehicle/Sheets";
 import { countText, useMarket, type SiteSummary } from "../vehicle/useMarket";
@@ -34,6 +34,7 @@ import { carTitle, CoverAction, Gallery } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
+const detailTabs = [{ key: "condition", label: "Condition & recon" }, { key: "market", label: "Market" }, { key: "reports", label: "Reports" }];
 
 /** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure.
  *  Held by the route (app/(app)/cover/[id]), above the page, so it loads once per user and dealership. */
@@ -169,11 +170,13 @@ function Title({ d, now }: { d: CarDetail; now: number }) {
  */
 export function CoverCar({ id, opening, queue }: { id: string; opening: string; queue: string[] }) {
   const desk = useDesk();
+  const { width } = useWindowDimensions();
   const router = useRouter();
   const now = useNow();
   const d = useCarDetail(id, `${opening}#car`);
   const market = useMarket(d.sub, !!d.sub);
   const [reports, setReports] = useState(false);
+  const [tab, setTab] = useState("market");
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -196,7 +199,7 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
 
   const nav = (
     <View style={s.nav}>
-      <Back label="Back to all cars" onPress={back} testID="cover-back" />
+      <Back label={desk ? "Back to Give cover" : "Back to all cars"} onPress={back} testID="cover-back" />
       {at >= 0 && queue.length > 1 ? (
         <View style={s.line}>
           <Btn small label="Previous" onPress={() => go(queue[(at - 1 + queue.length) % queue.length])} testID="cover-prev" />
@@ -214,7 +217,7 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}><PhoneHead /><View style={{ paddingHorizontal: LAYOUT.gutter, gap: 16 }}>{nav}{body}</View></SafeAreaView>
     );
   }
-  const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} />;
+  const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} compact={desk} />;
   const sheets = (
     <>
       <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); show(r); }} />
@@ -223,26 +226,33 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
   );
 
   if (desk) {
+    const twoColumns = width >= 1120;
     return (
       <Page testID="cover-car">
         {nav}
-        <View style={s.top}>
-          <View style={{ flex: 1, minWidth: 0, gap: 20 }}>
-            <Gallery sub={sub} title={title} height={340} thumbs={false} />
-            <Title d={d} now={now} />
-            <TuStrip sub={sub} sites={market} reports={d.reports.length} onReports={() => setReports(true)} />
-          </View>
-          <View style={{ flexBasis: 550, flexShrink: 1, minWidth: 460, gap: 20 }}>
-            <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
+        <Title d={d} now={now} />
+        <View style={[s.top, !twoColumns && { flexDirection: "column" }]}>
+          <View style={{ flex: 1, minWidth: 0, gap: 12, alignSelf: "stretch" }}>
+            <Gallery sub={sub} title={title} height={twoColumns ? 300 : 245} />
             <Identity sub={sub} columns={2} />
+          </View>
+          <View style={[s.actionColumn, twoColumns && { width: 335, alignSelf: "flex-start" }]}>
+            <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
             <MileageIndicator sub={sub} />
           </View>
         </View>
-        <View style={s.three}>
-          <View style={s.third}><ConditionService sub={sub} /></View>
-          <View style={s.third}><Recon sub={sub} /></View>
-          <View style={s.third}><Recalls sub={sub} /></View>
-        </View>
+        <TabsBar tabs={detailTabs} value={tab} onChange={setTab} label="Vehicle information" />
+        {tab === "condition" ? (
+          <View style={s.three}>
+            <View style={s.third}><ConditionService sub={sub} /></View>
+            <View style={s.third}><Recon sub={sub} /></View>
+            <View style={s.third}><Recalls sub={sub} /></View>
+          </View>
+        ) : tab === "market" ? <TuStrip sub={sub} sites={market} reports={d.reports.length} onReports={() => setReports(true)} />
+          : <Panel title="VIN-linked reports">
+            <Text style={sand}>{d.reports.length ? `${d.reports.length} ordered by the seller` : "No reports ordered by the seller."}</Text>
+            <Btn small label="See the reports" onPress={() => setReports(true)} style={{ alignSelf: "flex-start" }} testID="open-reports" />
+          </Panel>}
         {sheets}
       </Page>
     );
@@ -280,9 +290,10 @@ export function CoverCar({ id, opening, queue }: { id: string; opening: string; 
 const s = StyleSheet.create({
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  top: { flexDirection: "row", alignItems: "flex-start", gap: 40 },
-  three: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 20 },
-  third: { flexGrow: 1, flexBasis: 300 },
+  top: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
+  actionColumn: { gap: 14, alignSelf: "stretch" },
+  three: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 14 },
+  third: { flexGrow: 1, flexBasis: 260, minWidth: 0 },
   body: { paddingHorizontal: LAYOUT.gutter, paddingTop: 16, gap: 16 },
   strip: { borderWidth: 1, borderColor: C.mist, borderRadius: 14, backgroundColor: C.ink, overflow: "hidden" },
   stripRow: { flexDirection: "row", flexWrap: "wrap" },

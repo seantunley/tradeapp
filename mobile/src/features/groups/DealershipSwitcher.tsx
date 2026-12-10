@@ -13,16 +13,22 @@ export function useActingDealership() {
 }
 
 /** Restores a group manager's last choice (default: all of the group) and clears it for anyone else. */
-function useRestoreActing(user: User | null) {
+export function useRestoreActing(user: User | null) {
+  const group = user?.dealer_group;
+  const userId = user?.id;
   useEffect(() => {
-    const group = user?.dealer_group;
-    if (!group) {
+    if (!userId || !group) {
       setActingDealership(null);
       return;
     }
+    let active = true;
     const valid = new Set(["all", ...group.dealerships.map((d) => d.id)]);
-    storage.getItem(KEY, "all").then((saved) => setActingDealership(valid.has(String(saved)) ? String(saved) : "all"));
-  }, [user?.id, user?.dealer_group]); // eslint-disable-line react-hooks/exhaustive-deps
+    const initialScope = getActingDealership();
+    storage.getItem(KEY, "all").then((saved) => {
+      if (active && getActingDealership() === initialScope) setActingDealership(valid.has(String(saved)) ? String(saved) : "all");
+    });
+    return () => { active = false; };
+  }, [userId, group]);
 }
 
 export function chooseDealership(id: string) {

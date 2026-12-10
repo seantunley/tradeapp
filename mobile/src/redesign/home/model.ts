@@ -100,18 +100,26 @@ export function sinceList(mine: Row[], covers: Record<string, Cover[]>, since: n
     .filter((g) => g.fresh.length);
 }
 
-export type Activity = { at: number; text: string; value: string; to: string };
+export type Activity = {
+  id: string; at: number; kind: "cover" | "outcome" | "queue"; vehicle: Row; text: string; value: string; to: string;
+};
 
 /** The six newest things that happened: covers on your cars, covers you gave (the full record, `all=1`), new cars in
  * the queue (not the ones whose owner declined your cover: those are covers you gave). */
-export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, now = Date.now()): Activity[] {
+export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, now = Date.now(), limit = 6): Activity[] {
   const short = (s: Row) => carName(null, s.make_name, s.model_name);
   const items: Activity[] = [
-    ...mine.flatMap((s) => (covers[s.id] ?? []).map((c) => ({ at: Date.parse(c.created_at ?? ""), text: `${c.agent_name || "A dealer"} covered your ${short(s)}`, value: rand(c.price_zar), to: `/covers/${s.id}` }))),
-    ...given.map((s) => ({ at: Date.parse(s.my_cover?.created_at ?? ""), text: `You covered the ${short(s)}`, value: rand(s.my_cover?.price_zar), to: `/cover/${s.id}` })),
-    ...queue.filter((s) => !s.my_cover).map((s) => ({ at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
+    ...mine.flatMap((s) => (covers[s.id] ?? []).map((c) => ({ id: `received:${s.id}:${c.id}`, kind: "cover" as const, vehicle: s,
+      at: Date.parse(c.created_at ?? ""), text: `${c.agent_name || "A dealer"} covered your ${short(s)}`, value: rand(c.price_zar), to: `/covers/${s.id}` }))),
+    ...given.map((s) => ({ id: `given:${s.my_cover?.id ?? s.id}`, kind: "cover" as const, vehicle: s,
+      at: Date.parse(s.my_cover?.created_at ?? ""), text: `You covered the ${short(s)}`, value: rand(s.my_cover?.price_zar), to: `/cover/${s.id}` })),
+    ...queue.filter((s) => !s.my_cover).map((s) => ({ id: `queue:${s.id}`, kind: "queue" as const, vehicle: s,
+      at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
+    ...mine.filter(s => typeof s.deal?.done === "boolean").map(s => ({ id: `outcome:${s.id}`, kind: "outcome" as const, vehicle: s,
+      at: Date.parse(s.deal.sold_at ?? s.deal.purchased_at ?? s.deal.updated_at ?? ""),
+      text: s.deal.done ? "Deal done" : "No deal", value: s.deal.done ? rand(s.deal.sale_price_zar) : "", to: `/vehicle/${s.id}` })),
   ];
-  return items.filter((x) => !Number.isNaN(x.at) && x.at <= now).sort((a, b) => b.at - a.at).slice(0, 6);
+  return items.filter((x) => !Number.isNaN(x.at) && x.at <= now).sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
 /** "2h ago" for an activity line. */

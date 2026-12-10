@@ -1,18 +1,21 @@
 import { StyleSheet } from "react-native";
-export const D = { bg: "#080808", panel: "#151819", border: "#363A3B", text: "#FAFAFA", muted: "#C7C7BF", green: "#A7EA8D", amber: "#E8C77C" };
+import { body, heading } from "../fonts";
+import { C } from "../tokens";
+
+export const D = { bg: C.void, panel: C.ink, border: C.mist, text: C.white, muted: C.sand, green: C.green, amber: C.amber };
 export const ds = StyleSheet.create({
   page: { flex: 1, backgroundColor: D.bg },
   content: { paddingLeft: 26, paddingRight: 15, paddingTop: 12, paddingBottom: 24, gap: 12 },
-  text: { fontFamily: "System", fontSize: 14, lineHeight: 20, color: D.text },
-  small: { fontFamily: "System", fontSize: 12, lineHeight: 16, color: D.muted },
-  heading: { fontFamily: "System", fontSize: 16, lineHeight: 21, fontWeight: "700", color: D.text },
+  text: { ...body(), fontSize: 14, lineHeight: 20, color: D.text },
+  small: { ...body(), fontSize: 12, lineHeight: 16, color: D.muted },
+  heading: { ...body(700), fontSize: 16, lineHeight: 21, color: D.text },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   back: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start" },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 20 },
-  title: { fontFamily: "System", fontSize: 28, lineHeight: 32, fontWeight: "700", color: D.text },
+  title: { ...heading(700), fontSize: 31, lineHeight: 36, color: D.text },
   meta: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 26, marginTop: -4 },
   badge: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 2, backgroundColor: D.green },
-  badgeText: { fontFamily: "System", fontSize: 12, lineHeight: 17, fontWeight: "700", color: "#101310" },
+  badgeText: { ...body(700), fontSize: 12, lineHeight: 17, color: C.void },
   feed: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: D.amber, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2 },
   tabs: { flexDirection: "row", borderWidth: 1, borderColor: D.border, borderRadius: 7, backgroundColor: D.panel, padding: 2, width: 356 },
   tab: { flex: 1, minHeight: 28, alignItems: "center", justifyContent: "center", borderRadius: 5 },
@@ -23,17 +26,17 @@ export const ds = StyleSheet.create({
   mediaRow: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   panel: { backgroundColor: D.panel, borderWidth: 1, borderColor: D.border, borderRadius: 9, overflow: "hidden" },
   button: { borderRadius: 7, minHeight: 32, paddingHorizontal: 12 },
-  buttonText: { fontFamily: "System", fontWeight: "700", fontSize: 14 },
+  buttonText: { ...body(700), fontSize: 14 },
   summary: { flexDirection: "row", padding: 10, paddingLeft: 17, gap: 16, minHeight: 150 },
   summaryMain: { flex: 1, minWidth: 0, gap: 6 },
-  price: { fontFamily: "System", fontSize: 27, lineHeight: 32, fontWeight: "700", fontVariant: ["tabular-nums"], color: D.text },
+  price: { ...heading(700), fontSize: 27, lineHeight: 32, color: D.text },
   gauge: { width: 168, borderLeftWidth: 1, borderColor: D.border, paddingLeft: 18, alignItems: "center", justifyContent: "center", gap: 0 },
-  gaugePercent: { fontFamily: "System", fontSize: 20, lineHeight: 24, fontWeight: "700", color: D.green },
+  gaugePercent: { ...heading(700), fontSize: 20, lineHeight: 24, color: D.green },
   table: { padding: 10, paddingBottom: 20 },
-  tableHead: { flexDirection: "row", backgroundColor: "#2B2E30", marginTop: 5, minHeight: 28, alignItems: "center" },
+  tableHead: { flexDirection: "row", backgroundColor: C.slate, marginTop: 5, minHeight: 28, alignItems: "center" },
   tableRow: { flexDirection: "row", minHeight: 34, alignItems: "center", borderBottomWidth: 1, borderColor: D.border },
   cell: { paddingHorizontal: 6, paddingVertical: 3, minWidth: 0 },
   dealer: { flex: 1.4 }, amount: { flex: 1.1 }, versus: { flex: 1 }, updated: { width: 66 }, action: { width: 100 },
-  th: { fontFamily: "System", fontWeight: "600", fontSize: 12, lineHeight: 15, color: D.text },
-  td: { fontFamily: "System", fontSize: 14, lineHeight: 19, color: D.text },
+  th: { ...body(600), fontSize: 12, lineHeight: 15, color: D.text },
+  td: { ...body(), fontSize: 14, lineHeight: 19, color: D.text },
 });

@@ -37,6 +37,7 @@ export function shownWith<T extends { to: string }>(items: readonly T[], feature
 
 const SECTIONS: [string, NavKey][] = [
   ["/get-cover", "getCover"],
+  ["/saved-drafts", "getCover"],
   ["/submit", "getCover"],
   ["/scan", "getCover"],
   ["/covers", "getCover"],

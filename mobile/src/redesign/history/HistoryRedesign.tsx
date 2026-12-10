@@ -3,8 +3,8 @@
  * `.list` (styles.css, desktop.css). Timeframe chips, the summary (with the covers given, for a cover agent), then My cars (search, status chips, a table on the
  * desktop, a list on the phone) and, for a cover agent, Covers given. Desktop tables fit the window.
  */
-import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { heading, TYPE } from "../fonts";
@@ -123,20 +123,25 @@ function Nothing({ h, text }: { h: History; text: string }) {
 
 function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const wide = width >= 1180;
   const MINE: Col<Mine>[] = [
-    { key: "photo", label: "", width: 72, render: ({ raw }) => <Thumb uri={photo(raw)} w={72} h={48} r={8} /> },
-    { key: "car", label: "Vehicle", flex: 1.6, render: ({ raw }) => carCell(titleOf(raw), raw.reference ?? "") },
-    { key: "submitted", label: "Submitted", width: 120, render: ({ raw }) => dayMonthYear(raw.created_at) },
-    { key: "km", label: "Mileage", width: 110, align: "right", render: ({ raw }) => (raw.mileage != null ? km(raw.mileage) : "—") },
-    { key: "val", label: "Valuation", width: 120, align: "right", render: ({ raw }) => (raw.status === "priced" ? fig(rand(raw.price)) : "—") },
-    { key: "top", label: "Top cover", width: 120, align: "right", render: ({ raw }) => (raw.highest_cover_zar ? fig(rand(raw.highest_cover_zar)) : "—") },
-    { key: "status", label: "Status", flex: 0.8, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
+    { key: "car", label: "Vehicle", flex: 1.5, render: ({ raw }) => (
+      <View style={s.desktopVehicle}>
+        {wide ? <Thumb uri={photo(raw)} w={54} h={38} r={7} /> : null}
+        <View style={{ flex: 1 }}>{carCell(titleOf(raw), [raw.reference, raw.mileage != null ? km(raw.mileage) : null].filter(Boolean).join(" · "))}</View>
+      </View>
+    ) },
+    { key: "submitted", label: "Submitted", width: 91, render: ({ raw }) => dayMonthYear(raw.created_at) },
+    { key: "val", label: "Valuation", width: 90, align: "right", render: ({ raw }) => (raw.status === "priced" ? fig(rand(raw.price)) : "—") },
+    { key: "top", label: "Top cover", width: 90, align: "right", render: ({ raw }) => (raw.highest_cover_zar ? fig(rand(raw.highest_cover_zar)) : "—") },
+    { key: "status", label: "Status", width: 126, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
   ];
   return (
     <Page fit testID="history-page">
-      <PageHead title="History" sub={<DealOutcomesLink />} right={
-        h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
-      } />
+      <PageHead title={h.tab === "given" ? "Covers given" : "History"} sub={h.tab === "given" ? "Review your covers and their recorded outcomes." : "Review your vehicles and deal outcomes."}
+        right={h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
+      {h.tab === "mine" ? <DealOutcomesLink /> : null}
       <Top h={h} g={g} />
       {h.tab === "mine" ? (
         <>
@@ -182,6 +187,7 @@ function GivenTab({ h, g }: { h: History; g: GivenPages }) {
   const desk = useDesk();
   const router = useRouter();
   const open = (s: Given) => router.push(`/cover/${s.id}` as never);
+  const [query, setQuery] = useState("");
   // The pages come newest first; the timeframe keeps the covers placed in it, and Load more reaches further back.
   const rows = g.rows.filter((r) => h.inTimeframe(placedAt(r)));
   const empty = <Empty text={g.busy && !g.rows.length ? "Loading your covers…" : g.failed && !g.rows.length ? "Couldn't load your covers."
@@ -204,7 +210,9 @@ function GivenTab({ h, g }: { h: History; g: GivenPages }) {
     ];
     return (
       <>
-        <DTable label="Covers given" columns={COLS} rows={rows} rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={empty} testID="history-given" />
+        <Field value={query} onChangeText={setQuery} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search covers given" autoCorrect={false} />
+        <DTable label="Covers given" columns={COLS} rows={rows.filter(r => [titleOf(r), r.reference, r.vin].join(" ").toLowerCase().includes(query.trim().toLowerCase()))}
+          rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={query.trim() && rows.length ? <Empty text="No covers match your search." /> : empty} testID="history-given" />
         {foot}
       </>
     );
@@ -261,6 +269,7 @@ export function HistoryRedesign() {
 }
 
 const s = StyleSheet.create({
+  desktopVehicle: { flexDirection: "row", alignItems: "center", gap: 9, width: "100%" },
   car: { ...heading(600), fontSize: 16, lineHeight: 18, color: C.white },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },

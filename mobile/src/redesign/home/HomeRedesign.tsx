@@ -1,9 +1,3 @@
-/**
- * Home (#477), built from the prototype's `vHome` and `homeDesk` (app.js) and `.home-d`, `.dh-*`, `.todo*`, `.scanbig`,
- * `.queue`, `.tile` (styles.css, desktop.css). Desktop: the to-do table as the main column, with the new-covers banner
- * and filter chips, and a rail of This month, Recent activity, Market and Industry news. Phone: Get cover, the Give
- * cover queue card, then the cars ready to sell as photo tiles.
- */
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -11,21 +5,19 @@ import { useRouter } from "expo-router";
 import { body, heading, TYPE } from "../fonts";
 import { km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
-import { Columns, Main, Page, PageHead, Rail } from "../Page";
-import { DTable, type Col } from "../Table";
-import { C, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Panel, Row, Rows, Sec, Tag, TextLink } from "../ui";
+import { Page, PageHead } from "../Page";
+import { C, LAYOUT, radius, useDesk } from "../tokens";
+import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
-import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, TODO_FILTERS, when, type Todo, type TodoFilter } from "./model";
+import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
-import { SAMPLE_MARKET, SAMPLE_NEWS } from "./sample";
+import { statusOf } from "../carStatus";
+import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
 
-const DAY = 86_400_000;
 const sand = { ...TYPE.textSm, color: C.sand };
-const fig = { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white };
 const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 
 /** `.th` / `.dthumb`: the car's photo, slate while there is none. */
@@ -83,166 +75,97 @@ function NewBanner({ h }: { h: Home }) {
   );
 }
 
-function ToDo({ h }: { h: Home }) {
-  const router = useRouter();
-  const { width } = useWindowDimensions();
-  const [f, setF] = useState<TodoFilter>("all");
-  const now = useNow(); // the list's times tick while Home is open (#676 review)
-  const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
-  const shown = h.items.filter((t) => inFilter(f, t, now));
-  const hot = (t: Todo) => feedState(t, now) === "in" && t.at! - now <= DAY;
-  const open = (t: Todo) => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never);
-  const cols: Col<Todo>[] = [
-    ...(width >= 1100 ? [{ key: "photo", label: "", width: 72, render: (t: Todo) => <Thumb uri={photo(t.s)} w={72} h={48} r={8} /> }] : []),
-    { key: "car", label: "Car", flex: 1.6, render: (t) => (
-      <View style={{ gap: 2 }}>
-        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{titleOf(t.s)}</Text>
-        <Text style={sand}>{[t.s.reference, t.k === "give" ? t.s.dealership_province : null].filter(Boolean).join(" · ")}</Text>
-        {t.k === "call" && t.isNew ? <Tag label="New covers" style={{ marginTop: 4 }} /> : null}
-        {t.k === "mine" ? <Tag label={mineLabel(t.s)} style={{ marginTop: 4 }} /> : null}
-        {t.k === "give" && t.declined != null ? <Tag label={`Declined ${rand(t.declined)} · give another price`} style={{ marginTop: 4 }} /> : null}
-      </View>
-    ) },
-    { key: "value", label: "Covers or trade value", flex: 1.1, align: "right", render: (t) => (
-      <View style={{ alignItems: "flex-end" }}>
-        {t.k === "call" ? (
-          <>
-            <Text style={sand}>{`${t.s.open_cover_count ?? t.s.cover_count} cover${(t.s.open_cover_count ?? t.s.cover_count) === 1 ? "" : "s"}`}</Text>
-            <Text style={[fig, { textAlign: "right" }]}>{coverRange(t.s, h.data?.covers[t.id])}</Text>
-          </>
-        ) : t.k === "mine" ? (
-          <>
-            <Text style={sand}>Covers</Text>
-            <Text style={[body(600), { fontSize: 16, lineHeight: 27, color: C.white }]}>{coversLine(t.s)}</Text>
-          </>
-        ) : (
-          <>
-            <Text style={sand}>Mileage</Text>
-            <Text style={[body(600), { fontSize: 16, lineHeight: 27, color: C.white }]}>{t.s.mileage != null ? km(t.s.mileage) : "—"}</Text>
-          </>
-        )}
-      </View>
-    ) },
-    { key: "feed", label: "Live feed", width: 130, align: "right", render: (t) => (
-      <View style={{ alignItems: "flex-end" }}>
-        {feedState(t, now) === "unknown" ? <Text style={sand}>—</Text> : feedState(t, now) === "in" ? (
-          <>
-            <Text style={[TYPE.textSm, { color: t.k === "give" && hot(t) ? C.amber : C.white }]}>{left(t.at, now)}</Text>
-            <Text style={sand}>left in the feed</Text>
-          </>
-        ) : (
-          <>
-            <Text style={sand}>Out of the feed</Text>
-            <Text style={sand}>covers stay open</Text>
-          </>
-        )}
-      </View>
-    ) },
-    { key: "act", label: "", width: 150, align: "right", render: (t) => t.k === "call"
-      ? <Btn small label="Choose a cover" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Choose a cover for ${titleOf(t.s)}`} testID={`home-choose-${t.id}`} />
-      : t.k === "mine"
-      ? <Btn small kind="ghost" label="Open" onPress={() => router.push(`/vehicle/${t.id}` as never)} accessibilityLabel={`Open ${titleOf(t.s)}`} testID={`home-open-${t.id}`} />
-      : <Btn small kind={hot(t) ? "primary" : "ghost"} label="Give cover" onPress={() => router.push(`/cover/${t.id}` as never)} accessibilityLabel={`Give cover on ${titleOf(t.s)}`} testID={`home-give-${t.id}`} /> },
-  ];
-  const empty = h.items.length
-    ? <Empty text="Nothing matches this filter."><TextLink label="Show all" size={14} onPress={() => setF("all")} /></Empty>
-    : <Empty text={h.data ? "No open cars right now. New cars and covers show here." : h.error ? "Couldn't load your cars." : "Checking…"} />;
-  return (
-    <Panel title="Cars, soonest first" style={{ flex: 1, minHeight: 0, paddingBottom: 8 }} testID="home-todo" right={
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions" as never)} />
-        {h.agent ? <Text style={sand}>{" · "}</Text> : null}
-        {h.agent ? <TextLink label="Cover queue" size={14} onPress={() => router.push("/cover" as never)} /> : null}
-      </View>
-    }>
-      <NewBanner h={h} />
-      <View role="group" accessibilityLabel="Filter the to-do list">
-        <Chips>
-          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => inFilter(x.key, t, now)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-f-${x.key}`} />)}
-        </Chips>
-      </View>
-      <CutNote h={h} />
-      <DTable flat label="To do" columns={cols} rows={shown} rowKey={(t) => `${t.k}-${t.id}`} onOpen={open} empty={empty} testID="home-todo-table" />
-    </Panel>
-  );
-}
+type HomeFilter = "all" | "ready" | "waiting" | "valuation" | "give";
+const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "ready", label: "Ready to sell" },
+  { id: "waiting", label: "Waiting for cover" },
+  { id: "valuation", label: "Awaiting valuation" },
+  { id: "give", label: "Give cover" },
+];
+const CARD_PAGE = 18;
 
-function RailPanels({ h }: { h: Home }) {
-  const router = useRouter();
-  const m = h.data ? month(h.data.mine, h.data.given, new Date(h.now)) : null;
-  const acts = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now) : [];
-  const n = (v: number | null | undefined) => (v == null ? "–" : String(v));
-  return (
-    <Rail>
-      <Panel title="This month" testID="home-month">
-        <Rows>
-          <Row label="Cars submitted" value={n(m?.submitted)} />
-          <Row label="Deals done" value={n(m?.done)} />
-          {h.agent ? <Row label="Covers given" value={`${n(m?.given)}${h.data?.givenCut ? "+" : ""}`} /> : null}
-        </Rows>
-      </Panel>
-      <Panel title="Recent activity" right={<TextLink label="History" size={14} onPress={() => router.push("/history" as never)} />} testID="home-activity">
-        {acts.length ? (
-          <Rows>
-            {acts.map((a, i) => (
-              <Pressable key={i} onPress={() => router.push(a.to as never)} accessibilityRole="link" style={s.act}>
-                {({ hovered }: any) => (
-                  <>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={[TYPE.textMd, { color: C.white, textDecorationLine: hovered ? "underline" : "none" }]}>{a.text}</Text>
-                      <Text style={sand}>{when(a.at, h.now)}</Text>
-                    </View>
-                    {a.value ? <Text style={[body(700), { fontSize: 16, color: C.white, fontVariant: ["tabular-nums"] }]}>{a.value}</Text> : null}
-                  </>
-                )}
-              </Pressable>
-            ))}
-          </Rows>
-        ) : <Text style={sand}>{h.data ? "Nothing yet. Covers and new cars show here." : "Checking…"}</Text>}
-        {h.unreadLine ? <Text style={sand}>{"Covers on some of your cars aren't shown here."}</Text> : null}
-      </Panel>
-      {/* Market and Industry news: sample data until real sources are chosen (see sample.ts). */}
-      <Panel title="Market" right={<Text style={sand}>Sample figures</Text>} testID="home-market">
-        <Rows>
-          {SAMPLE_MARKET.map(([label, value, change, dir]) => (
-            <View key={label} style={s.mkt}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[TYPE.textMd, { color: C.sand }]}>{label}</Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  {dir ? <NavIcon name={dir === "up" ? "up" : "downArrow"} size={14} color={C.sand} /> : null}
-                  <Text style={sand}>{change}</Text>
-                </View>
-              </View>
-              <Text style={fig}>{value}</Text>
-            </View>
-          ))}
-        </Rows>
-      </Panel>
-      <Panel title="Industry news" right={<Text style={sand}>Sample headlines</Text>} testID="home-news">
-        <Rows>
-          {SAMPLE_NEWS.map(([headline, days]) => (
-            <View key={headline} style={{ gap: 2, paddingVertical: 10 }}>
-              <Text style={[body(600), { fontSize: 14, lineHeight: 19, color: C.white }]}>{headline}</Text>
-              <Text style={sand}>{days === 1 ? "Yesterday" : `${days} days ago`}</Text>
-            </View>
-          ))}
-        </Rows>
-      </Panel>
-    </Rail>
-  );
+function matches(filter: HomeFilter, row: Todo) {
+  switch (filter) {
+    case "all": return true;
+    case "ready": return row.k === "call";
+    case "waiting": return row.k === "mine" && statusOf(row.s) === "decide";
+    case "valuation": return row.k === "mine" && statusOf(row.s) === "await";
+    case "give": return row.k === "give";
+  }
 }
 
 function Desktop({ h }: { h: Home }) {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const now = useNow();
+  const [filter, setFilter] = useState<HomeFilter>("all");
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(CARD_PAGE);
+  const [gridWidth, setGridWidth] = useState(0);
+  const q = query.trim().toLowerCase();
+  const shown = h.items.filter(row => matches(filter, row)
+    && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q)));
+  const available = gridWidth || width - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk;
+  const columns = available >= 970 ? 3 : available >= 540 ? 2 : 1;
+  const cardWidth = Math.floor((available - 12 * (columns - 1)) / columns);
+
   return (
-    <Page fit testID="home-page">
+    <Page testID="home-page">
       <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
-        right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover" as never)} testID="home-get-cover" />} />
+        right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" />} />
       <LoadError h={h} />
-      <Columns style={{ gap: 48 }}>{/* `.dh-grid` gap */}
-        <Main><ToDo h={h} /></Main>
-        <RailPanels h={h} />
-      </Columns>
+      <NewBanner h={h} />
+      <View style={s.desktopTools} role="group" accessibilityLabel="Find an open vehicle">
+        <View style={{ flex: 1, minWidth: 220 }}>
+          <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, reference or VIN"
+            accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="home-search" />
+        </View>
+        <TextLink label="Submissions" size={14} onPress={() => router.push("/submissions")} />
+        <TextLink label="Recent activity" size={14} onPress={() => router.push("/since")} />
+      </View>
+      <Chips>
+        {HOME_FILTERS.filter(item => item.id !== "give" || h.agent).map(item => (
+          <Chip key={item.id} label={item.label} on={filter === item.id} onPress={() => { setFilter(item.id); setLimit(CARD_PAGE); }}
+            testID={`home-f-${item.id === "ready" ? "call" : item.id}`} />
+        ))}
+      </Chips>
+      <CutNote h={h} />
+      <View style={s.desktopGrid} testID="home-todo" onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
+        {shown.slice(0, limit).map(row => {
+          const state = feedState(row, now);
+          const title = titleOf(row.s);
+          const label = row.k === "call" ? "Choose a cover" : row.k === "give" ? "Give cover" : "Open";
+          const status = row.k === "call" ? "Ready to sell" : row.k === "give" ? (row.declined != null ? "Cover declined" : "Waiting for your cover") : mineLabel(row.s);
+          const open = () => router.push((row.k === "give" ? `/cover/${row.id}` : `/vehicle/${row.id}`) as never);
+          return (
+            <View key={`${row.k}-${row.id}`} style={[s.desktopCard, { width: cardWidth }]}>
+              <Thumb uri={photo(row.s)} w={88} h={86} r={radius.nav} />
+              <View style={s.desktopCardBody}>
+                <Text accessibilityRole="header" style={s.desktopCar}>{title}</Text>
+                <Text style={sand}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage) : null].filter(Boolean).join(" · ")}</Text>
+                <Tag label={status} tone={row.k === "call" ? "green" : statusOf(row.s) === "await" ? "amber" : "dim"} />
+                {row.k === "call" ? <Text style={s.desktopCar}>{coverRange(row.s, h.data?.covers[row.id])}</Text> : null}
+                {state === "in" || state === "out" ? <Text style={sand}>{state === "in" ? `${left(row.at, now)} left in feed` : "Feed ended"}</Text> : null}
+                <Btn small kind={row.k === "call" ? "primary" : "ghost"} label={label} onPress={open}
+                  accessibilityLabel={`${label}: ${title}`} testID={`home-${row.k === "call" ? "choose" : row.k === "give" ? "give" : "open"}-${row.id}`}
+                  style={{ alignSelf: "flex-start" }} />
+              </View>
+            </View>
+          );
+        })}
+      </View>
+      {shown.length > limit ? (
+        <Btn small label={`Show more · ${limit} of ${shown.length} vehicles`} onPress={() => setLimit(count => count + CARD_PAGE)}
+          style={{ alignSelf: "flex-start" }} />
+      ) : null}
+      {!shown.length ? (
+        <Panel>
+          <Empty text={h.items.length ? "No vehicles match these filters." : h.data ? "No open cars right now." : h.error ? "Couldn't load your cars." : "Checking for vehicles…"}>
+            {h.items.length ? <TextLink label="Clear filters" size={14} onPress={() => { setQuery(""); setFilter("all"); }} /> : null}
+          </Empty>
+        </Panel>
+      ) : null}
     </Page>
   );
 }
@@ -347,8 +270,13 @@ export function HomeRedesign() {
 
 
 const s = StyleSheet.create({
-  act: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 8 },
-  mkt: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 14, paddingVertical: 14 },
+  act: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  desktopTools: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 14 },
+  desktopGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  desktopCard: { flexDirection: "row", alignItems: "flex-start", minHeight: 150, padding: 12, gap: 12,
+    backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block },
+  desktopCardBody: { flex: 1, minWidth: 0, gap: 5 },
+  desktopCar: { ...heading(600), color: C.white, fontSize: 18, lineHeight: 22 },
   scanbig: { flexDirection: "row", alignItems: "center", minHeight: 92, paddingHorizontal: 22, borderRadius: radius.tile, backgroundColor: C.white, marginTop: 22 },
   queue: { flexDirection: "row", alignItems: "center", gap: 16, padding: 18, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.tile },
   stk: { borderWidth: 2, borderColor: C.void, borderRadius: 10 },

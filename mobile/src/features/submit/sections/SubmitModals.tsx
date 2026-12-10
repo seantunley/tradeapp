@@ -105,7 +105,7 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.resetSave}
-                onPress={saveAsDraft}
+                onPress={() => { void saveAsDraft(); }}
                 disabled={savingDraft}
                 testID="reset-prompt-save-draft"
               >

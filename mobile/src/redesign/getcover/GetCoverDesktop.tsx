@@ -5,7 +5,7 @@
  */
 import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 
@@ -20,13 +20,14 @@ import { heading, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
-import { C, useDesk } from "../tokens";
+import { C, radius } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Chip, Chips, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
+import { Btn, Empty, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf } from "../vehicle/model";
 import { feedLeft, maskPhone, STATUS, vinCheck } from "./model";
 import { fullUrl } from "./scanLinkUrl";
+import { draftLabel, loadDrafts } from "./SavedDrafts";
 
 export const POLL_MS = 3000;
 
@@ -98,14 +99,13 @@ function useScanLink() {
 
 /** Current covers and drafts, per user and acting dealership, reloaded on focus (useScopedLoad). */
 function useLists() {
-  const { data } = useScopedLoad(async (signal) => {
-    const [mine, drafts] = await Promise.all([apiFetch("/api/submissions/my", { signal }), apiFetch("/api/drafts", { signal })]);
+  const { data, error, loading, reload } = useScopedLoad(async (signal) => {
+    const mine = await apiFetch("/api/submissions/my", { signal });
     return {
       cars: (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && ["await", "decide"].includes(stageOf(s))),
-      drafts: (drafts?.drafts ?? []) as any[],
     };
   }, { watch: true }); // covers arriving show without a refresh (#332)
-  return { cars: (data?.cars ?? []) as any[], drafts: data?.drafts ?? [] };
+  return { cars: (data?.cars ?? []) as any[], error, loading, reload };
 }
 
 /**
@@ -144,9 +144,8 @@ function useDeskRead() {
 }
 
 type Mode = "cam" | "phone" | "wedge" | "upload";
-const MODES: [Mode, string, IconName][] = [["cam", "This computer's camera", "camera"], ["phone", "My phone", "phone"],
-  ["wedge", "Handheld scanner", "barcode"], ["upload", "Upload a photo", "upload"]];
-const draftTitle = (d: any) => d?.title || [d?.data?.year_registered, d?.data?.make, d?.data?.model].filter(Boolean).join(" ") || "your draft";
+const MODES: [Mode, string, IconName][] = [["cam", "Webcam", "camera"], ["phone", "My phone", "phone"],
+  ["wedge", "Barcode scanner", "barcode"], ["upload", "Upload photo", "upload"]];
 const minutesLeft = (iso?: string) => { const m = iso ? Math.round((Date.parse(iso) - Date.now()) / 60000) : NaN; return m > 0 ? m : null; };
 
 /** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
@@ -168,11 +167,14 @@ function StageText({ title, text, labelFor }: { title: string; text?: string; la
 
 function GetCover() {
   const router = useRouter();
-  const desk = useDesk();
+  const { width } = useWindowDimensions();
+  const sideBySide = width >= 1120;
   const now = useNow();
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
-  const { cars, drafts } = useLists();
+  const { cars, error, loading, reload } = useLists();
+  const { data: drafts } = useScopedLoad(loadDrafts);
+  const latest = drafts?.[0];
   const deskRead = useDeskRead();
   const [mode, setMode] = useState<Mode>("phone");
   const [reg, setReg] = useState("");
@@ -200,7 +202,7 @@ function GetCover() {
         <View style={s.gsIn}>
           <StageText title="Scan the barcode on the disc" labelFor="wedge-label"
             text="Any USB or Bluetooth 2D barcode scanner that types into the page works. Click the box, then scan." />
-          <View style={{ alignSelf: "stretch", minWidth: 360, marginTop: 8 }}>
+          <View style={{ alignSelf: "stretch", marginTop: 8 }}>
             <Field value={wedge} onChangeText={(v) => { setWedge(v); deskRead.clear(); }} autoFocus autoCapitalize="none" autoCorrect={false}
               placeholder="Waiting for the scanner…" accessibilityLabel="Scan the barcode on the disc"
               onSubmitEditing={() => deskRead.fromScanner(wedge)} editable={!deskRead.busy} testID="wedge-input" />
@@ -251,49 +253,53 @@ function GetCover() {
   })();
 
   const columns: Col<any>[] = [
-    { key: "th", label: "", width: 72, render: (c) => (
-      <View style={s.thumb}>{c.thumbnail || c.front_photo ? <Image source={{ uri: c.thumbnail || c.front_photo }} style={StyleSheet.absoluteFill} /> : null}</View>
-    ) },
-    { key: "car", label: "Car", flex: 2.2, render: (c) => (
+    { key: "car", label: "Vehicle", flex: 2.1, render: (c) => (
+      <View style={s.car}>
+      {sideBySide ? <View style={s.thumb}>{c.thumbnail || c.front_photo ? <Image source={{ uri: c.thumbnail || c.front_photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}</View> : null}
       <View style={{ gap: 2 }}>
         <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name)}</Text>
         <Text style={[TYPE.textSm, { color: C.sand }]}>{[c.license_number, c.reference].filter(Boolean).join(" · ")}</Text>
+      </View>
       </View>
     ) },
     { key: "n", label: "Covers", flex: 0.7, align: "right", render: (c) => String(c.cover_count ?? 0) },
     { key: "hi", label: "Highest cover", flex: 1, align: "right", render: (c) => (
       c.cover_count ? <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{rand(c.highest_cover_zar)}</Text> : "—"
     ) },
-    { key: "last", label: "Last cover", flex: 1, align: "right", render: (c) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") },
+    ...(sideBySide ? [{ key: "last", label: "Last cover", flex: 1, align: "right" as const, render: (c: any) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") }] : []),
     { key: "feed", label: "Live feed", flex: 1, align: "right", render: (c) => feedLeft(c.feed_until, now) },
     { key: "st", label: "Status", flex: 1.1, align: "right", render: (c) => { const [l, tone] = STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await; return <Tag label={l} tone={tone} style={{ alignSelf: "flex-end" }} />; } },
+    { key: "open", label: "Action", width: 72, align: "right", render: (c) => (
+      <Btn small label="Open" onPress={() => router.push(`/vehicle/${c.id}` as never)} />
+    ) },
   ];
 
   return (
-    <Page fit testID="get-cover">
-      <PageHead title="Get cover" sub="Read the licence disc, or type the registration and VIN. The car is valued at its TransUnion trade value and dealers place covers without seeing each other's."
-        right={drafts.length ? (
-          <Text style={[TYPE.textSm, { color: C.sand }]}>
-            {`${drafts.length} draft${drafts.length > 1 ? "s" : ""} saved · `}
-            <Text onPress={() => router.push(`/submit?draft=${drafts[0].id}` as never)} accessibilityRole="link" testID="resume-draft"
-              style={{ color: C.white, textDecorationLine: "underline" }}>{`Resume ${draftTitle(drafts[0])}`}</Text>
-          </Text>
-        ) : undefined} />
-      <View style={[s.top, !desk && { flexDirection: "column" }]}>
-        <Panel title="Read the disc" style={[s.scan, desk && { flex: 1.6 }]} testID="read-disc">
-          <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>{"Pick how you'll read it. Everything on the disc fills in for you."}</Text>
-          <View role="group" accessibilityLabel="How to read the disc">
-            <Chips>
-              {MODES.map(([k, l, i]) => <Chip key={k} label={l} icon={i} on={mode === k} onPress={() => { setMode(k); deskRead.clear(); }} testID={`mode-${k}`} />)}
-            </Chips>
+    <Page testID="get-cover">
+      <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission."
+        right={<View style={s.draftActions}>
+          <Btn small label={drafts?.length ? `Saved drafts (${drafts.length})` : "Saved drafts"}
+            onPress={() => router.push("/saved-drafts" as never)} testID="saved-drafts-link" />
+          {latest ? <Btn small label={`Resume ${draftLabel(latest)}`} onPress={() => router.push({ pathname: "/submit", params: { draft: latest.id } })}
+            testID="resume-draft" style={{ maxWidth: 175 }} /> : null}
+        </View>} />
+      <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
+        <Panel title="Read the disc" style={[s.scan, sideBySide && { flex: 1.6 }]} testID="read-disc">
+          <View role="group" accessibilityLabel="How to read the disc" style={s.methods}>
+            {MODES.map(([key, label, icon]) => (
+              <Pressable key={key} role="button" accessibilityState={{ selected: mode === key }} testID={`mode-${key}`}
+                onPress={() => { setMode(key); deskRead.clear(); }}
+                style={({ hovered }) => [s.method, hovered && { backgroundColor: C.wash }, mode === key && s.methodOn]}>
+                <NavIcon name={icon} size={20} color={C.white} />
+                <Text style={[TYPE.textXs, { color: C.white, textAlign: "center" }]}>{label}</Text>
+              </Pressable>
+            ))}
           </View>
           <View style={s.stage} testID={`stage-${mode}`}>
-            {mode === "cam" ? <View style={s.vring} aria-hidden importantForAccessibility="no-hide-descendants"><View style={s.vringIn} /></View> : null}
             {stage}
           </View>
         </Panel>
-        <Panel title="Enter it yourself" style={[desk && { flex: 1 }]} testID="enter-it">
-          <Text style={[TYPE.textSm, { color: C.sand, marginTop: -8 }]}>Type them from the disc or the logbook.</Text>
+        <Panel title="Enter it yourself" style={sideBySide ? { flex: 1 } : null} testID="enter-it">
           <Labelled label="Registration">
             <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 482-913" autoCapitalize="characters" autoCorrect={false}
               onSubmitEditing={go} testID="enter-reg" />
@@ -302,30 +308,35 @@ function GetCover() {
             <Field value={vinText} onChangeText={setVin} placeholder="17 characters" autoCapitalize="characters" autoCorrect={false}
               style={{ letterSpacing: 1 }} onSubmitEditing={go} testID="enter-vin" />
           </Labelled>
-          <Btn label="Continue to vehicle details" onPress={go} disabled={!check.ok} style={{ alignSelf: "flex-start", marginTop: 8 }} testID="enter-continue" />
+          <Btn kind="primary" block label="Continue to vehicle details" onPress={go} disabled={!check.ok} testID="enter-continue" />
         </Panel>
       </View>
-      <View style={[s.recent, !desk && { minHeight: 0 }]}>
+      <View style={s.recent}>
         <Sec title="Current covers" style={{ marginTop: 8 }} right={<TextLink label="All submissions" onPress={() => router.push("/submissions" as never)} />} />
         <DTable label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/vehicle/${c.id}` as never)}
-          empty={<Text style={[TYPE.textSm, { color: C.sand, padding: 22 }]}>No covers yet</Text>} testID="current" />
+          empty={<Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : "No current covers."}>
+            {error ? <Btn small label="Retry" onPress={reload} /> : null}
+          </Empty>} testID="current" />
       </View>
     </Page>
   );
 }
 
 const s = StyleSheet.create({
-  top: { flexDirection: "row", gap: 48, alignItems: "stretch" },
+  top: { flexDirection: "row", gap: 14, alignItems: "stretch" },
+  draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   scan: { minWidth: 0 },
-  stage: { minHeight: 300, borderRadius: 14, overflow: "hidden", justifyContent: "center", backgroundColor: "#17191D", marginBottom: 10,
-    ...(Platform.OS === "web" ? ({ backgroundImage: "radial-gradient(80% 90% at 50% 45%,#22262E 0%,#141518 70%)" } as object) : {}) },
-  gsIn: { gap: 8, alignItems: "flex-start", paddingVertical: 28, paddingHorizontal: 32, maxWidth: 520 },
+  methods: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  method: { flex: 1, minWidth: 90, minHeight: 60, justifyContent: "center", alignItems: "center", gap: 3, padding: 6,
+    borderRadius: radius.nav, borderWidth: 1, borderColor: C.mist, backgroundColor: C.head },
+  methodOn: { backgroundColor: C.slate, borderColor: C.fog },
+  stage: { borderRadius: radius.nav, overflow: "hidden", justifyContent: "center", backgroundColor: C.head },
+  gsIn: { gap: 6, alignItems: "flex-start", paddingVertical: 13, paddingHorizontal: 14 },
   gsBtn: { marginTop: 8 },
   gsRow: { flexDirection: "row", gap: 10, marginTop: 8, flexWrap: "wrap" },
-  vring: { position: "absolute", right: 56, top: "50%", width: 200, height: 200, marginTop: -100, borderRadius: 100, borderWidth: 2, borderColor: C.white, opacity: 0.5 },
-  vringIn: { position: "absolute", top: 8, left: 8, right: 8, bottom: 8, borderRadius: 100, borderWidth: 1, borderStyle: "dashed", borderColor: "rgba(255,255,255,0.35)" },
-  drop: { flex: 1, minHeight: 300, alignSelf: "stretch", justifyContent: "center", gap: 8, paddingVertical: 28, paddingHorizontal: 32, borderWidth: 1.5,
+  drop: { minHeight: 112, alignSelf: "stretch", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
     borderStyle: "dashed", borderRadius: 14 },
-  recent: { flex: 1, minHeight: 200, gap: 0 },
-  thumb: { width: 72, height: 48, borderRadius: 8, overflow: "hidden", backgroundColor: C.slate },
+  recent: { gap: 8 },
+  car: { flexDirection: "row", alignItems: "center", gap: 10 },
+  thumb: { width: 54, height: 36, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate },
 });

@@ -56,7 +56,8 @@ def install(context, data):
     context.route("**/__mock_photos/*.png", lambda r: r.fulfill(path=str(FIXTURES / urlparse(r.request.url).path.split("/")[-1]), content_type="image/png"))
     context.add_init_script("if (location.protocol.startsWith('http')) { localStorage.setItem('app.auth.token', JSON.stringify('visual-fixture-only')); localStorage.setItem('app.theme', JSON.stringify('dark')); }")
 def launch(p):
-    return p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--no-zygote", "--single-process"])
+    args = ["--no-sandbox"] if sys.platform == "win32" else ["--no-sandbox", "--disable-dev-shm-usage", "--no-zygote", "--single-process"]
+    return p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True, args=args)
 def opened(browser, data, width=1536, height=900):
     context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
     install(context, data)

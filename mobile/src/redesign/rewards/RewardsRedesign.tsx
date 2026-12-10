@@ -10,10 +10,11 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { body, heading, mono } from "../fonts";
+import { body, heading, mono, TYPE } from "../fonts";
 import { Grid } from "../submit/controls";
 import { COLUMN, useTokens } from "../tokens";
-import { Btn, Field } from "../ui";
+import { Page, PageHead } from "../Page";
+import { Btn, Field, Panel, Row, Rows } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import type { MoneyAttempt } from "@/src/utils/moneyAttempt";
 import { activityLine, attemptStore, dayMonthYear, group, makeRedeemer, type RedeemBody, redeemLabel, type Redemption, redemptionLine,
@@ -102,6 +103,7 @@ function RewardsPage() {
   const wide = Platform.OS === "web" && width >= COLUMN.wideFrom;
   const r = useRewards(user?.email ?? "", user?.id ?? "");
   const d = r.data;
+  const [redeeming, setRedeeming] = useState(false);
   const box = [s.box, { borderColor: t.divider }];
   const small = [body(600), s.small, { color: t.muted }];
   const loadError = r.error ? (
@@ -128,40 +130,10 @@ function RewardsPage() {
       )) : <Text style={[body(400), { fontSize: 14, paddingVertical: 10, color: t.muted }]}>{empty}</Text>}
     </View>
   );
-  return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={wide ? s.page : s.phone}>
-      <Text style={[heading(600), { fontSize: 42, lineHeight: 47.04, letterSpacing: -0.63, color: t.text }]}>Rewards</Text>
-      {loadError}
-      <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? 24 : 14 }}>
-        <LinearGradient colors={["#D9D9D6", "#9C9C98", "#ECECEA", "#A9A9A5"]} locations={[0, 0.45, 0.6, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-          style={[s.card, wide && { width: 420 }]}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={[body(600), s.cardK]}>Your balance</Text><Text style={[body(600), s.cardK]}>TradeApp</Text>
-          </View>
-          <Text style={[heading(600), { fontSize: 52, lineHeight: 52, color: "#0A0A0A" }]} testID="rewards-balance">{`${group(d.balance)} pts`}</Text>
-          <Text style={[body(600), { fontSize: 13, marginTop: "auto", color: "#0A0A0A" }]}>{user?.dealership?.name || user?.company_info?.company_name || ""}</Text>
-        </LinearGradient>
-        <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 14 }}>
-          <Grid cols={3} gap={12}>
-            {([["Earned", d.totals.earned], ["Spent", d.totals.spent], ["Refunded", d.totals.refunded]] as const).map(([k, v]) => (
-              <View key={k} style={[box, { padding: 16, borderRadius: 12 }]}>
-                <Text style={small}>{k}</Text>
-                <Text style={[heading(600), { fontSize: 28, color: t.text }]}>{group(v)}</Text>
-              </View>
-            ))}
-          </Grid>
-          <View style={[box, s.referral]}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={small}>Referral code</Text>
-              <Text style={[mono, { fontSize: 20, fontWeight: "600", color: t.text }]}>{d.referral_code || "—"}</Text>
-              <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`Dealers you've referred · ${d.referred_dealers?.length ?? 0}`}</Text>
-            </View>
-            {d.referral_code ? <Btn label="Share" onPress={() => shareCode(d.referral_code!, d.referral_url)} testID="rewards-share" /> : null}
-          </View>
-        </View>
-      </View>
-      <View style={[box, { padding: 22, borderRadius: 14, gap: 12 }]}>
-        <Text style={[heading(600), { fontSize: 22, color: t.text }]}>Redeem a voucher</Text>
+  const voucher = (
+    <>
+        {wide ? <Rows><Row label="Available points" value={group(d.balance)} /><Row label="Points required" value={group(cost)} /></Rows>
+          : <Text style={[heading(600), { fontSize: 22, color: t.text }]}>Redeem a voucher</Text>}
         <Grid cols={wide ? 4 : 2} gap={10}>
           <Pressable onPress={r.choose} testID="voucher-0" accessibilityRole="button" accessibilityState={{ selected: r.chosen }}
             style={[s.voucher, { borderColor: r.chosen ? t.text : t.divider, backgroundColor: r.chosen ? t.selected : "transparent" }]}>
@@ -186,8 +158,72 @@ function RewardsPage() {
         ) : r.chosen && d.balance < cost && !status ? (
           <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`${group(cost - d.balance)} more points to go.`}</Text>
         ) : null}
+    </>
+  );
+  if (wide) {
+    return (
+      <Page testID="rewards-desktop">
+        <PageHead title={redeeming ? "Redeem voucher" : "Rewards"}
+          sub={redeeming ? "Choose the delivery email and review your points." : "Your points, referrals and redemptions."}
+          right={redeeming ? <Btn small label="Back to Rewards" onPress={() => setRedeeming(false)} disabled={r.busy} /> : null} />
+        {loadError}
+        {redeeming ? <Panel title="Voucher request" style={{ maxWidth: 720 }}>{voucher}</Panel> : (
+          <>
+            <View style={s.dashboard}>
+              <Panel title="Points balance" style={s.dashboardCard}>
+                <Text style={[TYPE.displayMd, { color: t.text }]} testID="rewards-balance">{group(d.balance)}</Text>
+                <Text style={[TYPE.textSm, { color: t.muted }]}>Available points</Text>
+                <Btn small kind="primary" label="Redeem voucher" onPress={() => setRedeeming(true)} style={{ alignSelf: "flex-start" }} />
+              </Panel>
+              <Panel title="Refer a dealer" style={s.dashboardCard}>
+                <Text selectable style={[mono, { fontSize: 23, color: t.text }]}>{d.referral_code || "—"}</Text>
+                <Text style={[TYPE.textSm, { color: t.muted }]}>{`Dealers referred · ${d.referred_dealers?.length ?? 0}`}</Text>
+                {d.referral_code ? <Btn small label="Share code" onPress={() => shareCode(d.referral_code!, d.referral_url)} style={{ alignSelf: "flex-start" }} testID="rewards-share" /> : null}
+              </Panel>
+            </View>
+            <View style={s.dashboard}>
+              {list("Points activity", d.ledger.filter(e => e.type !== "spend").slice(0, 30).map(e => ({ key: e.id, text: activityLine(e), date: dayMonthYear(e.at), pts: signedPts(e.delta) })), "No points yet.")}
+              {list("Redemptions", d.redemptions.map(x => ({ key: x.id, text: redemptionLine(x, d), date: dayMonthYear(x.requested_at), pts: signedPts(-x.points_cost) })), "No vouchers yet.")}
+            </View>
+          </>
+        )}
+      </Page>
+    );
+  }
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={s.phone}>
+      <Text style={[heading(600), { fontSize: 42, lineHeight: 47.04, letterSpacing: -0.63, color: t.text }]}>Rewards</Text>
+      {loadError}
+      <View style={{ flexDirection: "column", gap: 14 }}>
+        <LinearGradient colors={["#D9D9D6", "#9C9C98", "#ECECEA", "#A9A9A5"]} locations={[0, 0.45, 0.6, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+          style={s.card}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={[body(600), s.cardK]}>Your balance</Text><Text style={[body(600), s.cardK]}>TradeApp</Text>
+          </View>
+          <Text style={[heading(600), { fontSize: 52, lineHeight: 52, color: "#0A0A0A" }]} testID="rewards-balance">{`${group(d.balance)} pts`}</Text>
+          <Text style={[body(600), { fontSize: 13, marginTop: "auto", color: "#0A0A0A" }]}>{user?.dealership?.name || user?.company_info?.company_name || ""}</Text>
+        </LinearGradient>
+        <View style={{ minWidth: 0, gap: 14 }}>
+          <Grid cols={3} gap={12}>
+            {([["Earned", d.totals.earned], ["Spent", d.totals.spent], ["Refunded", d.totals.refunded]] as const).map(([k, v]) => (
+              <View key={k} style={[box, { padding: 16, borderRadius: 12 }]}>
+                <Text style={small}>{k}</Text>
+                <Text style={[heading(600), { fontSize: 28, color: t.text }]}>{group(v)}</Text>
+              </View>
+            ))}
+          </Grid>
+          <View style={[box, s.referral]}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={small}>Referral code</Text>
+              <Text style={[mono, { fontSize: 20, fontWeight: "600", color: t.text }]}>{d.referral_code || "—"}</Text>
+              <Text style={[body(400), { fontSize: 13, color: t.muted }]}>{`Dealers you've referred · ${d.referred_dealers?.length ?? 0}`}</Text>
+            </View>
+            {d.referral_code ? <Btn label="Share" onPress={() => shareCode(d.referral_code!, d.referral_url)} testID="rewards-share" /> : null}
+          </View>
+        </View>
       </View>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: 20 }}>
+      <View style={[box, { padding: 22, borderRadius: 14, gap: 12 }]}>{voucher}</View>
+      <View style={{ flexDirection: "column", gap: 20 }}>
         {list("Points activity", d.ledger.filter((e) => e.type !== "spend").slice(0, 30).map((e) => ({ key: e.id, text: activityLine(e), date: dayMonthYear(e.at), pts: signedPts(e.delta) })), "No points yet.")}
         {list("Redemptions", d.redemptions.map((x) => ({ key: x.id, text: redemptionLine(x, d), date: dayMonthYear(x.requested_at), pts: signedPts(-x.points_cost) })), "No vouchers yet.")}
       </View>
@@ -203,6 +239,8 @@ export function RewardsRedesign() {
 }
 
 const s = StyleSheet.create({
+  dashboard: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
+  dashboardCard: { flex: 1, minWidth: 250 },
   page: { paddingTop: 36, paddingHorizontal: 40, paddingBottom: 44, gap: 20 },
   phone: { padding: 16, paddingBottom: 32, gap: 16 },
   card: { padding: 26, borderRadius: 16, gap: 20, minHeight: 220, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 8 },

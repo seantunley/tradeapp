@@ -5,15 +5,15 @@
  * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear } from "../format";
 import { NavIcon } from "../NavIcon";
-import { Columns, Main, Page, PageHead, Rail } from "../Page";
+import { Page, PageHead } from "../Page";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
-import { C, radius, railWidth, useDesk } from "../tokens";
+import { C, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
@@ -132,8 +132,6 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
 
 /** `.dtab` columns: Car and VIN, Report (ordered on), Status, Download PDF. */
 const columns = (v: VinReports): Col<Order>[] => [
-  // `.th.dthumb`: an order keeps the make and VIN, not the car's photo, so the slate the prototype shows for a VIN without one.
-  { key: "photo", label: "", width: 72, render: () => <View style={[s.th, { height: 48, borderRadius: 8 }]} /> },
   { key: "car", label: "Car and VIN", flex: 1.3, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{o.make || "Vehicle"}</Text>
@@ -166,9 +164,9 @@ function Card({ o, v, last }: { o: Order; v: VinReports; last: boolean }) {
   );
 }
 
-function Reports({ v, q, desk }: { v: VinReports; q: string; desk: boolean }) {
-  const shown = matching(v.orders, q);
-  const none = q.trim() ? "No reports match. Try a make or part of the VIN." : "No reports yet. Order your first one with New VIN report.";
+function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boolean; status?: string }) {
+  const shown = matching(v.orders, q).filter(order => !status || order.status === status);
+  const none = q.trim() || status ? "No reports match. Try a make or part of the VIN." : "No reports yet. Order your first one with New VIN report.";
   return (
     <>
       {v.refreshError ? (
@@ -184,7 +182,7 @@ function Reports({ v, q, desk }: { v: VinReports; q: string; desk: boolean }) {
           <Btn small label="Retry" onPress={v.reload} testID="vin-list-retry" />
         </Empty>
       ) : desk ? (
-        <DTable label="Your VIN reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} testID="vin-table" style={s.hug}
+        <DTable label="Your VIN reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} onOpen={o => v.open(o.id)} testID="vin-table" style={s.hug}
           empty={v.loading ? null : <Empty text={none} />} />
       ) : (
         <View>
@@ -284,30 +282,46 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
 }
 
 /** Keyed by user and acting dealership: a change starts afresh (form, pending order, the old list). */
-export function VinReportsRedesign() {
-  return <Screen key={useScopeKey()} />;
+export function VinReportsRedesign({ orderPage = false }: { orderPage?: boolean } = {}) {
+  return <Screen key={useScopeKey()} orderPage={orderPage} />;
 }
 
-function Screen() {
+const filters = [["", "All reports"], ["completed", "Ready"], ["pending", "Pending"], ["failed", "Failed"]] as const;
+function Screen({ orderPage }: { orderPage: boolean }) {
   const v = useVinReports();
   const desk = useDesk();
-  const { width } = useWindowDimensions();
   const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [ordering, setOrdering] = useState(orderPage && !v.openId);
   const search = (
     <Field value={q} onChangeText={setQ} placeholder="Search car, VIN or report" accessibilityLabel="Search car, VIN or report"
-      autoCorrect={false} testID="vin-search" style={desk ? { maxWidth: 420 } : null} />
+      autoCorrect={false} testID="vin-search" style={desk ? { maxWidth: 620 } : null} />
   );
   if (desk) {
+    const report = v.reports.find(item => item.id === v.pick);
     return (
-      <Page fit>
-        <Columns style={{ gap: 40 }}>
-          <Main>
-            <PageHead title="VIN reports" sub={SUB} />
+      <Page fit={!ordering} testID="vin-desktop">
+        <PageHead title={ordering ? "Order a VIN report" : "VIN reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
+          right={ordering ? <Btn small label="Back to VIN reports" onPress={() => setOrdering(false)} disabled={v.busy} />
+            : <Btn small kind="primary" label="Order report" onPress={() => setOrdering(true)} />} />
+        {ordering ? (
+          <View style={s.orderLayout}>
+            <View style={s.orderForm}><Form v={v} desk /></View>
+            <Panel title="Order summary" style={s.orderSummary}>
+              <Rows>
+                <Row label="VIN" value={v.vin || "—"} />
+                <Row label="Make" value={v.make || "—"} />
+                <Row label="Report" value={report?.label || "—"} />
+              </Rows>
+            </Panel>
+          </View>
+        ) : (
+          <>
             {search}
-            <Reports v={v} q={q} desk />
-          </Main>
-          <Rail width={width >= 1200 ? 400 : railWidth(width)}><Form v={v} desk /></Rail>
-        </Columns>
+            <Chips>{filters.map(([value, label]) => <Chip key={value} label={label} on={status === value} onPress={() => setStatus(value)} />)}</Chips>
+            <Reports v={v} q={q} desk status={status} />
+          </>
+        )}
         <ReportSheet id={v.openId} v={v} />
       </Page>
     );
@@ -324,6 +338,9 @@ function Screen() {
 }
 
 const s = StyleSheet.create({
+  orderLayout: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 14 },
+  orderForm: { flex: 1, minWidth: 350 },
+  orderSummary: { flexBasis: 285, flexGrow: 0 },
   card: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 16 },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { width: 72, backgroundColor: C.slate },

@@ -51,7 +51,7 @@ type ReportEntry = {
  */
 export default function VinReportsNewEntry() {
   const { user } = useAuth();
-  return user?.role === "admin" ? <VinReportsNewScreen /> : <VinReportsRedesign />;
+  return user?.role === "admin" ? <VinReportsNewScreen /> : <VinReportsRedesign orderPage />;
 }
 
 function VinReportsNewScreen() {

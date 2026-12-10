@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
@@ -12,6 +12,7 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   const dlg = useDialog(); // closed with the screen and on a session change
+  const [loadedWizardStep, setLoadedWizardStep] = useState<unknown>(null);
   const {
     setMake,
     setFuelType,
@@ -151,17 +152,21 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   useEffect(() => {
     const id = params?.draft;
     if (!id || typeof id !== "string") return;
+    const request = new AbortController();
     (async () => {
       try {
-        const res = await apiFetch(`/api/drafts/${id}`);
+        const res = await apiFetch(`/api/drafts/${encodeURIComponent(id)}`, { signal: request.signal });
+        if (request.signal.aborted) return;
         if (res?.draft?.data) {
           applyDraft(res.draft.data);
+          setLoadedWizardStep(res.draft.data.wizard_step ?? null);
           setLoadedDraftId(res.draft.id);
         }
       } catch {
-        toast.warning("Draft not found", "This draft may have been deleted.");
+        if (!request.signal.aborted) toast.warning("Draft not found", "This draft may have been deleted.");
       }
     })();
+    return () => request.abort();
   }, [params?.draft, applyDraft]);
   // Edit & Re-submit — when navigated to with ?resubmit_from=<sub_id>,
   // fetch the original submission, prefill every editable field, and
@@ -263,11 +268,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     }
   }, [dlg, loadedDraftId, reloadDrafts]);
   /** Save the current in-progress form as a draft and then reset the form. */
-  const saveAsDraft = useCallback(async () => {
+  const saveAsDraft = useCallback(async (wizardStep?: number) => {
     setSavingDraft(true);
     setResetPromptOpen(false);
     try {
-      const body: any = { data: collectDraftPayload() };
+      const body: any = { data: { ...collectDraftPayload(), ...(wizardStep === undefined ? {} : { wizard_step: wizardStep }) } };
       if (loadedDraftId) body.id = loadedDraftId;
       await apiFetch(`/api/drafts`, {
         method: "POST",
@@ -276,7 +281,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       resetAll();
       // Refresh the inline drafts list so the new entry appears immediately.
       reloadDrafts();
-      toast.success("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+      toast.success("Draft saved", "You can resume this submission from Saved drafts.");
       return true; // saved and the form cleared
     } catch (e: any) {
       toast.error("Couldn't save the draft", e);
@@ -305,6 +310,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
 
   return {
     applyDraft,
+    loadedWizardStep,
     openDraft,
     deleteDraft,
     saveAsDraft,

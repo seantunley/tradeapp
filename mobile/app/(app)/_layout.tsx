@@ -49,7 +49,7 @@ export default function AppLayout() {
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
-      <DealershipSwitcher />
+      {isWebDealerWide ? null : <DealershipSwitcher />}
       {redesign ? <SkipLink /> : null}
       <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
       {redesign && isWebDealerWide ? <DealerSidebar /> : null}
@@ -151,6 +151,7 @@ export default function AppLayout() {
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />
+        <Tabs.Screen name="saved-drafts" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
         <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>

@@ -88,8 +88,8 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
   };
 
   const pad = (i: number) => ({
-    paddingLeft: i === 0 ? (flat ? 0 : 22) : 12,
-    paddingRight: i === columns.length - 1 ? (flat ? 0 : 22) : 12,
+    paddingLeft: i === 0 ? (flat ? 0 : 14) : 8,
+    paddingRight: i === columns.length - 1 ? (flat ? 0 : 14) : 8,
   });
   const cell = (c: Col<T>, i: number): ViewStyle => ({
     ...(c.width ? { width: c.width + pad(i).paddingLeft + pad(i).paddingRight } : { flex: c.flex ?? 1, minWidth: 0 }),
@@ -161,7 +161,7 @@ const s = StyleSheet.create({
   flat: { flex: 1, minHeight: 0 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
-  thText: { fontSize: 14, lineHeight: 21, color: C.sand },
+  thText: { fontSize: 12, lineHeight: 18, color: C.sand },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   body: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },

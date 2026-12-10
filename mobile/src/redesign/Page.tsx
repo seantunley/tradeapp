@@ -74,9 +74,9 @@ export function PageHead({ title, sub, right, style }: { title: string; sub?: Re
   return (
     <View style={[desk ? s.headDesk : s.headPhone, style]}>
       <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <Text accessibilityRole="header" style={[heading(700), { fontSize: 40, lineHeight: 39, color: C.white }]}>{title}</Text>
+        <Text accessibilityRole="header" style={[heading(700), desk ? s.desktopTitle : s.phoneTitle]}>{title}</Text>
         {sub == null ? null : typeof sub === "string"
-          ? <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{sub}</Text>
+          ? <Text style={[desk ? TYPE.textSm : TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{sub}</Text>
           : <View style={{ marginTop: 6 }}>{sub}</View>}
       </View>
       {right ? <View style={s.headRight}>{right}</View> : null}
@@ -92,6 +92,8 @@ const s = StyleSheet.create({
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 8, gap: 16 },
   mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, paddingHorizontal: LAYOUT.gutter },
   headDesk: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 24 },
+  desktopTitle: { fontSize: 36, lineHeight: 40, color: C.white },
+  phoneTitle: { fontSize: 40, lineHeight: 39, color: C.white },
   headPhone: { gap: 14 },
   headRight: { flexDirection: "row", alignItems: "center", gap: 10 },
   columns: { flex: 1, minHeight: 0, flexDirection: "row", gap: 20 },

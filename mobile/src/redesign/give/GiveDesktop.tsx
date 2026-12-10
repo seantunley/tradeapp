@@ -6,7 +6,7 @@
  * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
  * Narrower tables (review #618) fold the province into the car's line and slim the figures, then drop the photo.
  */
-import React from "react";
+import React, { useState } from "react";
 import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { carValues } from "@/src/features/vehicle/tuAnswer";
@@ -17,15 +17,17 @@ import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Callout, Chip, Chips, Empty, Field, Tag, TabsBar } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Field, Tag, TabsBar, Toggle } from "../ui";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, BODY_TYPES, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
+import { BAND_LABELS, BODY_TYPES, NO_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
 import { SelectBox } from "./SelectBox";
 import { TABS, type GiveScreenProps } from "./shared";
 import { rowTag } from "./view";
+import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
+import { autoName, type Saved } from "./useSaved";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
@@ -34,8 +36,8 @@ const sand = [TYPE.textSm, { color: C.sand }];
  * no Province column (the province joins the car's line) and slimmer figures. Under 940: no photo either, so the car
  * keeps room for its name at 960 wide and at browser zoom.
  */
-export function tableFit(window: number) {
-  const width = Math.min(window, 1600) - 2 * LAYOUT.gutterDesk;
+export function tableFit(window: number, sidebar = 0) {
+  const width = Math.min(window, 1600) - sidebar - 2 * LAYOUT.gutterDesk;
   const narrow = width < 1100;
   return { photo: width >= 940, province: !narrow, km: narrow ? 90 : 110, money: narrow ? 96 : 110, covers: narrow ? 64 : 90, left: narrow ? 96 : 120 };
 }
@@ -45,7 +47,25 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
-  const fit = tableFit(useWindowDimensions().width);
+  const fit = tableFit(useWindowDimensions().width, DEALER_SIDEBAR_WIDTH);
+  const [searches, setSearches] = useState(false);
+  const [filters, setFilters] = useState(false);
+  const showSearch = (search: Saved) => {
+    g.setAll({ ...NO_FILTERS, ...search.filters, newOnly: false });
+    g.setTab("waiting");
+    g.setSavedOnly(false);
+    setSearches(false);
+  };
+  const savedColumns: Col<Saved>[] = [
+    { key: "name", label: "Search", render: search => search.name },
+    { key: "filters", label: "Filters", flex: 1.5, render: search => autoName({ ...NO_FILTERS, ...search.filters }) },
+    { key: "alerts", label: "Alerts", width: 78, render: search => (
+      <Toggle value={search.alerts} onChange={() => g.saved.toggle(search)} label={`Alerts for ${search.name}`} />
+    ) },
+    { key: "run", label: "Action", width: 108, align: "right", render: search => (
+      <Btn small label="Run search" onPress={() => showSearch(search)} />
+    ) },
+  ];
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
   const columns: (Col<GiveCar> | false)[] = [
@@ -87,38 +107,56 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   );
   return (
     <Page fit>
-      <PageHead title="Give cover" sub="Cars from other dealers. Other dealers never see your number." />
-      <TabsBar label="Give cover lists" tabs={TABS.map(([k, l]) => ({ key: k, label: `${l} · ${g.counts[k]}` }))} value={g.tab}
-        onChange={(k) => g.setTab(k as never)} testID="give-tab" />
-      <View style={s.tools}>
-        <View role="group" aria-label="Filter">
-          <Chips>
-            <Chip label={`All cars · ${g.counts[g.tab]}`} on={!g.f.newOnly} onPress={() => g.set({ newOnly: false })} testID="give-all" />
-            <Chip label={`New since your last visit · ${newN}`} on={g.f.newOnly} onPress={() => g.set({ newOnly: true })} testID="give-new" />
-            <Chip label={`Saved · ${g.savedN}`} on={g.savedOnly} onPress={() => g.setSavedOnly(!g.savedOnly)} testID="give-saved" />
-          </Chips>
-        </View>
-        <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
-          accessibilityLabel="Search make, model, derivative or reference" testID="give-search" style={{ width: 420, minHeight: 36 }} />
+      <PageHead title={searches ? "Saved searches" : "Give cover"}
+        sub={searches ? "Return to filters you use often." : "Browse cars in the live feed and place your own cover."} />
+      <View role="group" accessibilityLabel="Give cover views">
+        <Chips>
+          <Chip label="Live feed" on={!searches && !g.savedOnly} onPress={() => { setSearches(false); g.setSavedOnly(false); }} />
+          <Chip label={`Saved · ${g.savedN}`} on={!searches && g.savedOnly}
+            onPress={() => { setSearches(false); g.setSavedOnly(true); }} testID="give-saved" />
+          <Chip label="Saved searches" on={searches} onPress={() => setSearches(true)} testID="give-searches" />
+        </Chips>
       </View>
-      <View style={s.tools}>
-        <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map((p) => ({ value: p, label: p }))} onChange={(prov) => g.set({ prov })} testID="give-prov" />
-        <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map((b) => ({ value: b, label: b }))} onChange={(body) => g.set({ body })} testID="give-body" />
-        <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
-          onChange={(v) => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
-        {g.on ? <Btn kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" /> : null}
-        <SaveSearch g={g} onPing={onPing} />
-      </View>
-      {flash ? (
-        <Callout tone="ok" testID="give-flash">
-          <View style={s.flash}><Text style={[TYPE.textSm, { color: C.white, flex: 1 }]}>{flash}</Text><Btn kind="link" label="Dismiss" onPress={onFlashX} /></View>
-        </Callout>
-      ) : null}
-      <ListStatus g={g} />
-      <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
-        rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
-        sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
-        expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
+      {searches ? (
+        <>
+          <View style={s.tools}><SaveSearch g={g} onPing={onPing} showChips={false} /></View>
+          <DTable label="Saved searches" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
+            empty={<Empty text="No saved searches. Set filters in the live feed and save your search." />} />
+        </>
+      ) : (
+        <>
+          <View style={s.tools}>
+            <View style={{ flex: 1, minWidth: 230 }}>
+              <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
+                accessibilityLabel="Search make, model, derivative or reference" testID="give-search" style={{ minHeight: 36 }} />
+            </View>
+            <Btn small label={g.on ? `Filters · ${g.on}` : "Filters"} on={filters} onPress={() => setFilters(!filters)} testID="give-filters" />
+            <SaveSearch g={g} onPing={onPing} showChips={false} />
+          </View>
+          {filters ? <View style={s.tools}>
+            <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
+            <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
+            <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
+              onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
+            {g.on ? <Btn kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" /> : null}
+          </View> : null}
+          <View style={s.tools}>
+            <TabsBar tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
+              onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
+            <Chip label={`New since last visit · ${newN}`} on={g.f.newOnly} onPress={() => g.set({ newOnly: !g.f.newOnly })} testID="give-new" />
+          </View>
+          {flash ? (
+            <Callout tone="ok" testID="give-flash">
+              <View style={s.flash}><Text style={[TYPE.textSm, { color: C.white, flex: 1 }]}>{flash}</Text><Btn kind="link" label="Dismiss" onPress={onFlashX} /></View>
+            </Callout>
+          ) : null}
+          <ListStatus g={g} />
+          <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
+            rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
+            sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
+            expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
+        </>
+      )}
     </Page>
   );
 }

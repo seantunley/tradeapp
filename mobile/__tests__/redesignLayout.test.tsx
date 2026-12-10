@@ -23,7 +23,9 @@ jest.mock("expo-router", () => {
 jest.mock("@/src/context/AuthContext", () => ({
   useAuth: () => ({ user: { id: "u1", role: mockRole, name: "Test User" }, logout: jest.fn() }),
 }));
-jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ DealershipSwitcher: () => null, useActingDealership: () => null }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
+  DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {},
+}));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false, loaded: true }) }));
 // The flag off, as in every hosted build: it no longer decides anything for these screens.
 jest.mock("@/src/redesign/fonts", () => ({ ...jest.requireActual<object>("@/src/redesign/fonts"), useRedesignAssets: () => true }));

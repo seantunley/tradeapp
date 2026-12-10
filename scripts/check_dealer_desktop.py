@@ -1,0 +1,149 @@
+"""Exercise the desktop dealer routes against local, intercepted fixtures."""
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+from check_vehicle_detail_mockup import BASE, install, launch, state
+
+
+def with_dealer_lists(context, data):
+    car = {
+        **data["sub"],
+        "cover_count": 3,
+        "open_cover_count": 3,
+        "top_cover_zar": 435000,
+        "front_photo": f"{BASE}/__mock_photos/front.png",
+    }
+    draft = {
+        "id": "mock-draft",
+        "label": "Saved BMW",
+        "updated_at": "2026-12-02T09:15:00Z",
+        "data": {"wizard_step": 2},
+    }
+    queue_car = {
+        **car,
+        "id": "mock-queue",
+        "dealer_id": "another-owner",
+        "reference": "TA-02500",
+        "open_until": "2026-12-12T09:00:00Z",
+        "thumbnail": car["front_photo"],
+        "can_place_cover": True,
+    }
+    replies = {
+        "/api/submissions/my": {"submissions": [car]},
+        "/api/drafts": {"drafts": [draft]},
+        "/api/drafts/mock-draft": {"draft": draft},
+        "/api/history": {"submissions": [car]},
+        "/api/cover/submissions": {"submissions": [queue_car]},
+        "/api/cover/submissions/mock-queue": {"submission": queue_car},
+        "/api/cover/mine": {"submissions": [], "has_more": False},
+        "/api/cover/declined-submissions": {"submissions": []},
+        "/api/cover/saved-searches": {
+            "saved_searches": [{
+                "id": "search",
+                "name": "Western Cape",
+                "alerts": False,
+                "channels": [],
+                "filters": {"prov": "Western Cape"},
+            }],
+        },
+        "/api/vin-reports/mine": {"orders": []},
+        "/api/vin-reports/makes": {"makes": ["BMW"]},
+        "/api/rewards/me": {
+            "balance": 2400,
+            "points_per_voucher": 1000,
+            "voucher_value_zar": 100,
+            "voucher_provider": "Example",
+            "totals": {"earned": 2400, "spent": 0, "refunded": 0},
+            "ledger": [],
+            "redemptions": [],
+        },
+        "/api/my-dealership": {"dealership": data["user"]["dealership"]},
+        "/api/suppliers": {"categories": ["Tyres"], "suppliers": [{"id": "shop", "name": "Dealer Tyres", "categories": ["Tyres"]}]},
+    }
+
+    def route_fixture(route):
+        path = urlparse(route.request.url).path
+        if path in replies:
+            route.fulfill(json=replies[path])
+        else:
+            route.fallback()
+
+    install(context, data)
+    context.route("**/api/**", route_fixture)
+
+
+def contained(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"Page overflows at {page.url}"
+
+
+def visit(page, path, test_id):
+    page.goto(f"{BASE}{path}", wait_until="domcontentloaded", timeout=120_000)
+    expect(page.get_by_test_id(test_id)).to_be_visible(timeout=60_000)
+    contained(page)
+
+
+def main():
+    with sync_playwright() as p:
+        browser = launch(p)
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        with_dealer_lists(context, state())
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        visit(page, "/", "home-todo")
+        expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
+        expect(page.get_by_test_id("web-nav-home")).to_have_attribute("aria-current", "page")
+        expect(page.get_by_test_id("home-choose-mock-car")).to_be_visible()
+        page.get_by_test_id("home-search").fill("no matching vehicle")
+        expect(page.get_by_text("No vehicles match these filters.")).to_be_visible()
+        page.get_by_test_id("web-nav-getCover").click()
+        expect(page.get_by_test_id("get-cover")).to_be_visible()
+        page.get_by_test_id("saved-drafts-link").click()
+        expect(page.get_by_test_id("saved-drafts")).to_be_visible()
+        page.get_by_role("button", name="Resume Saved BMW").click()
+        expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
+        page.get_by_test_id("web-nav-submissions").click()
+        expect(page.get_by_test_id("subs-open-mock-car")).to_be_visible()
+        page.get_by_test_id("subs-open-mock-car").click()
+        expect(page.get_by_test_id("covers-row-ocean")).to_be_visible()
+        page.get_by_test_id("web-nav-giveCover").click()
+        expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
+        page.get_by_test_id("give-searches").click()
+        page.get_by_role("button", name="Run search").click()
+        expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
+        page.get_by_test_id("web-nav-vinReports").click()
+        page.get_by_role("button", name="Order report", exact=True).click()
+        expect(page.get_by_test_id("vin-form")).to_be_visible()
+        expect(page.get_by_text("Order summary")).to_be_visible()
+        visit(page, "/rewards", "rewards-balance")
+        page.get_by_role("button", name="Redeem voucher", exact=True).click()
+        expect(page.get_by_test_id("voucher-email")).to_be_visible()
+        visit(page, "/profile", "profile-sections")
+        page.get_by_role("tab", name="Security").click()
+        expect(page.get_by_test_id("profile-security")).to_be_visible()
+        for width in (1024, 960):
+            page.set_viewport_size({"width": width, "height": 800})
+            visit(page, "/", "home-page")
+            page.get_by_test_id("home-give-mock-queue").click()
+            expect(page.get_by_test_id("cover-panel")).to_be_visible()
+            contained(page)
+            for path, marker in (
+                ("/", "home-todo"), ("/since", "since-page"), ("/get-cover", "current"),
+                ("/submissions", "subs-table"), ("/cover", "give-table"),
+                ("/covers/mock-car", "covers-received-table"), ("/history", "history-table"),
+                ("/submit", "submit-desktop"), ("/suppliers", "suppliers-list"), ("/more", "more"),
+                ("/privacy", "privacy-nav-0"), ("/support", "faq-search"),
+            ):
+                visit(page, path, marker)
+                expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        visit(page, "/", "home-page")
+        expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
+        assert not errors, errors
+        context.close()
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
