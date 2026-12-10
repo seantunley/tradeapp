@@ -20,7 +20,7 @@ export function DesktopValuation({ trade, retail, estimate, answered, actions }:
   const amountSize = actions ? { fontSize: Math.max(trade ?? 0, retail ?? 0) >= 1_000_000 ? 16 : 18 } : null;
   return (
     <View style={s.strip} testID="desktop-valuation">
-      <View style={[s.figures, !!actions && s.withActions]}>
+      {trade == null && retail == null ? <Text style={s.label}>Reference figures unavailable</Text> : <View style={[s.figures, !!actions && s.withActions]}>
         <View style={s.source} testID={estimate ? "spec-estimate" : undefined}>
           {estimate ? <EstimateTag answered={answered} wrap /> : (
             <TransUnionWordmark />
@@ -29,14 +29,14 @@ export function DesktopValuation({ trade, retail, estimate, answered, actions }:
         <View style={s.values}>
           <View style={s.value} testID="valuation-trade">
             <Text style={[s.label, !!actions && s.compactLabel]}>{valueLabel("trade", estimate)}</Text>
-            <Text style={[s.amount, amountSize]}>{rand(trade).replace(/ /g, "\u00a0")}</Text>
+            <Text style={[s.amount, amountSize]}>{trade == null ? "" : rand(trade).replace(/ /g, "\u00a0")}</Text>
           </View>
           <View style={s.value} testID="valuation-retail">
             <Text style={[s.label, !!actions && s.compactLabel]}>{valueLabel("retail", estimate)}</Text>
-            <Text style={[s.amount, amountSize]}>{rand(retail).replace(/ /g, "\u00a0")}</Text>
+            <Text style={[s.amount, amountSize]}>{retail == null ? "" : rand(retail).replace(/ /g, "\u00a0")}</Text>
           </View>
         </View>
-      </View>
+      </View>}
       {actions ? <View style={s.actions}>{actions}</View> : null}
     </View>
   );

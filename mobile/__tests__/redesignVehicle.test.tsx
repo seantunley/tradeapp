@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
+import { coverEvents, offerAge } from "@/src/redesign/vehicle/coverActivity";
 import {
   bestCoverId, buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, mmCodeOf, openCovers, outcomeBody, recordedOutcome, stripItems,
   resolveDraft, stageOf, versus,
@@ -11,6 +12,32 @@ const covers = [
   { id: "c2", price_zar: 331500, agent_name: "Annelie van Wyk", updated_at: "2026-12-01T10:00:00Z" },
   { id: "c1", price_zar: 338000, agent_name: "Sipho Ndlovu" },
 ];
+
+describe("cover timeline", () => {
+  it("separates original placement, actual price changes and same-price updates", () => {
+    const original = "2026-12-10T12:00:00Z";
+    const raised = "2026-12-10T12:18:00Z";
+    const renewed = "2026-12-10T12:25:00Z";
+    const reduced = "2026-12-10T12:48:00Z";
+    const changes = coverEvents([{
+      id: "cover", price_zar: 459000, created_at: original, updated_at: reduced,
+      history: [{ price_zar: 450000, at: original }, { price_zar: 462000, at: raised }, { price_zar: 462000, at: renewed }],
+    }]);
+    expect(changes.map(({ kind, amount, previous }) => [kind, amount, previous])).toEqual([
+      ["reduced", 459000, 462000], ["raised", 462000, 450000], ["placed", 450000, null],
+    ]);
+    expect(offerAge(changes[0].at, Date.parse("2026-12-10T13:00:00Z"))).toBe("12 min ago");
+  });
+
+  it("leaves the original price unknown if retained history starts after placement", () => {
+    const changes = coverEvents([{
+      id: "limited", price_zar: 500000, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-09T10:00:00Z",
+      history: [{ price_zar: 485000, at: "2026-12-08T10:00:00Z" }],
+    }]);
+    expect(changes.find(change => change.kind === "placed")?.amount).toBeNull();
+    expect(changes.find(change => change.kind === "raised")?.previous).toBe(485000);
+  });
+});
 
 describe("formats", () => {
   it("writes money and differences the design's way", () => {

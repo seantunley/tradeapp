@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { body } from "./fonts";
-import { DealerDialogContext, type DealerDialog } from "./dealerDialogContext";
+import { DealerDialogContext, type DealerDialog, type VehicleSupport, VehicleSupportContext } from "./dealerDialogContext";
 import { MORE_LIST } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { ProfileRedesign } from "./profile/ProfileRedesign";
@@ -12,16 +12,28 @@ import { Sheet } from "./Sheet";
 import { SupportContent } from "./support/SupportRedesign";
 import { C } from "./tokens";
 import { Btn } from "./ui";
+import { useScopeKey } from "./useScopeKey";
 
 const titles = { profile: "Profile", help: "Help & support", settings: "Settings" };
 const settingsItems = MORE_LIST.filter(item => ["/suppliers", "/privacy", "/why"].includes(item.to));
 
 export function DealerDialogs({ children, enabled = true }: { children: React.ReactNode; enabled?: boolean }) {
   const [dialog, setDialog] = useState<DealerDialog | null>(null);
+  const scope = useScopeKey();
+  const [vehicle, setVehicle] = useState<(VehicleSupport & { scope: string }) | null>(null);
+  const [helpVehicle, setHelpVehicle] = useState<typeof vehicle>(null);
+  const register = useCallback((details: VehicleSupport) => {
+    const current = { ...details, scope };
+    setVehicle(current);
+    return () => setVehicle(previous => previous === current ? null : previous);
+  }, [scope]);
+  const currentVehicle = vehicle?.scope === scope ? vehicle : null;
+  const show = (kind: DealerDialog) => { setHelpVehicle(kind === "help" ? currentVehicle : null); setDialog(kind); };
   const router = useRouter();
   const { logout } = useAuth();
   useEffect(() => { if (!enabled) setDialog(null); }, [enabled]);
-  const close = () => setDialog(null);
+  const close = () => { setDialog(null); setHelpVehicle(null); };
+  const visibleVehicle = helpVehicle?.scope === scope ? helpVehicle : null;
   const signOut = async () => {
     close();
     await logout();
@@ -29,12 +41,13 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
   };
 
   return (
-    <DealerDialogContext.Provider value={enabled ? setDialog : null}>
+    <DealerDialogContext.Provider value={enabled ? show : null}>
+      <VehicleSupportContext.Provider value={{ register, open: currentVehicle ? () => show("help") : null }}>
       {children}
-      {enabled && dialog ? (
+      {dialog && (enabled || (dialog === "help" && visibleVehicle)) ? (
         <Sheet open onClose={close} title={titles[dialog]} width={dialog === "settings" ? 440 : 920} testID={`dealer-${dialog}-dialog`}
           accent={dialog === "help" ? C.whatsapp : C.sky} icon={dialog === "help" ? "help" : dialog === "profile" ? "user" : "more"}>
-          {dialog === "profile" ? <ProfileRedesign embedded /> : dialog === "help" ? <SupportContent embedded onNavigate={close} /> : (
+          {dialog === "profile" ? <ProfileRedesign embedded /> : dialog === "help" ? <SupportContent embedded={enabled} onNavigate={close} vehicle={visibleVehicle ?? undefined} /> : (
             <>
               {settingsItems.map(item => (
                 <Pressable key={item.to} role="link" onPress={() => { close(); router.push(item.to as never); }}
@@ -49,6 +62,7 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
           )}
         </Sheet>
       ) : null}
+      </VehicleSupportContext.Provider>
     </DealerDialogContext.Provider>
   );
 }

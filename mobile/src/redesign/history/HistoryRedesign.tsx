@@ -117,7 +117,7 @@ function HistoryControls({ h, g, children }: {
   return (
     <PageControls gap={14}>
       <PageHead title={mine ? "History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
-        right={mine ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
+        right={mine ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
       {mine ? <DealOutcomesLink /> : null}
       <Top h={h} g={g} />
       {children}
@@ -255,7 +255,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
       ) },
       ...vehicleIdentityColumns<Given>(row => row),
       { key: "placed", label: "Placed", width: 108, sortValue: r => sortDate(placedAt(r)), render: givenAt },
-      { key: "amount", label: "Your cover", width: 112, align: "right", sortValue: r => r.my_cover?.price_zar, render: r => fig(rand(r.my_cover?.price_zar ?? 0)) },
+      { key: "amount", label: "Your cover", width: 112, align: "right", sortValue: r => r.my_cover?.price_zar, render: r => fig(rand(r.my_cover?.price_zar)) },
       { key: "result", label: "Result", width: compact ? 135 : 184, sortValue: r => givenOutcome(r.my_cover?.status),
         render: r => <Tag large label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} /> },
     ];
@@ -274,7 +274,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
               titleBadge={<Tag label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} />}
               onPress={() => open(r)} testID={`history-given-block-${givenKey(r)}`}>
               <VehicleBlockStats items={[
-                { label: "Your cover", value: rand(r.my_cover?.price_zar ?? 0) },
+                { label: "Your cover", value: rand(r.my_cover?.price_zar) },
                 { label: "Placed", value: givenAt(r) },
               ]} />
             </VehicleBlock>
@@ -291,7 +291,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
     <View testID="history-given">
       {rows.map((r) => (
         <ListRow key={r.my_cover?.id ?? r.id} uri={photo(r)} name={titleOf(r) || r.reference} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
-          tag={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} amount={rand(r.my_cover?.price_zar ?? 0)}
+          tag={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} amount={rand(r.my_cover?.price_zar)}
           onPress={() => open(r)} testID={`given-${r.id}`} />
       ))}
       {!rows.length ? empty : null}
@@ -305,7 +305,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   return (
     <Page testID="history-page">
       <PageHead title="History" sub={<DealOutcomesLink />} right={
-        h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
+        h.tab === "mine" ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} g={g} />
       {h.tab === "mine" ? (

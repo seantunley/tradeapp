@@ -12,6 +12,7 @@ export type Cover = {
   updated_at?: string;
   price_revision?: CoverPriceRevision | null;
   price_history_incomplete?: boolean;
+  history?: { price_zar?: number | null; at?: string | null }[];
   agent_name?: string | null;
   agent_phone?: string | null;
   agent_dealership_name?: string | null;

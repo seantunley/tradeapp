@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React from "react";
 
 type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void };
@@ -70,7 +71,8 @@ async function typeAndConfirm(amount: string) {
   expect(screen.getByTestId("confirm-cover")).toBeTruthy();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.removeItem("give.viewMode");
   mockPending = [];
   mockActing = null;
   mockPush.mockClear();
@@ -90,12 +92,24 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
   it("lists the prototype's columns: trade and retail values and the covers standing, yours included", async () => {
     mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
     await render(<GiveRedesign />);
-    for (const h of ["Car", "Province", "Mileage", "Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Car", "Province", "Your cover", "Trade value", "Retail value", "Covers", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
     expect(screen.queryByText("Transmission")).toBeNull();
     expect(screen.getByText("R 250 000")).toBeTruthy();
     expect(screen.getByText("R 290 000")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByText("incl. yours")).toBeTruthy();
+  });
+
+  it("keeps the open vehicle and draft amount when switching layouts without placing a cover", async () => {
+    await render(<GiveRedesign />);
+    await openRow("a");
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "315000");
+    for (const layout of ["grid", "list"]) {
+      await fireEvent.press(screen.getByTestId(`vehicle-layout-${layout}`));
+      await answer("/api/cover/submissions/a", detail("a"));
+      expect(screen.getByTestId("cover-value").props.value).toBe("315 000");
+      expect(posts()).toEqual([]);
+    }
   });
 
   it("clicking a row opens the car under it, in place; clicking it again shuts it", async () => {
@@ -209,9 +223,9 @@ describe("Give cover at every desktop width (review #618)", () => {
     await render(<GiveRedesign />);
     expect(screen.getByTestId("vehicle-row-photo")).toBeTruthy();
     expect(screen.queryByText("Province")).toBeNull();
-    expect(screen.getByText("TA-a")).toBeTruthy();
+    expect(screen.getAllByText("TA-a")).toHaveLength(2); // vehicle summary and sortable TA number column
     expect(screen.getByText("SUV · Gauteng")).toBeTruthy();
-    for (const h of ["Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Trade value", "Retail value", "Covers", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
   });
 });
 

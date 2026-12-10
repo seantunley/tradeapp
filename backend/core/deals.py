@@ -343,6 +343,7 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
         s["last_cover_zar"] = last.get("price_zar") if last else None
         s["feed_until"] = feed_until(s)
+        s["can_place_cover"] = open_for_cover(s)
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { tuFigures } from "@/src/features/vehicle/tuAnswer";
+import { STATUS, statusOf } from "../carStatus";
 import { km, parseRand, rand } from "../format";
 import {
   conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps,
@@ -66,8 +67,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, coverActivity: view.coverActivity ?? null,
-    stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, sheet, tab, setTab, market, reportRows,
+    v, sub, covers, coverActivity: view.coverActivity ?? null, stage, stageLabel: STAGE_LABEL[stage], statusBadge: STATUS[statusOf(sub)], valuation, outcome, sheet, tab, setTab, market, reportRows,
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),

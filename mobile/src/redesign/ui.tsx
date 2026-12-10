@@ -50,6 +50,7 @@ type BtnProps = {
   on?: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  expanded?: boolean;
 };
 
 const buttonAccents = {
@@ -57,7 +58,7 @@ const buttonAccents = {
 };
 
 /** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
-export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
+export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel, expanded }: BtnProps) {
   const desk = useDesk();
   const link = kind === "link";
   const accent = buttonAccents[kind as keyof typeof buttonAccents];
@@ -73,7 +74,8 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
       testID={testID}
       accessibilityRole="button" // an action, even when it looks like a link: Enter and Space press it
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: !!disabled, selected: on }}
+      accessibilityState={{ disabled: !!disabled, selected: on, expanded }}
+      aria-expanded={expanded}
       style={({ hovered, pressed, focused }: any) => [
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
@@ -183,15 +185,18 @@ export function Seg({ options, value, onChange, testID }: {
 }
 
 /** `.toggle`: a 52 by 30 switch; mist with a sand knob, white with a void knob when on. */
-export function Toggle({ value, onChange, label, testID }: { value: boolean; onChange: (v: boolean) => void; label: string; testID?: string }) {
+export function Toggle({ value, onChange, label, testID, disabled }: {
+  value: boolean; onChange: (v: boolean) => void; label: string; testID?: string; disabled?: boolean;
+}) {
   const reduce = useReduceMotion();
   const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
     Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
   }, [value, reduce, x]);
   return (
-    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value}
-      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }]}>
+    <Pressable onPress={() => onChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }} aria-checked={value}
+      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }, disabled && { opacity: 0.5 }]}>
       <Animated.View style={[s.knob, { backgroundColor: value ? C.void : C.sand, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </Pressable>
   );
@@ -254,14 +259,14 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
 type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
-export function Tag({ label, tone = "white", style, large, wrap }: {
-  label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean; wrap?: boolean;
+export function Tag({ label, tone = "white", style, large, wrap, testID }: {
+  label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean; wrap?: boolean; testID?: string;
 }) {
   const desk = useDesk();
   const tn = tone === "accent" ? "white" : tone === "neutral" ? "dim" : tone;
   const bg = { white: C.white, dim: C.mist, amber: C.amber, green: C.green, red: C.red, line: "transparent" }[tn];
   return (
-    <View style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, wrap && s.tagWrap, style]}>
+    <View testID={testID} style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, wrap && s.tagWrap, style]}>
       <Text numberOfLines={wrap ? undefined : 1} style={[large ? [TYPE.textSm, body(600)] : TYPE.textXs, wrap && s.tagWrapText,
         { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
     </View>
@@ -343,7 +348,7 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   const info = useContext(FieldInfo);
   const [focus, setFocus] = useState(false);
   const invalid = !!(bad || info?.error);
-  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.mist }];
+  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.fog }];
   // The visible label names the field; a field given its own name keeps it (and never two names at once).
   const own = props.accessibilityLabel;
   const named = info ? (Platform.OS === "web"

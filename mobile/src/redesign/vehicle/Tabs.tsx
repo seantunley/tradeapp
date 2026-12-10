@@ -146,7 +146,7 @@ export function ReportsTab({ rows, compact }: { rows: ReportRow[]; compact?: boo
 }
 
 export function HistoryTab({ history }: { history: any[] }) {
-  if (!history.length) return <Text style={[sand, { paddingVertical: 14 }]}>No valuation history yet.</Text>;
+  if (!history.length) return <Text style={[sand, { paddingVertical: 14 }]}>No reference figure history yet.</Text>;
   return (
     <Rows>
       {history.map((h, i) => (

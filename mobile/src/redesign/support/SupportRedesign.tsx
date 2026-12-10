@@ -10,11 +10,12 @@ import { useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { FontGate, TextLink, useWide } from "../auth/parts";
+import type { VehicleSupport } from "../dealerDialogContext";
 import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, LAYOUT, radius } from "../tokens";
-import { Btn, Callout, Chip, Field } from "../ui";
+import { Btn, Callout, Chip, Field, Toggle } from "../ui";
 import { CONTACT, FAQ, FAQ_TOPICS, matchesFaq, type FaqTopic } from "./content";
 import { SupportShell } from "./SupportShell";
 
@@ -26,14 +27,15 @@ function useFeedback() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false); // single-flight: a second press before the first render can't send twice (#242)
-  const send = async () => {
+  const send = async (vehicle?: VehicleSupport) => {
     const message = text.trim();
     if (inFlight.current || message.length < 3) return;
     inFlight.current = true;
     setSending(true);
     setError(null);
     try {
-      await apiFetch("/api/support/feedback", { method: "POST", body: JSON.stringify({ message, page: "/support" }) });
+      await apiFetch("/api/support/feedback", { method: "POST", body: JSON.stringify({ message,
+        page: vehicle?.screen ?? "/support", ...(vehicle ? { vehicle_reference: vehicle.reference } : {}) }) });
       setSent(message);
       setText("");
     } catch (e: unknown) {
@@ -107,25 +109,32 @@ function ContactSupport() {
   );
 }
 
-function Feedback() {
+function Feedback({ vehicle }: { vehicle?: VehicleSupport }) {
   const fb = useFeedback();
+  const [includeVehicle, setIncludeVehicle] = useState(false);
   return (
     <View style={s.card} testID="support-feedback">
       <Text accessibilityRole="header" style={s.sectionTitle}>Send feedback</Text>
       {fb.sent ? (
         <>
           <Callout tone="ok" lead="Thanks, we've got it.">{`“${fb.sent}”`}</Callout>
-          <TextLink label="Send more" onPress={fb.again} testID="feedback-again" />
+          <TextLink label="Send more" onPress={() => { setIncludeVehicle(false); fb.again(); }} testID="feedback-again" />
         </>
       ) : (
         <>
-          <Text style={s.small}>Include the vehicle reference if your feedback is about a submission.</Text>
+          {vehicle ? <View style={{ gap: 6, alignItems: "flex-start" }}>
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+              <Toggle label="Include vehicle reference" value={includeVehicle} onChange={setIncludeVehicle} disabled={fb.sending} testID="feedback-include-vehicle" />
+              <Text style={s.small}>Include vehicle reference</Text>
+            </View>
+            <Text style={s.small}>{`${vehicle.reference} · ${vehicle.screen}`}</Text>
+          </View> : <Text style={s.small}>Include the vehicle reference if your feedback is about a submission.</Text>}
           <Field value={fb.text} onChangeText={fb.setText} placeholder="What can we improve?" accessibilityLabel="What can we improve?"
             multiline maxLength={FEEDBACK_LIMIT} editable={!fb.sending} style={s.feedbackField} testID="feedback-text" />
           {fb.error ? <Text role="alert" style={s.errorText}>{fb.error}</Text> : null}
           <View style={s.feedbackFooter}>
             <Text style={s.small} accessibilityLabel={`${fb.text.length} of ${FEEDBACK_LIMIT} characters`}>{`${fb.text.length} / ${FEEDBACK_LIMIT}`}</Text>
-            <Btn small label={fb.sending ? "Sending…" : "Send"} onPress={fb.send} disabled={fb.sending || fb.text.trim().length < 3}
+            <Btn small label={fb.sending ? "Sending…" : "Send"} onPress={() => void fb.send(includeVehicle ? vehicle : undefined)} disabled={fb.sending || fb.text.trim().length < 3}
               style={s.supportButton} testID="feedback-send" />
           </View>
         </>
@@ -134,7 +143,7 @@ function Feedback() {
   );
 }
 
-export function SupportContent({ embedded = false, onNavigate }: { embedded?: boolean; onNavigate?: () => void } = {}) {
+export function SupportContent({ embedded = false, onNavigate, vehicle }: { embedded?: boolean; onNavigate?: () => void; vehicle?: VehicleSupport } = {}) {
   const router = useRouter();
   const wide = useWide() || embedded;
   const { user } = useAuth();
@@ -180,7 +189,7 @@ export function SupportContent({ embedded = false, onNavigate }: { embedded?: bo
       </View>
       <View style={[s.aside, wide && (embedded ? s.asideEmbedded : s.asideWide)]}>
         <ContactSupport />
-        {user?.role === "dealer" ? <Feedback /> : null}
+        {user?.role === "dealer" ? <Feedback key={vehicle?.reference ?? "support"} vehicle={vehicle} /> : null}
         <View style={s.links}>
           <TextLink label="Privacy policy" onPress={() => navigate("/privacy")} />
           <TextLink label="Why TradeAPP" onPress={() => navigate("/why")} />

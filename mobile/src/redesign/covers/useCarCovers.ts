@@ -1,5 +1,5 @@
 /** A car and its covers, for Covers received (04): loaded together, reloaded after every change. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import type { Cover } from "../vehicle/model";
@@ -8,21 +8,40 @@ export function useCarCovers(id: string | undefined) {
   const [sub, setSub] = useState<any>(null);
   const [covers, setCovers] = useState<Cover[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const flight = useRef<AbortController | null>(null);
 
-  const reloadCovers = useCallback(async () => {
+  const reloadCovers = useCallback(() => {
     if (!id) return;
-    const r = await apiFetch(`/api/submissions/${id}/covers`);
-    setCovers(r?.covers ?? []);
+    flight.current?.abort();
+    const controller = new AbortController();
+    flight.current = controller;
+    const { signal } = controller;
+    const path = `/api/submissions/${encodeURIComponent(id)}`;
+    setError(null);
+    setUnavailable(false);
+    void Promise.all([apiFetch(path, { signal }), apiFetch(`${path}/covers`, { signal })])
+      .then(([s, c]) => {
+        if (signal.aborted) return;
+        if (!s?.submission?.id && !s?.id) throw new Error("The vehicle response was empty.");
+        setSub(s?.submission ?? s);
+        setCovers(c?.covers ?? []);
+      })
+      .catch((e: any) => {
+        if (signal.aborted) return;
+        controller.abort();
+        const lostAccess = [401, 403, 404].includes(e?.status);
+        setSub(null);
+        setCovers([]);
+        setUnavailable(lostAccess);
+        setError(lostAccess ? "This vehicle is no longer available to this dealership." : "Couldn’t load the vehicle and its covers.");
+      });
   }, [id]);
 
   useEffect(() => {
-    if (!id) return;
-    let live = true;
-    Promise.all([apiFetch(`/api/submissions/${id}`), apiFetch(`/api/submissions/${id}/covers`)])
-      .then(([s, c]) => { if (live) { setSub(s?.submission ?? s); setCovers(c?.covers ?? []); } })
-      .catch((e: any) => live && setError(e?.message || "Couldn't load this car"));
-    return () => { live = false; };
-  }, [id]);
+    reloadCovers();
+    return () => flight.current?.abort();
+  }, [reloadCovers]);
 
-  return { sub, setSub, covers, reloadCovers, error };
+  return { sub, setSub, covers, reloadCovers, error, unavailable };
 }

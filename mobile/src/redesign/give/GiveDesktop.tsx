@@ -11,24 +11,26 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import House from "lucide-react-native/icons/house";
 import Star from "lucide-react-native/icons/star";
 
-import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { carValues, estimateLine, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { TransUnionWordmark } from "../DesktopValuation";
-import { km, rand } from "../format";
+import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { EstimateBadge } from "../InfoTip";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
 import { Page, PageControls, PageHead } from "../Page";
+import { Sheet } from "../Sheet";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Callout, Empty, Tag, TabsBar, Toggle } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Plate, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
+import { FeedDeadlinesSheet } from "./FeedDeadlinesSheet";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -46,9 +48,9 @@ export function tableFit(window: number, sidebar = 0) {
   const narrow = width < 1000;
   const compact = window < VEHICLE_PREVIEW_COMPACT_AT;
   return {
-    compact, province: !narrow,
+    compact, summary: window < 1800, province: !narrow,
     km: compact ? 76 : narrow ? 90 : 92, money: compact ? 82 : narrow ? 100 : 104,
-    covers: compact ? 46 : 52, left: compact ? 92 : narrow ? 106 : 112,
+    covers: compact ? 46 : 52,
   };
 }
 
@@ -71,14 +73,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const now = useNow();
   const fit = tableFit(useWindowDimensions().width, DEALER_SIDEBAR_WIDTH);
   const [searches, setSearches] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [deadlines, setDeadlines] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
   const rows = sortGive(g.res, g.sort, carTitle);
-  const changeLayout = (layout: typeof vehicleLayout.layout) => {
-    if (layout === vehicleLayout.layout) return;
-    const open = rows.find(car => car.id === openId);
-    if (open) onSelect(open);
-    vehicleLayout.change(layout);
-  };
   const showSearch = (search: Saved) => {
     g.setAll({ ...NO_FILTERS, ...search.filters, newOnly: false });
     g.setTab("waiting");
@@ -96,7 +94,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     ) },
   ];
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
-  const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
+  const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports].filter(Boolean).length;
+  const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null });
   const all = !g.f.newOnly && !g.savedOnly;
   const columns: Col<GiveCar>[] = [
     { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 308, render: (c) => {
@@ -104,7 +103,11 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
-          {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
+          {fit.summary ? <View style={s.compactIdentity}>
+            {c.reference || c.mileage != null ? <Text style={s.controlText}>{[c.reference, c.mileage != null ? km(c.mileage) : null].filter(Boolean).join(" · ")}</Text> : null}
+            {c.license_number ? <Plate text={c.license_number} small /> : null}
+          </View> : null}
+          {!fit.summary && tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
           {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
         </VehicleRowPreview>
       );
@@ -122,13 +125,26 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green, textAlign: "right" }]}>incl. yours</Text> : null}
       </View>
     ) },
-    { key: "left", label: "Leaves feed in", width: fit.left, align: "right", render: (c) => {
-      const left = timeLeft(c, now).replace(/ left$/, "");
-      const soon = /^\d+h$/.test(left);
-      return <Text style={[s.figure, { color: !left ? C.sand : soon ? C.amber : C.white }]}>{left || "Out of the feed"}</Text>;
+    { key: "left", label: "Feed deadline", width: 112, align: "right", render: (c) => {
+      const deadline = timeLeft(c, now);
+      const running = deadline.endsWith(" left");
+      return <Text style={running ? [s.figure, /^\d+(h|m) left$/.test(deadline) && s.soon] : s.controlText}>{deadline}</Text>;
     } },
-    { key: "expand", label: "", width: 18, render: c => <NavIcon name={c.id === openId ? "chevUp" : "down"} size={18} color={C.paper} /> },
+    { key: "expand", label: "", width: fit.summary ? 58 : 18, render: c => (
+      <View style={s.rowAction}>
+        {fit.summary ? <Text style={s.controlText}>{c.id === openId ? "Close" : "Open"}</Text> : null}
+        <NavIcon name={c.id === openId ? "chevUp" : "down"} size={16} color={C.paper} />
+      </View>
+    ) },
   ];
+  const priority = ["car", "left", "status", "expand", "report", "trade", "retail", "source", "covers", "prov", "ref", "plate", "km"];
+  const statusColumn: Col<GiveCar> = { key: "status", label: "Your cover", width: 122, render: c => {
+    const tag = rowTag(c, g.tab);
+    return <Text style={[s.controlText, tag?.tone === "green" && { color: C.green }]}>{tag?.label ?? "Waiting for your cover"}</Text>;
+  } };
+  const listColumns = fit.summary ? priority.filter(key => fit.province || key !== "prov")
+    .flatMap(key => [statusColumn, ...columns].filter(column => column.key === key))
+    : columns.filter(column => fit.province || column.key !== "prov");
   const label = `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
   const empty = g.loading ? null : (
     <Empty text={g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
@@ -140,7 +156,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     <Page fit style={s.page}>
       <PageControls gap={8} testID="give-controls">
         <PageHead title={searches ? "Saved searches" : "Give cover"}
-          sub={searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."} />
+          sub={searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}
+          right={searches ? undefined : <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Feed deadlines"
+            onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />} />
         {searches ? (
             <View style={s.tools}>
               <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
@@ -151,23 +169,17 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             <View style={s.tabs}>
               <TabsBar segmented label="Cover status" tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
                 onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
+              <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
+                <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
+                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
+                <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
+                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
+                <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
+                  onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
+              </View>
             </View>
-            <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
-              <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
-                onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
-              <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
-                onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
-              <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
-                onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
-            </View>
-            <ListToolbar search={<ListSearch value={g.f.q} onChangeText={q => g.set({ q })} placeholder="Search vehicle, plate or reference" testID="give-search" />}
+            <ListToolbar search={<ListSearch value={g.f.q} onChangeText={q => g.set({ q })} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="give-search" />}
               filters={<>
-                <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
-                <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
-                <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
-                  onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
-                <SelectBox label="All reports" value={g.f.reports} options={REPORT_FILTERS}
-                  onChange={value => g.set({ reports: REPORT_FILTERS.find(option => option.value === value)?.value ?? null })} testID="give-reports" />
                 <SaveSearch g={g} onPing={onPing} showChips={false} />
                 <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
                 {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
@@ -180,7 +192,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                   </View>
                 ) : null}
               </>}>
-              <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
+              <Btn small kind="graphite" icon="filter" label={panelFilterCount ? `Filters (${panelFilterCount})` : "Filters"}
+                expanded={filterOpen} onPress={() => setFilterOpen(true)} testID="give-filters" />
+              <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
             </ListToolbar>
             {flash ? (
               <Callout tone="ok" testID="give-flash">
@@ -200,14 +214,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const tag = rowTag(c, g.tab);
                 const values = carValues(c);
                 const expanded = c.id === openId;
-                const countdown = Date.parse(c.open_until ?? "") > now ? timeLeft(c, now) : "";
+                const countdown = timeLeft(c, now);
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
                   <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description} plate={c.license_number}
                     photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
-                    titleBadge={<Tag label={countdown || "Out of the feed"} tone={countdown ? "amber" : "dim"} />}
-                    plateAside={valuationSource(values)}
+                    titleBadge={<Tag label={countdown} tone={countdown.endsWith(" left") ? "amber" : "dim"} />}
+                    plateAside={valuationSource(values, null)}
                     action={expanded ? "Hide details" : "View details"} expanded={expanded}
                     onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
                     {tag || g.savedCars.has(c.id) ? (
@@ -225,20 +239,50 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 );
               }} />
           ) : (
-            <DTable spacious label={label} columns={fit.province ? columns : columns.filter(c => c.key !== "prov")}
+            <DTable spacious label={label} columns={listColumns}
               rows={rows} rowKey={c => c.id} onOpen={onSelect}
               sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
               expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
       )}
+      <Sheet open={filterOpen} onClose={() => setFilterOpen(false)} title="Vehicle filters" icon="filter" testID="give-filter-panel"
+        actions={<>
+          <Btn small kind="graphite" label="Clear filters" disabled={!panelFilterCount} onPress={clearPanelFilters} testID="give-clear-panel" />
+          <Btn small kind="primary" label="Done" onPress={() => setFilterOpen(false)} />
+        </>}>
+        <View style={s.tools}>
+          <SelectBox label="All provinces" value={g.f.prov} options={[...new Set([...g.provinces, ...(g.f.prov ? [g.f.prov] : [])])].map(p => ({ value: p, label: p }))}
+            onChange={prov => g.set({ prov })} testID="give-prov" />
+          <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(body => ({ value: body, label: body }))}
+            onChange={body => g.set({ body })} testID="give-body" />
+          <SelectBox label="All reports" value={g.f.reports} options={REPORT_FILTERS}
+            onChange={value => g.set({ reports: REPORT_FILTERS.find(option => option.value === value)?.value ?? null })} testID="give-reports" />
+        </View>
+        <View role="group" accessibilityLabel="Mileage for its age" style={{ gap: 8 }}>
+          <Text style={s.controlText}>Mileage for its age</Text>
+          <Chips>
+            <Chip label="Any mileage" on={!g.f.mil.length} onPress={() => g.set({ mil: [] })} testID="give-band-any" />
+            {BAND_LABELS.map((label, index) => <Chip key={label} label={label} on={g.f.mil.includes(index)}
+              onPress={() => g.toggleIn("mil", index)} testID={`give-band-${index}`} />)}
+          </Chips>
+        </View>
+      </Sheet>
+      <FeedDeadlinesSheet open={deadlines} onClose={() => setDeadlines(false)} now={now} />
     </Page>
   );
 }
 
-function valuationSource(values: ReturnType<typeof carValues>) {
+function valuationSource(values: ReturnType<typeof carValues>, missing: string | null = "—") {
   const source = valueSource(values);
-  if (source === "TransUnion") return <TransUnionWordmark small />;
-  if (source === "Estimate") return <EstimateBadge compact />;
-  return "—";
+  if (!source) return missing;
+  const description = source === "TransUnion"
+    ? "The trade and retail figures shown come from TransUnion."
+    : estimateLine(values.answered);
+  return (
+    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description } } as object)}
+      testID={source === "TransUnion" ? "give-source-transunion" : "give-source-estimate"}>
+      {source === "TransUnion" ? <TransUnionWordmark small /> : <EstimateBadge compact />}
+    </View>
+  );
 }
 
 function Money({ v, what }: { v: ReturnType<typeof carValues>; what: "trade" | "retail" }) {
@@ -260,6 +304,9 @@ const s = StyleSheet.create({
   filterOn: { borderColor: C.green, backgroundColor: C.greenTint },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.green },
   controlText: { ...body(600), color: C.paper, fontSize: 12, lineHeight: 16 },
+  compactIdentity: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  rowAction: { flexDirection: "row", alignItems: "center", gap: 4 },
+  soon: { color: C.amber },
   button: { borderRadius: 7 },
   linkText: { fontSize: 12, color: C.paper },
   figure: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },

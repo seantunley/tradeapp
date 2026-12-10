@@ -5,7 +5,7 @@
  * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 let mockDesk = true;
@@ -36,7 +36,7 @@ jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }) }));
+jest.mock("expo-router", () => ({ useFocusEffect: (effect: React.EffectCallback) => jest.requireActual<typeof React>("react").useEffect(effect, [effect]), useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }) }));
 jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
@@ -79,7 +79,7 @@ it("refreshes the open trading desk and invalidates a manager's review of the ol
   const { rerender } = await render(<VehicleRedesign view={v} />);
   await fireEvent.press(screen.getByTestId("open-cover-trading-desk"));
   expect(v.loadCoverOffers).toHaveBeenCalledWith(true);
-  expect(screen.getByText(/New cover · 01 Dec 2026, 11:10 SAST/)).toBeTruthy();
+  expect(within(screen.getByTestId("desk-event-a-placed")).getByText("01 Dec 2026, 11:10")).toBeTruthy();
   expect(screen.getByText("Last new cover")).toBeTruthy();
   expect(screen.getByText("Last price change")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("desk-review-sale"));
@@ -93,9 +93,11 @@ it("refreshes the open trading desk and invalidates a manager's review of the ol
     coverOffers: [{ ...covers[0], created_at: placedAt, updated_at: revisedAt, price_zar: 315000,
       price_revision: { at: revisedAt, from_zar: 310000, to_zar: 315000 } }],
   }} />);
-  expect(screen.getByText(/Price changed · 01 Dec 2026, 14:20 SAST/)).toBeTruthy();
-  expect(screen.getAllByText(/R 310 000 → R 315 000/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText("+R 5 000").length).toBeGreaterThan(0);
+  const revision = within(screen.getByTestId("desk-event-a-raised"));
+  expect(revision.getByText("01 Dec 2026, 14:20")).toBeTruthy();
+  expect(revision.getByText("R 310 000")).toBeTruthy();
+  expect(revision.getByText("R 315 000")).toBeTruthy();
+  expect(screen.getAllByText(/\+R 5 000 at /).length).toBeGreaterThan(0);
   expect(screen.getByTestId("buyer-stale")).toBeTruthy();
   expect(screen.getByTestId("save-outcome")).toBeDisabled();
   expect(patches()).toHaveLength(0);

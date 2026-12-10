@@ -5,15 +5,15 @@ import CarFront from "lucide-react-native/icons/car-front";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { OFF_FEED } from "@/src/utils/coverFeed";
 import { body, TYPE } from "../fonts";
-import { rand } from "../format";
+import { rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { Btn, Callout, Plate } from "../ui";
 import type { GiveCar } from "./filters";
 
-export function CoverConfirmation({ shown, available, canGive, busy, title, car, amount, onClose, onConfirm }: {
-  shown: boolean; available: boolean; canGive: boolean; busy: boolean;
+export function CoverConfirmation({ shown, available, canGive, busy, title, car, amount, previous, onClose, onConfirm }: {
+  shown: boolean; available: boolean; canGive: boolean; busy: boolean; previous?: number | null;
   title: string; car: GiveCar | null; amount: number | null; onClose: () => void; onConfirm: () => void;
 }) {
   const values = carValues(car);
@@ -24,11 +24,13 @@ export function CoverConfirmation({ shown, available, canGive, busy, title, car,
   const benchmarkLabel = valueLabel(basis, values.estimate);
   const comparison = delta == null ? null : Math.abs(delta) < 0.05 ? `Matches the ${benchmarkLabel.toLowerCase()}`
     : `${Math.abs(delta).toFixed(1)}% ${delta < 0 ? "below" : "above"} ${benchmarkLabel.toLowerCase()}`;
+  const renewal = previous != null && amount === previous;
+  const revision = previous != null && !renewal;
   return (
-    <Sheet open={shown} onClose={onClose} title="Review your cover" width={575} testID="cover-confirmation" accent={C.green} icon="giveCover"
+    <Sheet open={shown} onClose={onClose} title={revision ? "Review revised cover" : renewal ? "Review cover renewal" : "Review your cover"} width={575} testID="cover-confirmation" accent={C.green} icon="giveCover"
       actions={<>
         <Btn kind="graphite" label="Cancel" onPress={onClose} style={s.action} />
-        <Btn kind="success" label={busy ? "Placing cover…" : "Confirm cover"} onPress={onConfirm} disabled={!canGive}
+        <Btn kind="success" label={busy ? "Saving cover…" : revision ? "Confirm revised cover" : renewal ? "Confirm renewal" : "Confirm cover"} onPress={onConfirm} disabled={!canGive}
           style={[s.action, s.confirm]} testID="confirm-cover" />
       </>}>
       {available ? (
@@ -47,8 +49,11 @@ export function CoverConfirmation({ shown, available, canGive, busy, title, car,
           </View>
           <View style={s.summary}>
             <View style={s.offer}>
-              <Text style={s.offerLabel}>Your cover</Text>
+              <Text style={s.offerLabel}>{revision ? "Revised cover" : renewal ? "Renewed cover" : "Your cover"}</Text>
               <Text style={s.amount} testID="confirm-cover-amount">{rand(amount).replace(/ /g, "\u00a0")}</Text>
+              {amount != null && previous != null ? <Text style={s.caption} testID="confirm-cover-change">
+                {`Your previous cover ${rand(previous)} · ${renewal ? "Same amount" : signed(amount - previous)}`}
+              </Text> : null}
             </View>
             {benchmark != null ? (
               <View style={s.benchmark}>

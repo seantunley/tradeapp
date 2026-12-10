@@ -60,6 +60,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [totalCoverOffers, setTotalCoverOffers] = useState<number | null>(null);
   // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
   // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
   // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
@@ -116,6 +117,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (id) {
       setSub(null);
       setCoverOffers([]);
+      setTotalCoverOffers(null);
       setCoverOffersOpen(false);
       setPriceHistoryOpen(false);
       setLoadError(null);
@@ -130,15 +132,20 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
   // (State is set only in the .then callbacks, as in the media effect above: the lint counts an async body as synchronous.)
-  const readSub = useCallback((): Promise<void> => {
+  const readSub = useCallback((): Promise<boolean> => {
     flight.current?.abort();
     mediaFlight.current?.abort();
-    if (!id) return Promise.resolve();
+    if (!id) return Promise.resolve(false);
     const c = new AbortController();
     flight.current = c;
     return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal }).then(
-      (r: any) => { if (!c.signal.aborted) applySub(r?.submission); },
-      (e: any) => { if (!c.signal.aborted) failSub(e); },
+      (r: any) => {
+        if (c.signal.aborted) return false;
+        if (!r?.submission) { failSub(new Error("The vehicle response was empty.")); return false; }
+        applySub(r.submission);
+        return true;
+      },
+      (e: any) => { if (!c.signal.aborted) failSub(e); return false; },
     );
   }, [id, applySub, failSub]);
   const loadSub = useCallback(() => {
@@ -245,11 +252,13 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       if (request.signal.aborted) return false;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
       setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null });
+      setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
       return true;
     } catch (error: any) {
       if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) {
         setCoverOffers([]);
         setActivitySnapshot(null);
+        setTotalCoverOffers(null);
       }
       return false;
     }
@@ -310,6 +319,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     coverSubId,
     loadCoverOffers,
     coverActivity: activitySnapshot?.scope === coverScope ? activitySnapshot.summary : null,
+    totalCoverOffers,
     loadCoverMeta,
     orderCartrust,
   };

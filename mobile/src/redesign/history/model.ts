@@ -7,7 +7,7 @@ import { STATUS } from "../carStatus";
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Status = (typeof STATUS)[keyof typeof STATUS]["label"];
+export type Status = (typeof STATUS)[Exclude<keyof typeof STATUS, "waiting">]["label"];
 export type Timeframe = "this" | "last" | "3m" | "year" | "all";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [

@@ -118,7 +118,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
         {h ? cars.map((c, i) => {
           const tag = rowTag(c, g.tab);
           const again = c.my_cover?.status === "declined";
-          const left = timeLeft(c).replace(/ left$/, "");
+          const deadline = timeLeft(c);
           return (
             <View key={c.id} style={{ height: h }} accessibilityLabel={carTitle(c)} testID={`card-${c.id}`}>
               {c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
@@ -135,7 +135,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
                     <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{v}</Text></View>
                   ))}
                 </View>
-                {left ? <Text style={[body(600), { fontSize: 14, lineHeight: 21, color: /^\d+h$/.test(left) ? C.amber : C.sand }]}>{`Leaves the live feed in ${left}`}</Text> : null}
+                <Text style={[body(600), { fontSize: 14, lineHeight: 21, color: /^\d+(h|m) left$/.test(deadline) ? C.amber : C.sand }]}>{deadline}</Text>
                 {c.my_cover && !again ? <Text style={[TYPE.textSm, { color: C.green }]}>{`Your cover ${rand(c.my_cover.price_zar)}`}</Text> : null}
               </View>
               <View style={s.rail}>

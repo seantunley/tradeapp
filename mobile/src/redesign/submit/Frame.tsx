@@ -90,7 +90,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
       ["Vehicle", [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ")], ["Colour", vm.colour ?? ""],
       ["Fuel · gearbox", [vm.fuelType, vm.transmission].filter(Boolean).join(" · ")],
       ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : ""], ["Body type", vm.bodyType ?? ""], ["Province", province ?? ""],
-      ["Seen", vm.unseen ? "Not seen: valued as if perfect, subject to view" : "Seen"],
+      ["Seen", vm.unseen ? "Inspection pending" : "Seen"],
       ["Extras fitted", extrasText({ extras_fitted: vm.extrasFitted, extras_other: vm.extrasOther.trim() })],
     ]],
     [2, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
@@ -160,14 +160,14 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
   if (desk) {
     return (
       <View style={s.receipt} testID="submitted">
-        <PageHead title="Submission received" sub={sent.plate || undefined} />
+        <PageHead title="Submitted for cover" sub={sent.plate || undefined} />
         <Panel title={sent.model || "Vehicle submitted"} style={{ maxWidth: 760 }}>
           {sent.photo ? <View style={s.receiptPhoto}><Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
           <Text style={[TYPE.textMd, { color: C.paper }]}>
-            Your car has been submitted for cover. Check your submissions for its valuation and incoming covers.
+            Your vehicle has been submitted for cover. You can track incoming covers in Submissions.
           </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Btn kind="primary" label="Back to Get cover" onPress={onBack} testID="done-back" />
+            <Btn kind="primary" label="Open submission" onPress={onBack} testID="done-back" />
             <Btn label="Submit another" onPress={onAnother} testID="done-another" />
           </View>
         </Panel>
@@ -182,10 +182,10 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
         {sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>
-          {`Your ${sent.model || "car"} is valued at its TransUnion trade value and the network can now place covers. We'll notify you as covers land.`}
+          Your vehicle has been submitted for cover. You can track incoming covers in Submissions.
         </Text>
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-          <Btn kind="primary" label="Back to Get cover" onPress={onBack} testID="done-back" />
+          <Btn kind="primary" label="Open submission" onPress={onBack} testID="done-back" />
           <Btn label="Submit another" onPress={onAnother} testID="done-another" />
         </View>
       </View>
