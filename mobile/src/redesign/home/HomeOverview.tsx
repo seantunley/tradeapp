@@ -101,9 +101,9 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
   const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
     && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
   const series = [
-    { key: "decide", label: "Ready to sell", color: "#73F0B8" },
-    { key: "waiting", label: "Awaiting covers", color: C.brandGreen },
-    { key: "await", label: "In progress", color: "#178259" },
+    { key: "decide", label: "Ready to sell", color: "#91D1B3" },
+    { key: "waiting", label: "Awaiting covers", color: C.brandGreenMuted },
+    { key: "await", label: "In progress", color: "#30795E" },
     { key: "none", label: "Check submissions", color: C.amber },
   ] as const;
   const categories = series.map(part => ({ ...part, rows: own.filter(row => statusOf(row.s) === part.key) }));
@@ -120,12 +120,12 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
       <View style={s.pipeline}>
         <View style={s.donut}>
           <Svg width={118} height={118} viewBox="0 0 118 118" aria-hidden>
-            <Circle cx={59} cy={59} r={47} strokeWidth={20} stroke={C.mist} fill="none" />
+            <Circle cx={59} cy={59} r={47} strokeWidth={18} stroke={C.mist} fill="none" />
             {categories.filter(part => part.rows.length > 0).map(part => {
               const length = part.rows.length / own.length * circumference;
               const start = offset;
               offset += length;
-              return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={20} stroke={part.color} fill="none"
+              return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={18} stroke={part.color} fill="none"
                 rotation={-90} originX={59} originY={59} strokeDasharray={[Math.max(length - 1, 0), circumference]} strokeDashoffset={-start} />;
             })}
           </Svg>
@@ -184,9 +184,9 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
         </View>
         <View style={s.spark}>
           <Svg width="100%" height={54} viewBox="0 0 180 52" aria-hidden>
-            <Path d={`M4,48 L${line} L176,48 Z`} fill={C.brandGreen} fillOpacity={0.2} />
-            <Polyline points={line} stroke={C.brandGreen} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-            {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={3} fill={C.brandGreen} />)}
+            <Path d={`M4,48 L${line} L176,48 Z`} fill={C.brandGreenMuted} fillOpacity={0.12} />
+            <Polyline points={line} stroke={C.brandGreenMuted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={2.6} fill={C.brandGreenMuted} />)}
           </Svg>
         </View>
       </View>

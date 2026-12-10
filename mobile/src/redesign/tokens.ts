@@ -24,6 +24,7 @@ export const C = {
   reportGold: "#E9C17B",
   whatsapp: "#25D366",
   brandGreen: TRADEAPP_GREEN,
+  brandGreenMuted: "#4AAB8A",
   /** Desktop table heads and the darker strip under a block (desktop.css #0F1013). */
   head: "#0F1013",
   /** Tinted callouts: 12% amber (default), 12% green (ok). */

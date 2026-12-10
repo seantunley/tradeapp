@@ -50,9 +50,15 @@ export function DealerSidebar() {
   useRestoreActing(user);
   const acting = useActingDealership();
   const group = user?.dealer_group;
+  const userName = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].map(part => part?.trim()).filter(Boolean).join(" ")
+    || user?.name?.trim();
   const name = (acting === "all" ? group?.name || "All dealerships" : group?.dealerships.find(d => d.id === acting)?.name)
-    || user?.dealership?.name || user?.company_info?.company_name || user?.name || "My dealership";
+    || user?.dealership?.name || user?.company_info?.company_name || userName || "My dealership";
+  const showUser = !!userName && userName !== name;
+  const accountName = showUser ? `${userName} · ${name}` : name;
+  const accountTooltip = { dataSet: { tooltip: accountName } } as object;
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+  const account = <Account name={name} userName={showUser ? userName.split(/\s+/, 1)[0] : undefined} initials={initials} />;
   const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
   const signOut = async () => {
     await logout();
@@ -85,14 +91,14 @@ export function DealerSidebar() {
         ) : null}
         <View style={s.accountRow}>
           {showDialog ? (
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${name}`} testID="web-nav-profile"
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
               onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
-              <Account name={name} initials={initials} />
+              {account}
             </Pressable>
           ) : (
-            <Link href="/profile" accessibilityLabel={`Profile: ${name}`} aria-current={path === "/profile" ? "page" : undefined}
-              testID="web-nav-profile" style={[s.profile, path === "/profile" && s.selected]}>
-              <Account name={name} initials={initials} />
+            <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
+              testID="web-nav-profile" {...accountTooltip} style={[s.profile, path === "/profile" && s.selected]}>
+              {account}
             </Link>
           )}
           <View style={s.footerTools}>
@@ -124,11 +130,17 @@ export function DealerSidebar() {
   );
 }
 
-function Account({ name, initials }: { name: string; initials: string }) {
+function Account({ name, userName, initials }: { name: string; userName?: string; initials: string }) {
   return (
     <>
       <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
-      <Text numberOfLines={1} style={s.dealer}>{name}</Text>
+      <View style={s.accountNames}>
+        {userName ? <>
+          <Text numberOfLines={1} style={s.user}>{userName}</Text>
+          <Text aria-hidden style={s.accountDivider}>·</Text>
+        </> : null}
+        <Text numberOfLines={1} style={[s.dealer, !!userName && s.withUser]}>{name}</Text>
+      </View>
     </>
   );
 }
@@ -151,8 +163,12 @@ const s = StyleSheet.create({
   profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
   iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 27, height: 36, borderRadius: radius.nav },
   signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
-  avatar: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
+  avatar: { width: 23, height: 23, borderRadius: 12, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },
+  accountNames: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 3 },
+  user: { ...body(700), fontSize: 11, lineHeight: 16, color: C.white, maxWidth: "46%", minWidth: 0 },
+  accountDivider: { ...body(500), fontSize: 11, lineHeight: 16, color: C.sand, flexShrink: 0 },
   dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
+  withUser: { ...body(500), fontSize: 11, color: C.paper },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
 });

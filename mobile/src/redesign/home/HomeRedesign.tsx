@@ -108,16 +108,16 @@ const homeActions = {
   call: { label: "Choose a cover", id: "choose" },
   give: { label: "Give cover", id: "give" },
   given: { label: "View cover", id: "view" },
-  mine: { label: "Open submission", id: "open" },
+  mine: { label: "View Vehicle", id: "open" },
 };
 const homeVehiclePath = (row: Todo) => row.k === "give" || row.k === "given" ? `/cover/${row.id}` : `/vehicle/${row.id}`;
 const homeRowKey = (row: Todo) => `${row.k}-${row.id}`;
 
 function HomeAction({ row, onPress }: { row: Todo; onPress: () => void }) {
   const { label, id } = homeActions[row.k];
-  return <Btn small kind={row.k === "call" ? "primary" : "ghost"} label={label} onPress={onPress}
+  return <Btn small kind={row.k === "call" ? "primary" : "graphite"} label={label} onPress={onPress}
     accessibilityLabel={`${label}: ${titleOf(row.s)}`} testID={`home-${id}-${row.id}`}
-    style={s.desktopCardButton} />;
+    style={s.worklistButton} textStyle={s.worklistButtonText} />;
 }
 
 function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: number; width: number; onPress: () => void }) {
@@ -234,7 +234,7 @@ function Desktop({ h }: { h: Home }) {
                   { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
                 onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
             </>}>
-              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.brandGreen} />
+              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.brandGreenMuted} />
             </ListToolbar>
           </PageControls>
           <Panel style={s.worklistPanel} testID="home-todo">
@@ -418,7 +418,7 @@ const s = StyleSheet.create({
   plateMeta: { flexShrink: 1 },
   link: { ...body(600), color: C.brandGreen },
   newBanner: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingVertical: 4, paddingHorizontal: 13, gap: 9,
-    borderRadius: 8, borderWidth: 1, borderColor: "#287D60", backgroundColor: "#10291F" },
+    borderRadius: 8, borderWidth: 1, borderColor: "#2B584A", backgroundColor: "#14231F" },
   newCount: { ...body(700), color: C.brandGreen, fontSize: 27, lineHeight: 30 },
   newLabel: { ...body(700), color: C.white, fontSize: 16, flex: 1 },
   showMore: { alignSelf: "flex-start" },
@@ -429,12 +429,13 @@ const s = StyleSheet.create({
   timeBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: C.void },
   timeText: { ...body(700), color: C.amber, fontSize: 12, lineHeight: 16 },
   photoStatus: { ...body(700), color: C.white, fontSize: 11, lineHeight: 15, backgroundColor: C.slate, marginLeft: "auto", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, overflow: "hidden" },
-  readyPhotoStatus: { color: C.void, backgroundColor: C.brandGreen },
+  readyPhotoStatus: { color: C.void, backgroundColor: C.brandGreenMuted },
   placedPhotoStatus: { color: C.void, backgroundColor: C.green },
   givePhotoStatus: { color: C.void, backgroundColor: C.amber },
   desktopCardBody: { flex: 1, minWidth: 0, paddingHorizontal: 9, paddingTop: 4, paddingBottom: 6, gap: 2 },
   desktopCardFooter: { marginTop: "auto", paddingTop: 4 },
-  desktopCardButton: { alignSelf: "stretch", minHeight: 29, borderRadius: 6, paddingVertical: 3 },
+  worklistButton: { alignSelf: "stretch", minHeight: 32, borderRadius: 6, paddingVertical: 4, paddingHorizontal: 9 },
+  worklistButtonText: { fontSize: 13, lineHeight: 18, textAlign: "center" },
   desktopCar: { ...body(700), color: C.white, fontSize: 16, lineHeight: 21 },
   coverCount: { ...body(700), color: C.white },
   cardMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 16 },
