@@ -237,13 +237,13 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
 type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
-export function Tag({ label, tone = "white", style }: { label: string; tone?: TagTone; style?: StyleProp<ViewStyle> }) {
+export function Tag({ label, tone = "white", style, large }: { label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean }) {
   const desk = useDesk();
   const tn = tone === "accent" ? "white" : tone === "neutral" ? "dim" : tone;
   const bg = { white: C.white, dim: C.mist, amber: C.amber, green: C.green, red: C.red, line: "transparent" }[tn];
   return (
-    <View style={[s.tag, { height: desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, style]}>
-      <Text numberOfLines={1} style={[TYPE.textXs, { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
+    <View style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, style]}>
+      <Text numberOfLines={1} style={[large ? [TYPE.textSm, body(600)] : TYPE.textXs, { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
     </View>
   );
 }

@@ -42,8 +42,8 @@ export function tableFit(window: number, sidebar = 0) {
   const compact = window < VEHICLE_PREVIEW_COMPACT_AT;
   return {
     compact, province: !narrow,
-    km: compact ? 72 : narrow ? 78 : 96, money: compact ? 78 : narrow ? 86 : 104,
-    covers: compact ? 42 : narrow ? 50 : 70, left: compact ? 85 : narrow ? 94 : 110,
+    km: compact ? 76 : narrow ? 90 : 96, money: compact ? 82 : narrow ? 100 : 112,
+    covers: compact ? 46 : narrow ? 54 : 64, left: compact ? 92 : narrow ? 106 : 126,
   };
 }
 
@@ -92,7 +92,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
           description={[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}>
-          {tag ? <Tag label={tag.label} tone={tag.tone} /> : null}
+          {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
         </VehicleRowPreview>
       );
     } },
@@ -104,7 +104,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
         <Text style={s.figure}>{c.open_cover_count ?? "—"}</Text>
-        {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green }]}>incl. yours</Text> : null}
+        {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green, textAlign: "right" }]}>incl. yours</Text> : null}
       </View>
     ) },
     { key: "left", label: "Leaves feed in", width: fit.left, align: "right", render: (c) => {
@@ -112,7 +112,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       const soon = /^\d+h$/.test(left);
       return <Text style={[s.figure, { color: !left ? C.sand : soon ? C.amber : C.white }]}>{left || "Out of the feed"}</Text>;
     } },
-    { key: "expand", label: "", width: 14, render: c => <NavIcon name={c.id === openId ? "chevUp" : "down"} size={14} color={C.paper} /> },
+    { key: "expand", label: "", width: 18, render: c => <NavIcon name={c.id === openId ? "chevUp" : "down"} size={18} color={C.paper} /> },
   ];
   const empty = g.loading ? null : (
     <Empty text={g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
@@ -175,7 +175,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             </Callout>
           ) : null}
           <ListStatus g={g} />
-          <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
+          <DTable spacious label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
             rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
             sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
             expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
@@ -213,6 +213,6 @@ const s = StyleSheet.create({
   searchIcon: { position: "absolute", zIndex: 1, left: 10 },
   searchField: { backgroundColor: C.white, color: C.void, borderRadius: 7, minHeight: 32, paddingVertical: 4, paddingLeft: 32, fontSize: 13 },
   searchFocus: { outlineStyle: "solid", outlineColor: C.green, outlineWidth: 2, outlineOffset: 1 },
-  figure: { ...heading(600), fontSize: 18, lineHeight: 24, color: C.white },
+  figure: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   flash: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

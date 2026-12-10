@@ -39,6 +39,8 @@ type Props<T> = {
   expand?: (row: T) => React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
   flat?: boolean;
+  /** More room for tables with larger vehicle previews and figures. */
+  spacious?: boolean;
   /** Sortable heads (prototype `.give-desk th button`): every labelled column's head is a button; the sorted one says
    * its order (aria-sort) and shows an arrow, in white (desktop.css). `dir` 1 is ascending. */
   sort?: { key: string; dir: 1 | -1 };
@@ -64,7 +66,7 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, spacious, sort, onSort, style, testID }: Props<T>) {
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -87,15 +89,22 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
 
+  const gutter = spacious ? 10 : 8;
+  const edge = spacious ? 18 : 14;
   const pad = (i: number) => ({
-    paddingLeft: i === 0 ? (flat ? 0 : 14) : 8,
-    paddingRight: i === columns.length - 1 ? (flat ? 0 : 14) : 8,
+    paddingLeft: i === 0 ? (flat ? 0 : edge) : gutter,
+    paddingRight: i === columns.length - 1 ? (flat ? 0 : edge) : gutter,
   });
   const cell = (c: Col<T>, i: number): ViewStyle => ({
     ...(c.width ? { width: c.width + pad(i).paddingLeft + pad(i).paddingRight } : { flex: c.flex ?? 1, minWidth: 0 }),
     ...pad(i),
     alignItems: c.align === "right" ? "flex-end" : "flex-start",
   });
+
+  const headCell = [s.th, spacious && s.thSpacious];
+  const headText = [body(spacious ? 600 : 500), s.thText, spacious && s.thTextSpacious];
+  const bodyCell = [s.td, spacious && s.tdSpacious];
+  const bodyText = [s.tdText, spacious && s.tdTextSpacious];
 
   return (
     <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
@@ -105,17 +114,17 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
             const on = sort?.key === c.key;
             if (!onSort || !c.label) {
               return (
-                <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
-                  <Text style={[body(500), s.thText]}>{c.label}</Text>
+                <View key={c.key} style={[cell(c, i), headCell]} role="columnheader">
+                  <Text style={headText}>{c.label}</Text>
                 </View>
               );
             }
             return (
-              <View key={c.key} style={[cell(c, i), s.th]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
+              <View key={c.key} style={[cell(c, i), headCell]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
                 testID={testID ? `${testID}-head-${c.key}` : undefined}>
                 <Pressable role="button" onPress={() => onSort(c.key)} testID={testID ? `${testID}-sort-${c.key}` : undefined}
                   style={[s.sortBtn, c.align === "right" && { justifyContent: "flex-end" }]}>
-                  <Text style={[body(500), s.thText, on && { color: C.white }]}>{c.label}</Text>
+                  <Text style={[headText, on && { color: C.white }]}>{c.label}</Text>
                   {on ? <NavIcon name={expand ? (sort!.dir === 1 ? "downArrow" : "up") : (sort!.dir === 1 ? "chevUp" : "down")} size={expand ? 13 : 16} color={C.white} /> : null}
                 </Pressable>
               </View>
@@ -138,8 +147,8 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
                 testID={testID ? `${testID}-row-${k}` : undefined}
                 style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }, !!open && s.expandedRow]}>
                 {columns.map((c, j) => (
-                  <View key={c.key} style={[cell(c, j), s.td]} role="cell">
-                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
+                  <View key={c.key} style={[cell(c, j), bodyCell]} role="cell">
+                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={bodyText}>{v}</Text> : v; })()}
                   </View>
                 ))}
               </Pressable>
@@ -162,6 +171,8 @@ const s = StyleSheet.create({
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
   thText: { fontSize: 12, lineHeight: 18, color: C.sand },
+  thSpacious: { paddingVertical: 12 },
+  thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   body: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },
@@ -169,5 +180,7 @@ const s = StyleSheet.create({
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   td: { paddingVertical: 10, justifyContent: "center" },
   tdText: { ...body(400), fontSize: 14, lineHeight: 21, color: C.white },
+  tdSpacious: { paddingVertical: 16 },
+  tdTextSpacious: { fontSize: 16, lineHeight: 24 },
   expandedRow: { backgroundColor: C.greenTint, borderBottomColor: C.green, outlineStyle: "solid", outlineWidth: 1, outlineColor: C.green, outlineOffset: -1, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
 });

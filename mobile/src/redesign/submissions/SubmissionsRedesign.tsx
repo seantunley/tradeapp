@@ -34,22 +34,23 @@ const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const wide = width >= 1240;
+  const wide = width >= 1360;
   const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
   const [oldest, setOldest] = useState(false);
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", flex: 1.8, render: (c) => (
       <VehicleRowPreview photo={c.thumbnail} title={c.title} description={c.sub} compact={compact}>
-        {compact ? <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
+        {!wide && c.standing ? <Text style={s.standing}>{c.standing}</Text> : null}
+        {compact ? <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
       </VehicleRowPreview>
     ) },
-    { key: "submitted", label: "Submitted", width: 91, render: (c) => c.submitted },
-    { key: "covers", label: "Covers", width: 45, align: "right", render: (c) => fig(c.covers) },
-    { key: "top", label: "Highest cover", width: 90, align: "right", render: (c) => fig(c.top) },
-    ...(wide ? [{ key: "where", label: "Where it stands", flex: 1, render: (c: Card) => <Text style={s.sand}>{c.standing}</Text> }] : []),
-    ...(!compact ? [{ key: "status", label: "Status", width: 132, render: (c: Card) => <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> }] : []),
-    { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} /> },
+    { key: "submitted", label: "Submitted", width: compact ? 96 : 110, render: (c) => c.submitted },
+    { key: "covers", label: "Covers", width: compact ? 52 : 58, align: "right", render: (c) => fig(c.covers) },
+    { key: "top", label: "Highest cover", width: compact ? 96 : 115, align: "right", render: (c) => fig(c.top) },
+    ...(wide ? [{ key: "where", label: "Where it stands", flex: 1, render: (c: Card) => c.standing }] : []),
+    ...(!compact ? [{ key: "status", label: "Status", width: 150, render: (c: Card) => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> }] : []),
+    { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
   const shown = pick(cards, f, q);
   return (
@@ -65,7 +66,7 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
           onChange={value => setOldest(value === "oldest")} testID="subs-sort" />
       </View>
       <Filters cards={cards} f={f} setF={setF} cut={cut} />
-      <DTable label="Your submissions" columns={columns} rows={oldest ? shown.slice().reverse() : shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
+      <DTable spacious label="Your submissions" columns={columns} rows={oldest ? shown.slice().reverse() : shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
         empty={<Empty text={loading ? "Loading your submissions…" : q.trim() ? "No submissions match your search." : EMPTY} />} />
     </Page>
   );
@@ -125,7 +126,9 @@ export function SubmissionsRedesign() {
 
 const s = StyleSheet.create({
   sand: { ...TYPE.textSm, color: C.sand },
-  fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
+  standing: { ...TYPE.textMd, color: C.paper },
+  fig: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
+  openText: { fontSize: 16, lineHeight: 22 },
   search: { minHeight: 36, fontSize: 14 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },

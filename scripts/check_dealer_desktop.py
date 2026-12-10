@@ -126,16 +126,21 @@ def main():
         page.get_by_test_id("web-nav-submissions").click()
         expect(page.get_by_test_id("subs-open-mock-car")).to_be_visible()
         submission_photo = page.get_by_test_id("subs-table-row-mock-car").get_by_test_id("vehicle-row-photo")
-        expect(submission_photo).to_have_css("width", "128px")
-        expect(submission_photo).to_have_css("height", "72px")
+        expect(submission_photo).to_have_css("width", "152px")
+        expect(submission_photo).to_have_css("height", "88px")
+        assert page.get_by_test_id("subs-table-row-mock-car").bounding_box()["height"] >= 120
+        expect(page.get_by_role("columnheader", name="Submitted").get_by_text("Submitted")).to_have_css("font-size", "14px")
         page.get_by_test_id("subs-open-mock-car").click()
         expect(page.get_by_test_id("covers-row-ocean")).to_be_visible()
         page.get_by_test_id("web-nav-giveCover").click()
         row = page.get_by_test_id("give-table-row-mock-queue")
         expect(row).to_be_visible()
         feed_photo = row.get_by_test_id("vehicle-row-photo")
-        expect(feed_photo).to_have_css("width", "128px")
-        expect(feed_photo).to_have_css("height", "72px")
+        expect(feed_photo).to_have_css("width", "152px")
+        expect(feed_photo).to_have_css("height", "88px")
+        assert row.bounding_box()["height"] >= 120
+        expect(row.get_by_text("R 420 000", exact=True)).to_have_css("font-size", "22px")
+        expect(row.get_by_text("Western Cape", exact=True)).to_have_css("font-size", "16px")
         for filter_id in ("give-prov", "give-body", "give-band"):
             expect(page.get_by_test_id(filter_id)).to_be_visible()
         row.click()
@@ -199,8 +204,8 @@ def main():
             expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
             if path in ("/submissions", "/cover"):
                 preview = page.get_by_test_id("vehicle-row-photo")
-                expect(preview).to_have_css("width", "84px")
-                expect(preview).to_have_css("height", "52px")
+                expect(preview).to_have_css("width", "100px")
+                expect(preview).to_have_css("height", "60px")
             if path == "/cover":
                 row.click()
                 place = page.get_by_test_id("cover-give")
