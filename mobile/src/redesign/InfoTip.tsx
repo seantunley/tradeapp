@@ -65,10 +65,10 @@ export function InfoTip({ label, text, testID }: { label: string; text: string; 
 
 /** The estimate's amber tag, its explanation in the ⓘ beside it (#704). `answered`: TransUnion was asked and had no
  *  price (the default), else it was never asked and the line says so. */
-export function EstimateTag({ answered = true }: { answered?: boolean }) {
+export function EstimateTag({ answered = true, wrap }: { answered?: boolean; wrap?: boolean }) {
   return (
-    <View style={s.row} testID="estimate-tag">
-      <Tag label={ESTIMATE_TAG} tone="amber" />
+    <View style={[s.row, wrap && s.constrained]} testID="estimate-tag">
+      <Tag label={ESTIMATE_TAG} tone="amber" wrap={wrap} />
       <InfoTip label="About this estimate" text={estimateLine(answered)} testID="estimate-info" />
     </View>
   );
@@ -76,6 +76,7 @@ export function EstimateTag({ answered = true }: { answered?: boolean }) {
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", zIndex: 2 },
+  constrained: { maxWidth: "100%" },
   tip: { position: "absolute", zIndex: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
 });

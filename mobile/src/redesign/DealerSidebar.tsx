@@ -22,7 +22,7 @@ import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, vinReports: CarFront, rewards: Gift, more: Ellipsis };
-export const DEALER_SIDEBAR_WIDTH = 208;
+export const DEALER_SIDEBAR_WIDTH = 248;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
   href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
@@ -67,23 +67,6 @@ export function DealerSidebar() {
         ))}
       </ScrollView>
       <View style={s.footer}>
-        {showDialog ? (
-          <View style={s.footerTools}>
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help" style={({ hovered }) => [s.iconButton, hovered && s.hover]}
-              onPress={() => showDialog("help")} testID="web-nav-help">
-              <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-            </Pressable>
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
-              onPress={() => showDialog("settings")} style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
-              <Settings size={18} color={C.paper} strokeWidth={1.7} aria-hidden />
-            </Pressable>
-          </View>
-        ) : (
-          <Link href="/support" accessibilityLabel="Help" aria-current={path === "/support" ? "page" : undefined}
-            testID="web-nav-help" style={[s.iconButton, path === "/support" && s.selected]}>
-            <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-          </Link>
-        )}
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
             <Text style={s.caption}>Working in</Text>
@@ -107,10 +90,29 @@ export function DealerSidebar() {
               <Account name={name} initials={initials} />
             </Link>
           )}
-          <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
-            style={({ hovered }) => [s.iconButton, s.signOutButton, hovered && s.signOutHover]}>
-            <LogOut size={18} color={C.red} strokeWidth={1.7} aria-hidden />
-          </Pressable>
+          <View style={s.footerTools}>
+            {showDialog ? (
+              <>
+                <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help" style={({ hovered }) => [s.iconButton, hovered && s.hover]}
+                  onPress={() => showDialog("help")} testID="web-nav-help">
+                  <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
+                </Pressable>
+                <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
+                  onPress={() => showDialog("settings")} style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
+                  <Settings size={17} color={C.paper} strokeWidth={1.7} aria-hidden />
+                </Pressable>
+              </>
+            ) : (
+              <Link href="/support" accessibilityLabel="Help" aria-current={path === "/support" ? "page" : undefined}
+                testID="web-nav-help" style={[s.iconButton, path === "/support" && s.selected]}>
+                <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
+              </Link>
+            )}
+            <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
+              style={({ hovered }) => [s.iconButton, hovered && s.signOutHover]}>
+              <LogOut size={17} color={C.red} strokeWidth={1.7} aria-hidden />
+            </Pressable>
+          </View>
         </View>
       </View>
     </View>
@@ -138,14 +140,13 @@ const s = StyleSheet.create({
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
   footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
-  footerTools: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 3 },
+  footerTools: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
-  accountRow: { flexDirection: "row", alignItems: "center", gap: 3, borderTopWidth: 1, borderColor: C.mist, marginTop: 3, paddingTop: 5 },
-  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 4, paddingHorizontal: 2, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
-  iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: radius.nav },
-  signOutButton: { width: 32, flexShrink: 0 },
+  accountRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
+  iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 27, height: 36, borderRadius: radius.nav },
   signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
-  avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
+  avatar: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },
   dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },

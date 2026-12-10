@@ -43,14 +43,14 @@ export function SiteButtons({ sites, onOpen, compact }: { sites: SiteSummary[]; 
           accessibilityLabel={`${x.label} listings`} style={({ hovered }: any) => [s.site, compact && s.siteCompact, hovered && { borderColor: C.sand }]}>
           <Image source={LOGOS[x.site]} style={[s.logo, compact && s.logoCompact]} resizeMode="cover" />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
+            <Text style={[body(600), { fontSize: compact ? 14 : 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
             <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? countText(x) : "Open the search"}</Text>
             {x.price != null ? <Text style={sand}>{`Median ${rand(x.price)}`}</Text> : null}
             {x.unstated ? (
               <Text style={sand} testID={`market-${x.site}-unstated`}>{`${x.unstated} of ${x.count} without every detail stated`}</Text>
             ) : null}
           </View>
-          <NavIcon name="chevron" size={16} color={C.sand} />
+          <NavIcon name="chevron" size={compact ? 14 : 16} color={C.sand} />
         </Pressable>
       ))}
     </View>
@@ -183,9 +183,9 @@ const s = StyleSheet.create({
   compactText: { fontSize: 14, lineHeight: 21 },
   reportCaption: { ...body(400), fontSize: 12, lineHeight: 16, color: C.sand },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
-  siteCompact: { gap: 8, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 8 },
+  siteCompact: { gap: 6, paddingVertical: 6, paddingHorizontal: 7, borderRadius: 8 },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
-  logoCompact: { width: 29, height: 29, borderRadius: 6 },
+  logoCompact: { width: 26, height: 26, borderRadius: 6 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   photo: { width: "48%", flexGrow: 1, aspectRatio: 4 / 3, borderRadius: 10, overflow: "hidden", justifyContent: "flex-end", padding: 8, backgroundColor: C.slate },
 });

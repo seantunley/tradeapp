@@ -81,6 +81,13 @@ def equal_panels(page):
     for axis in ("y", "width", "height"):
         assert max(box[axis] for box in boxes) - min(box[axis] for box in boxes) < 1, boxes
 
+def valuation_positions(page):
+    strip = page.get_by_test_id("desktop-valuation")
+    origin = strip.bounding_box()
+    trade, retail = [strip.get_by_test_id(f"valuation-{key}").bounding_box() for key in ("trade", "retail")]
+    assert abs(trade["y"] - retail["y"]) < 1
+    return (trade["x"] - origin["x"], retail["x"] - origin["x"], trade["y"] - origin["y"])
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -167,6 +174,17 @@ def main():
         page.get_by_test_id("download-pdf").click()
         page.wait_for_timeout(500)
         assert data.get("pdf"), "PDF action did not request the report"
+        confirmed_positions = valuation_positions(page)
+        data["sub"].update(tu_values_trade=None, tu_values_retail=None,
+                           value_estimate={"trade": 395000, "retail": 440000, "answered": True})
+        page.reload(wait_until="domcontentloaded")
+        estimate = page.get_by_test_id("spec-estimate")
+        expect(estimate.get_by_test_id("estimate-tag")).to_be_visible()
+        expect(page.get_by_test_id("valuation-trade")).to_contain_text("R 395 000")
+        expect(page.get_by_test_id("valuation-retail")).to_contain_text("R 440 000")
+        assert all(abs(a - b) < 1 for a, b in zip(confirmed_positions, valuation_positions(page)))
+        estimate.get_by_test_id("estimate-info").focus()
+        expect(estimate.get_by_role("tooltip")).to_be_visible()
         assert not errors, errors
         context.close()
         browser.close()

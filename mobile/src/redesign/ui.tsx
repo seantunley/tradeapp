@@ -237,13 +237,16 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
 type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
-export function Tag({ label, tone = "white", style, large }: { label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean }) {
+export function Tag({ label, tone = "white", style, large, wrap }: {
+  label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean; wrap?: boolean;
+}) {
   const desk = useDesk();
   const tn = tone === "accent" ? "white" : tone === "neutral" ? "dim" : tone;
   const bg = { white: C.white, dim: C.mist, amber: C.amber, green: C.green, red: C.red, line: "transparent" }[tn];
   return (
-    <View style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, style]}>
-      <Text numberOfLines={1} style={[large ? [TYPE.textSm, body(600)] : TYPE.textXs, { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
+    <View style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, wrap && s.tagWrap, style]}>
+      <Text numberOfLines={wrap ? undefined : 1} style={[large ? [TYPE.textSm, body(600)] : TYPE.textXs, wrap && s.tagWrapText,
+        { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
     </View>
   );
 }
@@ -496,6 +499,8 @@ const s = StyleSheet.create({
   segmented: { alignSelf: "flex-start", maxWidth: "100%", borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 2, backgroundColor: C.slate, gap: 2 },
   segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 5, alignItems: "center" },
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },
+  tagWrap: { height: "auto", minHeight: 24, paddingVertical: 4, flexShrink: 1, borderRadius: radius.nav },
+  tagWrapText: { flexShrink: 1 },
   tagLine: { borderWidth: 1.5, borderColor: C.mist },
   plate: { alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 9, borderWidth: 1.5, borderColor: C.white, borderRadius: radius.plate },
   input: { backgroundColor: C.ink, borderWidth: 1.5, paddingHorizontal: 14 },

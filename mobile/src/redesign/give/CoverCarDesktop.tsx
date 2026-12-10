@@ -8,10 +8,10 @@ import Gauge from "lucide-react-native/icons/gauge";
 import Palette from "lucide-react-native/icons/palette";
 import Settings2 from "lucide-react-native/icons/settings-2";
 
-import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { carValues } from "@/src/features/vehicle/tuAnswer";
+import { DesktopValuation } from "../DesktopValuation";
 import { dayMonth, km, rand } from "../format";
 import { body, mono, TYPE } from "../fonts";
-import { EstimateTag } from "../InfoTip";
 import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
@@ -20,8 +20,9 @@ import { HeaderActions } from "../TopBar";
 import { Back, Btn, Panel, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { conditionLabel } from "../vehicle/model";
+import { SiteButtons } from "../vehicle/Tabs";
 import type { SiteSummary } from "../vehicle/useMarket";
-import { ConditionService, Listings, Recalls, Recon, Section } from "./DetailSections";
+import { ConditionService, Recalls, Recon, Section } from "./DetailSections";
 import { BAND_LABELS, fuelOf, mileageScale, transOf, yearOf } from "./filters";
 import { Gallery } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
@@ -35,17 +36,7 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
   const updated = sub.tu_values_fetched_at ? `Updated ${dayMonth(sub.tu_values_fetched_at)}` : "";
   return (
     <Panel style={s.strip} testID="tu-strip">
-      <View style={s.stripRow}>
-        <View style={s.valuation}>
-          <Text style={s.label}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
-          <Text style={s.value}>{rand(v.trade)}</Text>
-        </View>
-        <View style={[s.valuation, s.valuationDivider]}>
-          <Text style={s.label}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
-          <Text style={s.value}>{rand(v.retail)}</Text>
-        </View>
-      </View>
-      {v.estimate ? <View testID="tu-strip-estimate"><EstimateTag answered={v.answered} /></View> : null}
+      <DesktopValuation {...v} />
       <View style={s.stripFooter}>
         <View style={s.stripNote}>
           {sub.tu_values_list_price != null ? (
@@ -133,9 +124,10 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
   );
 }
 
-export function CoverCarDesktop({ d, title, now, market, onBack, onReports, queue, status, cover }: {
+export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onListings, queue, status, cover }: {
   d: CarDetail; title: string; now: number; market: SiteSummary[];
   onBack: () => void; onReports: () => void; queue: QueueNavigation | null;
+  onListings: (site: SiteSummary) => void;
   status: React.ReactNode; cover: React.ReactNode;
 }) {
   const { width } = useWindowDimensions();
@@ -192,7 +184,9 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, queu
                 {cover}
               </Panel>
               <View style={listingsBesideCover && s.listingsWidth} testID="cover-live-listings">
-                <Listings sites={market} compact />
+                <Section title="Live listings" compact>
+                  <SiteButtons sites={market} onOpen={onListings} compact />
+                </Section>
               </View>
             </View>
             <VehicleDetails sub={sub} now={now} stretch={!stacked} />
@@ -216,7 +210,6 @@ const s = StyleSheet.create({
   title: { ...body(700), color: C.white, fontSize: 29, lineHeight: 36 },
   metaText: { ...TYPE.textSm, color: C.paper },
   label: { ...TYPE.textXs, color: C.paper },
-  value: { ...body(700), color: C.white, fontSize: 19, lineHeight: 24, fontVariant: ["tabular-nums"] },
   feed: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.amber, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
   feedText: { ...TYPE.textXs, color: C.amber },
   columns: { flexDirection: "row", alignItems: "stretch", gap: 12 },
@@ -231,13 +224,10 @@ const s = StyleSheet.create({
   detailContent: { gap: 14, paddingBottom: 6 },
   grow: { flexGrow: 1 },
   gallery: { borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, backgroundColor: C.ink, padding: 5 },
-  strip: { paddingHorizontal: 14, paddingVertical: 8, gap: 5 },
-  stripRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 9 },
+  strip: { paddingHorizontal: 14, paddingVertical: 8, gap: 5, overflow: "visible" },
   stripFooter: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 6 },
   stripNote: { flex: 1, minWidth: 90, paddingHorizontal: 4 },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
-  valuation: { flex: 1, minWidth: 90, paddingHorizontal: 4 },
-  valuationDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 12 },
   button: { borderRadius: 7 },
   coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 6, backgroundColor: C.slate },
   coverHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },

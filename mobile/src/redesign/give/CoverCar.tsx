@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
+import type { ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { km, rand } from "../format";
@@ -24,10 +25,11 @@ import { C, LAYOUT, useDesk } from "../tokens";
 import { useNow } from "../useNow";
 import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
-import { ReportSheet } from "../vehicle/Sheets";
+import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
+import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
 import { CoverCarDesktop } from "./CoverCarDesktop";
-import { ConditionService, Identity, Listings, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
+import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
 import { timeLeft } from "./filters";
 import { carTitle, CoverAction, Gallery } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
@@ -128,6 +130,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const now = useNow();
   const d = useCarDetail(id, `${opening}#car`);
   const market = useMarket(d.sub, !!d.sub);
+  const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
   const [reports, setReports] = useState(openReportsOnLoad);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const alive = useRef(true);
@@ -179,6 +182,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
     <>
       <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); show(r); }} />
       <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
+      {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub} /> : null}
     </>
   );
 
@@ -186,7 +190,8 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
     return (
       <>
         <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back}
-          onReports={() => setReports(true)} queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
+          onReports={() => setReports(true)} onListings={site => setListingSite(site.site)}
+          queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}
       </>
     );
@@ -213,7 +218,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
           <Panel title="VIN-linked reports" right={<Text style={sand}>{d.reports.length ? `${d.reports.length} ordered by the seller` : "None ordered"}</Text>}>
             <Btn small label="See the reports" onPress={() => setReports(true)} style={{ alignSelf: "flex-start" }} testID="open-reports" />
           </Panel>
-          <Listings sites={market} />
+          <Panel title="Live listings"><SiteButtons sites={market} onOpen={site => setListingSite(site.site)} /></Panel>
         </View>
       </ScrollView>
       {sheets}

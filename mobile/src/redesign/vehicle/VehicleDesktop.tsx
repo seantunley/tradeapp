@@ -9,10 +9,8 @@ import Palette from "lucide-react-native/icons/palette";
 import Wrench from "lucide-react-native/icons/wrench";
 import Check from "lucide-react-native/icons/check";
 import Svg, { Path } from "react-native-svg";
-import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { EstimateTag } from "../InfoTip";
-import { rand, km } from "../format";
-import { TransUnionLogo } from "../TransUnionLogo";
+import { DesktopValuation } from "../DesktopValuation";
+import { km } from "../format";
 import { Btn } from "../ui";
 import { useNow } from "../useNow";
 import { BuyIn, OutcomeSheets } from "./parts";
@@ -41,11 +39,7 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
       <View style={[ds.row, { gap: 10 }]}><Palette size={19} color={D.text} /><Text style={[ds.text, { fontSize: 12 }]}>{spec("Colour")}</Text></View>
       <View style={[ds.row, { gap: 10 }]} accessibilityLabel={`Service history: ${service}`}><Wrench size={19} color={D.text} /><Text style={[ds.text, { fontSize: 12 }]}>Service history</Text>{service.startsWith("Full") ? <Check size={16} color={D.green} /> : <Text style={ds.small}>{service}</Text>}</View>
     </View>
-    <View style={ds.valuation}>
-      {x.tu.estimate ? <View testID="spec-estimate"><EstimateTag answered={x.tu.answered} /></View> : <TransUnionLogo height={25} color={D.text} />}
-      <View style={ds.tradeValue}><Text style={ds.small}>{valueLabel("trade", x.tu.estimate)}</Text><Text style={ds.factAmount}>{rand(x.tu.trade)}</Text></View>
-      <View><Text style={ds.small}>{valueLabel("retail", x.tu.estimate)}</Text><Text style={ds.factAmount}>{rand(x.tu.retail)}</Text></View>
-    </View>
+    <DesktopValuation trade={x.tu.trade} retail={x.tu.retail} estimate={x.tu.estimate} answered={x.tu.answered} />
     {valuationNote ? <Text style={ds.small} testID="spec-tu-latest">{valuationNote}</Text> : null}
     <View style={ds.additionalFacts} testID="vehicle-additional-details">
       <View style={ds.specs}>
