@@ -106,7 +106,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           <View style={stacked ? ds.right : ds.rightWide}>
             <View style={[ds.right, !stacked && ds.coverColumnWide]}>
               <DesktopOutcome x={x} />
-              <DesktopCoverTable x={x} fill={!stacked} />
+              <DesktopCoverTable x={x} fill={!stacked} now={now} />
             </View>
           </View>
         </View>

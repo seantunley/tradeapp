@@ -228,18 +228,26 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // Load Cover Offers received on this submission — backend gates the
   // response so pricing agents / other dealers get [] here.
   const coverSubId = sub?.id;
+  const coverFlight = useRef<AbortController | null>(null);
   const loadCoverOffers = useCallback(async () => {
-    if (!coverSubId) return;
+    if (!coverSubId) return false;
+    coverFlight.current?.abort();
+    const request = new AbortController();
+    coverFlight.current = request;
     try {
-      const r = await apiFetch(`/api/submissions/${coverSubId}/covers`);
+      const r = await apiFetch(`/api/submissions/${coverSubId}/covers`, { signal: request.signal });
+      if (request.signal.aborted) return false;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
-    } catch {
-      // 403s expected for non-owners; ignore.
+      return true;
+    } catch (error: any) {
+      if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) setCoverOffers([]);
+      return false;
     }
-  }, [coverSubId]);
+  }, [coverSubId, setCoverOffers]);
   useEffect(() => {
-    loadCoverOffers();
-  }, [loadCoverOffers]);
+    void loadCoverOffers();
+    return () => coverFlight.current?.abort();
+  }, [loadCoverOffers, scope]);
   // Cover-mode: pull my own cover from the cover endpoint.
   const loadCoverMeta = useCallback(async () => {
     if (!coverSubId || !isCoverMode) return;

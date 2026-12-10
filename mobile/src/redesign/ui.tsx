@@ -40,6 +40,7 @@ type BtnProps = {
   block?: boolean;
   /** A 22px line icon before the label (16 on small buttons). */
   icon?: IconName;
+  iconColor?: string;
   disabled?: boolean;
   /** Old prop: a font size. The Eight Sizes Rule sets the size now, so it is ignored. */
   size?: number;
@@ -52,11 +53,11 @@ type BtnProps = {
 };
 
 const buttonAccents = {
-  success: C.green, warning: C.amber, info: C.sky, report: C.reportGold, whatsapp: C.whatsapp,
+  success: C.green, warning: C.amber, info: C.sky, report: C.reportGold,
 };
 
 /** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
-export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
+export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
   const desk = useDesk();
   const link = kind === "link";
   const accent = buttonAccents[kind as keyof typeof buttonAccents];
@@ -99,7 +100,7 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
     >
       {({ hovered }: any) => (
         <>
-          {icon ? <NavIcon name={icon} size={small || desk ? 16 : 22} color={ink} /> : null}
+          {icon ? <NavIcon name={icon} size={small || desk ? 16 : 22} color={iconColor ?? ink} /> : null}
           {pieces
             ? pieces.map((piece, i) => (
               <Text key={i} style={[body(600), { fontSize: size, lineHeight: size * 1.25, color: ink },

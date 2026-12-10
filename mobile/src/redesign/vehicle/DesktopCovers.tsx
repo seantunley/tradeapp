@@ -12,7 +12,8 @@ import { useNow } from "../useNow";
 import { rand, signed } from "../format";
 import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
-import { telHref, waHref, coverStatus } from "./view";
+import { telHref, waHref, coverDealerName, coverStatus } from "./view";
+import { CoverTradingDesk } from "./CoverTradingDesk";
 import { coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { COVER_TABLE, D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -48,15 +49,15 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
     </View><CompactCoverGauge x={x} />
   </View>;
 }
-export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean }) {
+export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: boolean; now: number }) {
   const { height } = useWindowDimensions();
+  const [deskOpen, setDeskOpen] = useState(false);
   const [contact, setContact] = useState<Cover | null>(null);
   const contactPhone = contact?.agent_phone?.trim();
   const [sort, setSort] = useState<TableSort>({ key: "amount", dir: -1 });
   const trade = x.tu.trade;
-  const name = (c: Cover) => c.agent_dealership_name || c.agent_name || "Dealer";
   const columns = [
-    { key: "dealer", label: "Dealer", style: ds.dealer, value: name },
+    { key: "dealer", label: "Dealer", style: ds.dealer, value: coverDealerName },
     { key: "amount", label: "Cover amount", style: ds.amount, value: (c: Cover) => c.price_zar },
     { key: "versus", label: x.tu.estimate ? "vs Est. trade" : "vs Trade value", style: ds.versus, value: (c: Cover) => trade == null ? null : c.price_zar - trade },
     { key: "updated", label: "Updated", style: ds.updated, value: (c: Cover) => sortDate(c.updated_at || c.created_at) },
@@ -81,14 +82,14 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
               const status = coverStatus(c, x.sub?.deal);
               const delta = trade != null ? c.price_zar - trade : null;
               return <View key={c.id} role="row" style={ds.tableRow} testID={`covers-row-${c.id}`}>
-                <View role="cell" style={[ds.cell, ds.dealer]}><Text style={ds.td}>{name(c)}</Text>{status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}</View>
+                <View role="cell" style={[ds.cell, ds.dealer]}><Text style={ds.td}>{coverDealerName(c)}</Text>{status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}</View>
                 <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.action]}>
                   {c.agent_phone?.trim() ? (
                     <Btn small kind="graphite" icon="phone" label="Contact" onPress={() => setContact(c)}
-                      testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={s.contactButton} textStyle={s.contactLabel} />
+                      testID={`contact-${c.id}`} accessibilityLabel={`Contact ${coverDealerName(c)}`} style={s.contactButton} textStyle={s.contactLabel} />
                   ) : <Text style={ds.small}>No phone on file</Text>}
                 </View>
               </View>;
@@ -100,17 +101,21 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
   );
   return <>
     <View style={[ds.panel, ds.table, fill && ds.tableFill]} testID="covers">
-      <Text style={[ds.text, { fontWeight: "700" }]}>Cover comparison</Text>
+      <View style={s.tableTitle}>
+        <Text accessibilityRole="header" style={ds.heading}>Cover comparison</Text>
+        <Btn small kind="graphite" icon="eye" label="Open trading desk" onPress={() => setDeskOpen(true)} testID="open-cover-trading-desk" />
+      </View>
       {table}
     </View>
-    <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}
+    <CoverTradingDesk key={x.sub?.id} x={x} open={deskOpen} now={now} onClose={() => setDeskOpen(false)} onContact={setContact} />
+    <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${coverDealerName(contact)}` : "Contact dealer"}
       width={510} accent={C.whatsapp} icon="phone" testID="dealer-contact"
       actions={contactPhone ? <>
-        <Btn kind="info" label="Call" icon="phone" onPress={() => void Linking.openURL(telHref(contactPhone))} style={s.contactAction} />
-        <Btn kind="whatsapp" label="WhatsApp" icon="chat" onPress={() => void Linking.openURL(waHref(contactPhone))} style={s.contactAction} />
+        <Btn kind="graphite" label="Call" icon="phone" iconColor={C.sky} onPress={() => void Linking.openURL(telHref(contactPhone))} style={s.contactAction} />
+        <Btn kind="graphite" label="WhatsApp" icon="chat" iconColor={C.whatsapp} onPress={() => void Linking.openURL(waHref(contactPhone))} style={s.contactAction} />
       </> : undefined}>
       <View style={s.contact}>
-        <Text style={ds.small}>{contact?.agent_name && contact.agent_name !== name(contact) ? contact.agent_name : "Phone number"}</Text>
+        <Text style={ds.small}>{contact?.agent_name && contact.agent_name !== coverDealerName(contact) ? contact.agent_name : "Phone number"}</Text>
         <Text selectable style={s.number}>{contactPhone}</Text>
       </View>
     </Sheet>
@@ -118,6 +123,7 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
 }
 
 const s = StyleSheet.create({
+  tableTitle: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" },
   contactButton: { ...ds.button, minWidth: 94, paddingHorizontal: 9 },
   contactLabel: { ...ds.th, fontSize: 13 },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
