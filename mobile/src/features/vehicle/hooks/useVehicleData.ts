@@ -60,6 +60,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [totalCoverOffers, setTotalCoverOffers] = useState<number | null>(null);
   // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
   // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
   // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
@@ -116,6 +117,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (id) {
       setSub(null);
       setCoverOffers([]);
+      setTotalCoverOffers(null);
       setCoverOffersOpen(false);
       setPriceHistoryOpen(false);
       setLoadError(null);
@@ -238,9 +240,13 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const r = await apiFetch(`/api/submissions/${coverSubId}/covers`, { signal: request.signal });
       if (request.signal.aborted) return false;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
+      setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
       return true;
     } catch (error: any) {
-      if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) setCoverOffers([]);
+      if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) {
+        setCoverOffers([]);
+        setTotalCoverOffers(null);
+      }
       return false;
     }
   }, [coverSubId, setCoverOffers]);
@@ -299,6 +305,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     loadCartrustStatus,
     coverSubId,
     loadCoverOffers,
+    totalCoverOffers,
     loadCoverMeta,
     orderCartrust,
   };
