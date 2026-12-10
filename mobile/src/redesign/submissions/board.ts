@@ -1,4 +1,5 @@
 /** Submissions (#480, prototype app.js `vSubs`): the dealer's cars as table rows and phone rows, from /api/submissions/my. */
+import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { feedUntil, STATUS, statusOf, type CarStatus } from "../carStatus";
 import { dayMonthYear, km, rand, vehicleMatchesSearch } from "../format";
 import { feedCountdown } from "../vehicle/desktopModel";
@@ -28,8 +29,10 @@ export function card(s: Row) {
   const open = stage === "await" || stage === "decide" || stage === "waiting";
   const top = open ? s.top_cover_zar : s.highest_cover_zar;
   const sold = stage === "done" ? s.deal?.sale_price_zar : null;
+  const values = carValues(s);
   return {
     id: s.id as string, stage, raw: s,
+    values, source: valueSource(values),
     title: titleOf(s),
     sub: [s.mileage != null ? km(s.mileage) : null, s.reference].filter(Boolean).join(" · "),
     submitted: dayMonthYear(s.created_at ?? s.submitted_at),

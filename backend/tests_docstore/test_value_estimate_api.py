@@ -35,15 +35,19 @@ def test_owner_and_covering_dealer_see_the_same_estimate_everywhere(monkeypatch)
         detail = (await api.get("/api/cover/submissions/est-1", headers=a)).json()["submission"]
         standard = (await api.get("/api/submissions/est-1", headers=a)).json()["submission"]
         owner = (await api.get("/api/submissions/est-1", headers=b)).json()["submission"]
-        return row, detail, standard, owner
+        owner_list = (await api.get("/api/submissions/my", headers=b)).json()["submissions"]
+        return row, detail, standard, owner, next(s for s in owner_list if s["id"] == "est-1")
 
-    row, detail, standard, owner = run(monkeypatch, scenario)
-    for view in (row, detail, standard, owner):
+    row, detail, standard, owner, owner_list = run(monkeypatch, scenario)
+    for view in (row, detail, standard, owner, owner_list):
         assert view["value_estimate"]["trade"] == 617000.0 and view["value_estimate"]["retail"] == 729784.89
     for agent in (row, detail, standard):
         assert "tu_values_trade" not in agent and "tu_values_retail" not in agent  # superseded: never as current
         assert "tu_values_attempt" not in agent and "WBA-secret-inputs" not in str(agent)
     assert "market_values" not in row  # a list row carries the estimate, never the guide
+    assert "market_values" not in owner_list and "WBA-secret-inputs" not in str(owner_list)
+    assert owner_list["tu_values_attempt"]["at"] > owner_list["tu_values_fetched_at"]
+    assert owner_list["value_estimate"]["answered"] is True
     assert owner["tu_values_attempt"]["result_code"] == "MSG039"  # the owner's app labels the older price itself
 
 
@@ -59,7 +63,8 @@ def test_transunions_price_means_no_estimate_for_anyone(monkeypatch):
                    if s["id"] == "est-2")
         detail = (await api.get("/api/cover/submissions/est-2", headers=a)).json()["submission"]
         owner = (await api.get("/api/submissions/est-2", headers=b)).json()["submission"]
-        return row, detail, owner
+        owner_list = (await api.get("/api/submissions/my", headers=b)).json()["submissions"]
+        return row, detail, owner, next(s for s in owner_list if s["id"] == "est-2")
 
     for view in run(monkeypatch, scenario):
         assert view.get("value_estimate") is None and view["tu_values_trade"] == 600000

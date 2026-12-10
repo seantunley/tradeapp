@@ -8,6 +8,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { useRouter } from "expo-router";
 
 import { STATUS } from "../carStatus";
+import { ValueSourceBadge } from "../DesktopValuation";
 import { heading, TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
@@ -19,7 +20,7 @@ import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { VehicleRowPreview } from "../VehicleRowPreview";
 import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 
@@ -69,28 +70,36 @@ function Desktop({ board, f, setF }: BoardView) {
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
-  const wide = width >= 1360;
-  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
+  // Keep the source and action in view on laptops by folding the feed and status into the vehicle preview.
+  const showFeedColumn = width >= 1810;
+  const showStatusColumn = width >= 1700;
+  const compact = width < 1536;
   const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: c => c.title, render: (c) => (
+    { key: "car", label: "Vehicle", minWidth: compact ? 136 : 280, sortValue: c => c.title, render: (c) => (
       <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
-        {!wide ? <FeedStatus car={c} now={now} /> : null}
-        {compact ? <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
+        {!showFeedColumn ? <FeedStatus car={c} now={now} /> : null}
+        {!showStatusColumn ? <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
       </VehicleRowPreview>
     ) },
-    ...vehicleIdentityColumns<Card>(c => c.raw),
-    { key: "submitted", label: "Submitted", width: compact ? 96 : 110, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at), render: (c) => c.submitted },
-    { key: "covers", label: "Covers", width: compact ? 56 : 58, align: "right", sortValue: c => c.covers, render: (c) => fig(c.covers) },
-    { key: "top", label: "Highest cover", width: compact ? 104 : 120, align: "right", sortValue: c => c.topValue, render: (c) => fig(c.top) },
-    { key: "feed", label: "Live feed", flex: 1, minWidth: 116, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    { key: "status", label: "Status", width: 150, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
-    { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
+    ...vehicleIdentityColumns<Card>(c => c.raw, {
+      referenceWidth: compact ? 126 : showFeedColumn ? 144 : 136,
+      plateWidth: compact ? 90 : 96,
+    }),
+    { key: "submitted", label: "Submitted", width: compact ? 96 : 104, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
+      render: c => c.submitted.replace(/ /g, "\u00a0") },
+    { key: "source", label: "Source", width: 96, align: "center", sortValue: c => c.source,
+      render: c => c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : "—" },
+    { key: "covers", label: "Covers", width: 58, align: "center", sortValue: c => c.covers, render: c => fig(c.covers) },
+    { key: "top", label: "Highest cover", width: 110, align: "right", sortValue: c => c.topValue, render: c => fig(c.top) },
+    { key: "feed", label: "Live feed", width: 100, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "status", label: "Status", width: 132, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
+    { key: "open", label: "", width: 80, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
   const rows = sortTableRows(pick(cards, f, q), columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
-  const listColumns = columns.filter(c => (wide || c.key !== "feed") && (!compact || c.key !== "status"));
+  const listColumns = columns.filter(c => (showFeedColumn || c.key !== "feed") && (showStatusColumn || c.key !== "status"));
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />;
   return (
@@ -120,7 +129,9 @@ function Desktop({ board, f, setF }: BoardView) {
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
             <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open submission"
-              titleBadge={<Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />} onPress={() => open(c)} testID={`subs-block-${c.id}`}>
+              titleBadge={<Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />}
+              plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
+              onPress={() => open(c)} testID={`subs-block-${c.id}`}>
               <VehicleBlockStats items={[
                 { label: "Highest cover", value: c.top },
                 { label: "Covers", value: c.covers },
