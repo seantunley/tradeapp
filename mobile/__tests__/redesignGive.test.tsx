@@ -1,5 +1,6 @@
 /** Dealer portal redesign (#211), Give cover browse: bands, filters, counts and "new since your last visit". */
 import { describe, expect, it } from "@jest/globals";
+import { deadlineRows, type DeadlineCar } from "@/src/redesign/give/feedDeadlines";
 import { alertsLabel, bandOf, browse, countLine, filtersOn, FIRST_SORT, fuelOf, makeCounts, nextSort, NO_FILTERS, savedMessage, sortGive, timeLeft, transOf } from "@/src/redesign/give/filters";
 
 const NOW = new Date("2026-12-03T10:00:00Z");
@@ -14,6 +15,29 @@ const cars = [
 const last = "2026-12-01T16:40:00Z";
 
 describe("Give cover browse", () => {
+  it("separates the feed deadline from whether an offer is still standing", () => {
+    const now = Date.parse("2026-12-10T13:00:00Z");
+    const car = (id: string, open_until: string, can_place_cover: boolean, status = "active"): DeadlineCar => ({
+      id, open_until, can_place_cover, created_at: "2026-11-27T00:00:00Z",
+      my_cover: { id, price_zar: 350000, status, created_at: "2026-12-05T10:00:00Z" },
+    });
+    const rows = deadlineRows({
+      cars: [
+        car("soon", "2026-12-11T00:00:00Z", true),
+        car("stood", "2026-12-10T12:00:00Z", false),
+        car("closedEarly", "2026-12-11T05:00:00Z", false, "accepted"),
+        car("later", "2026-12-12T12:00:00Z", true),
+      ],
+      standing: new Set(["soon", "stood", "later"]),
+      truncated: false,
+    }, now);
+    expect(Object.fromEntries(rows.map(row => [row.id, row.group]))).toEqual({
+      soon: "soon", stood: "off", closedEarly: "history", later: "later",
+    });
+    expect(rows.find(row => row.id === "stood")?.standing).toBe(true);
+    expect(rows.find(row => row.id === "closedEarly")?.elapsed).toBeNull();
+  });
+
   it("filters by a stored Trust Report and includes older cards without the flag under Without", () => {
     const rows = [{ ...cars[0], has_trust_report: true }, { ...cars[1], has_trust_report: false }, cars[2]];
     expect(browse(rows, NO_FILTERS, last).res).toHaveLength(3);

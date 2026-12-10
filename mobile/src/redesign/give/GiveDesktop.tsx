@@ -29,6 +29,7 @@ import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPrev
 import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
+import { FeedDeadlinesSheet } from "./FeedDeadlinesSheet";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -71,6 +72,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const now = useNow();
   const fit = tableFit(useWindowDimensions().width, DEALER_SIDEBAR_WIDTH);
   const [searches, setSearches] = useState(false);
+  const [deadlines, setDeadlines] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
   const rows = sortGive(g.res, g.sort, carTitle);
   const changeLayout = (layout: typeof vehicleLayout.layout) => {
@@ -140,7 +142,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     <Page fit style={s.page}>
       <PageControls gap={8} testID="give-controls">
         <PageHead title={searches ? "Saved searches" : "Give cover"}
-          sub={searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."} />
+          sub={searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}
+          right={searches ? undefined : <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Feed deadlines"
+            onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />} />
         {searches ? (
             <View style={s.tools}>
               <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
@@ -230,6 +234,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
               expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
       )}
+      <FeedDeadlinesSheet open={deadlines} onClose={() => setDeadlines(false)} now={now} />
     </Page>
   );
 }
