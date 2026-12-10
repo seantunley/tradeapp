@@ -2,12 +2,15 @@
 import React from "react";
 
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { useVehicleSupport } from "../dealerDialogContext";
 import { useDesk } from "../tokens";
 import { useVehicleScreen } from "./useVehicleScreen";
 import { VehicleDesktop } from "./VehicleDesktop";
 import { VehicleMobile } from "./VehicleMobile";
 
 export function VehicleRedesign({ view }: { view: VehicleDetailView }) {
-  const screen = useVehicleScreen(view);
-  return useDesk() ? <VehicleDesktop s={screen} /> : <VehicleMobile s={screen} />;
+  const desk = useDesk();
+  const screen = useVehicleScreen(view, desk);
+  useVehicleSupport(screen.reference, "Submission details");
+  return desk ? <VehicleDesktop s={screen} /> : <VehicleMobile s={screen} />;
 }

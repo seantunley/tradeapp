@@ -26,11 +26,13 @@ jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null }));
 let mockPdf: { args: unknown[]; reject: (e: unknown) => void }[] = [];
 jest.mock("@/src/utils/guardedPdf", () => ({
   openGuardedPdf: (...args: unknown[]) => new Promise((_ok, reject) => { mockPdf.push({ args, reject }); }),
 }));
 jest.mock("expo-router", () => ({
+  useFocusEffect: (effect: React.EffectCallback) => jest.requireActual<typeof React>("react").useEffect(effect, [effect]),
   useRouter: () => mockRouter, useLocalSearchParams: () => mockParams,
   Redirect: ({ href }: { href: string }) => {
     const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -116,10 +118,17 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByText("2021 VW Polo")).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
     expect(screen.getByTestId("tu-strip")).toBeTruthy();
+    expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
+    expect(screen.getByTestId("cover-vehicle-details")).toBeTruthy();
+    expect(screen.getByText("Live listings")).toBeTruthy();
+    expect(screen.getByText("Condition & service")).toBeTruthy();
+    expect(screen.getByText("Reconditioning estimate")).toBeTruthy();
+    expect(screen.getByText("Recalls & known issues")).toBeTruthy();
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
     for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
-    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Trust Report/, /Change outcome/, /Order/]) {
+    expect(screen.getByTestId("open-trust-report")).toBeTruthy();
+    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /Order/]) {
       expect(screen.queryByText(owner)).toBeNull();
     }
   });
@@ -138,6 +147,22 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("open-report-pdf")).toBeTruthy();
   });
 
+  it.each([false, true])("opens the preferred report only after loading the stored-report flag (%s)", async hasTrustReport => {
+    mockParams = { id: "c1", tab: "reports" };
+    await render(<Route />);
+    expect(screen.queryByTestId("reports-sheet")).toBeNull();
+    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: hasTrustReport }));
+    if (hasTrustReport) {
+      expect(screen.queryByTestId("reports-sheet")).toBeNull();
+      expect(mockPdf[0]?.args[0]).toBe("/api/cover/submissions/c1/trust-report.pdf");
+      await fireEvent.press(screen.getByTestId("open-reports"));
+      expect(screen.getByTestId("vin-open-trust-report")).toBeTruthy();
+    } else {
+      expect(screen.getByText("BMW factory options")).toBeTruthy();
+      expect(mockPdf).toHaveLength(0);
+    }
+  });
+
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {
     await open();
     await giveCover("251 000");
@@ -148,6 +173,22 @@ describe("the covering dealer's car page (#621)", () => {
     await answer("/api/cover/submissions/c1", detail("c1", { my_cover: { price_zar: 251000, status: "active" } }));
     expect(screen.getAllByText("You covered R 251 000").length).toBeGreaterThan(0);
     expect(screen.queryByTestId("cover-give")).toBeNull();
+  });
+
+  it.each([
+    ["255000", "+R 5 000", "Confirm revised cover"],
+    ["245000", "−R 5 000", "Confirm revised cover"],
+    ["250000", "Same amount", "Confirm renewal"],
+  ])("reviews an updated amount of %s against the previous cover", async (amount, change, action) => {
+    await open("c1", detail("c1", { my_cover: { status: "active", price_zar: 250000 } }));
+    await fireEvent.press(screen.getByTestId("revise-cover"));
+    await fireEvent.changeText(screen.getByTestId("cover-value"), amount);
+    await fireEvent.press(screen.getByTestId("cover-give"));
+    expect(screen.getByText(`Your previous cover R 250 000 · ${change}`)).toBeTruthy();
+    expect(screen.getByText(action)).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    expect(posts().map(p => [p.path, JSON.parse(p.body!)])).toEqual([["/api/submissions/c1/covers", { price_zar: Number(amount) }]]);
   });
 
   it("declines through the existing endpoint and goes back to Give cover", async () => {

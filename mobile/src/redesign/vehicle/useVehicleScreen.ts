@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { tuFigures } from "@/src/features/vehicle/tuAnswer";
+import { STATUS, statusOf } from "../carStatus";
 import { km, parseRand, rand } from "../format";
 import {
   conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps,
@@ -21,7 +22,7 @@ const SUB: Record<string, string> = {
   kredo_cartrust: "Ownership, finance and microdot",
 };
 
-export function useVehicleScreen(view: VehicleDetailView) {
+export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const v = view as any;
   const sub = v.sub;
   const covers: Cover[] = useMemo(() => liveCovers(v.coverOffers || []), [v.coverOffers]);
@@ -30,7 +31,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   const [tab, setTab] = useState<TabKey>("market");
-  const market = useMarket(sub, tab === "market");
+  const market = useMarket(sub, desk || tab === "market");
   const [buyIn, setBuyIn] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const savedBuyIn = sub?.deal?.purchase_price_zar ?? null;
@@ -66,7 +67,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], valuation, outcome, sheet, tab, setTab, market, reportRows,
+    v, sub, covers, stage, stageLabel: STAGE_LABEL[stage], statusBadge: STATUS[statusOf(sub)], valuation, outcome, sheet, tab, setTab, market, reportRows,
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),

@@ -1,53 +1,155 @@
 import React from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, usePathname } from "expo-router";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Link, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
 import Clock from "lucide-react-native/icons/clock";
+import Bell from "lucide-react-native/icons/bell";
 import CarFront from "lucide-react-native/icons/car-front";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
-import ChevronDown from "lucide-react-native/icons/chevron-down";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
+import LogOut from "lucide-react-native/icons/log-out";
+import Settings from "lucide-react-native/icons/settings";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
 import { useFeatures } from "@/src/utils/features";
+import { body } from "./fonts";
+import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith } from "./nav";
-import { C } from "./tokens";
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, vinReports: CarFront, rewards: Gift, more: Layers };
-export const DEALER_SIDEBAR_WIDTH = 208;
-export function DealerSidebar() {
-  const active = activeKey(usePathname() || "/");
-  const { user } = useAuth();
-  const features = useFeatures();
-  const acting = useActingDealership();
-  const name = (acting === "all" ? user?.dealer_group?.name || "All dealerships" : user?.dealer_group?.dealerships?.find(d => d.id === acting)?.name)
-    || user?.dealership?.name || user?.company_info?.company_name || user?.name || "My dealership";
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join("").toUpperCase();
-  return <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
-    <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home"><Wordmark height={38} tone="onDark" tagline={false} /></Link>
-    <ScrollView style={s.menu} contentContainerStyle={{ gap: 1 }}>
-      {shownWith(MENU, features).map(item => { const Icon = ICONS[item.key]; return <Link key={item.key} href={item.to as never} testID={`web-nav-${item.key}`} aria-current={active === item.key ? "page" : undefined} style={[s.link, active === item.key && s.selected]}>
-        <Icon size={22} color={C.white} strokeWidth={1.5} /><Text style={[s.label, active === item.key && { fontWeight: "700" }]}>{item.label}</Text>
-      </Link>; })}
-    </ScrollView>
-    <View style={s.footer}>
-      <Link href="/support" style={[s.link, s.help]}><CircleHelp size={22} color={C.white} strokeWidth={1.5} /><Text style={s.label}>Help</Text></Link>
-      <Link href="/profile" style={s.profile} accessibilityLabel={`Profile: ${name}`}><View style={s.avatar}><Text style={s.initials}>{initials}</Text></View><Text numberOfLines={1} style={s.dealer}>{name}</Text><ChevronDown size={16} color={C.white} /></Link>
-    </View>
-  </View>;
+import { C, radius } from "./tokens";
+
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, vinReports: CarFront, rewards: Gift, more: Ellipsis };
+export const DEALER_SIDEBAR_WIDTH = 248;
+
+function SidebarLink({ href, label, icon: Icon, active, testID }: {
+  href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
+}) {
+  return (
+    <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined} style={[s.link, active && s.selected]}>
+      {active && <View style={s.indicator} aria-hidden />}
+      <Icon size={19} color={active ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
+      <Text style={[s.label, active && s.labelActive]}>{label}</Text>
+    </Link>
+  );
 }
+
+export function DealerSidebar() {
+  const path = usePathname() || "/";
+  const active = activeKey(path);
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const showDialog = useDealerDialog();
+  const features = useFeatures();
+  useRestoreActing(user);
+  const acting = useActingDealership();
+  const group = user?.dealer_group;
+  const name = (acting === "all" ? group?.name || "All dealerships" : group?.dealerships.find(d => d.id === acting)?.name)
+    || user?.dealership?.name || user?.company_info?.company_name || user?.name || "My dealership";
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+  const links = shownWith(MENU, features);
+  const signOut = async () => {
+    await logout();
+    router.replace("/(auth)/login");
+  };
+
+  return (
+    <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
+      <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
+        <Wordmark height={36} tone="onDark" tagline={false} />
+      </Link>
+      <ScrollView style={s.menu} contentContainerStyle={s.items}>
+        {links.map(item => (
+          <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
+            active={path !== "/since" && active === item.key} testID={`web-nav-${item.key}`} />
+        ))}
+        <SidebarLink href="/since" label="Recent activity" icon={Bell} active={path === "/since"} testID="web-nav-alerts" />
+      </ScrollView>
+      <View style={s.footer}>
+        {group ? (
+          <View style={s.switcher} testID="dealership-switcher">
+            <Text style={s.caption}>Working in</Text>
+            <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => chooseDealership(event.target.value)}
+              style={{ colorScheme: "dark", width: "100%", height: 34, color: C.white, background: C.void, border: `1px solid ${C.mist}`,
+                borderRadius: radius.nav, paddingInline: 8, fontFamily: body(500).fontFamily, fontSize: 13 }}>
+              <option value="all">All dealerships</option>
+              {group.dealerships.map(dealer => <option key={dealer.id} value={dealer.id}>{dealer.name}</option>)}
+            </select>
+          </View>
+        ) : null}
+        <View style={s.accountRow}>
+          {showDialog ? (
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${name}`} testID="web-nav-profile"
+              onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
+              <Account name={name} initials={initials} />
+            </Pressable>
+          ) : (
+            <Link href="/profile" accessibilityLabel={`Profile: ${name}`} aria-current={path === "/profile" ? "page" : undefined}
+              testID="web-nav-profile" style={[s.profile, path === "/profile" && s.selected]}>
+              <Account name={name} initials={initials} />
+            </Link>
+          )}
+          <View style={s.footerTools}>
+            {showDialog ? (
+              <>
+                <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help" style={({ hovered }) => [s.iconButton, hovered && s.hover]}
+                  onPress={() => showDialog("help")} testID="web-nav-help">
+                  <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
+                </Pressable>
+                <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
+                  onPress={() => showDialog("settings")} style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
+                  <Settings size={17} color={C.paper} strokeWidth={1.7} aria-hidden />
+                </Pressable>
+              </>
+            ) : (
+              <Link href="/support" accessibilityLabel="Help" aria-current={path === "/support" ? "page" : undefined}
+                testID="web-nav-help" style={[s.iconButton, path === "/support" && s.selected]}>
+                <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
+              </Link>
+            )}
+            <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
+              style={({ hovered }) => [s.iconButton, hovered && s.signOutHover]}>
+              <LogOut size={17} color={C.red} strokeWidth={1.7} aria-hidden />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Account({ name, initials }: { name: string; initials: string }) {
+  return (
+    <>
+      <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
+      <Text numberOfLines={1} style={s.dealer}>{name}</Text>
+    </>
+  );
+}
+
 const s = StyleSheet.create({
-  rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: "#101112", borderRightWidth: 1, borderColor: "#343638", paddingHorizontal: 12 },
-  brand: { display: "flex", alignItems: "center", justifyContent: "center", paddingVertical: 5, textDecorationLine: "none" },
-  menu: { flex: 1, marginTop: 4 },
-  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 14, minHeight: 36, paddingHorizontal: 12, borderRadius: 7, textDecorationLine: "none" },
-  selected: { backgroundColor: "#303335" }, label: { color: C.white, fontSize: 15, fontFamily: "System", lineHeight: 22 },
-  footer: { paddingBottom: 14, paddingTop: 12 },
-  help: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: "#3C3F40", borderRadius: 0, paddingVertical: 10 },
-  profile: { display: "flex", flexDirection: "row", alignItems: "center", gap: 9, paddingTop: 14, textDecorationLine: "none" },
-  avatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
-  initials: { fontFamily: "System", fontSize: 13, fontWeight: "700", color: C.void }, dealer: { flex: 1, minWidth: 0, fontFamily: "System", fontWeight: "600", fontSize: 12, color: C.white },
+  rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist, paddingHorizontal: 10 },
+  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 66, flexShrink: 0, textDecorationLine: "none" },
+  menu: { flex: 1, minHeight: 0 },
+  items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
+  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
+  selected: { backgroundColor: "#303236" },
+  hover: { backgroundColor: C.slate },
+  indicator: { position: "absolute", left: 2, top: 9, bottom: 9, width: 2, borderRadius: 2, backgroundColor: C.paper },
+  label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
+  labelActive: { ...body(700), color: C.white },
+  footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
+  footerTools: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
+  switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
+  accountRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
+  iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 27, height: 36, borderRadius: radius.nav },
+  signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
+  avatar: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
+  initials: { ...body(700), fontSize: 12, color: C.void },
+  dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
+  caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
 });

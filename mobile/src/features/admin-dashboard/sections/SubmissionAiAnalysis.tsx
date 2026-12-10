@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
@@ -33,7 +34,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                     disabled={analysing}
                   >
                     {analysing ? (
-                      <ActivityIndicator size="small" color={colors.primary} />
+                      <TradeAppLoading size="small" color={colors.primary} />
                     ) : (
                       <>
                         <Ionicons name="sparkles" size={13} color={colors.primary} />
@@ -141,7 +142,7 @@ export function SubmissionAiAnalysis({ screen }: { screen: WebAdminDashboardVM }
                     disabled={estimatingTyres}
                   >
                     {estimatingTyres ? (
-                      <ActivityIndicator color={colors.primary} size="small" />
+                      <TradeAppLoading color={colors.primary} size="small" />
                     ) : (
                       <>
                         <Ionicons name="disc-outline" size={14} color={colors.primary} />

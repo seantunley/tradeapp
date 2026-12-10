@@ -1,6 +1,5 @@
 /**
- * A dealer's own car as the Car Feed screens name it (Home, Submissions): its status tag (prototype app.js `ST`, plus
- * No valuation) and where it stands in the live feed (`feedLine`).
+ * A dealer's own car status and its time in the live feed.
  */
 import { dayMonthYear } from "./format";
 import { stageOf, type Stage } from "./vehicle/model";
@@ -28,18 +27,22 @@ export function feedLine(s: Record<string, any> | null | undefined, now = Date.n
   return t > now ? `In the live feed until ${dayMonthYear(new Date(t).toISOString())}` : "No longer in the live feed";
 }
 
-/** A car's status: its stage, except that a car TransUnion couldn't value, with no outcome yet, is "none". */
-export type CarStatus = Stage | "none";
+/** Owner-facing status. The underlying deal stage still governs actions. */
+export type CarStatus = Stage | "none" | "waiting";
 export const statusOf = (s: Record<string, any>): CarStatus => {
   const st = stageOf(s);
-  return st === "decide" && s?.status === "declined" ? "none" : st;
+  if (st === "done" || st === "nodeal") return st;
+  if (s?.status === "declined") return "none";
+  if (s?.can_place_cover === true && s.cover_count === 0) return "waiting";
+  return s?.status === "priced" ? "decide" : "await";
 };
 
 /** The status tag: amber while it's your call, mist while it waits, white once sold, outlined for no deal or no value. */
-export const STATUS: Record<CarStatus, { label: string; tone: "amber" | "dim" | "white" | "line" }> = {
-  decide: { label: "Ready to sell", tone: "amber" },
-  await: { label: "Awaiting valuation", tone: "dim" },
+export const STATUS = {
+  decide: { label: "Ready to sell", tone: "green" },
+  waiting: { label: "Awaiting covers", tone: "dim" },
+  await: { label: "In progress", tone: "dim" },
   done: { label: "Deal done", tone: "white" },
   nodeal: { label: "No deal", tone: "line" },
-  none: { label: "No valuation", tone: "line" },
-};
+  none: { label: "Check submission", tone: "line" },
+} as const satisfies Record<CarStatus, { label: string; tone: "green" | "dim" | "white" | "line" }>;

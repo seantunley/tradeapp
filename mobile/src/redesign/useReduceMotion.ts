@@ -11,7 +11,7 @@ export function useReduceMotion(): boolean {
   useEffect(() => {
     if (Platform.OS === "web") return;
     let live = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((v) => { if (live) setOnNative(v); }, () => {});
+    AccessibilityInfo.isReduceMotionEnabled()?.then((v) => { if (live) setOnNative(v); }, () => {});
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (v: boolean) => setOnNative(v));
     return () => { live = false; sub?.remove?.(); };
   }, []);

@@ -28,6 +28,16 @@ const NAME_SHIFT = 52.98; // the name centred on the mark when the tagline is le
 export const WORDMARK_ASPECT = COMPACT_W / MARK_H;
 export const WORDMARK_FULL_ASPECT = FULL_W / MARK_H;
 
+/** The frame and tick in a square, for sizes where the wordmark would be too small to read. */
+export function TradeAppMark({ size, tone = "onLight" }: { size: number; tone?: keyof typeof TONES }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 -15 478 478" aria-hidden>
+      <Path fill={TONES[tone].frame} d={FRAME} />
+      <Path fill={TONES[tone].tick} d={TICK} />
+    </Svg>
+  );
+}
+
 export function Wordmark({ height, tone = "onDark", tagline }: { height: number; tone?: "onDark" | "onLight"; tagline?: boolean }) {
   const full = tagline ?? height >= 60;
   const c = TONES[tone];

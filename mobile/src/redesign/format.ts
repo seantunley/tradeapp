@@ -9,6 +9,24 @@ export const randK = (n: number) => `R ${Math.round(n / 1000)}k`;
 
 export const km = (n: number | null | undefined) => (n == null ? "—" : `${group(n)} km`);
 
+export const plateSortValue = (plate?: string | null) => plate?.replace(/[\s-]/g, "").toUpperCase() ?? "";
+
+export function plateMatches(plate: string | null | undefined, query: string): boolean {
+  const part = plateSortValue(query);
+  return !!part && plateSortValue(plate).includes(part);
+}
+
+export const VEHICLE_SEARCH_PLACEHOLDER = "Search vehicle, plate, reference or VIN";
+
+export function vehicleMatchesSearch(query: string, title: string, car: {
+  reference?: string | null;
+  license_number?: string | null;
+  vin?: string | null;
+}, extra?: string | null): boolean {
+  const term = query.trim().toLowerCase();
+  return !term || [title, car.reference, car.vin, extra].join(" ").toLowerCase().includes(term) || plateMatches(car.license_number, term);
+}
+
 /** A signed difference: "+R 8 000", "−R 8 000" (long) or "+R 8k" (short). */
 export const signed = (n: number, short = false) => `${n >= 0 ? "+" : "−"}${short ? randK(Math.abs(n)) : rand(Math.abs(n))}`;
 
@@ -39,7 +57,7 @@ const HOUR = 3_600_000;
 
 /** "2h ago", "Yesterday", "3d ago". */
 export function ago(iso: string | null | undefined, now = Date.now()) {
-  const t = iso ? Date.parse(iso) : NaN;
+  const t = parseTime(iso)?.getTime() ?? NaN;
   if (Number.isNaN(t)) return "";
   const h = Math.max(0, Math.floor((now - t) / HOUR));
   if (h < 1) return "Just now";
@@ -50,7 +68,7 @@ export function ago(iso: string | null | undefined, now = Date.now()) {
 
 /** Whole days left until a date (never negative). */
 export const daysLeft = (iso: string | null | undefined, now = Date.now()) => {
-  const t = iso ? Date.parse(iso) : NaN;
+  const t = parseTime(iso)?.getTime() ?? NaN;
   return Number.isNaN(t) ? null : Math.max(0, Math.ceil((t - now) / (24 * HOUR)));
 };
 

@@ -6,6 +6,8 @@ export const STEPS = ["Vehicle", "Service history & plans", "Condition & photos"
 export const DSTEPS = ["Vehicle", "Service history & plans", "Condition & photos", "Recon", "Review & submit"] as const;
 export type Step = 1 | 2 | 3 | 4 | 5;
 export const stepsFor = (desk: boolean): readonly string[] => (desk ? DSTEPS : STEPS);
+export const draftStep = (value: unknown): Step =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= DSTEPS.length ? value as Step : 1;
 
 export const BODY_TYPES = ["Hatchback", "Sedan", "SUV", "Bakkie"];
 

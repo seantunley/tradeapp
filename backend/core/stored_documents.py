@@ -114,6 +114,17 @@ def audience(owner: bool, user: dict) -> str:
     return "owner" if owner else f"agent:{user['id']}"
 
 
+async def submissions_with_trust_report(sub_ids: list[str]) -> set[str]:
+    """Find submissions with a saved owner Trust Report without reading PDF data."""
+    if not sub_ids:
+        return set()
+    rows = await db.stored_documents.find(
+        {"submission_id": {"$in": sub_ids}, "kind": "valuation", "audience": "owner"},
+        {"_id": 0, "submission_id": 1},
+    ).to_list(None)
+    return {row["submission_id"] for row in rows}
+
+
 async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
     """The latest version (without its bytes), and its bytes when it was built from `fp` and is intact. The bytes are
     read only then, so a copy that no longer matches costs its small row, not the PDF (#557)."""

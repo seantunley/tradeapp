@@ -49,7 +49,9 @@ from core import business_events, cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
+from core.stored_documents import submissions_with_trust_report
 from core.util import now_utc
+from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
 
 router = APIRouter()
@@ -125,7 +127,16 @@ _LIST_FIELDS = {
     "market_values": 1, "tu_values_attempt": 1, "tu_values_fetched_at": 1, "mm_code": 1,
     # read for core.deals.open_for_cover only; list_card keeps none of them
     "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1,
+    "tu_values_mm_code": 1, **dict.fromkeys(PLATE_INPUT_FIELDS, 1),
 }
+
+
+def _plate_for_cover(sub: dict) -> dict:
+    """Expose the registration on Give Cover; keep the barcode and other disc fields private."""
+    plate = _extract_plate_from_license_disk(sub)
+    if not plate or (len(plate.replace("-", "")) >= 9 and plate.replace("-", "").isdigit()):
+        return {}
+    return {"license_number": plate}
 
 
 def _open_for_cover_query(not_dealerships: list) -> dict:
@@ -160,12 +171,14 @@ async def _list_cards(subs: list) -> dict:
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
+    with_report = await submissions_with_trust_report(sub_ids)
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
     return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
                                               "open_until": feed_until(s)}),
-                      "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]]} for s in subs}
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]],
+                      "has_trust_report": s["id"] in with_report} for s in subs}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
@@ -423,8 +436,9 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     ).to_list(50)
     from core.deals import feed_until
     return {
-        "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **(links or {})},
+        "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
+        "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),
@@ -434,12 +448,12 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
 MAX_SAVED_CARS = 300  # cars one agent can keep saved for later (routes/saved_cars.py, #687)
 
 
-async def coverable_car(current: dict, sub_id: str) -> Optional[dict]:
+async def coverable_car(current: dict, sub_id: str, *, projection: Optional[dict] = None) -> Optional[dict]:
     """The car, when this cover agent may see it as the cover page does (GET /cover/submissions/{id}): someone else's
     car still taking covers, or one they already covered. None for anything else (no such car, their own stock, out
     of the live feed with no cover from them), and the caller says the same thing for each: nothing about the record
     leaks. Used where a write must not reach a car the agent can't see (#687)."""
-    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK if projection is None else projection)
     if not sub or await in_scope(current, sub):
         return None
     if open_for_cover(sub):

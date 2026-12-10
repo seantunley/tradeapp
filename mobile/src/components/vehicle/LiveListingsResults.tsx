@@ -2,7 +2,8 @@
 // mileage spread, colours, and each listing as a card with its photo and details (tap to open the advert). Results
 // load inside the app; the site's own search page is offered as a link.
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Image as RNImage, Linking, Platform, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Linking, Platform, StyleSheet, Text, View } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { Ionicons } from "@expo/vector-icons";
@@ -231,7 +232,7 @@ export function LiveListingsResults({
       <View style={styles.block}>
         {header(`Searching ${meta.label}…`)}
         <View style={styles.loading} testID="live-listings-loading">
-          <ActivityIndicator color={colors.primary} />
+          <TradeAppLoading color={colors.primary} />
           <Text style={styles.note}>Reading live listings on {meta.label}…</Text>
         </View>
       </View>

@@ -5,7 +5,7 @@ import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { sastMonth, sastMonthStart } from "@/src/utils/sast";
-import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
+import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -51,10 +51,10 @@ describe("Home model", () => {
     // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
     expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
     expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
-    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Waiting for covers");
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Ready to sell");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
-    expect(mineLabel(nv[0].s)).toBe("No valuation");
+    expect(mineLabel(nv[0].s)).toBe("Check submission");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
@@ -71,6 +71,20 @@ describe("Home model", () => {
     expect(coversLine({ open_cover_count: 2, cover_count: 3 })).toBe("2 open covers");
     expect(coversLine({ open_cover_count: 0, cover_count: 2 })).toBe("None open · 2 in all");
     expect(coversLine({})).toBe("None yet");
+  });
+
+  it("prioritises placed covers over a previous view and keeps standing covers out of the waiting queue", () => {
+    const waiting = [
+      { id: "untouched", open_cover_count: 0 },
+      { id: "viewed", open_cover_count: 0, viewed_before: true },
+      { id: "has-covers", open_cover_count: 2, viewed_before: true },
+      { id: "mine", open_cover_count: 0 },
+    ];
+    const standing = [{ id: "mine", my_cover: cover("standing", 280000, 2), can_place_cover: false }];
+    const rows = todo([], waiting, {}, null, standing);
+    expect(rows.map(row => worklistStatus(row).label)).toEqual(["Cover needed", "Viewed before", "2 covers placed", "Cover placed"]);
+    expect(rows.filter(row => inFilter("give", row)).map(row => row.id)).toEqual(["untouched", "viewed", "has-covers"]);
+    expect(feedState(rows[3], NOW)).toBe("out");
   });
 
   it("leaving the feed: your cars and cars you can cover that leave within 24 hours, never ones already out", () => {
@@ -132,6 +146,23 @@ describe("Home screen", () => {
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
   });
 
+  it("loads standing covers for Home and shows their status after a car leaves the feed", async () => {
+    await render(<HomeRedesign />);
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach(p => p.resolve(p.path === "/api/cover/mine"
+        ? { submissions: [{ id: "covered", make_name: "Ford", model_name: "Ranger", my_cover: cover("given", 280000, 2), can_place_cover: false }] }
+        : p.path === "/api/cover/submissions" ? { submissions: [{ id: "waiting", make_name: "Volkswagen", model_name: "Polo" }] }
+          : { submissions: [] }));
+    });
+    expect(screen.getByText("Cover placed")).toBeTruthy();
+    expect(screen.getByText("Cover needed")).toBeTruthy();
+    expect(screen.getByText("1 car waiting")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-pf-give"));
+    expect(screen.queryByTestId("home-row-covered")).toBeNull();
+    expect(screen.getByTestId("home-row-waiting")).toBeTruthy();
+  });
+
   it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {
     await render(<HomeRedesign />);
     const now = Date.now();
@@ -141,7 +172,7 @@ describe("Home screen", () => {
       batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
         ? { truncated: true, submissions: [
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
-          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, feed_until: at(10) },
+          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, can_place_cover: true, feed_until: at(10) },
           { id: "sold", status: "priced", make_name: "BMW", model_name: "X3", deal: { done: true }, feed_until: at(100) }] }
         : p.path === "/api/cover/submissions" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
           : { submissions: [], has_more: false }));
@@ -152,7 +183,7 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/Waiting for covers · None yet/)).toBeTruthy();
+    expect(screen.getByText(/Awaiting covers · None yet/)).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h

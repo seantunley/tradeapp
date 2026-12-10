@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 
+import type { Cover } from "./model";
 import type { Outcome } from "./useOutcome";
 
 export type SheetKind = "sale" | "nodeal" | null;
@@ -16,6 +17,12 @@ export function useOutcomeSheet(o: Outcome) {
     close: () => setWhich(null),
     /** Deal done: the dialog opens with nobody chosen; the owner picks who covered it (owner, 9 Dec 2026). */
     record: () => { o.setDraft({ outcome: "done", buyer: null, final: null, reason: null }); setWhich("sale"); },
+    recordCover: (cover: Cover) => {
+      o.setDraft({
+        outcome: "done", buyer: cover.id, final: null, reason: null, version: cover.updated_at || cover.created_at || null,
+      });
+      setWhich("sale");
+    },
     noDeal: () => { o.setDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }); setWhich("nodeal"); },
   };
 }

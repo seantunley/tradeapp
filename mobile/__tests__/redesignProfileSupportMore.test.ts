@@ -7,16 +7,16 @@ import { cards } from "@/src/redesign/profile/model";
 import { FAQ, matchesFaq } from "@/src/redesign/support/content";
 
 describe("Support FAQ", () => {
-  it("has the prototype's five questions, and covers have no timer (#454)", () => {
-    expect(FAQ).toHaveLength(5);
-    const [, answer] = FAQ.find(([q]) => q === "How long do covers stay open?")!;
+  it("explains the feed and cover rule (#454)", () => {
+    const [, , answer] = FAQ.find(([, q]) => q === "How long do covers stay open?")!;
     expect(answer).toMatch(/live feed for 14 days/);
     expect(answer).toMatch(/until you record the outcome/);
-    expect(FAQ.map(([, a]) => a).join(" ")).not.toMatch(/\b(expire|expires|cost|fees?)\b/i);
+    expect(answer).not.toMatch(/\b(expire|expires|cost|fees?)\b/i);
   });
-  it("searches questions and answers", () => {
-    expect(FAQ.filter((f) => matchesFaq("whatsapp", f)).map(([q]) => q)).toEqual(["Can I contact the dealer who covered my car?"]);
-    expect(FAQ.filter((f) => matchesFaq("  ", f))).toHaveLength(5);
+  it("searches topics, questions and answers", () => {
+    expect(FAQ.filter((f) => matchesFaq("whatsapp", f)).map(([, q]) => q)).toEqual(["Can I contact the dealer who covered my car?"]);
+    expect(FAQ.filter((f) => matchesFaq("reports estimates", f)).map(([, q]) => q)).toEqual(["Why are trade and retail values labelled as estimates?"]);
+    expect(FAQ.filter((f) => matchesFaq("  ", f))).toHaveLength(FAQ.length);
   });
 });
 

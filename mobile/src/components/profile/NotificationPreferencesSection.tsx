@@ -8,7 +8,8 @@
 // -----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, Switch, ActivityIndicator, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, Switch, Platform, Linking } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -149,7 +150,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
 
       {loading ? (
         <View style={styles.loadingBox}>
-          <ActivityIndicator color={colors.textSecondary} size="small" />
+          <TradeAppLoading color={colors.textSecondary} size="small" />
         </View>
       ) : catalogKeys.length === 0 ? (
         <Text style={styles.emptyText}>No notification categories available yet.</Text>
@@ -169,7 +170,7 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
                 <Text style={styles.rowSub}>{entry.description}</Text>
               </View>
               {busy ? (
-                <ActivityIndicator color={colors.primary} size="small" />
+                <TradeAppLoading color={colors.primary} size="small" />
               ) : (
                 <Switch
                   testID={`notif-pref-switch-${key}`}

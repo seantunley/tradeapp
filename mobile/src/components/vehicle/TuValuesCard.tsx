@@ -38,10 +38,10 @@ import {
   Text,
   Pressable,
   Image,
-  ActivityIndicator,
   StyleSheet,
   Platform,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { previousLine, type TuPrevious } from "@/src/features/vehicle/tuAnswer";
 import { parseTime, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
@@ -240,7 +240,7 @@ export function TuValuesCard({
             testID={`${prefix}-refresh`}
           >
             {state === "loading" ? (
-              <ActivityIndicator size="small" color="#F5F5F5" />
+              <TradeAppLoading size="small" color="#F5F5F5" />
             ) : (
               <>
                 <Ionicons name="refresh-outline" size={14} color="#F5F5F5" />
@@ -272,7 +272,7 @@ export function TuValuesCard({
       ) : note ? (
         <View style={styles.statusNote} testID={`${prefix}-status-note`}>
           {note.spinner ? (
-            <ActivityIndicator size="small" color="#B5B8BE" />
+            <TradeAppLoading size="small" color="#B5B8BE" />
           ) : (
             <Ionicons
               name={note.icon}

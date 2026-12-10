@@ -4,13 +4,12 @@
  * the link works for 30 minutes, once.
  */
 import React, { useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
 import { TYPE } from "../fonts";
-import { PublicBar } from "../support/PublicBar";
+import { AccessLayout } from "./AccessLayout";
 import { C, LAYOUT } from "../tokens";
 import { Back, Btn, Field } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
@@ -45,9 +44,7 @@ function Forgot() {
   const failure = error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="forgot-error">{error}</Text> : null;
   const toSignIn = () => router.replace("/(auth)/login");
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
-      <PublicBar signedOut right={<View />} />
-      <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
+    <AccessLayout phoneStyle={[s.page, { paddingHorizontal: LAYOUT.gutter }]}>
         {sent ? (
           <View testID="forgot-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Check your email</Text>
@@ -63,7 +60,7 @@ function Forgot() {
         ) : (
           <View>
             <Back label="Sign in" onPress={toSignIn} testID="forgot-back" />
-            <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white, marginTop: 8 }]}>Reset your password</Text>
+            <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white, marginTop: 8 }]}>{wide ? "Forgot password" : "Reset your password"}</Text>
             <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{"Enter the email you sign in with. We'll send a link to choose a new password."}</Text>
             <View style={s.form}>
               <Labelled label="Email">
@@ -75,8 +72,7 @@ function Forgot() {
             </View>
           </View>
         )}
-      </ScrollView>
-    </SafeAreaView>
+    </AccessLayout>
   );
 }
 

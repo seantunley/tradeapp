@@ -9,10 +9,23 @@ import { useRouter } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { TYPE } from "@/src/redesign/fonts";
 import { NavIcon, type IconName } from "@/src/redesign/NavIcon";
-import { Page } from "@/src/redesign/Page";
+import { Page, PageHead } from "@/src/redesign/Page";
+import { DTable, type Col } from "@/src/redesign/Table";
 import { MORE_LIST, shownWith } from "@/src/redesign/nav";
-import { C, radius, useDesk } from "@/src/redesign/tokens";
+import { C, useDesk } from "@/src/redesign/tokens";
+import { Btn } from "@/src/redesign/ui";
 import { useFeatures } from "@/src/utils/features";
+
+const descriptions: Record<string, string> = {
+  "/profile": "Manage your account, sign-in security and dealership details",
+  "/get-cover": "Scan a licence disc or start a vehicle submission",
+  "/vin-reports": "Order reports and view completed results",
+  "/rewards": "Check your points and redeem vouchers",
+  "/suppliers": "Find and manage recon suppliers",
+  "/support": "Find answers and contact support",
+  "/privacy": "Read how TradeApp handles your information",
+  "/why": "Learn how the dealer network works",
+};
 
 function Item({ icon, label, onPress, chevron, desk, testID }: { icon: IconName; label: string; onPress: () => void; chevron?: boolean; desk: boolean; testID: string }) {
   return (
@@ -31,19 +44,37 @@ export default function MoreScreen() {
   const features = useFeatures();
   const desk = useDesk();
   const items = shownWith(MORE_LIST, features);
+  const signOut = async () => { await logout(); router.replace("/(auth)/login"); };
+  if (desk) {
+    type Item = (typeof items)[number];
+    const open = (item: Item) => router.push(item.to as never);
+    const columns: Col<Item>[] = [
+      { key: "destination", label: "Destination", render: item => (
+        <View style={s.row}><NavIcon name={item.icon} size={18} color={C.paper} /><Text style={[TYPE.textSm, { color: C.white }]}>{item.label}</Text></View>
+      ) },
+      { key: "description", label: "Use it to", flex: 1.6, render: item => descriptions[item.to] },
+      { key: "open", label: "Action", width: 70, align: "right", render: item => (
+        <Btn small label="Open" accessibilityLabel={`Open ${item.label}`} onPress={() => open(item)} />
+      ) },
+    ];
+    return (
+      <Page fit testID="more">
+        <PageHead title="More" sub="Account, tools and help."
+          right={<Btn small label="Sign out" onPress={signOut} testID="more-sign-out" />} />
+        <DTable label="Dealer tools" rows={items} columns={columns} rowKey={item => item.to} onOpen={open} />
+      </Page>
+    );
+  }
   return (
     <Page testID="more">
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>More</Text>
-      <View style={desk ? s.block : s.list}>
+      <View style={s.list}>
         {items.map((i) => (
           <View key={i.to} style={s.line}>
             <Item icon={i.icon} label={i.label} chevron desk={desk} onPress={() => router.push(i.to as never)} testID={`more-${i.to.slice(1)}`} />
           </View>
         ))}
-        <Item icon="back" label="Sign out" desk={desk} testID="more-sign-out" onPress={async () => {
-          await logout();
-          router.replace("/(auth)/login");
-        }} />
+        <Item icon="back" label="Sign out" desk={desk} testID="more-sign-out" onPress={signOut} />
       </View>
     </Page>
   );
@@ -51,7 +82,6 @@ export default function MoreScreen() {
 
 const s = StyleSheet.create({
   list: { borderTopWidth: 1, borderTopColor: C.mist, borderBottomWidth: 1, borderBottomColor: C.mist },
-  block: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden", maxWidth: 760 },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   row: { flexDirection: "row", alignItems: "center", gap: 14 },
 });

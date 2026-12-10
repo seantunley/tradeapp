@@ -60,18 +60,19 @@ describe("Get cover desktop", () => {
   it("starts fresh for another dealership: no old lists, link or polling", async () => {
     const { rerender } = await render(<GetCoverDesktop />);
     await lists("Polo");
-    expect(screen.getByText("Resume Polo")).toBeTruthy();
+    expect(screen.getByLabelText("Resume draft: Polo")).toBeEnabled();
     await send();
     expect(screen.getByText(/Sent to 082/)).toBeTruthy();
 
     mockActing = "D2";
     await rerender(<GetCoverDesktop />);
-    expect(screen.queryByText("Resume Polo")).toBeNull();
+    expect(screen.queryByLabelText("Resume draft: Polo")).toBeNull();
+    expect(screen.getByLabelText("Resume draft")).toBeDisabled();
     expect(screen.queryByText(/Sent to 082/)).toBeNull();
     await tick();
     expect(calls(POLL)).toBe(0); // the old dealership's link is no longer polled
     await lists("Golf");
-    expect(screen.getByText("Resume Golf")).toBeTruthy();
+    expect(screen.getByLabelText("Resume draft: Golf")).toBeEnabled();
   });
 
   it("opens the car itself from Current covers, as the prototype does (#515)", async () => {

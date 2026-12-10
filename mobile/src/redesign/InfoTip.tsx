@@ -7,13 +7,12 @@
  * and it opens above the ⓘ unless there is no room there, then below.
  */
 import React, { useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 
 import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { body, TYPE } from "./fonts";
 import { InfoIcon } from "./InfoIcon";
-import { C } from "./tokens";
-import { Tag } from "./ui";
+import { C, radius } from "./tokens";
 
 const TIP_W = 280, TIP_H = 130, MARGIN = 12, GAP = 8;
 
@@ -65,17 +64,35 @@ export function InfoTip({ label, text, testID }: { label: string; text: string; 
 
 /** The estimate's amber tag, its explanation in the ⓘ beside it (#704). `answered`: TransUnion was asked and had no
  *  price (the default), else it was never asked and the line says so. */
-export function EstimateTag({ answered = true }: { answered?: boolean }) {
+export function EstimateTag({ answered = true, wrap }: { answered?: boolean; wrap?: boolean }) {
   return (
-    <View style={s.row} testID="estimate-tag">
-      <Tag label={ESTIMATE_TAG} tone="amber" />
+    <View style={[s.row, wrap && s.constrained]} testID="estimate-tag">
+      <EstimateBadge />
       <InfoTip label="About this estimate" text={estimateLine(answered)} testID="estimate-info" />
     </View>
   );
 }
 
+export function EstimateBadge({ compact = false }: { compact?: boolean }) {
+  return (
+    <View style={[s.estimateBadge, compact && s.estimateCompact, estimateFinish]}>
+      <Text style={s.estimateText}>{compact ? "Estimate" : ESTIMATE_TAG}</Text>
+    </View>
+  );
+}
+
+const estimateFinish = Platform.OS === "web" ? {
+  backgroundImage: `linear-gradient(160deg, rgba(255,184,107,0.25), ${C.amberTint} 50%, rgba(255,184,107,0.05))`,
+  boxShadow: "inset 0 1px 0 rgba(255,184,107,0.28), 0 2px 6px rgba(0,0,0,0.35)",
+} as ViewStyle : null;
+
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", zIndex: 2 },
+  constrained: { maxWidth: "100%" },
+  estimateBadge: { minHeight: 28, flexShrink: 1, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 4,
+    backgroundColor: C.slate, borderRadius: radius.nav, borderWidth: 1, borderColor: C.amber },
+  estimateCompact: { width: 94, height: 32, alignItems: "center", borderRadius: radius.pill },
+  estimateText: { ...body(700), color: C.amber, fontSize: 12, lineHeight: 15 },
   tip: { position: "absolute", zIndex: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
 });

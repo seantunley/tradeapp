@@ -17,9 +17,10 @@ import { C } from "../tokens";
 import { Btn, Field, PasswordField } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 import { SecondStepRedesign } from "./SecondStepRedesign";
+import { SIGN_IN_PHOTO } from "./AccessLayout";
 
 /** The prototype's sign-in photo (app.js vSignin: hilux), sized for the web (#622). */
-export const SIGN_IN_PHOTO = require("@/assets/images/stock/hilux-white.jpg");
+export { SIGN_IN_PHOTO } from "./AccessLayout";
 
 function useSignIn() {
   const { login, passkeyLogin, notice } = useAuth();
@@ -111,13 +112,15 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
 function Photo({ desk }: { desk: boolean }) {
   const { height } = useWindowDimensions();
   return (
-    <View style={[s.photo, desk ? { flex: 1 } : { height: Math.max(280, height * 0.42) }]}>
+    <View style={[s.photo, desk ? { flex: 1, borderRadius: 14 } : { height: Math.max(280, height * 0.42) }]}>
       <Image source={SIGN_IN_PHOTO} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />
+      {!desk ? <>
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
-      <View style={[s.brand, desk ? { left: 40, bottom: 40, right: 40 } : { left: 22, bottom: 18, right: 22 }]}>
+      <View style={[s.brand, { left: 22, bottom: 18, right: 22 }]}>
         <Logo height={40} />
-        <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : TYPE.displayMd, { color: C.white, marginTop: 10 }]}>{"Get cover.\nGive cover."}</Text>
+        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white, marginTop: 10 }]}>{"Get cover.\nGive cover."}</Text>
       </View>
+      </> : null}
     </View>
   );
 }
@@ -133,10 +136,17 @@ function SignIn() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.void }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        {desk ? <View style={s.masthead}><Logo height={40} /></View> : null}
         <View style={[s.si, desk && s.siDesk]}>
           <Photo desk={desk} />
           <View style={desk ? s.formDesk : s.formPhone}>
-            <View style={[s.col, desk && s.colDesk]}><Form x={x} /></View>
+            <View style={[s.col, desk && s.colDesk]}>
+              {desk ? <View style={{ gap: 6, marginBottom: 5 }}>
+                <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{x.second ? "Verify sign-in" : "Sign in"}</Text>
+                {!x.second ? <Text style={[TYPE.textSm, { color: C.sand }]}>Access your TradeApp dealership account.</Text> : null}
+              </View> : null}
+              <Form x={x} />
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -150,13 +160,14 @@ export function SignInRedesign() {
 
 const s = StyleSheet.create({
   si: { flexGrow: 1, backgroundColor: C.void },
-  siDesk: { flexDirection: "row" },
+  siDesk: { flexDirection: "row", flex: 1, alignSelf: "center", width: "100%", maxWidth: 1440, minHeight: 520, paddingHorizontal: 40, paddingBottom: 32, gap: 16 },
+  masthead: { alignSelf: "center", width: "100%", maxWidth: 1440, paddingHorizontal: 40, height: 69, justifyContent: "center" },
   photo: { overflow: "hidden", backgroundColor: C.slate },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
   // `.photo` (center/cover): a bundled photo carries its own size, so the box is pinned to the block's, centred crop.
   fill: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   brand: { position: "absolute", alignItems: "flex-start" },
-  formDesk: { flex: 1, justifyContent: "center", paddingVertical: 40, paddingHorizontal: 56 },
+  formDesk: { flex: 1, justifyContent: "center", padding: 32, borderWidth: 1, borderColor: C.mist, borderRadius: 14, backgroundColor: C.ink },
   formPhone: { padding: 22 },
   col: { width: "100%", gap: 14 },
   colDesk: { maxWidth: 400 },

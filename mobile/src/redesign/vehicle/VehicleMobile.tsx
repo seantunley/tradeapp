@@ -17,12 +17,13 @@ import { PhoneHead } from "../Page";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
+import { TrustReportButton } from "../TrustReportButton";
+import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
 import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
-import { PhotosTab, tabsFor } from "./Tabs";
+import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
-import { photoList, STAGE_TONE, TabBody } from "./VehicleDesktop";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -99,7 +100,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <View style={s.heroIn}>
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
             <View style={s.line}>
-              <Tag label={x.stageLabel} tone={STAGE_TONE[x.stage]} />
+              <Tag {...x.statusBadge} testID="vehicle-status" />
               {plate ? <Plate small text={plate} /> : null}
               <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{[x.meta, x.reference].filter(Boolean).join(" · ")}</Text>
             </View>
@@ -109,23 +110,22 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <Timeline track={x.track} />
           <StateCallout x={x} />
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
+          <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
+            {x.tu.estimate ? <EstimateTag answered={x.tu.answered} /> : null}
+            <Text style={sand}>{[trade == null ? null : `${x.tu.estimate ? "Estimated trade" : "TransUnion trade"} ${rand(trade)}`,
+              retail == null ? null : `${x.tu.estimate ? "Estimated retail" : "TransUnion retail"} ${rand(retail)}`].filter(Boolean).join(" · ")
+              || "Reference figures unavailable"}</Text>
+            {!x.tu.estimate && x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
+          </View>
           {n ? (
             <View>
               <Sec title={`${n} cover${n > 1 ? "s" : ""}, highest first`} style={{ marginTop: 8, marginBottom: 6 }} />
-              {x.tu.estimate ? (
-                // No TransUnion trade and retail: the estimate, labelled as one and never as TransUnion's (#704)
-                <View style={{ gap: 6, zIndex: 2 }} testID="covers-estimate">
-                  <EstimateTag answered={x.tu.answered} />
-                  <Text style={sand}>{`Estimated trade ${rand(trade ?? null)} · estimated retail ${rand(retail ?? null)}`}</Text>
-                </View>
-              ) : typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>
-                : x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
               {x.covers.map((c, i) => (
                 <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1} />
               ))}
             </View>
           ) : null}
-          <Panel title="My offer"><BuyIn x={x} /></Panel>
+          <Panel title="My Offer"><BuyIn x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>
@@ -142,7 +142,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <Panel>
             <KV items={[...x.specs.map((sp) => [sp.k, sp.v] as [string, string]), ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : [])]} />
           </Panel>
-          <Btn block icon="download" label={x.v.downloadingPdf ? "Preparing…" : "Download Trust Report PDF"} onPress={x.v.handleDownloadPdf} disabled={!!x.v.downloadingPdf} testID="download-pdf" />
+          <TrustReportButton block onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
         </View>
       </ScrollView>
       {canClose && bar ? (

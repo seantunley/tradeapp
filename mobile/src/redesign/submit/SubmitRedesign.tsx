@@ -5,7 +5,7 @@
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { dialog } from "@/src/components/feedback/dialog";
@@ -15,11 +15,11 @@ import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { TYPE } from "../fonts";
 import { rand } from "../format";
-import { Page } from "../Page";
-import { C, LAYOUT, radius, useDesk } from "../tokens";
+import { Page, PageHead } from "../Page";
+import { C, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
-import { Bars, Done, Next, Rail, Review, type Sent, sentFrom, Summary } from "./Frame";
-import { provinceFor, type Step, stepsFor } from "./model";
+import { Bars, Done, Next, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { draftStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
 import { StepRecon } from "./StepRecon";
 import { StepService } from "./StepService";
@@ -27,13 +27,13 @@ import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
 import { useScanLink } from "./useScanLink";
 
-/** What the last step says about the valuation (#331): TradeAPP doesn't value cars, TransUnion's trade value does. */
+/** The lookup supplies reference figures for a vehicle submitted for cover. */
 const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null) => string> = {
-  ok: (trade) => `TransUnion trade value: ${rand(trade)}. Submitting accepts it as this car's valuation, and the car goes straight to cover.`,
+  ok: (trade) => `TransUnion trade reference: ${rand(trade)}. Submit the vehicle to receive covers from other dealers.`,
   loading: () => "Getting the TransUnion trade value…",
-  none: () => "TransUnion has no trade value for this car. It goes straight to cover without a valuation.",
-  error: () => "Couldn't reach TransUnion. Submitting sends the car straight to cover without a valuation.",
-  missing: () => "TransUnion needs the VIN, registration and mileage. Without them the car goes straight to cover without a valuation.",
+  none: () => "TransUnion has no trade figure for this car. You can still submit this vehicle for cover.",
+  error: () => "Couldn’t reach TransUnion. You can still submit this vehicle for cover.",
+  missing: () => "TransUnion needs the VIN, registration and mileage for its lookup. You can still submit this vehicle for cover.",
 };
 
 function confirmReset(yes: () => void) {
@@ -58,10 +58,15 @@ export function SubmitRedesign() {
   const desk = useDesk();
   const steps = stepsFor(desk);
   const last = steps.length as Step;
-  const cols = desk ? 3 : width >= 600 ? 2 : 1;
+  const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
   const [asked, setStep] = useState<Step>(1);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
   const [sent, setSent] = useState<Sent | null>(null);
+  const [openedDraft, setOpenedDraft] = useState<string | null>(null);
+  if (vm.loadedDraftId !== openedDraft) {
+    setOpenedDraft(vm.loadedDraftId);
+    if (vm.loadedDraftId) setStep(draftStep(vm.loadedWizardStep));
+  }
   const [forId, setForId] = useState(submitDealershipId);
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
     mileage: vm.mileage, year: vm.yearOfProduction }, step === last, linked ?? forId ?? null); // a quote is per dealership
@@ -87,12 +92,16 @@ export function SubmitRedesign() {
       setChecking(false);
     }
     setSent(sentFrom(vm));
-    vm.handleSubmit(quote.id); // submitting accepts the TransUnion trade value shown (#331)
+    vm.handleSubmit(quote.id);
   };
-  const home = desk ? "/get-cover" : "/";
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).
-  const save = async () => { if (await vm.saveAsDraft()) setLinked(null); setStep(1); };
+  const save = async () => {
+    if (await vm.saveAsDraft(desk ? step : undefined)) {
+      setLinked(null);
+      setStep(1);
+    }
+  };
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
   const busy = vm.submitting || checking;
@@ -122,9 +131,12 @@ export function SubmitRedesign() {
   );
 
   if (vm.submittedModalOpen && sent) {
-    const done = <Done sent={sent} onBack={() => { vm.setSubmittedModalOpen(false); router.push("/get-cover" as never); }}
+    const done = <Done sent={sent} onBack={() => {
+      vm.setSubmittedModalOpen(false);
+      router.replace(vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as never : "/submissions");
+    }}
       onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
-    return desk ? <View style={{ flex: 1, backgroundColor: C.void }}>{done}</View> : <Page style={{ paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
+    return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
   const title = (
     <View style={{ flexShrink: 1 }}>
@@ -134,17 +146,25 @@ export function SubmitRedesign() {
   );
   if (desk) {
     return (
-      <View style={s.wz}>
-        <Rail step={step} go={go} back={() => router.push("/get-cover" as never)} onSave={save} onReset={reset} saving={vm.savingDraft} />
-        <View style={s.form}>
-          <View style={s.top}>
-            {title}
-            <View style={{ flexDirection: "row", gap: 10 }}>{back}{forward}</View>
+      <Page testID="submit-desktop">
+        <PageHead title={steps[step - 1]} sub={`New submission · Step ${step} of ${last}`}
+          right={<Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />} />
+        <WizardSteps step={step} go={go} />
+        <View style={[s.wz, width < 1160 && s.stacked]}>
+          <View style={s.form}>
+            <View key={step}>{body}</View>
+            <View style={s.footer}>
+              {step > 1 ? back : <Btn label="Get cover" onPress={() => router.push("/get-cover")} testID="rail-back" />}
+              <View style={s.desktopActions}>
+                <Btn kind="link" label="Reset" onPress={reset} testID="reset" />
+                <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />
+                {forward}
+              </View>
+            </View>
           </View>
-          <ScrollView key={step} style={{ flex: 1 }} contentContainerStyle={s.formBody} keyboardShouldPersistTaps="handled">{body}</ScrollView>
+          <Summary vm={vm} />
         </View>
-        <Summary vm={vm} />
-      </View>
+      </Page>
     );
   }
   return (
@@ -164,12 +184,12 @@ export function SubmitRedesign() {
 }
 
 const s = StyleSheet.create({
-  wz: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk,
-    paddingBottom: LAYOUT.pageBottom, backgroundColor: C.void },
-  form: { flex: 1, minWidth: 0, alignSelf: "stretch", backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
-  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 16, paddingVertical: 14, paddingHorizontal: 28,
-    borderBottomWidth: 1, borderBottomColor: C.mist },
-  formBody: { paddingTop: 14, paddingHorizontal: 28, paddingBottom: 24 },
+  wz: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
+  stacked: { flexDirection: "column" },
+  form: { flex: 1, minWidth: 0, alignSelf: "stretch", backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, padding: 18 },
+  footer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10,
+    paddingTop: 14, marginTop: 18, borderTopWidth: 1, borderColor: C.mist },
+  desktopActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   foot: { flexDirection: "row", justifyContent: "space-between", gap: 12, paddingTop: 18, marginTop: 22, borderTopWidth: 1, borderTopColor: C.mist },
   extra: { flexDirection: "row", justifyContent: "center", gap: 24, marginTop: 8 },
 });

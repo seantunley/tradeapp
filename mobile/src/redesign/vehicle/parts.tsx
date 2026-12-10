@@ -91,7 +91,7 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
     return <Callout tone="ok" lead={`${x.committed.sub}${price ? ` for ${rand(price)}` : ""}`}>{when ? dayMonthYear(when) : undefined}</Callout>;
   }
   if (x.stage === "await") {
-    return <Callout tone="dim" lead="Awaiting valuation">Waiting for the TransUnion trade value. Covers show here as dealers place them, and we notify you.</Callout>;
+    return <Callout tone="dim" lead="Submission in progress">Covers show here as dealers place them. We’ll notify you when you receive one.</Callout>;
   }
   return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
@@ -104,7 +104,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   if (buyInLocked(x.sub?.deal)) {
     return (
       <View style={[s.buyin, !inline && { justifyContent: "space-between" }]} testID="buy-in-locked">
-        <Text style={sand}>My offer</Text>
+        <Text style={sand}>My Offer</Text>
         <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(b.saved)}</Text>
         <Text style={sand}>Locked: the deal is done</Text>
       </View>
@@ -113,7 +113,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const save = <Btn small label={b.flash ? "Saved" : "Save"} onPress={b.save} disabled={!x.canEdit || x.outcome.saving || !b.dirty} testID="save-buy-in" />;
   const field = (
     <Field testID="buy-in" prefix="R" value={b.text.replace(/^R\s*/, "")} onChangeText={(t) => b.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My offer" style={inline ? { fontSize: 14 } : null} />
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer" style={inline ? { fontSize: 14 } : null} />
   );
   if (!inline) {
     return (
@@ -125,7 +125,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   }
   return (
     <View style={s.buyin}>
-      <Text style={sand}>My offer</Text>
+      <Text style={sand}>My Offer</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         onPress={() => setTip((v) => !v)} hitSlop={8} style={{ padding: 6 }}>
@@ -149,7 +149,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
   return (
     <View style={compact ? s.gaugeRow : { gap: 8 }}>
       <View style={compact ? { width: 180 } : { alignItems: "center" }}>
-        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} dots={amounts} amount={trade}
+        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} retail={retail ?? undefined} dots={amounts} amount={trade}
           title={est ? "Estimated trade value" : "TransUnion trade value"} caption={est ? "Estimate · each dot is a cover" : "Each dot is a cover"} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -163,7 +163,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 }
 
 /** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
-export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: "sale" | "nodeal" | null; onClose: () => void }) {
+export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title">; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
   // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.
@@ -171,9 +171,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: 
   const btn = desk ? { minWidth: 140 } : null;
   return (
     <>
-      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet"
+      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet" accent={C.green} icon="check"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
+          <Btn kind="success" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
             onPress={save} disabled={!o.canSave || o.saving} testID="save-outcome" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
@@ -202,9 +202,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: 
             onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
         </Labelled>
       </Sheet>
-      <Sheet open={which === "nodeal"} onClose={onClose} title="No deal" testID="nodeal-sheet"
+      <Sheet open={which === "nodeal"} onClose={onClose} title="No deal" testID="nodeal-sheet" accent={C.amber} icon="info"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
+          <Btn kind="warning" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
         <Text style={[TYPE.textMd, { color: C.sand }]}>{`What happened with the ${x.title}?`}</Text>
@@ -220,8 +220,8 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  buyin: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 5 },
-  tip: { position: "absolute", bottom: 32, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
+  buyin: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, zIndex: 5 },
+  tip: { position: "absolute", bottom: 32, left: -60, width: 240, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },

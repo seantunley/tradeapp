@@ -29,7 +29,7 @@ export const FEED_COLORS = {
 /** app.js photosSheet: each photo with its label. */
 export function PhotosSheet({ open, title, photos, onClose }: { open: boolean; title: string; photos: CarouselPhoto[]; onClose: () => void }) {
   return (
-    <Sheet open={open} onClose={onClose} title="Photos" testID="photos-sheet" actions={<Btn block label="Close" onPress={onClose} />}>
+    <Sheet open={open} onClose={onClose} title="Photos" testID="photos-sheet" accent={C.sky} icon="gallery" actions={<Btn block kind="graphite" label="Close" onPress={onClose} />}>
       <View style={{ gap: 12 }}>
         <Text style={sand}>{title}</Text>
         <View style={s.pgrid}>
@@ -55,7 +55,7 @@ export function ListingsSheet({ open, site, onSite, onClose, sub }: {
   const yf = sub?.variant_manufacture_range?.min ?? null, yt = sub?.variant_manufacture_range?.max ?? null;
   const carYear = sub?.year_of_production ?? sub?.year ?? null;
   return (
-    <Sheet open={open} onClose={onClose} title={SITE_META[site]?.label ?? "Live listings"} width={920} testID="listings-sheet"
+    <Sheet open={open} onClose={onClose} title={SITE_META[site]?.label ?? "Live listings"} width={920} testID="listings-sheet" accent={C.sky} icon="link"
       actions={<Btn block label="Close" onPress={onClose} />}>
       <View style={{ gap: 14 }}>
         <View role="group" aria-label="Listing site">
@@ -79,9 +79,9 @@ export function ReportSheet({ report, car, vin, onClose, onOpenPdf }: {
   onClose: () => void; onOpenPdf: (type: string) => void;
 }) {
   return (
-    <Sheet open={!!report} onClose={onClose} title={report?.name || "VIN report"} testID="report-sheet"
+    <Sheet open={!!report} onClose={onClose} title={report?.name || "VIN report"} testID="report-sheet" accent={C.sky} icon="vinReports"
       actions={<>
-        {report?.status === "delivered" ? <Btn block kind="primary" label="Open the full report PDF" onPress={() => report && onOpenPdf(report.type)} testID="open-report-pdf" /> : null}
+        {report?.status === "delivered" ? <Btn block kind="info" icon="eye" label="Open the full report PDF" onPress={() => report && onOpenPdf(report.type)} testID="open-report-pdf" /> : null}
         <Btn block label="Close" onPress={onClose} testID="close-report-viewer" />
       </>}>
       <View style={{ gap: 12 }}>
@@ -98,9 +98,9 @@ export function OrderReportSheet({ report, vin, ordering, onCancel, onConfirm }:
   report: { type: string; name?: string } | null; vin?: string | null; ordering: boolean; onCancel: () => void; onConfirm: () => void;
 }) {
   return (
-    <Sheet open={!!report} onClose={() => (ordering ? null : onCancel())} title="Order report" testID="order-report-sheet"
+    <Sheet open={!!report} onClose={() => (ordering ? null : onCancel())} title="Order report" testID="order-report-sheet" accent={C.amber} icon="vinReports"
       actions={<>
-        <Btn block kind="primary" label={ordering ? "Ordering…" : "Order report"} onPress={onConfirm} disabled={ordering} testID="confirm-report-order" />
+        <Btn block kind="warning" label={ordering ? "Ordering…" : "Order report"} onPress={onConfirm} disabled={ordering} testID="confirm-report-order" />
         <Btn block label="Cancel" onPress={onCancel} disabled={ordering} testID="cancel-report-order" />
       </>}>
       <View style={{ gap: 6 }}>

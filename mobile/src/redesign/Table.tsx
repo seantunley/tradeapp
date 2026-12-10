@@ -9,10 +9,12 @@
  * its own: it never opens the row. Phone screens list rows instead.
  */
 import React, { useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 
 import { body } from "./fonts";
 import { NavIcon } from "./NavIcon";
+import { ScrollRegion } from "./ScrollRegion";
 import { C, radius } from "./tokens";
 
 export type Col<T> = {
@@ -21,9 +23,35 @@ export type Col<T> = {
   /** A fixed width; otherwise the column takes `flex` shares (1 by default) of what is left. */
   width?: number;
   flex?: number;
-  align?: "left" | "right";
+  /** Minimum content width for a flexible column. */
+  minWidth?: number;
+  align?: "left" | "center" | "right";
+  sortValue?: (row: T) => SortValue;
   render: (row: T) => React.ReactNode;
 };
+
+type SortValue = string | number | boolean | null | undefined;
+export type TableSort = { key: string; dir: 1 | -1 };
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+export const sortDate = (value?: string | null) => value ? Date.parse(value) : null;
+
+export function nextTableSort(sort: TableSort | undefined, key: string): TableSort {
+  return { key, dir: sort?.key === key && sort.dir === 1 ? -1 : 1 };
+}
+
+export function sortTableRows<T>(rows: T[], getValue: ((row: T) => SortValue) | undefined, dir: TableSort["dir"] = 1): T[] {
+  if (!getValue) return rows;
+  const missing = (value: SortValue) => value == null || value === "" || Number.isNaN(value);
+  return rows.map(row => ({ row, value: getValue(row) })).sort((a, b) => {
+    const left = a.value;
+    const right = b.value;
+    if (missing(left) || missing(right)) return Number(missing(left)) - Number(missing(right));
+    const order = typeof left === "string" || typeof right === "string"
+      ? collator.compare(String(left), String(right)) : Number(left) - Number(right);
+    return order * dir;
+  }).map(({ row }) => row);
+}
 
 type Props<T> = {
   columns: Col<T>[];
@@ -39,10 +67,12 @@ type Props<T> = {
   expand?: (row: T) => React.ReactNode;
   /** Inside a Panel: no surface of its own and no side padding (`:is(.dh-block,.panel) .dtab`). */
   flat?: boolean;
-  /** Sortable heads (prototype `.give-desk th button`): every labelled column's head is a button; the sorted one says
-   * its order (aria-sort) and shows an arrow, in white (desktop.css). `dir` 1 is ascending. */
-  sort?: { key: string; dir: 1 | -1 };
+  /** More room for tables with larger vehicle previews and figures. */
+  spacious?: boolean;
+  /** Controlled sorting for screens that share their order with another view. */
+  sort?: TableSort;
   onSort?: (key: string) => void;
+  defaultSort?: TableSort;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -64,7 +94,31 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, sort, onSort, style, testID }: Props<T>) {
+export function TableHeading({ label, align, style, textStyle, dir, onSort, testID, buttonID }: {
+  label: string; align?: Col<unknown>["align"]; style?: StyleProp<ViewStyle>;
+  textStyle: React.ComponentProps<typeof Text>["style"]; dir?: TableSort["dir"];
+  onSort?: () => void; testID?: string; buttonID?: string;
+}) {
+  return (
+    <View role="columnheader" style={style} testID={testID}
+      {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
+      {onSort ? (
+        <Pressable role="button" onPress={onSort} testID={buttonID}
+          style={[s.sortBtn, align === "right" && s.sortRight, align === "center" && s.sortCenter]}>
+          <Text style={[textStyle, s.sortLabel, dir && s.sortActive]}>{label}</Text>
+          <View style={s.sortIcon} aria-hidden>
+            {dir ? <NavIcon name={dir === 1 ? "up" : "downArrow"} size={12} color={C.white} /> : <ChevronsUpDown size={12} color={C.sand} />}
+          </View>
+        </Pressable>
+      ) : <Text style={textStyle}>{label}</Text>}
+    </View>
+  );
+}
+
+export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, empty, expand, flat, spacious, sort, onSort, defaultSort, style, testID }: Props<T>) {
+  const [localSort, setLocalSort] = useState(defaultSort);
+  const activeSort = onSort ? sort : localSort;
+  const rows = onSort ? incomingRows : sortTableRows(incomingRows, columns.find(c => c.key === activeSort?.key)?.sortValue, activeSort?.dir);
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -87,43 +141,45 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
 
+  const scrollAcross = columns.some(c => c.minWidth != null);
+  const gutter = scrollAcross ? 7 : spacious ? 10 : 8;
+  const edge = spacious ? 18 : 14;
   const pad = (i: number) => ({
-    paddingLeft: i === 0 ? (flat ? 0 : 22) : 12,
-    paddingRight: i === columns.length - 1 ? (flat ? 0 : 22) : 12,
+    paddingLeft: i === 0 ? (flat ? 0 : edge) : gutter,
+    paddingRight: i === columns.length - 1 ? (flat ? 0 : edge) : gutter,
   });
-  const cell = (c: Col<T>, i: number): ViewStyle => ({
-    ...(c.width ? { width: c.width + pad(i).paddingLeft + pad(i).paddingRight } : { flex: c.flex ?? 1, minWidth: 0 }),
-    ...pad(i),
-    alignItems: c.align === "right" ? "flex-end" : "flex-start",
-  });
+  const cell = (c: Col<T>, i: number): ViewStyle => {
+    const padding = pad(i);
+    const horizontal = padding.paddingLeft + padding.paddingRight;
+    return {
+      ...(c.width ? { width: c.width + horizontal } : { flex: c.flex ?? 1, minWidth: c.minWidth ? c.minWidth + horizontal : 0 }),
+      ...padding,
+      alignItems: c.align === "center" ? "center" : c.align === "right" ? "flex-end" : "flex-start",
+    };
+  };
 
-  return (
-    <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
-      <View role="rowgroup">
-        <View style={[s.head, !flat && { backgroundColor: C.head }]} role="row">
-          {columns.map((c, i) => {
-            const on = sort?.key === c.key;
-            if (!onSort || !c.label) {
-              return (
-                <View key={c.key} style={[cell(c, i), s.th]} role="columnheader">
-                  <Text style={[body(500), s.thText]}>{c.label}</Text>
-                </View>
-              );
-            }
-            return (
-              <View key={c.key} style={[cell(c, i), s.th]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
-                testID={testID ? `${testID}-head-${c.key}` : undefined}>
-                <Pressable role="button" onPress={() => onSort(c.key)} testID={testID ? `${testID}-sort-${c.key}` : undefined}
-                  style={[s.sortBtn, c.align === "right" && { justifyContent: "flex-end" }]}>
-                  <Text style={[body(500), s.thText, on && { color: C.white }]}>{c.label}</Text>
-                  {on ? <NavIcon name={sort!.dir === 1 ? "chevUp" : "down"} size={16} color={C.white} /> : null}
-                </Pressable>
-              </View>
-            );
-          })}
+  const headCell = [s.th, spacious && s.thSpacious];
+  const headText = [body(spacious ? 600 : 500), s.thText, spacious && s.thTextSpacious];
+  const bodyCell = [s.td, spacious && s.tdSpacious];
+  const bodyText = [s.tdText, spacious && s.tdTextSpacious];
+  const minTableWidth = columns.reduce((width, c, i) => {
+    const padding = pad(i);
+    return width + (c.width ?? c.minWidth ?? 0) + padding.paddingLeft + padding.paddingRight;
+  }, 0);
+
+  const table = (
+    <>
+      <View role="rowgroup" style={s.header}>
+        <View style={[s.head, !flat && { backgroundColor: expand ? C.slate : C.head }]} role="row">
+          {columns.map((c, i) => (
+            <TableHeading key={c.key} label={c.label} align={c.align} style={[cell(c, i), headCell]} textStyle={headText}
+              dir={activeSort?.key === c.key ? activeSort.dir : undefined}
+              onSort={c.label && (onSort || c.sortValue) ? () => onSort ? onSort(c.key) : setLocalSort(previous => nextTableSort(previous, c.key)) : undefined}
+              testID={testID ? `${testID}-head-${c.key}` : undefined} buttonID={testID ? `${testID}-sort-${c.key}` : undefined} />
+          ))}
         </View>
       </View>
-      <ScrollView style={s.body} role="rowgroup">
+      <ScrollRegion style={s.body} role="rowgroup" testID={testID ? `${testID}-scroll` : undefined}>
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
           const on = k === sel;
@@ -136,22 +192,33 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
                 aria-selected={on} {...(expand ? { "aria-expanded": !!open } : {})}
                 onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
                 testID={testID ? `${testID}-row-${k}` : undefined}
-                style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }]}>
+                style={({ hovered }: any) => [s.tr, !last && s.line, (hovered || on || open) && { backgroundColor: C.slate }, !!open && s.expandedRow]}>
                 {columns.map((c, j) => (
-                  <View key={c.key} style={[cell(c, j), s.td]} role="cell">
-                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={s.tdText}>{v}</Text> : v; })()}
+                  <View key={c.key} style={[cell(c, j), bodyCell]} role="cell">
+                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={bodyText}>{v}</Text> : v; })()}
                   </View>
                 ))}
               </Pressable>
               {open ? (
-                <View role="row" style={[s.xrow, !last && s.line, { paddingHorizontal: flat ? 0 : 22 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
+                <View role="row" style={[s.xrow, !last && s.line, flat && { paddingHorizontal: 0 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
                   <View role="cell" style={{ flex: 1, minWidth: 0 }}>{open}</View>
                 </View>
               ) : null}
             </React.Fragment>
           );
         }) : empty}
-      </ScrollView>
+      </ScrollRegion>
+    </>
+  );
+
+  return (
+    <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
+      {scrollAcross ? (
+        <ScrollRegion horizontal style={s.body} contentContainerStyle={{ width: "100%", minWidth: minTableWidth }}
+          testID={testID ? `${testID}-columns` : undefined}>
+          <View style={s.tableColumns}>{table}</View>
+        </ScrollRegion>
+      ) : table}
     </View>
   );
 }
@@ -159,14 +226,26 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
 const s = StyleSheet.create({
   block: { flex: 1, minHeight: 0, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
   flat: { flex: 1, minHeight: 0 },
+  header: { flexShrink: 0 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
-  thText: { fontSize: 14, lineHeight: 21, color: C.sand },
+  thText: { fontSize: 12, lineHeight: 18, color: C.sand },
+  thSpacious: { paddingVertical: 12 },
+  thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
+  sortRight: { justifyContent: "flex-end" },
+  sortCenter: { justifyContent: "center" },
+  sortLabel: { flexShrink: 1 },
+  sortIcon: { flexShrink: 0 },
+  sortActive: { color: C.white },
   body: { flex: 1, minHeight: 0 },
+  tableColumns: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },
-  xrow: { flexDirection: "row", paddingTop: 18, paddingBottom: 22, backgroundColor: "#16181D" }, // desktop.css `.give-desk .xrow td`
+  xrow: { flexDirection: "row", paddingHorizontal: 7, paddingTop: 6, paddingBottom: 8, backgroundColor: C.head },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   td: { paddingVertical: 10, justifyContent: "center" },
   tdText: { ...body(400), fontSize: 14, lineHeight: 21, color: C.white },
+  tdSpacious: { paddingVertical: 16 },
+  tdTextSpacious: { fontSize: 16, lineHeight: 24 },
+  expandedRow: { backgroundColor: C.greenTint, borderBottomColor: C.green, outlineStyle: "solid", outlineWidth: 1, outlineColor: C.green, outlineOffset: -1, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
 });

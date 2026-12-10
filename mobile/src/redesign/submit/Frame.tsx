@@ -11,39 +11,28 @@ import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading, TYPE } from "../fonts";
 import { km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { PageHead } from "../Page";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Plate, Row, Rows } from "../ui";
+import { Btn, Callout, Panel, Plate, Row, Rows } from "../ui";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
 
-/** `.wz-side`: Get cover, the steps (a dot, a tick once done, slate when current), Save draft and Reset. */
-export function Rail({ step, go, back, onSave, onReset, saving }: {
-  step: Step; go: (n: Step) => void; back: () => void; onSave: () => void; onReset: () => void; saving: boolean;
-}) {
-  const link = (label: string, onPress: () => void, opts: { on?: boolean; done?: boolean; back?: boolean; testID?: string }) => (
-    <Pressable key={label} onPress={onPress} testID={opts.testID} accessibilityRole={opts.back ? "link" : "button"}
-      {...webOnly(opts.on ? { "aria-current": "step" } : {})} accessibilityState={{ selected: !!opts.on }}
-      style={({ hovered }: any) => [s.stepLink, { backgroundColor: opts.on ? C.slate : hovered ? C.wash : "transparent" }]}>
-      <View style={s.dotBox}>
-        {opts.back ? <NavIcon name="back" size={16} color={C.sand} />
-          : opts.done ? <NavIcon name="check" size={16} color={C.sand} />
-            : <View style={[s.dot, opts.on && { backgroundColor: C.white, borderColor: C.white }]} />}
-      </View>
-      <Text style={[heading(600), { fontSize: 16, lineHeight: 24, color: opts.on ? C.white : C.sand }]}>{label}</Text>
-    </Pressable>
-  );
+export function WizardSteps({ step, go }: { step: Step; go: (n: Step) => void }) {
   return (
-    <View style={s.rail} role="navigation" accessibilityLabel="Submission steps">
-      {link("Get cover", back, { back: true, testID: "rail-back" })}
-      {stepsFor(true).map((label, i) => {
-        const n = (i + 1) as Step;
-        return link(label, () => go(n), { on: n === step, done: n < step, testID: `step-${n}` });
+    <View style={s.steps} role="navigation" accessibilityLabel="Submission steps">
+      {stepsFor(true).map((label, index) => {
+        const next = (index + 1) as Step;
+        const current = next === step;
+        return (
+          <Pressable key={label} onPress={() => go(next)} testID={`step-${next}`} role="button"
+            {...webOnly(current ? { "aria-current": "step" } : {})}
+            style={({ hovered }: { hovered?: boolean }) => [s.stepLink, hovered && s.stepHover, current && s.stepCurrent]}>
+            {next < step ? <NavIcon name="check" size={14} color={C.green} /> : null}
+            <Text style={[s.stepLabel, current && s.stepLabelCurrent]}>{label}</Text>
+          </Pressable>
+        );
       })}
-      <View style={{ marginTop: 24, gap: 8 }}>
-        <Btn block label={saving ? "Saving…" : "Save draft"} onPress={onSave} disabled={saving} testID="save-draft" />
-        <Btn kind="link" label="Reset" onPress={onReset} testID="reset" style={{ alignSelf: "center" }} />
-      </View>
     </View>
   );
 }
@@ -74,6 +63,7 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
   ];
   return (
     <View style={s.summary} testID="submit-summary">
+      <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Submission summary</Text>
       {photo ? <View style={s.photo}><Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
       <View style={{ gap: 2 }}>
         <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>
@@ -100,7 +90,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
       ["Vehicle", [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ")], ["Colour", vm.colour ?? ""],
       ["Fuel · gearbox", [vm.fuelType, vm.transmission].filter(Boolean).join(" · ")],
       ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : ""], ["Body type", vm.bodyType ?? ""], ["Province", province ?? ""],
-      ["Seen", vm.unseen ? "Not seen: valued as if perfect, subject to view" : "Seen"],
+      ["Seen", vm.unseen ? "Inspection pending" : "Seen"],
       ["Extras fitted", extrasText({ extras_fitted: vm.extrasFitted, extras_other: vm.extrasOther.trim() })],
     ]],
     [2, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
@@ -167,18 +157,35 @@ export const sentFrom = (vm: SubmitVehicleVM): Sent => ({ model: vm.model, plate
 /** `.landed`: the car's photo under a scrim, its plate, "Submitted for cover" and the two ways on. */
 export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => void; onAnother: () => void }) {
   const desk = useDesk();
+  if (desk) {
+    return (
+      <View style={s.receipt} testID="submitted">
+        <PageHead title="Submitted for cover" sub={sent.plate || undefined} />
+        <Panel title={sent.model || "Vehicle submitted"} style={{ maxWidth: 760 }}>
+          {sent.photo ? <View style={s.receiptPhoto}><Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
+          <Text style={[TYPE.textMd, { color: C.paper }]}>
+            Your vehicle has been submitted for cover. You can track incoming covers in Submissions.
+          </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Btn kind="primary" label="Open submission" onPress={onBack} testID="done-back" />
+            <Btn label="Submit another" onPress={onAnother} testID="done-another" />
+          </View>
+        </Panel>
+      </View>
+    );
+  }
   return (
-    <View style={[s.landed, desk ? s.landedDesk : s.landedPhone]} testID="submitted">
+    <View style={[s.landed, s.landedPhone]} testID="submitted">
       {sent.photo ? <Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
-      <View style={[s.landedIn, desk ? { left: 40, bottom: 40 } : { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
+      <View style={[s.landedIn, { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
         {sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>
-          {`Your ${sent.model || "car"} is valued at its TransUnion trade value and the network can now place covers. We'll notify you as covers land.`}
+          Your vehicle has been submitted for cover. You can track incoming covers in Submissions.
         </Text>
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-          <Btn kind="primary" label="Back to Get cover" onPress={onBack} testID="done-back" />
+          <Btn kind="primary" label="Open submission" onPress={onBack} testID="done-back" />
           <Btn label="Submit another" onPress={onAnother} testID="done-another" />
         </View>
       </View>
@@ -187,10 +194,13 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
 }
 
 const s = StyleSheet.create({
-  rail: { width: 230, gap: 6 },
-  stepLink: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10 },
-  dotBox: { width: 18, height: 18, alignItems: "center", justifyContent: "center" },
-  dot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: C.fog },
+  steps: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  stepLink: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 7, paddingHorizontal: 11,
+    borderRadius: radius.pill, borderWidth: 1, borderColor: C.mist, backgroundColor: C.ink },
+  stepHover: { borderColor: C.fog },
+  stepCurrent: { backgroundColor: C.white, borderColor: C.white },
+  stepLabel: { ...body(600), fontSize: 13, lineHeight: 18, color: C.paper },
+  stepLabelCurrent: { color: C.void },
   bars: { flexDirection: "row", gap: 6, marginTop: 14, marginBottom: 18 },
   bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: C.mist },
   summary: { width: 300, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 18, gap: 6, alignSelf: "flex-start" },
@@ -199,7 +209,8 @@ const s = StyleSheet.create({
   rv: { flexBasis: "40%", flexGrow: 1, minWidth: 0 },
   rvHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 14 },
   landed: { overflow: "hidden", backgroundColor: C.slate },
-  landedDesk: { minHeight: 430, marginTop: LAYOUT.pageTop, marginHorizontal: LAYOUT.gutterDesk, borderRadius: radius.block },
+  receipt: { gap: 16 },
+  receiptPhoto: { height: 245, borderRadius: radius.nav, overflow: "hidden", backgroundColor: C.slate },
   landedPhone: { flex: 1, minHeight: 560 },
   scrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: "75%" },
   landedIn: { position: "absolute", gap: 12, maxWidth: 760, alignItems: "flex-start" },

@@ -5,7 +5,7 @@
  */
 import { Platform, useWindowDimensions } from "react-native";
 
-/** The palette (`:root`). White is the only control colour; amber, green and red are status only. */
+/** Dealer portal palette, including accents for dialog actions. */
 export const C = {
   void: "#0A0A0A",
   ink: "#121316",
@@ -19,6 +19,9 @@ export const C = {
   amber: "#FFB86B",
   green: "#7FD8A4",
   red: "#FF6B6B",
+  sky: "#90CAFF",
+  reportGold: "#E9C17B",
+  whatsapp: "#25D366",
   /** Brand lime: inside the logo only. */
   lime: "#B6FF00",
   /** Desktop table heads and the darker strip under a block (desktop.css #0F1013). */
