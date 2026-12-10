@@ -17,6 +17,7 @@ import { PhoneHead } from "../Page";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
+import { TrustReportButton } from "../TrustReportButton";
 import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
@@ -143,7 +144,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <Panel>
             <KV items={[...x.specs.map((sp) => [sp.k, sp.v] as [string, string]), ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : [])]} />
           </Panel>
-          <Btn block icon="download" label={x.v.downloadingPdf ? "Preparing…" : "Download Trust Report PDF"} onPress={x.v.handleDownloadPdf} disabled={!!x.v.downloadingPdf} testID="download-pdf" />
+          <TrustReportButton block onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
         </View>
       </ScrollView>
       {canClose && bar ? (

@@ -279,7 +279,8 @@ def main():
         expect(drafts.get_by_role("button", name="Saved drafts (1)")).to_be_visible()
         resume = drafts.get_by_test_id("resume-draft")
         expect(resume).to_have_text("Resume draft")
-        assert resume.bounding_box()["y"] < page.get_by_test_id("enter-it").bounding_box()["y"]
+        assert resume.bounding_box()["y"] > page.get_by_test_id("enter-it").bounding_box()["y"]
+        assert resume.bounding_box()["x"] < layout.bounding_box()["x"]
         resume.click()
         expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
         page.get_by_test_id("web-nav-submissions").click()

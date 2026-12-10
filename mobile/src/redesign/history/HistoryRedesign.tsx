@@ -16,6 +16,7 @@ import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { CoversGivenPages, givenOutcome, type GivenPages } from "./CoversGiven";
 import { CHIPS, plural, TIMEFRAMES, TONE } from "./model";
@@ -154,9 +155,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const [sort, setSort] = useState<TableSort>();
   const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
   const columns: Col<Mine>[] = [
-    { key: "car", label: "Vehicle", flex: 1.5, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw }) => (
-      <VehicleRowPreview photo={photo(raw)} title={titleOf(raw)} description={description(raw)} compact={compact} />
+    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw }) => (
+      <VehicleRowPreview photo={photo(raw)} title={titleOf(raw)} compact={compact} />
     ) },
+    ...vehicleIdentityColumns<Mine>(row => row.raw),
     { key: "submitted", label: "Submitted", width: 104, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
     { key: "val", label: "Valuation", width: 104, align: "right", sortValue: valuation, render: r => fig(rand(valuation(r))) },
     { key: "top", label: "Top cover", width: 108, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => fig(rand(raw.highest_cover_zar || null)) },
@@ -173,7 +175,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
           </HistoryControls>
           {layout.layout === "grid" ? (
             <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
-              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} action="Open submission"
+              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} plate={r.raw.license_number} action="Open submission"
                 onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <Tag label={r.status} tone={TONE[r.status]} />
                 <VehicleBlockStats items={[
@@ -255,9 +257,10 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
   ) : null;
   if (layout) {
     const columns: Col<Given>[] = [
-      { key: "car", label: "Vehicle", flex: 2, sortValue: r => titleOf(r) || r.reference, render: r => (
-        <VehicleRowPreview photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} compact={compact} />
+      { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: r => titleOf(r) || r.reference, render: r => (
+        <VehicleRowPreview photo={photo(r)} title={titleOf(r) || r.reference} compact={compact} />
       ) },
+      ...vehicleIdentityColumns<Given>(row => row),
       { key: "placed", label: "Placed", width: 108, sortValue: r => sortDate(placedAt(r)), render: givenAt },
       { key: "amount", label: "Your cover", width: 112, align: "right", sortValue: r => r.my_cover?.price_zar, render: r => fig(rand(r.my_cover?.price_zar ?? 0)) },
       { key: "result", label: "Result", width: compact ? 135 : 184, sortValue: r => givenOutcome(r.my_cover?.status),
@@ -273,7 +276,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
           timeframeActions={<HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-given-sort" />} />
         {layout.layout === "grid" ? (
           <VehicleBlocks label="Covers given" rows={shown} rowKey={givenKey} empty={noRows} testID="history-given-blocks" renderBlock={r => (
-            <VehicleBlock photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} action="Open vehicle"
+            <VehicleBlock photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
               onPress={() => open(r)} testID={`history-given-block-${givenKey(r)}`}>
               <Tag label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} />
               <VehicleBlockStats items={[

@@ -15,6 +15,7 @@ import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSor
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
@@ -41,16 +42,17 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", flex: 1.8, sortValue: c => c.title, render: (c) => (
-      <VehicleRowPreview photo={c.thumbnail} title={c.title} description={c.sub} compact={compact}>
+    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: c => c.title, render: (c) => (
+      <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
         {!wide && c.standing ? <Text style={s.standing}>{c.standing}</Text> : null}
         {compact ? <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
       </VehicleRowPreview>
     ) },
+    ...vehicleIdentityColumns<Card>(c => c.raw),
     { key: "submitted", label: "Submitted", width: compact ? 96 : 110, sortValue: c => sortDate(c.raw.created_at), render: (c) => c.submitted },
     { key: "covers", label: "Covers", width: compact ? 56 : 58, align: "right", sortValue: c => c.covers, render: (c) => fig(c.covers) },
     { key: "top", label: "Highest cover", width: compact ? 104 : 120, align: "right", sortValue: c => c.topValue, render: (c) => fig(c.top) },
-    { key: "where", label: "Where it stands", flex: 1, sortValue: c => c.standing, render: c => c.standing },
+    { key: "where", label: "Where it stands", flex: 1, minWidth: 116, sortValue: c => c.standing, render: c => c.standing },
     { key: "status", label: "Status", width: 150, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
     { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
@@ -84,7 +86,7 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
       </PageControls>
       {vehicleLayout.layout === "grid" ? (
         <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => (
-          <VehicleBlock photo={c.thumbnail} title={c.title} description={c.sub} action="Open submission"
+          <VehicleBlock photo={c.thumbnail} title={c.title} description={c.sub} plate={c.raw.license_number} action="Open submission"
             onPress={() => open(c)} testID={`subs-block-${c.id}`}>
             <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />
             <VehicleBlockStats items={[

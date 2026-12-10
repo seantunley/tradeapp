@@ -21,6 +21,7 @@ import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Callout, Empty, Field, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, NO_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
@@ -95,17 +96,18 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
   const all = !g.f.newOnly && !g.savedOnly;
   const columns: Col<GiveCar>[] = [
-    { key: "car", label: "Car", flex: 3, render: (c) => {
+    { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 265, render: (c) => {
       const tag = rowTag(c, g.tab);
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
-          description={[c.reference, c.license_number, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}>
+          description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
           {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
+          {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
         </VehicleRowPreview>
       );
     } },
-    { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
-    { key: "km", label: "Mileage", width: fit.km, align: "right", render: (c) => km(c.mileage) },
+    ...vehicleIdentityColumns<GiveCar>(car => car, fit.km),
+    { key: "prov", label: "Province", flex: 1, minWidth: 95, render: (c) => c.dealership_province || "—" },
     // an estimate (no TransUnion value, #704) is marked "est." in the cell
     { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" /> },
     { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="retail" /> },
@@ -204,9 +206,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const values = carValues(c);
                 const expanded = c.id === openId;
                 const mileage = c.mileage == null ? null : km(c.mileage);
-                const description = [c.reference, c.license_number, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
+                const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
-                  <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description}
+                  <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description} plate={c.license_number}
                     action={expanded ? "Hide details" : "View details"} expanded={expanded}
                     onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
                     {tag ? <Tag label={tag.label} tone={tag.tone} /> : g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}

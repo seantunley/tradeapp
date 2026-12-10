@@ -251,12 +251,16 @@ export function Tag({ label, tone = "white", style, large, wrap }: {
   );
 }
 
-/** `.plate`: the licence plate, outlined in white like a real one: Antonio 600, tracked 0.08em; `small` is 22 high. */
+/** Registration badge with a raised plate face and recessed mounting screws. */
 export function Plate({ text, small, style }: { text: string; small?: boolean; style?: StyleProp<ViewStyle> }) {
-  const size = small ? 14 : 16;
+  const size = small ? 13 : 16;
   return (
-    <View style={[s.plate, { height: small ? 22 : 26 }, style]}>
-      <Text numberOfLines={1} style={[heading(600), { fontSize: size, lineHeight: size * 1.2, letterSpacing: size * 0.08, color: C.white }]}>{text}</Text>
+    <View style={[s.plate, style]} testID="vehicle-number-plate">
+      <View style={[s.plateFace, { minHeight: small ? 19 : 24 }]}>
+        <View style={s.plateScrew} aria-hidden />
+        <Text numberOfLines={1} style={[s.plateText, { fontSize: size, lineHeight: size + 3 }]}>{text}</Text>
+        <View style={s.plateScrew} aria-hidden />
+      </View>
     </View>
   );
 }
@@ -502,7 +506,13 @@ const s = StyleSheet.create({
   tagWrap: { height: "auto", minHeight: 24, paddingVertical: 4, flexShrink: 1, borderRadius: radius.nav },
   tagWrapText: { flexShrink: 1 },
   tagLine: { borderWidth: 1.5, borderColor: C.mist },
-  plate: { alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 9, borderWidth: 1.5, borderColor: C.white, borderRadius: radius.plate },
+  plate: { alignSelf: "flex-start", maxWidth: "100%", paddingTop: 1, paddingHorizontal: 1, paddingBottom: 2, borderWidth: 1,
+    borderColor: C.fog, borderBottomColor: C.void, borderRadius: radius.plate + 1, backgroundColor: C.void },
+  plateFace: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4,
+    borderWidth: 1, borderColor: C.sand, borderTopColor: C.white, borderBottomColor: C.dusk, borderRadius: radius.plate - 1, backgroundColor: C.paper },
+  plateScrew: { width: 4, height: 4, borderRadius: 2, borderBottomWidth: 1, borderBottomColor: C.white, backgroundColor: C.fog },
+  plateText: { ...heading(700), flexShrink: 1, letterSpacing: 0.8, color: C.ink, textShadowColor: C.white,
+    textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 0 },
   input: { backgroundColor: C.ink, borderWidth: 1.5, paddingHorizontal: 14 },
   inputText: { fontSize: 16, color: C.white },
   prefixed: { flexDirection: "row", alignItems: "center" },

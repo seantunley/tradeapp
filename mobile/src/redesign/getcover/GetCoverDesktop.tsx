@@ -241,21 +241,8 @@ function GetCover() {
 
   return (
     <Page fit testID="get-cover">
-      <PageControls fraction={0.59} gap={16} testID="get-cover-controls">
-        <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission."
-          right={
-            <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
-              <Btn small style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
-                onPress={() => router.push("/saved-drafts" as never)}
-                label={<><FileText size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
-              <Btn small style={s.draftButton} testID="resume-draft"
-                accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
-                disabled={!latest} onPress={() => {
-                  if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
-                }}
-                label={<><Play size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>Resume draft</Text></>} />
-            </View>
-          } />
+      <PageControls fraction={width < 1200 ? 0.46 : 0.59} gap={16} testID="get-cover-controls">
+        <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission." />
         <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
           <Panel style={[s.entryPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
             <View style={s.scanLayout}>
@@ -305,7 +292,19 @@ function GetCover() {
           </Panel>
         </View>
       </PageControls>
-      <CurrentCovers />
+      <CurrentCovers draftActions={
+        <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
+          <Btn small style={s.savedDrafts} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
+            onPress={() => router.push("/saved-drafts" as never)}
+            label={<><FileText size={16} color={C.paper} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
+          <Btn small kind="primary" style={s.resumeDraft} testID="resume-draft"
+            accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
+            disabled={!latest} onPress={() => {
+              if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
+            }}
+            label={<><Play size={16} color={C.void} aria-hidden /><Text style={[s.draftLabel, s.resumeLabel]}>Resume draft</Text></>} />
+        </View>
+      } />
     </Page>
   );
 }
@@ -313,8 +312,10 @@ function GetCover() {
 const s = StyleSheet.create({
   top: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
-  draftButton: { minHeight: 30, paddingHorizontal: 10, borderRadius: 7, borderColor: C.fog, backgroundColor: C.ink },
-  draftLabel: { ...body(600), fontSize: 12, lineHeight: 16, color: C.white },
+  savedDrafts: { minHeight: 36, paddingHorizontal: 12, borderRadius: radius.nav, borderColor: C.fog, backgroundColor: C.ink },
+  resumeDraft: { minHeight: 36, paddingHorizontal: 12, borderRadius: radius.nav },
+  draftLabel: { ...body(600), fontSize: 13, lineHeight: 17, color: C.white },
+  resumeLabel: { color: C.void },
   entryPanel: { minWidth: 0, padding: 16, gap: 10, backgroundColor: C.slate, borderColor: C.fog },
   scanLayout: { flexDirection: "row", alignItems: "flex-start", gap: 15 },
   methodArea: { flex: 1, minWidth: 0 },

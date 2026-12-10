@@ -12,7 +12,7 @@ import { NavIcon } from "./NavIcon";
 import { ScrollRegion } from "./ScrollRegion";
 import { nextTableSort, type Col, type TableSort } from "./Table";
 import { C, LAYOUT, radius } from "./tokens";
-import { Btn } from "./ui";
+import { Btn, Plate } from "./ui";
 
 type Layout = "list" | "grid";
 
@@ -112,8 +112,8 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
   );
 }
 
-export function VehicleBlock({ photo, title, description, children, action, onPress, expanded, testID }: {
-  photo?: string | null; title: string; description: string; children: React.ReactNode;
+export function VehicleBlock({ photo, title, description, plate, children, action, onPress, expanded, testID }: {
+  photo?: string | null; title: string; description: string; plate?: string | null; children: React.ReactNode;
   action: string; onPress: () => void; expanded?: boolean; testID: string;
 }) {
   return (
@@ -126,6 +126,7 @@ export function VehicleBlock({ photo, title, description, children, action, onPr
         <View style={s.identity}>
           <Text style={s.title}>{title}</Text>
           {description ? <Text style={s.description}>{description}</Text> : null}
+          {plate ? <Plate small text={plate} /> : null}
         </View>
         {children}
       </View>

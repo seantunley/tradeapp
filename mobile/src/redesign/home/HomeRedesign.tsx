@@ -12,13 +12,14 @@ import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Rows, Sec, Tag, TextLink } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Plate, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
 import { statusOf } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
@@ -136,8 +137,11 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
       </View>
       <View style={s.desktopCardBody}>
         <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
-        <Text style={s.cardMeta}>{[row.s.reference, row.s.license_number, row.s.mileage != null ? km(row.s.mileage) : null,
-          row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
+        <View style={s.plateRow}>
+          <Text style={s.cardMeta}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage) : null,
+            row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
+          {row.s.license_number ? <Plate small text={row.s.license_number} /> : null}
+        </View>
         {note ? <Text style={s.cardMeta}>{note}</Text> : null}
         <View style={s.desktopCardFooter}><HomeAction row={row} onPress={onPress} /></View>
       </View>
@@ -166,15 +170,14 @@ function Desktop({ h }: { h: Home }) {
     && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q) || plateMatches(row.s.license_number, q)));
   const sortBy = (key: string) => { setSort(previous => nextTableSort(previous, key)); setLimit(CARD_PAGE); };
   const columns: Col<Todo>[] = [
-    { key: "car", label: "Vehicle", flex: 1.6, sortValue: row => titleOf(row.s), render: row => (
+    { key: "car", label: "Vehicle", flex: 1.6, minWidth: 162, sortValue: row => titleOf(row.s), render: row => (
       <View style={s.worklistRow}>
         <Thumb uri={photo(row.s)} w={72} h={44} r={7} contain />
-        <View style={s.worklistDetails}><Text style={s.desktopCar}>{titleOf(row.s)}</Text>
-          <Text style={sand}>{[row.s.reference, row.s.license_number].filter(Boolean).join(" · ")}</Text>
-        </View>
+        <View style={s.worklistDetails}><Text style={s.desktopCar}>{titleOf(row.s)}</Text></View>
       </View>
     ) },
-    { key: "status", label: "Status", flex: 1, sortValue: homeStatus, render: row => <Tag label={homeStatus(row)} tone={homeTone(row)} /> },
+    ...vehicleIdentityColumns<Todo>(row => row.s),
+    { key: "status", label: "Status", flex: 1, minWidth: 116, sortValue: homeStatus, render: row => <Tag label={homeStatus(row)} tone={homeTone(row)} /> },
     { key: "feed", label: "Feed ends", width: 85, sortValue: row => row.at, render: row => left(row.at, now) || (feedState(row, now) === "out" ? "Ended" : "—") },
     { key: "open", label: "", width: 130, render: row => <HomeAction row={row} onPress={() => open(row)} /> },
   ];
@@ -361,7 +364,10 @@ function PhoneCars({ h }: { h: Home }) {
               <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={[TYPE.textMd, { color: C.white }]} numberOfLines={1}>{titleOf(t.s)}</Text>
-                <Text style={sand} numberOfLines={1}>{[t.s.reference, t.s.license_number, sub(t)].filter(Boolean).join(" · ")}</Text>
+                <View style={s.plateRow}>
+                  <Text style={[sand, s.plateMeta]} numberOfLines={1}>{[t.s.reference, sub(t)].filter(Boolean).join(" · ")}</Text>
+                  {t.s.license_number ? <Plate small text={t.s.license_number} /> : null}
+                </View>
               </View>
               <Text style={sand}>{feed(t)}</Text>
             </Pressable>
@@ -409,6 +415,8 @@ const s = StyleSheet.create({
   worklistHeadingLeft: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 },
   worklistRow: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   worklistDetails: { flex: 1, minWidth: 0 },
+  plateRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6, rowGap: 3 },
+  plateMeta: { flexShrink: 1 },
   link: { color: C.lime },
   newBanner: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingVertical: 4, paddingHorizontal: 13, gap: 9,
     borderRadius: 8, borderWidth: 1, borderColor: "#55793A", backgroundColor: "#192514" },

@@ -9,7 +9,7 @@ import { C, radius } from "./tokens";
 export const VEHICLE_PREVIEW_COMPACT_AT = 1200;
 
 export function VehicleRowPreview({ photo, title, description, compact, children }: {
-  photo?: string | null; title: string; description: string; compact: boolean; children?: React.ReactNode;
+  photo?: string | null; title: string; description?: string; compact: boolean; children?: React.ReactNode;
 }) {
   return (
     <View style={[s.row, compact && s.stacked]}>

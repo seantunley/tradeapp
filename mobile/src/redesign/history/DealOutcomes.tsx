@@ -23,10 +23,11 @@ import { useScopedLoad } from "../useScopedLoad";
 import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 
 export type OutcomeRow = {
-  id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string; year?: number; mileage?: number;
+  id: string; reference?: string; license_number?: string | null; make_name?: string; model_name?: string; derivative_name?: string; year?: number; mileage?: number;
   price?: number | null; priced_at?: string | null; front_photo?: string | null; sold?: boolean; profit_zar?: number | null; auto_expired?: boolean;
 };
 export type Bucket = "pending" | "deal_done" | "no_deal";
@@ -77,11 +78,11 @@ function DesktopVehicles({ rows, bucket, open, empty }: {
   const [sort, setSort] = useState<TableSort>();
   const amountLabel = bucket === "deal_done" ? "Profit" : "Valuation";
   const columns: Col<OutcomeRow>[] = [
-    { key: "car", label: "Vehicle", flex: 1.6, sortValue: titleOf, render: row => (
-      <VehicleRowPreview photo={row.front_photo} title={titleOf(row)} description={row.reference ?? ""} compact={compact} />
+    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: titleOf, render: row => (
+      <VehicleRowPreview photo={row.front_photo} title={titleOf(row)} compact={compact} />
     ) },
+    ...vehicleIdentityColumns<OutcomeRow>(row => row),
     { key: "priced", label: "Valued", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
-    { key: "km", label: "Mileage", width: 104, align: "right", sortValue: row => row.mileage, render: row => km(row.mileage) },
     { key: "fig", label: amountLabel, width: 120, align: "right", sortValue: row => bucket === "deal_done" ? row.profit_zar : row.price,
       render: row => <Text style={s.fig}>{outcomeFigure(row, bucket)}</Text> },
     { key: "out", label: "Outcome", width: 116, sortValue: row => outcomeStatus(row, bucket).label, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
@@ -95,7 +96,7 @@ function DesktopVehicles({ rows, bucket, open, empty }: {
       </View>
       {layout.layout === "grid" ? (
         <VehicleBlocks label="Deal outcomes" rows={shown} rowKey={row => row.id} empty={empty} testID="outcomes-blocks" renderBlock={row => (
-          <VehicleBlock photo={row.front_photo} title={titleOf(row)} description={row.reference ?? ""} action="Open submission"
+          <VehicleBlock photo={row.front_photo} title={titleOf(row)} description={row.reference ?? ""} plate={row.license_number} action="Open submission"
             onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <OutcomeTag row={row} bucket={bucket} />
             <VehicleBlockStats items={[

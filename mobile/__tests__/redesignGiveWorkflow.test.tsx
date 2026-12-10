@@ -136,7 +136,7 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     expect(screen.getByText("2 saved cars are no longer available.")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("give-saved-forget"));
     expect(mockG.forgetUnavailable).toHaveBeenCalled();
-    expect(screen.getAllByText(/ · saved$/).length).toBe(1); // only b's row says "saved"
+    expect(within(screen.getByTestId("give-table-row-b")).getByText("Saved")).toBeTruthy();
     await openRow("b", detail("b"));
     const open = screen.getByTestId("give-table-open-b");
     expect(within(open).getByText("Saved for later · Remove")).toBeTruthy(); // the open car's toggle shows its state
@@ -171,6 +171,21 @@ describe("Give cover on the desktop: sorting by the column heads, as the prototy
     const order = screen.getAllByTestId(/^give-table-row-/).map((r) => r.props.testID);
     expect(order).toEqual(["give-table-row-a", "give-table-row-c", "give-table-row-b"]);
   });
+
+  it("sorts TA numbers and plates numerically with missing registrations last", async () => {
+    mockG.res = [car("a", { reference: "TA-10", license_number: "CA 10" }), car("b", { reference: "TA-2", license_number: "ca-2" }), car("c", { reference: "TA-20" })];
+    await render(<GiveRedesign />);
+    await fireEvent.press(screen.getByTestId("give-table-sort-ref"));
+    expect(mockG.sortBy).toHaveBeenCalledWith("ref");
+    mockG = { ...mockG, sort: { key: "ref", dir: 1 } };
+    await screen.rerender(<GiveRedesign />);
+    expect(screen.getAllByTestId(/^give-table-row-/).map(row => row.props.testID)).toEqual(["give-table-row-b", "give-table-row-a", "give-table-row-c"]);
+    await fireEvent.press(screen.getByTestId("give-table-sort-plate"));
+    expect(mockG.sortBy).toHaveBeenCalledWith("plate");
+    mockG = { ...mockG, sort: { key: "plate", dir: -1 } };
+    await screen.rerender(<GiveRedesign />);
+    expect(screen.getAllByTestId(/^give-table-row-/).map(row => row.props.testID)).toEqual(["give-table-row-a", "give-table-row-b", "give-table-row-c"]);
+  });
 });
 
 describe("Give cover at every desktop width (review #618)", () => {
@@ -194,7 +209,8 @@ describe("Give cover at every desktop width (review #618)", () => {
     await render(<GiveRedesign />);
     expect(screen.getByTestId("vehicle-row-photo")).toBeTruthy();
     expect(screen.queryByText("Province")).toBeNull();
-    expect(screen.getByText("TA-a · SUV · Gauteng")).toBeTruthy();
+    expect(screen.getByText("TA-a")).toBeTruthy();
+    expect(screen.getByText("SUV · Gauteng")).toBeTruthy();
     for (const h of ["Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
   });
 });

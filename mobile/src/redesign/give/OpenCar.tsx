@@ -28,7 +28,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, LAYOUT } from "../tokens";
-import { Btn, Callout } from "../ui";
+import { Btn, Callout, Plate } from "../ui";
 import { serviceLabel } from "../vehicle/model";
 import { CoverBox, CoverField } from "./CoverBox";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
@@ -201,7 +201,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const spec: GiveCar = { ...car, ...sub };
   const facts = [
     { icon: CalendarDays, label: "Year", value: yearOf(spec) },
-    { icon: CarFront, label: "Plate", value: spec.license_number },
+    { icon: CarFront, label: "Plate", value: spec.license_number, plate: true },
     { icon: Settings2, label: "M&M code", value: spec.tu_values_mm_code ?? spec.mm_code },
     { icon: Fuel, label: "Fuel", value: fuelOf(spec) },
     { icon: Settings2, label: "Transmission", value: transOf(spec) },
@@ -225,11 +225,13 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
     <View style={[s.panel, widePanel]} testID="give-open-details">
       <Text accessibilityRole="header" style={[s.panelTitle, s.detailsTitle]}>Vehicle details</Text>
       <View style={s.grow}>
-        {facts.map(({ icon: Icon, label, value }) => (
+        {facts.map(({ icon: Icon, label, value, plate }) => (
           <View key={label} style={s.fact}>
             <Icon size={15} color={C.paper} aria-hidden />
             <Text style={s.factLabel}>{label}</Text>
-            <Text style={[s.factValue, (!value || value === "—") && s.emptyFact]}>{value || "—"}</Text>
+            {plate && value ? <Plate small text={value} style={s.factPlate} /> : (
+              <Text style={[s.factValue, (!value || value === "—") && s.emptyFact]}>{value || "—"}</Text>
+            )}
           </View>
         ))}
       </View>
@@ -341,6 +343,7 @@ const s = StyleSheet.create({
   fact: { flexDirection: "row", alignItems: "center", flexGrow: 1, gap: 8, minHeight: 25, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },
   factLabel: { ...body(500), fontSize: 13, lineHeight: 18, color: C.paper },
   factValue: { ...body(600), flex: 1, fontSize: 14, lineHeight: 18, color: C.white, textAlign: "right" },
+  factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
   emptyFact: { color: C.dusk },
   links: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 6 },
   link: { flexGrow: 1 },

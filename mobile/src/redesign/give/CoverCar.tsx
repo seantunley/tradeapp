@@ -221,7 +221,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
         <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
         <View style={s.body}>
           <Title d={d} now={now} />
-          <TrustReportButton block testID="open-trust-report" onPress={openTrustReport} />
+          <TrustReportButton block preview testID="open-trust-report" onPress={openTrustReport} />
           {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />

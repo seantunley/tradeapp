@@ -13,6 +13,7 @@ import { Page, PageControls, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { Btn, Chips, Chip, Empty, Tag } from "../ui";
+import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { coverPlace, titleOf } from "../vehicle/model";
 import { activity, sinceList, type Activity } from "./model";
 import { useHome, type Home } from "./useHome";
@@ -26,13 +27,11 @@ function RecentActivity({ h }: { h: Home }) {
   const rows = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now, 60) : [];
   const open = (event: Activity) => router.push(event.to as never);
   const columns: Col<Activity>[] = [
-    { key: "vehicle", label: "Vehicle", flex: 1.5, sortValue: ({ vehicle }) => titleOf(vehicle), render: ({ vehicle }) => (
-      <View style={{ gap: 2 }}>
-        <Text style={[TYPE.displaySm, { fontSize: 17, lineHeight: 21, color: C.white }]}>{titleOf(vehicle)}</Text>
-        {vehicle.reference ? <Text style={sand}>{vehicle.reference}</Text> : null}
-      </View>
+    { key: "vehicle", label: "Vehicle", flex: 1.5, minWidth: 140, sortValue: ({ vehicle }) => titleOf(vehicle), render: ({ vehicle }) => (
+      <Text style={[TYPE.displaySm, { fontSize: 17, lineHeight: 21, color: C.white }]}>{titleOf(vehicle)}</Text>
     ) },
-    { key: "activity", label: "Activity", flex: 1.6, sortValue: event => event.text, render: event => event.text },
+    ...vehicleIdentityColumns<Activity>(event => event.vehicle),
+    { key: "activity", label: "Activity", flex: 1.6, minWidth: 140, sortValue: event => event.text, render: event => event.text },
     { key: "amount", label: "Amount", width: 85, align: "right", sortValue: event => parseRand(event.value), render: event => event.value || "—" },
     { key: "time", label: "Recorded (SAST)", width: 103, sortValue: event => event.at, render: event => dayMonthTime(new Date(event.at).toISOString()) },
     { key: "open", label: "Action", width: 67, align: "right", render: event => <Btn small label="Open" onPress={() => open(event)} /> },

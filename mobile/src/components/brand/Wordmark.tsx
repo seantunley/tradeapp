@@ -29,11 +29,11 @@ export const WORDMARK_ASPECT = COMPACT_W / MARK_H;
 export const WORDMARK_FULL_ASPECT = FULL_W / MARK_H;
 
 /** The frame and tick in a square, for sizes where the wordmark would be too small to read. */
-export function TradeAppMark({ size }: { size: number }) {
+export function TradeAppMark({ size, tone = "onLight" }: { size: number; tone?: keyof typeof TONES }) {
   return (
     <Svg width={size} height={size} viewBox="0 -15 478 478" aria-hidden>
-      <Path fill={TONES.onLight.frame} d={FRAME} />
-      <Path fill={TONES.onDark.tick} d={TICK} />
+      <Path fill={TONES[tone].frame} d={FRAME} />
+      <Path fill={TONES[tone].tick} d={TICK} />
     </Svg>
   );
 }

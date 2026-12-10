@@ -17,7 +17,7 @@ import { Page } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, radius } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
-import { Back, Btn, Panel, Tag } from "../ui";
+import { Back, Btn, Panel, Plate, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { conditionLabel } from "../vehicle/model";
 import { SiteButtons } from "../vehicle/Tabs";
@@ -53,7 +53,7 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
   );
 }
 
-type VehicleFact = { Icon: typeof CarFront; label: string; value: string | number | null | undefined; code?: boolean };
+type VehicleFact = { Icon: typeof CarFront; label: string; value: string | number | null | undefined; code?: boolean; plate?: boolean };
 
 const mileageColors = [C.green, "#A9D97D", C.sand, C.amber, C.red];
 
@@ -92,7 +92,7 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
   const identities: VehicleFact[] = [
     { Icon: CarFront, label: "Make / Model", value: [sub.make_name || sub.make, sub.model_name || sub.model, sub.derivative_name || sub.derivative].filter(Boolean).join(" ") },
     { Icon: CalendarDays, label: "Year", value: yearOf(sub) },
-    { Icon: CarFront, label: "Plate", value: sub.license_number, code: true },
+    { Icon: CarFront, label: "Plate", value: sub.license_number, plate: true },
     { Icon: Settings2, label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code, code: true },
     { Icon: Barcode, label: "VIN", value: sub.vin, code: true },
     { Icon: Settings2, label: "Engine no.", value: sub.engine_number, code: true },
@@ -109,11 +109,13 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
         <View style={s.specs}>
           {[identities, specs].map((rows, i) => (
             <View key={i} style={[s.specColumn, i === 1 && s.specDivider]}>
-              {rows.map(({ Icon, label, value, code }) => (
-                <View key={label} style={s.fact}>
+              {rows.map(({ Icon, label, value, code, plate }) => (
+                <View key={label} style={[s.fact, plate && s.plateFact]}>
                   <Icon size={13} color={C.paper} aria-hidden />
                   <Text style={s.factLabel}>{label}</Text>
-                  <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
+                  {plate && typeof value === "string" && value ? <Plate small text={value} style={s.factPlate} /> : (
+                    <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
+                  )}
                 </View>
               ))}
             </View>
@@ -144,7 +146,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
       <View style={s.header}>
         <View style={s.headerLine}>
           <Back label="Back to Give cover" onPress={onBack} testID="cover-back" />
-          <TrustReportButton testID="open-trust-report" onPress={onTrustReport} />
+          <TrustReportButton preview testID="open-trust-report" onPress={onTrustReport} />
         </View>
         <Text accessibilityRole="header" style={s.title}>{title}</Text>
         <View style={s.headerLine}>
@@ -238,6 +240,8 @@ const s = StyleSheet.create({
   specColumn: { flex: 1, minWidth: 0, gap: 5 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
   fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  plateFact: { alignItems: "center" },
+  factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
   factLabel: { ...body(400), color: C.paper, fontSize: 14, lineHeight: 19, flexShrink: 0 },
   factValue: { ...body(500), color: C.white, fontSize: 14, lineHeight: 19, flex: 1, minWidth: 0, textAlign: "right" },
   code: { ...mono, letterSpacing: 0.3 },

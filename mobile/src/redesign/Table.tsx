@@ -23,6 +23,8 @@ export type Col<T> = {
   /** A fixed width; otherwise the column takes `flex` shares (1 by default) of what is left. */
   width?: number;
   flex?: number;
+  /** Minimum content width for a flexible column. */
+  minWidth?: number;
   align?: "left" | "right";
   sortValue?: (row: T) => SortValue;
   render: (row: T) => React.ReactNode;
@@ -139,25 +141,34 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
 
-  const gutter = spacious ? 10 : 8;
+  const scrollAcross = columns.some(c => c.minWidth != null);
+  const gutter = scrollAcross ? 7 : spacious ? 10 : 8;
   const edge = spacious ? 18 : 14;
   const pad = (i: number) => ({
     paddingLeft: i === 0 ? (flat ? 0 : edge) : gutter,
     paddingRight: i === columns.length - 1 ? (flat ? 0 : edge) : gutter,
   });
-  const cell = (c: Col<T>, i: number): ViewStyle => ({
-    ...(c.width ? { width: c.width + pad(i).paddingLeft + pad(i).paddingRight } : { flex: c.flex ?? 1, minWidth: 0 }),
-    ...pad(i),
-    alignItems: c.align === "right" ? "flex-end" : "flex-start",
-  });
+  const cell = (c: Col<T>, i: number): ViewStyle => {
+    const padding = pad(i);
+    const horizontal = padding.paddingLeft + padding.paddingRight;
+    return {
+      ...(c.width ? { width: c.width + horizontal } : { flex: c.flex ?? 1, minWidth: c.minWidth ? c.minWidth + horizontal : 0 }),
+      ...padding,
+      alignItems: c.align === "right" ? "flex-end" : "flex-start",
+    };
+  };
 
   const headCell = [s.th, spacious && s.thSpacious];
   const headText = [body(spacious ? 600 : 500), s.thText, spacious && s.thTextSpacious];
   const bodyCell = [s.td, spacious && s.tdSpacious];
   const bodyText = [s.tdText, spacious && s.tdTextSpacious];
+  const minTableWidth = columns.reduce((width, c, i) => {
+    const padding = pad(i);
+    return width + (c.width ?? c.minWidth ?? 0) + padding.paddingLeft + padding.paddingRight;
+  }, 0);
 
-  return (
-    <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
+  const table = (
+    <>
       <View role="rowgroup" style={s.header}>
         <View style={[s.head, !flat && { backgroundColor: expand ? C.slate : C.head }]} role="row">
           {columns.map((c, i) => (
@@ -197,6 +208,17 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
           );
         }) : empty}
       </ScrollRegion>
+    </>
+  );
+
+  return (
+    <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
+      {scrollAcross ? (
+        <ScrollRegion horizontal style={s.body} contentContainerStyle={{ width: "100%", minWidth: minTableWidth }}
+          testID={testID ? `${testID}-columns` : undefined}>
+          <View style={s.tableColumns}>{table}</View>
+        </ScrollRegion>
+      ) : table}
     </View>
   );
 }
@@ -216,6 +238,7 @@ const s = StyleSheet.create({
   sortIcon: { flexShrink: 0 },
   sortActive: { color: C.white },
   body: { flex: 1, minHeight: 0 },
+  tableColumns: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },
   xrow: { flexDirection: "row", paddingHorizontal: 7, paddingTop: 6, paddingBottom: 8, backgroundColor: C.head },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },

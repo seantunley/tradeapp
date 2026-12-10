@@ -1,6 +1,7 @@
 /** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
 import { carValues } from "@/src/features/vehicle/tuAnswer";
-import { km, plateMatches } from "../format";
+import { km, plateMatches, plateSortValue } from "../format";
+import { sortTableRows } from "../Table";
 import { conditionLabel } from "../vehicle/model";
 
 export type GiveCar = {
@@ -90,7 +91,7 @@ export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | u
 }
 
 /** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending. */
-export type GiveSortKey = "car" | "prov" | "km" | "trade" | "retail" | "covers" | "left";
+export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "covers" | "left";
 export type GiveSort = { key: GiveSortKey; dir: 1 | -1 };
 /** The prototype's first sort: the car leaving the live feed soonest at the top. */
 export const FIRST_SORT: GiveSort = { key: "left", dir: 1 };
@@ -101,6 +102,8 @@ export const nextSort = (s: GiveSort, key: GiveSortKey): GiveSort => ({ key, dir
 const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string): string | number | null => {
   switch (key) {
     case "car": return title(c).toLowerCase();
+    case "ref": return c.reference?.trim() || null;
+    case "plate": return plateSortValue(c.license_number) || null;
     case "prov": return c.dealership_province || null;
     case "km": return c.mileage ?? null;
     case "trade": return carValues(c).trade; // TransUnion's, or the estimate when it stands in (#704)
@@ -113,6 +116,7 @@ const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string):
 /** The rows in a column's order. A car without the value (no trade value, out of the feed) goes last either way;
  * ties keep the list's own order (declined-and-back first, then newest). */
 export function sortGive(rows: GiveCar[], s: GiveSort, title: (c: GiveCar) => string): GiveCar[] {
+  if (s.key === "ref" || s.key === "plate") return sortTableRows(rows, c => sortValue(c, s.key, title), s.dir);
   return rows.map((c, i) => ({ c, i, v: sortValue(c, s.key, title) }))
     .sort((a, b) => {
       if (a.v == null || b.v == null) return a.v == null && b.v == null ? a.i - b.i : a.v == null ? 1 : -1;
