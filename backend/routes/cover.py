@@ -288,7 +288,22 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
 
-    Rules: status in {pending, priced}, not a draft, and NOT owned by
+    """
+    result = await _available_cover_submissions(visit, current)
+    work = result["submissions"]
+    if worklist and work:
+        viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
+            {"user_id": current["id"], "dealership_id": await visible_dealerships(current),
+             "submission_id": {"$in": [card["id"] for card in work]}},
+            {"_id": 0, "submission_id": 1},
+        ).to_list(None)}
+        for card in work:
+            card["viewed_before"] = card["id"] in viewed
+    return result
+
+
+async def _available_cover_submissions(visit: bool, current: dict):
+    """Rules: status in {pending, priced}, not a draft, and NOT owned by
     this agent's dealership (they can't cover their own stock). Any
     submissions this agent has explicitly declined (via swipe-to-decline)
     are also hidden — unless they've placed a cover on it since (in
@@ -361,17 +376,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
         {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
-    work = redo + filtered
-    if worklist and work:
-        # Only Home needs view history. Read statuses in one projected query for the displayed cars.
-        viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
-            {"user_id": current["id"], "dealership_id": await visible_dealerships(current),
-             "submission_id": {"$in": [card["id"] for card in work]}},
-            {"_id": 0, "submission_id": 1},
-        ).to_list(None)}
-        for card in work:
-            card["viewed_before"] = card["id"] in viewed
-    return {"submissions": work, "truncated": truncated, "limit": WAITING_CAP,
+    return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP,
             "last_visit_at": await _visit_baseline(current, visit), "saved_ids": saved_ids}
 
 
