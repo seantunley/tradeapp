@@ -21,6 +21,7 @@ import { C, LAYOUT } from "../tokens";
 import { HeaderActions } from "../TopBar";
 import { useNow } from "../useNow";
 import { Btn, Callout, Empty, Field, Tag, TabsBar, Toggle } from "../ui";
+import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, NO_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
@@ -67,6 +68,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const fit = tableFit(useWindowDimensions().width, DEALER_SIDEBAR_WIDTH);
   const [searches, setSearches] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const vehicleLayout = useVehicleLayout("give");
+  const rows = sortGive(g.res, g.sort, carTitle);
+  const changeLayout = (layout: typeof vehicleLayout.layout) => {
+    if (layout === vehicleLayout.layout) return;
+    const open = rows.find(car => car.id === openId);
+    if (open) onSelect(open);
+    vehicleLayout.change(layout);
+  };
   const showSearch = (search: Saved) => {
     g.setAll({ ...NO_FILTERS, ...search.filters, newOnly: false });
     g.setTab("waiting");
@@ -86,7 +95,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
   const all = !g.f.newOnly && !g.savedOnly;
-  const columns: (Col<GiveCar> | false)[] = [
+  const columns: Col<GiveCar>[] = [
     { key: "car", label: "Car", flex: 3, render: (c) => {
       const tag = rowTag(c, g.tab);
       return (
@@ -96,7 +105,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         </VehicleRowPreview>
       );
     } },
-    fit.province && { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
+    { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
     { key: "km", label: "Mileage", width: fit.km, align: "right", render: (c) => km(c.mileage) },
     // an estimate (no TransUnion value, #704) is marked "est." in the cell
     { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" /> },
@@ -114,6 +123,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     } },
     { key: "expand", label: "", width: 18, render: c => <NavIcon name={c.id === openId ? "chevUp" : "down"} size={18} color={C.paper} /> },
   ];
+  const label = `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
   const empty = g.loading ? null : (
     <Empty text={g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
       : g.tab === "declined" ? "No declined cars. Cars you decline leave Waiting and show here." : "You're through the queue. New cars appear here as dealers submit them."}>
@@ -143,6 +153,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
           <View style={s.tabs}>
             <TabsBar segmented label="Cover status" tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
               onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
+            <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
           </View>
           <View style={s.tools}>
             <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
@@ -168,6 +179,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             <SaveSearch g={g} onPing={onPing} showChips={false} />
             <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
             {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
+            {vehicleLayout.layout === "grid" ? (
+              <View style={s.tools} role="group" accessibilityLabel="Sort vehicle blocks">
+                <SelectBox label="Sort by" value={g.sort.key} options={columns.filter(col => col.label).map(col => ({ value: col.key, label: col.label }))}
+                  onChange={key => { if (key) g.sortBy(key as GiveSortKey); }} testID="give-block-sort" />
+                <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
+                  onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
+              </View>
+            ) : null}
           </View>
           {flash ? (
             <Callout tone="ok" testID="give-flash">
@@ -175,10 +194,34 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             </Callout>
           ) : null}
           <ListStatus g={g} />
-          <DTable spacious label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
-            rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
-            sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
-            expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
+          {vehicleLayout.layout === "grid" ? (
+            <VehicleBlocks label={label} rows={rows} rowKey={c => c.id} empty={empty} testID="give-blocks"
+              openId={openId} renderOpen={renderOpen} renderBlock={c => {
+                const tag = rowTag(c, g.tab);
+                const values = carValues(c);
+                const expanded = c.id === openId;
+                const mileage = c.mileage == null ? null : km(c.mileage);
+                const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
+                return (
+                  <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description}
+                    action={expanded ? "Hide details" : "View details"} expanded={expanded}
+                    onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
+                    {tag ? <Tag label={tag.label} tone={tag.tone} /> : g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
+                    <VehicleBlockStats items={[
+                      { label: "Trade value", value: <Money v={values} what="trade" /> },
+                      { label: "Retail value", value: <Money v={values} what="retail" /> },
+                      { label: c.my_cover && c.my_cover.status !== "declined" ? "Covers · incl. yours" : "Covers", value: c.open_cover_count ?? "—" },
+                      { label: "Leaves feed in", value: timeLeft(c, now).replace(/ left$/, "") || "Out of the feed" },
+                    ]} />
+                  </VehicleBlock>
+                );
+              }} />
+          ) : (
+            <DTable spacious label={label} columns={fit.province ? columns : columns.filter(c => c.key !== "prov")}
+              rows={rows} rowKey={c => c.id} onOpen={onSelect}
+              sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
+              expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
+          )}
         </>
       )}
     </Page>
@@ -200,7 +243,7 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 4 },
   title: { ...body(700), color: C.white, fontSize: 28, lineHeight: 32, letterSpacing: -0.7 },
   subtitle: { ...TYPE.textSm, color: C.paper },
-  tabs: { borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   filter: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, minHeight: 31, borderWidth: 1, borderColor: C.fog, borderRadius: 8, backgroundColor: C.ink },
   filterHover: { backgroundColor: C.slate },

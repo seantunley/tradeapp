@@ -14,6 +14,7 @@ import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
+import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
@@ -37,6 +38,7 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   const wide = width >= 1360;
   const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
   const [oldest, setOldest] = useState(false);
+  const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", flex: 1.8, render: (c) => (
@@ -53,6 +55,8 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
     { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
   const shown = pick(cards, f, q);
+  const rows = oldest ? shown.slice().reverse() : shown;
+  const empty = <Empty text={loading ? "Loading your submissions…" : q.trim() ? "No submissions match your search." : EMPTY} />;
   return (
     <Page fit testID="subs-page">
       <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover."
@@ -64,10 +68,25 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
         </View>
         <SelectBox label="Newest first" value={oldest ? "oldest" : null} options={[{ value: "oldest", label: "Oldest first" }]}
           onChange={value => setOldest(value === "oldest")} testID="subs-sort" />
+        <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
       </View>
       <Filters cards={cards} f={f} setF={setF} cut={cut} />
-      <DTable spacious label="Your submissions" columns={columns} rows={oldest ? shown.slice().reverse() : shown} rowKey={(c) => c.id} onOpen={open} testID="subs-table"
-        empty={<Empty text={loading ? "Loading your submissions…" : q.trim() ? "No submissions match your search." : EMPTY} />} />
+      {vehicleLayout.layout === "grid" ? (
+        <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => (
+          <VehicleBlock photo={c.thumbnail} title={c.title} description={c.sub} action="Open submission"
+            onPress={() => open(c)} testID={`subs-block-${c.id}`}>
+            <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />
+            <VehicleBlockStats items={[
+              { label: "Highest cover", value: c.top },
+              { label: "Covers", value: c.covers },
+            ]} />
+            <Text style={s.standing}>{c.standing}</Text>
+            <Text style={s.sand}>{`Submitted ${c.submitted}`}</Text>
+          </VehicleBlock>
+        )} />
+      ) : (
+        <DTable spacious label="Your submissions" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open} testID="subs-table" empty={empty} />
+      )}
     </Page>
   );
 }
