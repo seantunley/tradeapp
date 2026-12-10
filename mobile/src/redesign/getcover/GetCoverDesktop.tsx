@@ -294,15 +294,15 @@ function GetCover() {
       </PageControls>
       <CurrentCovers draftActions={
         <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
-          <Btn small style={s.savedDrafts} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
+          <Btn small kind="graphite" style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
             onPress={() => router.push("/saved-drafts" as never)}
             label={<><FileText size={16} color={C.paper} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
-          <Btn small kind="primary" style={s.resumeDraft} testID="resume-draft"
+          <Btn small kind="graphite" style={s.draftButton} testID="resume-draft"
             accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
             disabled={!latest} onPress={() => {
               if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
             }}
-            label={<><Play size={16} color={C.void} aria-hidden /><Text style={[s.draftLabel, s.resumeLabel]}>Resume draft</Text></>} />
+            label={<><Play size={16} color={C.paper} aria-hidden /><Text style={s.draftLabel}>Resume draft</Text></>} />
         </View>
       } />
     </Page>
@@ -312,10 +312,8 @@ function GetCover() {
 const s = StyleSheet.create({
   top: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
-  savedDrafts: { minHeight: 36, paddingHorizontal: 12, borderRadius: radius.nav, borderColor: C.fog, backgroundColor: C.ink },
-  resumeDraft: { minHeight: 36, paddingHorizontal: 12, borderRadius: radius.nav },
+  draftButton: { minHeight: 36, paddingHorizontal: 12 },
   draftLabel: { ...body(600), fontSize: 13, lineHeight: 17, color: C.white },
-  resumeLabel: { color: C.void },
   entryPanel: { minWidth: 0, padding: 16, gap: 10, backgroundColor: C.slate, borderColor: C.fog },
   scanLayout: { flexDirection: "row", alignItems: "flex-start", gap: 15 },
   methodArea: { flex: 1, minWidth: 0 },

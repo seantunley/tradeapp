@@ -91,7 +91,7 @@ const s = StyleSheet.create({
   constrained: { maxWidth: "100%" },
   estimateBadge: { minHeight: 28, flexShrink: 1, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 4,
     backgroundColor: C.slate, borderRadius: radius.nav, borderWidth: 1, borderColor: C.amber },
-  estimateCompact: { paddingHorizontal: 10, borderRadius: radius.pill },
+  estimateCompact: { width: 94, height: 32, alignItems: "center", borderRadius: radius.pill },
   estimateText: { ...body(700), color: C.amber, fontSize: 12, lineHeight: 15 },
   tip: { position: "absolute", zIndex: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10,
     backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },

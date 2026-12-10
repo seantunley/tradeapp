@@ -9,7 +9,7 @@ import { ago, km, plateMatches, rand } from "../format";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
-import { Btn, Empty, Tag, TextLink } from "../ui";
+import { Btn, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useScopedLoad } from "../useScopedLoad";
 import { stageOf, titleOf } from "../vehicle/model";
@@ -96,14 +96,13 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   return (
     <View style={s.section}>
       <View style={s.heading}>
-        <ListToolbar search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search vehicle, plate or reference" testID="current-search" />}
+        <ListToolbar beforeSearch={draftActions}
+          search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search vehicle, plate or reference" testID="current-search" />}
           filters={<>
-          <Text accessibilityRole="header" style={s.title}>Current covers</Text>
-          {draftActions}
-          {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
-        </>}>
+            <Text accessibilityRole="header" style={s.title}>Current covers</Text>
+            {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
+          </>}>
           <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
-          <TextLink label="All submissions" size={14} onPress={() => router.push("/submissions")} />
         </ListToolbar>
       </View>
       {layout.layout === "grid" ? (

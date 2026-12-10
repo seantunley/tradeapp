@@ -5,13 +5,14 @@ import { NavIcon } from "./NavIcon";
 import { C, radius } from "./tokens";
 import { Field } from "./ui";
 
-export function ListToolbar({ filters, search, children }: {
-  filters?: React.ReactNode; search: React.ReactNode; children?: React.ReactNode;
+export function ListToolbar({ filters, beforeSearch, search, children }: {
+  filters?: React.ReactNode; beforeSearch?: React.ReactNode; search: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <View style={s.toolbar}>
       {filters ? <View style={s.filters}>{filters}</View> : null}
-      <View style={s.searchAndActions}>
+      <View style={[s.searchAndActions, !!beforeSearch && s.wrappingActions]}>
+        {beforeSearch}
         {search}
         {children}
       </View>
@@ -35,6 +36,7 @@ const s = StyleSheet.create({
   toolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 },
   filters: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   searchAndActions: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto", maxWidth: "100%" },
+  wrappingActions: { flexWrap: "wrap", justifyContent: "flex-end" },
   search: { width: 300, minWidth: 0, flexShrink: 1, justifyContent: "center" },
   icon: { position: "absolute", left: 10, zIndex: 1 },
   input: { minHeight: 36, paddingLeft: 32, paddingRight: 10, paddingVertical: 4, fontSize: 14, borderRadius: radius.nav },

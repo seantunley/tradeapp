@@ -280,7 +280,10 @@ def main():
         resume = drafts.get_by_test_id("resume-draft")
         expect(resume).to_have_text("Resume draft")
         assert resume.bounding_box()["y"] > page.get_by_test_id("enter-it").bounding_box()["y"]
-        assert resume.bounding_box()["x"] < layout.bounding_box()["x"]
+        draft_action = resume.bounding_box()
+        current_search = page.get_by_test_id("current-search").bounding_box()
+        assert draft_action["x"] + draft_action["width"] < current_search["x"]
+        assert abs(draft_action["y"] - current_search["y"]) < 2
         resume.click()
         expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
         page.get_by_test_id("web-nav-submissions").click()
