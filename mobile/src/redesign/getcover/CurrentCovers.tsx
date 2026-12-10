@@ -44,8 +44,8 @@ const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
 const coverStatus = (car: Submission) => STATUS[statusOf(car)];
 
-function Status({ car }: { car: Submission }) {
-  return <Tag large {...coverStatus(car)} />;
+function Status({ car, centered }: { car: Submission; centered?: boolean }) {
+  return <Tag large {...coverStatus(car)} style={centered ? s.centeredStatus : undefined} />;
 }
 
 export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode }) {
@@ -74,13 +74,13 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
         {compact ? <Status car={car} /> : null}
       </VehicleRowPreview>
     ) },
-    ...vehicleIdentityColumns<Submission>(car => car),
-    { key: "n", label: "Covers", ...metric(60, 0.75), align: "right", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
-    { key: "hi", label: "Highest cover", ...metric(compact ? 106 : 114, 1.2), align: "right", sortValue: highest,
+    ...vehicleIdentityColumns<Submission>(car => car, { referenceWidth: compact ? 138 : 152 }),
+    { key: "n", label: "Covers", ...metric(64, 0.55), align: "center", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
+    { key: "hi", label: "Highest cover", ...metric(compact ? 106 : 114, 1), align: "right", sortValue: highest,
       render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
-    { key: "last", label: "Last cover", ...metric(90, 1), align: "right", sortValue: car => sortDate(car.last_cover_at), render: lastCover },
-    { key: "feed", label: "Live feed", ...metric(compact ? 94 : 104, 1.1), align: "right", sortValue: car => sortDate(car.feed_until), render: feed },
-    { key: "st", label: "Status", ...metric(132, 1.2), align: "right", sortValue: car => coverStatus(car).label, render: car => <Status car={car} /> },
+    { key: "last", label: "Last cover", ...metric(88, 0.8), align: "center", sortValue: car => sortDate(car.last_cover_at), render: lastCover },
+    { key: "feed", label: "Live feed", ...metric(compact ? 94 : 100, 0.9), align: "center", sortValue: car => sortDate(car.feed_until), render: feed },
+    { key: "st", label: "Status", ...metric(124, 0.95), align: "center", sortValue: car => coverStatus(car).label, render: car => <Status car={car} centered /> },
     { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
       <Btn label="Open" onPress={() => open(car)} accessibilityLabel={`Open ${titleOf(car)}`} textStyle={s.openText} />
     ) },
@@ -133,6 +133,7 @@ const s = StyleSheet.create({
   heading: { marginTop: 8 },
   title: { ...heading(700), fontSize: 24, lineHeight: 28, color: C.white },
   blockFeed: { color: C.sand, fontSize: 12, lineHeight: 18 },
+  centeredStatus: { alignSelf: "center" },
   figure: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, textAlign: "right", fontVariant: ["tabular-nums"] },
   openText: { fontSize: 15 },
 });
