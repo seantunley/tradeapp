@@ -109,9 +109,12 @@ def main():
         registration = page.get_by_test_id("enter-reg").bounding_box()
         vin = page.get_by_test_id("enter-vin").bounding_box()
         assert registration and vin and vin["x"] > registration["x"] and abs(vin["y"] - registration["y"]) < 1
-        page.get_by_test_id("saved-drafts-link").click()
-        expect(page.get_by_test_id("saved-drafts")).to_be_visible()
-        page.get_by_role("button", name="Resume Saved BMW").click()
+        drafts = page.get_by_role("group", name="Draft actions")
+        expect(drafts.get_by_role("button", name="Saved drafts (1)")).to_be_visible()
+        resume = drafts.get_by_test_id("resume-draft")
+        expect(resume).to_have_text("Resume draft")
+        assert resume.bounding_box()["y"] < page.get_by_test_id("enter-it").bounding_box()["y"]
+        resume.click()
         expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
         page.get_by_test_id("web-nav-submissions").click()
         expect(page.get_by_test_id("subs-open-mock-car")).to_be_visible()

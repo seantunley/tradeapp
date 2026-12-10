@@ -8,6 +8,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
+import FileText from "lucide-react-native/icons/file-text";
+import Play from "lucide-react-native/icons/play";
 import Smartphone from "lucide-react-native/icons/smartphone";
 import SmartphoneNfc from "lucide-react-native/icons/smartphone-nfc";
 
@@ -177,6 +179,7 @@ function GetCover() {
   const { cars, error, loading, reload } = useLists();
   const { data: drafts } = useScopedLoad(loadDrafts);
   const latest = drafts?.[0];
+  const draftsLabel = drafts ? `Saved drafts (${drafts.length})` : "Saved drafts";
   const deskRead = useDeskRead();
   const [mode, setMode] = useState<Mode>("phone");
   const [reg, setReg] = useState("");
@@ -280,12 +283,19 @@ function GetCover() {
   return (
     <Page testID="get-cover">
       <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission."
-        right={<View style={s.draftActions}>
-          <Btn small label={drafts?.length ? `Saved drafts (${drafts.length})` : "Saved drafts"}
-            onPress={() => router.push("/saved-drafts" as never)} testID="saved-drafts-link" />
-          {latest ? <Btn small label={`Resume ${draftLabel(latest)}`} onPress={() => router.push({ pathname: "/submit", params: { draft: latest.id } })}
-            testID="resume-draft" style={{ maxWidth: 175 }} /> : null}
-        </View>} />
+        right={
+          <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
+            <Btn small style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
+              onPress={() => router.push("/saved-drafts" as never)}
+              label={<><FileText size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
+            <Btn small style={s.draftButton} testID="resume-draft"
+              accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
+              disabled={!latest} onPress={() => {
+                if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
+              }}
+              label={<><Play size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>Resume draft</Text></>} />
+          </View>
+        } />
       <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
         <Panel style={[s.compactPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
           <View style={s.scanLayout}>
@@ -346,6 +356,8 @@ function GetCover() {
 const s = StyleSheet.create({
   top: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
+  draftButton: { minHeight: 30, paddingHorizontal: 10, borderRadius: 7, borderColor: C.fog, backgroundColor: C.ink },
+  draftLabel: { ...body(600), fontSize: 12, lineHeight: 16, color: C.white },
   compactPanel: { minWidth: 0, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 13, gap: 8 },
   scanLayout: { flexDirection: "row", alignItems: "flex-start", gap: 13 },
   methodArea: { flex: 1, minWidth: 0 },
