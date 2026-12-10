@@ -103,7 +103,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       const tag = rowTag(c, g.tab);
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
-          titleAside={c.has_trust_report === true ? <TrustReportBadge /> : null}
+          photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
           {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
           {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
