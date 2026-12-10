@@ -85,7 +85,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
   const stacked = width < 1440;
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
-      <VehicleDetailHeader testID="vehicle-header"
+      <VehicleDetailHeader testID="vehicle-header" make={x.sub?.make_name}
         back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to Submissions"}</Text></Pressable>}
         report={<TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />}>
         <Text accessibilityRole="header" style={ds.title}>{x.title}</Text>

@@ -146,7 +146,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
   const metadata = [sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join("  ·  ");
   return (
     <Page fit testID="cover-car" style={s.page}>
-      <VehicleDetailHeader testID="cover-vehicle-header"
+      <VehicleDetailHeader testID="cover-vehicle-header" make={sub.make_name}
         back={<Back compact label="Back to Give cover" onPress={onBack} testID="cover-back" />}
         report={<TrustReportButton preview testID="open-trust-report" onPress={onTrustReport} />}
         actions={queue ? (
