@@ -50,6 +50,7 @@ type BtnProps = {
   on?: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  expanded?: boolean;
 };
 
 const buttonAccents = {
@@ -57,7 +58,7 @@ const buttonAccents = {
 };
 
 /** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
-export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
+export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel, expanded }: BtnProps) {
   const desk = useDesk();
   const link = kind === "link";
   const accent = buttonAccents[kind as keyof typeof buttonAccents];
@@ -73,7 +74,8 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
       testID={testID}
       accessibilityRole="button" // an action, even when it looks like a link: Enter and Space press it
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: !!disabled, selected: on }}
+      accessibilityState={{ disabled: !!disabled, selected: on, expanded }}
+      aria-expanded={expanded}
       style={({ hovered, pressed, focused }: any) => [
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
@@ -254,14 +256,14 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
 type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
-export function Tag({ label, tone = "white", style, large, wrap }: {
-  label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean; wrap?: boolean;
+export function Tag({ label, tone = "white", style, large, wrap, testID }: {
+  label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean; wrap?: boolean; testID?: string;
 }) {
   const desk = useDesk();
   const tn = tone === "accent" ? "white" : tone === "neutral" ? "dim" : tone;
   const bg = { white: C.white, dim: C.mist, amber: C.amber, green: C.green, red: C.red, line: "transparent" }[tn];
   return (
-    <View style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, wrap && s.tagWrap, style]}>
+    <View testID={testID} style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, wrap && s.tagWrap, style]}>
       <Text numberOfLines={wrap ? undefined : 1} style={[large ? [TYPE.textSm, body(600)] : TYPE.textXs, wrap && s.tagWrapText,
         { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
     </View>

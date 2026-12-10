@@ -4,7 +4,7 @@
  */
 import { parseTime, sastMonth } from "@/src/utils/sast";
 import { carName } from "@/src/utils/carName";
-import { feedUntil, statusOf } from "../carStatus";
+import { feedUntil, STATUS, statusOf } from "../carStatus";
 import { ago, rand } from "../format";
 import { titleOf, type Cover } from "../vehicle/model";
 
@@ -44,15 +44,10 @@ export type Todo =
 export const isOpenCar = (s: Row) => { const st = statusOf(s); return st !== "done" && st !== "nodeal"; };
 
 /** Home describes an open submission by what the dealer can do next. */
-export const mineLabel = (s: Row) => {
-  const status = statusOf(s);
-  if (status === "decide") return "Waiting for covers";
-  return status === "await" ? "Submission in progress" : "Check submission";
-};
+export const mineLabel = (s: Row) => STATUS[statusOf(s)].label;
 
-export function worklistStatus(row: Todo): { label: string; tone: "green" | "amber" | "dim" } {
-  if (row.k === "call") return { label: row.isNew ? "New covers" : "Ready to sell", tone: "green" };
-  if (row.k === "mine") return { label: mineLabel(row.s), tone: "dim" };
+export function worklistStatus(row: Todo): { label: string; tone: "green" | "amber" | "dim" | "white" | "line" } {
+  if (row.k === "call" || row.k === "mine") return STATUS[statusOf(row.s)];
   if (row.k === "given") return { label: "Cover placed", tone: "green" };
   if (row.declined != null) return { label: "Cover declined", tone: "amber" };
   const count = openCount(row.s);
@@ -81,7 +76,7 @@ export function feedState(t: { k: string; at: number | null; s: Row }, now = Dat
 
 /**
  * The home list: first the cars whose owner declined your cover (the queue lists them, #460/#464: give another price),
- * then soonest first: your cars ready to sell, your other open cars (no covers yet, or awaiting a valuation), both by
+ * then soonest first: your cars with covers to choose and your other open cars, both by
  * when they leave the live feed, and cars waiting for your cover (by when they stop taking covers). Cars with a
  * standing cover you've given follow the actionable rows. Each car appears once.
  */

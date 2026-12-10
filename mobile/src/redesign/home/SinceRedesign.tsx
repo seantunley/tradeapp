@@ -65,7 +65,7 @@ export function SinceRedesign() {
       : n ? `${n} new cover${n > 1 ? "s" : ""} on ${groups.length} of your car${groups.length > 1 ? "s" : ""} since ${at}` : `No new covers since ${at}.`;
   return (
     <Page testID="since-page">
-      <PageHead title="Since your last visit" sub={sub}
+      <PageHead title="Recent activity" sub={sub}
         right={<Btn kind="primary" label="Go to Home" onPress={() => router.push("/" as never)} testID="since-home" />} />
       {h.error ? <Btn small label="Retry" onPress={h.reload} style={{ alignSelf: "flex-start" }} testID="since-retry" /> : null}
       {h.unreadLine ? <Text style={sand} testID="since-unread">{h.unreadLine}</Text> : null}

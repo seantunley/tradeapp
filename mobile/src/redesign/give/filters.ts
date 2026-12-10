@@ -1,6 +1,6 @@
 /** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
 import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
-import { km, plateMatches, plateSortValue } from "../format";
+import { km, plateSortValue, vehicleMatchesSearch } from "../format";
 import { sortTableRows } from "../Table";
 import { conditionLabel } from "../vehicle/model";
 
@@ -8,7 +8,7 @@ export type GiveCar = {
   id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string;
   year_registered?: number; year_of_production?: number; mileage?: number; colour?: string; fuel_type?: string;
   transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;
-  license_number?: string | null; mm_code?: string | null; tu_values_mm_code?: string | null;
+  license_number?: string | null; vin?: string | null; mm_code?: string | null; tu_values_mm_code?: string | null;
   thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
   has_trust_report?: boolean;
   [k: string]: any;
@@ -67,10 +67,9 @@ export const isNew = (c: GiveCar, lastVisit: string | null | undefined) =>
 
 /** Does a car pass the filters (all but `skip`, for the counts beside each make)? */
 export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undefined, skip?: "make") {
-  const q = f.q.trim().toLowerCase();
-  const text = [yearOf(c), c.make_name, c.model_name, c.derivative_name, c.reference, c.license_number, c.body_type].join(" ").toLowerCase();
   const y = yearOf(c);
-  return (!q || text.includes(q) || plateMatches(c.license_number, q))
+  const title = [y, c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ");
+  return vehicleMatchesSearch(f.q, title, c, c.body_type)
     && (skip === "make" || !f.make.length || f.make.includes(c.make_name || ""))
     && (!f.body || c.body_type === f.body)
     && (!f.trans || transOf(c) === f.trans)

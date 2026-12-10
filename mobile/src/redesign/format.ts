@@ -16,6 +16,17 @@ export function plateMatches(plate: string | null | undefined, query: string): b
   return !!part && plateSortValue(plate).includes(part);
 }
 
+export const VEHICLE_SEARCH_PLACEHOLDER = "Search vehicle, plate, reference or VIN";
+
+export function vehicleMatchesSearch(query: string, title: string, car: {
+  reference?: string | null;
+  license_number?: string | null;
+  vin?: string | null;
+}, extra?: string | null): boolean {
+  const term = query.trim().toLowerCase();
+  return !term || [title, car.reference, car.vin, extra].join(" ").toLowerCase().includes(term) || plateMatches(car.license_number, term);
+}
+
 /** A signed difference: "+R 8 000", "−R 8 000" (long) or "+R 8k" (short). */
 export const signed = (n: number, short = false) => `${n >= 0 ? "+" : "−"}${short ? randK(Math.abs(n)) : rand(Math.abs(n))}`;
 

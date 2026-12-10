@@ -438,6 +438,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
+        "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),

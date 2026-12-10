@@ -32,7 +32,10 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})
         assert (await api.get(path, headers=owner)).status_code == 404
         assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
-        detail = (await api.get("/api/cover/submissions/sub-b", headers=agent)).json()["submission"]
+        detail_path = "/api/cover/submissions/sub-b"
+        detail_payload = (await api.get(detail_path, headers=agent)).json()
+        assert detail_payload["has_trust_report"] is False
+        detail = detail_payload["submission"]
         assert detail["license_number"] == "CA432100" and detail["mm_code"] == "64046082"
         card = await listed_car()
         assert card["license_number"] == "CA432100"
@@ -53,12 +56,14 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
             assert private not in report
         assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "agent:ua"}) == 1
         assert (await listed_car())["has_trust_report"] is False
+        assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is False
 
         owner_response = await api.get("/api/submissions/sub-b/valuation.pdf", headers=owner)
         assert owner_response.status_code == 200, owner_response.text
         assert await db.stored_documents.count_documents(
             {"submission_id": "sub-b", "kind": "valuation", "audience": "owner"}) == 1
         assert (await listed_car())["has_trust_report"] is True
+        assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is True
         assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
 
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": "2020-01-01T12:00:00Z"}})

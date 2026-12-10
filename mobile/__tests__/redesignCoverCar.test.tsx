@@ -146,6 +146,22 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("open-report-pdf")).toBeTruthy();
   });
 
+  it.each([false, true])("opens the preferred report only after loading the stored-report flag (%s)", async hasTrustReport => {
+    mockParams = { id: "c1", tab: "reports" };
+    await render(<Route />);
+    expect(screen.queryByTestId("reports-sheet")).toBeNull();
+    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: hasTrustReport }));
+    if (hasTrustReport) {
+      expect(screen.queryByTestId("reports-sheet")).toBeNull();
+      expect(mockPdf[0]?.args[0]).toBe("/api/cover/submissions/c1/trust-report.pdf");
+      await fireEvent.press(screen.getByTestId("open-reports"));
+      expect(screen.getByTestId("vin-open-trust-report")).toBeTruthy();
+    } else {
+      expect(screen.getByText("BMW factory options")).toBeTruthy();
+      expect(mockPdf).toHaveLength(0);
+    }
+  });
+
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {
     await open();
     await giveCover("251 000");

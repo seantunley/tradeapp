@@ -30,7 +30,7 @@ export function HomeStats({ h }: { h: Home }) {
   const today = sastStartOfDay(new Date(h.now)).getTime();
   const receivedToday = received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) >= today).length;
   const stats: { label: string; value: string; icon: IconName; note?: string }[] = [
-    { label: "Ready to sell", value: marked(h.calls, mineCut), icon: "check", note: "Covers to review" },
+    { label: "Ready to sell", value: marked(h.ready, mineCut), icon: "check", note: `${marked(h.calls, mineCut)} with open covers` },
     { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
     ...(h.agent ? [{ label: "Cars needing cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
     { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: "On ready-to-sell cars" },
@@ -73,7 +73,7 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
     <Panel style={[s.panel, embedded ? s.embeddedActivity : s.activityPanel]} testID="home-recent-activity">
       <PanelTitle title="Recent activity">
         {onInsights ? <TextLink label="Insights" onPress={onInsights} size={13} style={s.link} /> : null}
-        <TextLink label="View history →" onPress={() => { onNavigate?.(); router.push("/since"); }} size={13} style={s.link} />
+        <TextLink label="View all activity" onPress={() => { onNavigate?.(); router.push("/since"); }} size={13} style={s.link} />
       </PanelTitle>
       <ScrollRegion style={s.activityPanel} testID="home-activity-scroll" accessibilityLabel="Recent activity feed">
         {recent.length ? recent.map(event => (
@@ -97,12 +97,12 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
   const [period, setPeriod] = useState<string | null>("30");
   const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
     && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
-  const covered = own.filter(row => row.k === "call").length;
-  const waiting = own.filter(row => row.k === "mine" && statusOf(row.s) === "decide").length;
+  const covered = own.filter(row => statusOf(row.s) === "decide").length;
+  const waiting = own.filter(row => statusOf(row.s) === "waiting").length;
   const progress = own.filter(row => row.k === "mine" && statusOf(row.s) === "await").length;
   const series = [
     { label: "Ready to sell", value: covered, color: MARK },
-    { label: "Waiting for covers", value: waiting, color: "#9BCC49" },
+    { label: "Awaiting covers", value: waiting, color: "#9BCC49" },
     { label: "In progress", value: progress, color: "#648A2B" },
     { label: "Check submissions", value: own.length - covered - waiting - progress, color: C.amber },
   ];

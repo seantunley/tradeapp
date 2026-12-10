@@ -325,8 +325,10 @@ def main():
         assert row.bounding_box()["height"] >= 120
         expect(row.get_by_text("R 420 000", exact=True)).to_have_css("font-size", "22px")
         expect(row.get_by_text("Western Cape", exact=True)).to_have_css("font-size", "16px")
-        for filter_id in ("give-prov", "give-body", "give-band"):
+        page.get_by_test_id("give-filters").click()
+        for filter_id in ("give-prov", "give-body", "give-band-any", "give-reports"):
             expect(page.get_by_test_id(filter_id)).to_be_visible()
+        page.keyboard.press("Escape")
         layout.get_by_role("button", name="Blocks", exact=True).click()
         give_block = page.get_by_test_id("give-block-mock-queue")
         expect(give_block.get_by_text("R 420 000", exact=True)).to_be_visible()

@@ -6,7 +6,7 @@
  * same sections in one column, with the cover box on the page under the title (owner, 9 Dec 2026, #687). A car out of the
  * live feed is read-only (#454).
  */
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -65,13 +65,21 @@ function openReport(sub: any, type: string, isCurrent: () => boolean) {
 const OWN_STOCK = "You cannot cover your own stock.";
 
 /** app.js vinSheet: the VIN reports the seller ordered; a finished one opens as its PDF. Nothing is ordered here. */
-function ReportsSheet({ open, onClose, d, onView }: { open: boolean; onClose: () => void; d: CarDetail; onView: (r: any) => void }) {
+function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
+  open: boolean; onClose: () => void; d: CarDetail; onView: (r: any) => void; onTrustReport: () => void;
+}) {
   const sub = d.sub;
   return (
     <Sheet open={open} onClose={onClose} title="VIN-linked reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
       actions={<Btn block label="Close" onPress={onClose} />}>
       <View style={{ gap: 8 }}>
         <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>
+        {d.hasTrustReport ? (
+          <View style={s.trustReportEntry}>
+            <TrustReportButton preview testID="vin-open-trust-report" onPress={onTrustReport} />
+            <Text style={sand}>The full report includes the available VIN-linked findings.</Text>
+          </View>
+        ) : null}
         {d.reports.length ? (
           <Rows>
             {d.reports.map((r: any) => (
@@ -133,8 +141,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const d = useCarDetail(id, `${opening}#car`);
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
-  const [reports, setReports] = useState(openReportsOnLoad);
-  const [trustReport, setTrustReport] = useState(false);
+  const [reportView, setReportView] = useState<"preferred" | "trust" | "vin" | null>(openReportsOnLoad ? "preferred" : null);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -151,14 +158,17 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const title = carTitle(sub);
   const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/trust-report.pdf`;
   const trustReportFilename = `TradeAPP_Trust_Report_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
-  const openTrustReport = () => {
-    if (Platform.OS === "web") {
-      setTrustReport(true);
-    } else {
-      void openGuardedPdf(trustReportPath, trustReportFilename, "view", { isCurrent: () => alive.current, title: "Trust Report" })
-        .catch(error => { if (alive.current) toast.error("Couldn't open the Trust Report", error); });
-    }
-  };
+  const openNativeTrustReport = useCallback(() => {
+    void openGuardedPdf(trustReportPath, trustReportFilename, "view", { isCurrent: () => alive.current, title: "Trust Report" })
+      .catch(error => { if (alive.current) toast.error("Couldn't open the Trust Report", error); });
+  }, [trustReportPath, trustReportFilename]);
+  const showTrust = reportView === "trust" || (reportView === "preferred" && d.hasTrustReport);
+  const showVin = reportView === "vin" || (reportView === "preferred" && !d.hasTrustReport);
+  useEffect(() => {
+    if (!sub || !showTrust || Platform.OS === "web") return;
+    setReportView(null);
+    openNativeTrustReport();
+  }, [sub, showTrust, openNativeTrustReport]);
   const at = queue.indexOf(id);
   const go = (to: string) => router.replace(`/cover/${to}` as never);
   const back = () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
@@ -193,10 +203,11 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} detail={desk} />;
   const sheets = (
     <>
-      <ReportsSheet open={reports} onClose={() => setReports(false)} d={d} onView={(r) => { setReports(false); show(r); }} />
+      <ReportsSheet open={showVin} onClose={() => setReportView(null)} d={d}
+        onView={(r) => { setReportView(null); show(r); }} onTrustReport={() => setReportView("trust")} />
       <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
       {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub} /> : null}
-      {trustReport ? <TrustReportSheet path={trustReportPath} filename={trustReportFilename} onClose={() => setTrustReport(false)} /> : null}
+      {showTrust && Platform.OS === "web" ? <TrustReportSheet path={trustReportPath} filename={trustReportFilename} onClose={() => setReportView(null)} /> : null}
     </>
   );
 
@@ -204,7 +215,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
     return (
       <>
         <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back}
-          onReports={() => setReports(true)} onListings={site => setListingSite(site.site)} onTrustReport={openTrustReport}
+          onReports={() => setReportView("vin")} onListings={site => setListingSite(site.site)} onTrustReport={() => setReportView("trust")}
           queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}
       </>
@@ -221,7 +232,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
         <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
         <View style={s.body}>
           <Title d={d} now={now} />
-          <TrustReportButton block preview testID="open-trust-report" onPress={openTrustReport} />
+          <TrustReportButton block preview testID="open-trust-report" onPress={() => setReportView("trust")} />
           {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />
@@ -231,7 +242,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
           <Recalls sub={sub} />
           <Recon sub={sub} />
           <Panel title="VIN-linked reports" right={<Text style={sand}>{d.reports.length ? `${d.reports.length} ordered by the seller` : "None ordered"}</Text>}>
-            <Btn small label="See the reports" onPress={() => setReports(true)} style={{ alignSelf: "flex-start" }} testID="open-reports" />
+            <Btn small label="See the reports" onPress={() => setReportView("vin")} style={{ alignSelf: "flex-start" }} testID="open-reports" />
           </Panel>
           <Panel title="Live listings"><SiteButtons sites={market} onOpen={site => setListingSite(site.site)} /></Panel>
         </View>
@@ -245,5 +256,6 @@ const s = StyleSheet.create({
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   body: { paddingHorizontal: LAYOUT.gutter, paddingTop: 16, gap: 16 },
+  trustReportEntry: { gap: 8, paddingVertical: 6 },
 });
 

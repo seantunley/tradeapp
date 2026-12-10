@@ -10,6 +10,7 @@ import { apiFetch } from "@/src/api";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
+import { statusOf } from "../carStatus";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
 import { readyCars, todo, type Row } from "./model";
@@ -110,16 +111,17 @@ export function useHome() {
   const now = data?.at ?? mounted;
   const items = data ? todo(data.mine, data.queue, data.covers, since, data.standing) : [];
   const calls = items.filter((t) => t.k === "call").length;
+  const ready = data?.mine.filter(row => statusOf(row) === "decide").length ?? 0;
   const gives = items.filter((t) => t.k === "give").length; // the list also has your other open cars (k "mine")
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
     dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
-    calls, gives,
+    calls, gives, ready,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
     unreadLine: data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
     /** The page's sub line, in parts: the ready count and the cover queue. */
-    readyLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} ready to sell` : data.mineCut ? "Cars incomplete — open Submissions" : "No cars ready to sell",
+    readyLine: !data ? (error ? "Couldn't check" : "Checking…") : ready ? `${cars(ready, data.mineCut)} ready to sell` : data.mineCut ? "Cars incomplete — open Submissions" : "No cars ready to sell",
     waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",
   };
 }

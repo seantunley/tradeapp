@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { STATUS, statusOf } from "../carStatus";
 import { heading } from "../fonts";
-import { ago, km, plateMatches, rand } from "../format";
+import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
@@ -26,13 +26,14 @@ type Submission = {
   mileage?: number | null;
   reference?: string | null;
   license_number?: string | null;
+  vin?: string | null;
   front_photo?: string | null;
   thumbnail?: string | null;
   open_cover_count?: number | null;
   cover_count?: number | null;
   top_cover_zar?: number | null;
   highest_cover_zar?: number | null;
-  last_cover_at?: string | null;
+  last_cover_zar?: number | null;
   feed_until?: string | null;
 };
 
@@ -65,7 +66,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   }, { watch: true });
   const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
-  const lastCover = (car: Submission) => car.last_cover_at ? ago(car.last_cover_at, now) : "—";
+  const lastCover = (car: Submission) => <Text style={s.figure}>{rand(car.last_cover_zar)}</Text>;
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
 
   const columns: Col<Submission>[] = [
@@ -78,17 +79,17 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
     { key: "n", label: "Covers", ...metric(64, 0.55), align: "center", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
     { key: "hi", label: "Highest cover", ...metric(compact ? 106 : 114, 1), align: "right", sortValue: highest,
       render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
-    { key: "last", label: "Last cover", ...metric(88, 0.8), align: "center", sortValue: car => sortDate(car.last_cover_at), render: lastCover },
+    { key: "last", label: "Last cover", ...metric(compact ? 94 : 100, 0.9), align: "right", sortValue: car => car.last_cover_zar, render: lastCover },
     { key: "feed", label: "Live feed", ...metric(compact ? 94 : 100, 0.9), align: "center", sortValue: car => sortDate(car.feed_until), render: feed },
     { key: "st", label: "Status", ...metric(124, 0.95), align: "center", sortValue: car => coverStatus(car).label, render: car => <Status car={car} centered /> },
     { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
       <Btn label="Open" onPress={() => open(car)} accessibilityLabel={`Open ${titleOf(car)}`} textStyle={s.openText} />
     ) },
   ];
-  const term = query.trim().toLowerCase();
-  const matches = (data ?? []).filter(car => !term || [titleOf(car), car.reference].join(" ").toLowerCase().includes(term) || plateMatches(car.license_number, term));
+  const term = query.trim();
+  const matches = (data ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
   const rows = sortTableRows(matches, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
-  const listColumns = columns.filter(column => (wide || column.key !== "last") && (!compact || column.key !== "st"));
+  const listColumns = columns.filter(column => !compact || column.key !== "st");
   const empty = <Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : term ? "No current covers match your search." : "No current covers."}>
     {error ? <Btn small label="Retry" onPress={reload} /> : null}
   </Empty>;
@@ -97,7 +98,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
     <View style={s.section}>
       <View style={s.heading}>
         <ListToolbar beforeSearch={draftActions}
-          search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search vehicle, plate or reference" testID="current-search" />}
+          search={<ListSearch value={query} onChangeText={setQuery} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="current-search" />}
           filters={<>
             <Text accessibilityRole="header" style={s.title}>Current covers</Text>
             {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
@@ -114,8 +115,8 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[
                 { label: "Covers", value: count(car) },
-                { label: "Top cover", value: rand(highest(car)) },
-                { label: "Last cover", value: lastCover(car) },
+                { label: "Highest cover", value: rand(highest(car)) },
+                { label: "Last cover", value: rand(car.last_cover_zar) },
               ]} />
             </VehicleBlock>
           );

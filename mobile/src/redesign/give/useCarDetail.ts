@@ -25,7 +25,7 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  */
 export function useCarDetail(id: string | null, session = "") {
   const key = id ? `${session}#${id}` : null;
-  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; hasTrustReport: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [val, setVal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
@@ -43,7 +43,7 @@ export function useCarDetail(id: string | null, session = "") {
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
         if (!live) return;
-        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
+        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         setVal(r?.my_cover?.price_zar ?? null);
       })
@@ -76,7 +76,8 @@ export function useCarDetail(id: string | null, session = "") {
   };
 
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
+    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, mine: current?.mine ?? null,
+    canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)
     val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? values.trade ?? 0) + n)),

@@ -14,6 +14,7 @@ import { km } from "../format";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
+import { Tag } from "../ui";
 import { BuyIn, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
 import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
@@ -82,7 +83,6 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const now = useNow();
   const { width } = useWindowDimensions();
   const stacked = width < 1440;
-  const stage = x.stage === "decide" ? "Ready to sell" : x.stageLabel;
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader testID="vehicle-header"
@@ -92,7 +92,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
         <View style={ds.meta}>
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>
-            <View style={[ds.badge, x.stage !== "decide" && x.stage !== "done" && ds.badgeDim]}><Text style={[ds.badgeText, x.stage !== "decide" && x.stage !== "done" && ds.badgeTextDim]}>{stage}</Text></View>
+            <Tag {...x.statusBadge} testID="vehicle-status" />
             {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feedCountdown(x.sub?.feed_until, now)}</Text></View> : null}
           </View>
         </View>

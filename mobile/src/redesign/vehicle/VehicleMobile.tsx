@@ -27,7 +27,6 @@ import type { VehicleScreen } from "./useVehicleScreen";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
-const STAGE_TONE = { await: "dim", decide: "amber", done: "green", nodeal: "dim" } as const;
 
 
 /** One cover on the phone (`.covers li`, no rank number): dealer, its tag, where and when, what became of it (#462)
@@ -101,7 +100,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <View style={s.heroIn}>
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
             <View style={s.line}>
-              <Tag label={x.stageLabel} tone={STAGE_TONE[x.stage]} />
+              <Tag {...x.statusBadge} testID="vehicle-status" />
               {plate ? <Plate small text={plate} /> : null}
               <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{[x.meta, x.reference].filter(Boolean).join(" · ")}</Text>
             </View>
