@@ -15,7 +15,7 @@ import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSor
 import { C, LAYOUT, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
-import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, type Todo, type TodoFilter } from "./model";
+import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
 import { statusOf } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
@@ -104,16 +104,19 @@ function matches(filter: HomeFilter, row: Todo, now: number) {
   }
 }
 
-const homeStatus = (row: Todo) => row.k === "call" ? "Ready to sell"
-  : row.k === "give" ? (row.declined != null ? "Cover declined" : "Waiting for your cover") : mineLabel(row.s);
-const homeTone = (row: Todo) => row.k === "call" ? "green" as const : "dim" as const;
-const homeAction = (row: Todo) => row.k === "call" ? "Choose a cover" : row.k === "give" ? "Give cover" : "Open submission";
+const homeActions = {
+  call: { label: "Choose a cover", id: "choose" },
+  give: { label: "Give cover", id: "give" },
+  given: { label: "View cover", id: "view" },
+  mine: { label: "Open submission", id: "open" },
+};
+const homeVehiclePath = (row: Todo) => row.k === "give" || row.k === "given" ? `/cover/${row.id}` : `/vehicle/${row.id}`;
 const homeRowKey = (row: Todo) => `${row.k}-${row.id}`;
 
 function HomeAction({ row, onPress }: { row: Todo; onPress: () => void }) {
-  const label = homeAction(row);
+  const { label, id } = homeActions[row.k];
   return <Btn small kind={row.k === "call" ? "primary" : "ghost"} label={label} onPress={onPress}
-    accessibilityLabel={`${label}: ${titleOf(row.s)}`} testID={`home-${row.k === "call" ? "choose" : row.k === "give" ? "give" : "open"}-${row.id}`}
+    accessibilityLabel={`${label}: ${titleOf(row.s)}`} testID={`home-${id}-${row.id}`}
     style={s.desktopCardButton} />;
 }
 
@@ -123,7 +126,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
   const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id])}</>
     : row.k === "mine" ? coversLine(row.s) : null;
-  const badge = row.k === "call" ? (row.isNew ? "New covers" : "Ready to sell") : row.k === "give" && row.declined == null ? "Cover needed" : homeStatus(row);
+  const badge = worklistStatus(row);
   return (
     <View style={[s.desktopCard, { width }]} testID={`home-card-${row.id}`}>
       <View style={s.desktopPhoto} testID={`home-photo-${row.id}`}>
@@ -133,14 +136,15 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
             <View style={s.timeBadge}><NavIcon name="clock" size={13} color={C.amber} />
               <Text style={s.timeText}>{state === "in" ? left(row.at, now) : "Feed ended"}</Text></View>
           ) : null}
-          <Text style={[s.photoStatus, row.k === "call" && s.readyPhotoStatus, row.k === "give" && s.givePhotoStatus]}>{badge}</Text>
+          <Text style={[s.photoStatus, badge.tone === "amber" && s.givePhotoStatus, badge.tone === "green" && s.placedPhotoStatus,
+            row.k === "call" && s.readyPhotoStatus]}>{badge.label}</Text>
         </View>
       </View>
       <View style={s.desktopCardBody}>
         <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
         <View style={s.plateRow}>
           <Text style={[s.cardMeta, s.cardMetaGrow]}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage).replace(/ /g, "\u00a0") : null,
-            row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
+            row.k === "give" || row.k === "given" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
           {row.s.license_number ? <Plate small text={row.s.license_number} style={s.cardPlate} /> : null}
         </View>
         {note ? <Text style={s.cardMeta}>{note}</Text> : null}
@@ -163,7 +167,7 @@ function Desktop({ h }: { h: Home }) {
   const [sort, setSort] = useState<TableSort>({ key: "priority", dir: 1 });
   const layout = useVehicleLayout("home", "grid");
   const chooseFilter = (next: HomeFilter) => { setFilter(next); setLimit(CARD_PAGE); };
-  const open = (row: Todo) => router.push((row.k === "give" ? `/cover/${row.id}` : `/vehicle/${row.id}`) as never);
+  const open = (row: Todo) => router.push(homeVehiclePath(row) as never);
   const beside = width >= 1200 && height >= 560;
   const overviewWidth = Math.min(428, Math.max(298, Math.round((width - DEALER_SIDEBAR_WIDTH - 50) * 0.32)));
   const q = query.trim().toLowerCase();
@@ -178,7 +182,7 @@ function Desktop({ h }: { h: Home }) {
       </View>
     ) },
     ...vehicleIdentityColumns<Todo>(row => row.s),
-    { key: "status", label: "Status", flex: 1, minWidth: 116, sortValue: homeStatus, render: row => <Tag label={homeStatus(row)} tone={homeTone(row)} /> },
+    { key: "status", label: "Status", flex: 1, minWidth: 116, sortValue: row => worklistStatus(row).label, render: row => <Tag {...worklistStatus(row)} /> },
     { key: "feed", label: "Feed ends", width: 85, sortValue: row => row.at, render: row => left(row.at, now) || (feedState(row, now) === "out" ? "Ended" : "—") },
     { key: "open", label: "", width: 130, render: row => <HomeAction row={row} onPress={() => open(row)} /> },
   ];
@@ -325,11 +329,12 @@ function Phone({ h }: { h: Home }) {
   );
 }
 
-/** Said under the filters when the server cut your cars at its limit (its newest first): never shown as if complete. */
+/** A list that reached its server limit may leave older rows out of the worklist. */
 function CutNote({ h }: { h: Home }) {
-  return h.data?.mineCut
-    ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open Submissions for the rest.</Text>
-    : null;
+  return <>
+    {h.data?.mineCut ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open Submissions for the rest.</Text> : null}
+    {h.data?.standingCut ? <Text style={[sand, { marginBottom: 8 }]}>Only your newest placed covers are listed here. Open Give cover to see the Given list.</Text> : null}
+  </>;
 }
 
 /** The phone's list (#676 review): the same filters and rows as desktop, one car per row, soonest out of the feed
@@ -342,7 +347,7 @@ function PhoneCars({ h }: { h: Home }) {
   const shown = h.items.filter((t) => inFilter(f, t, now));
   const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id])} · ${coversLine(t.s)}`
     : t.k === "mine" ? `${mineLabel(t.s)} · ${coversLine(t.s)}`
-    : t.declined != null ? `Declined ${rand(t.declined)} · give another price` : "Give cover";
+    : t.k === "give" && t.declined != null ? `Declined ${rand(t.declined)} · give another price` : worklistStatus(t).label;
   const feed = (t: Todo) => { const st = feedState(t, now); return st === "in" ? `${left(t.at, now)} left` : st === "out" ? "Out of the feed" : "—"; };
   return (
     <View>
@@ -357,7 +362,7 @@ function PhoneCars({ h }: { h: Home }) {
       {shown.length ? (
         <Rows>
           {shown.map((t) => (
-            <Pressable key={`${t.k}-${t.id}`} onPress={() => router.push((t.k === "give" ? `/cover/${t.id}` : `/vehicle/${t.id}`) as never)}
+            <Pressable key={homeRowKey(t)} onPress={() => router.push(homeVehiclePath(t) as never)}
               accessibilityRole="link" testID={`home-row-${t.id}`} style={s.act}>
               <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -425,6 +430,7 @@ const s = StyleSheet.create({
   timeText: { ...body(700), color: C.amber, fontSize: 12, lineHeight: 16 },
   photoStatus: { ...body(700), color: C.white, fontSize: 11, lineHeight: 15, backgroundColor: C.slate, marginLeft: "auto", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, overflow: "hidden" },
   readyPhotoStatus: { color: C.void, backgroundColor: C.lime },
+  placedPhotoStatus: { color: C.void, backgroundColor: C.green },
   givePhotoStatus: { color: C.void, backgroundColor: C.amber },
   desktopCardBody: { flex: 1, minWidth: 0, paddingHorizontal: 9, paddingTop: 4, paddingBottom: 6, gap: 2 },
   desktopCardFooter: { marginTop: "auto", paddingTop: 4 },

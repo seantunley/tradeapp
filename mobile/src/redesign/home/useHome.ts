@@ -88,10 +88,11 @@ export function useHome() {
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
   const { data, error, loading, reload } = useScopedLoad(async (signal) => {
     const at = Date.now();
-    const [mineR, queueR, givenR] = await Promise.all([
+    const [mineR, queueR, givenR, standingR] = await Promise.all([
       apiFetch("/api/submissions/my", { signal }),
       agent ? apiFetch("/api/cover/submissions", { signal }) : null,
       agent ? givenThisMonth(signal, new Date(at)) : null,
+      agent ? apiFetch("/api/cover/mine", { signal }) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
     const ready = readyCars(mine).slice(0, COVER_READS);
@@ -99,14 +100,15 @@ export function useHome() {
       .then((r: any) => (r?.covers ?? []) as Cover[]).catch(() => undefined))); // a car whose covers fail shows its top cover
     const covers: Record<string, Cover[]> = {};
     ready.forEach((s, i) => { if (read[i]) covers[s.id] = read[i]!; });
-    return { mine, queue: agent ? list(queueR) : [], given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
+    return { mine, queue: list(queueR), given: givenR?.rows ?? null, givenCut: !!givenR?.cut, covers,
+      standing: list(standingR), standingCut: !!standingR?.truncated,
       unread: readyCars(mine).length - Object.keys(covers).length, // cars whose covers weren't checked
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
   }, { watch: true, skipUnchanged: true }); // new cars and covers show without a refresh (#332); unchanged: not read again (#556)
 
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
-  const items = data ? todo(data.mine, data.queue, data.covers, since) : [];
+  const items = data ? todo(data.mine, data.queue, data.covers, since, data.standing) : [];
   const calls = items.filter((t) => t.k === "call").length;
   const gives = items.filter((t) => t.k === "give").length; // the list also has your other open cars (k "mine")
   const plus = (cut: boolean) => (cut ? "+" : "");

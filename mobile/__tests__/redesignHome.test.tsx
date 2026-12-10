@@ -5,7 +5,7 @@ import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { sastMonth, sastMonthStart } from "@/src/utils/sast";
-import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
+import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -73,6 +73,20 @@ describe("Home model", () => {
     expect(coversLine({})).toBe("None yet");
   });
 
+  it("prioritises placed covers over a previous view and keeps standing covers out of the waiting queue", () => {
+    const waiting = [
+      { id: "untouched", open_cover_count: 0 },
+      { id: "viewed", open_cover_count: 0, viewed_before: true },
+      { id: "has-covers", open_cover_count: 2, viewed_before: true },
+      { id: "mine", open_cover_count: 0 },
+    ];
+    const standing = [{ id: "mine", my_cover: cover("standing", 280000, 2), can_place_cover: false }];
+    const rows = todo([], waiting, {}, null, standing);
+    expect(rows.map(row => worklistStatus(row).label)).toEqual(["Cover needed", "Viewed before", "2 covers placed", "Cover placed"]);
+    expect(rows.filter(row => inFilter("give", row)).map(row => row.id)).toEqual(["untouched", "viewed", "has-covers"]);
+    expect(feedState(rows[3], NOW)).toBe("out");
+  });
+
   it("leaving the feed: your cars and cars you can cover that leave within 24 hours, never ones already out", () => {
     const mine = [car("soon", 13.5, { open_cover_count: 0 }), car("ready", 13.8), car("out", 20, { open_cover_count: 0 })];
     const items = todo(mine, [{ id: "q", open_until: iso(NOW + 5 * H) }], {}, null);
@@ -130,6 +144,23 @@ describe("Home screen", () => {
     await answer(2, 0);
     expect(screen.getByText("2 cars ready to sell")).toBeTruthy();
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
+  });
+
+  it("loads standing covers for Home and shows their status after a car leaves the feed", async () => {
+    await render(<HomeRedesign />);
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach(p => p.resolve(p.path === "/api/cover/mine"
+        ? { submissions: [{ id: "covered", make_name: "Ford", model_name: "Ranger", my_cover: cover("given", 280000, 2), can_place_cover: false }] }
+        : p.path === "/api/cover/submissions" ? { submissions: [{ id: "waiting", make_name: "Volkswagen", model_name: "Polo" }] }
+          : { submissions: [] }));
+    });
+    expect(screen.getByText("Cover placed")).toBeTruthy();
+    expect(screen.getByText("Cover needed")).toBeTruthy();
+    expect(screen.getByText("1 car waiting")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-pf-give"));
+    expect(screen.queryByTestId("home-row-covered")).toBeNull();
+    expect(screen.getByTestId("home-row-waiting")).toBeTruthy();
   });
 
   it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {

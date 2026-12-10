@@ -95,7 +95,8 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
 
 function Pipeline({ h, now }: { h: Home; now: number }) {
   const [period, setPeriod] = useState<string | null>("30");
-  const own = h.items.filter(row => row.k !== "give" && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
+  const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
+    && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
   const covered = own.filter(row => row.k === "call").length;
   const waiting = own.filter(row => row.k === "mine" && statusOf(row.s) === "decide").length;
   const progress = own.filter(row => row.k === "mine" && statusOf(row.s) === "await").length;
