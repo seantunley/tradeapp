@@ -3,6 +3,7 @@ import { body, heading } from "../fonts";
 import { C } from "../tokens";
 
 export const D = { bg: C.void, panel: C.ink, border: C.mist, text: C.white, muted: C.sand, green: C.green, amber: C.amber };
+export const COVER_TABLE = { header: 34, headerGap: 8, row: 42 };
 export const ds = StyleSheet.create({
   page: { flex: 1, backgroundColor: D.bg },
   content: { paddingLeft: 26, paddingRight: 15, paddingTop: 12, paddingBottom: 24, gap: 12 },
@@ -45,10 +46,11 @@ export const ds = StyleSheet.create({
   gaugeTitle: { ...body(700), fontSize: 14, lineHeight: 20, color: D.text },
   table: { padding: 10, paddingBottom: 20 },
   tableFill: { flex: 1, minHeight: 0 },
-  tableHead: { flexDirection: "row", backgroundColor: C.slate, marginTop: 5, minHeight: 28, alignItems: "center" },
-  tableRow: { flexDirection: "row", minHeight: 34, alignItems: "center", borderBottomWidth: 1, borderColor: D.border },
-  cell: { paddingHorizontal: 6, paddingVertical: 3, minWidth: 0 },
-  dealer: { flex: 1.4 }, amount: { flex: 1.1 }, versus: { flex: 1 }, updated: { width: 66 }, action: { width: 100 },
+  tableHead: { flexDirection: "row", backgroundColor: C.slate, marginTop: COVER_TABLE.headerGap, minHeight: COVER_TABLE.header, alignItems: "center" },
+  tableRow: { flexDirection: "row", minHeight: COVER_TABLE.row, alignItems: "center", borderBottomWidth: 1, borderColor: D.border },
+  cell: { paddingHorizontal: 8, paddingVertical: 4, minWidth: 0 },
+  dealer: { flex: 1.4 }, amount: { flex: 1.1 }, versus: { flex: 1 }, updated: { width: 90 },
+  action: { width: 128, alignItems: "center" },
   th: { ...body(600), fontSize: 12, lineHeight: 15, color: D.text },
   td: { ...body(), fontSize: 14, lineHeight: 19, color: D.text },
 });

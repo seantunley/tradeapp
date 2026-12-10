@@ -14,7 +14,7 @@ import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverStatus } from "./view";
 import { coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
-import { D, ds } from "./desktopStyles";
+import { COVER_TABLE, D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
 export function CompactCoverGauge({ x }: { x: VehicleScreen }) {
   const value = coverPosition(x.committed ? [] : x.covers, x.tu.trade);
@@ -51,6 +51,7 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
 export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean }) {
   const { height } = useWindowDimensions();
   const [contact, setContact] = useState<Cover | null>(null);
+  const contactPhone = contact?.agent_phone?.trim();
   const [sort, setSort] = useState<TableSort>({ key: "amount", dir: -1 });
   const trade = x.tu.trade;
   const name = (c: Cover) => c.agent_dealership_name || c.agent_name || "Dealer";
@@ -62,10 +63,11 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
     { key: "action", label: "Action", style: ds.action },
   ];
   const covers = sortTableRows(x.covers, columns.find(c => c.key === sort.key)?.value, sort.dir);
+  const tableHeight = COVER_TABLE.headerGap + COVER_TABLE.header + Math.max(1, covers.length) * COVER_TABLE.row;
   const table = (
-      <ScrollRegion horizontal style={fill ? ds.tableFill : { flexGrow: 0, height: Math.min(Math.max(82, 30 + covers.length * 44), height * 0.46) }}
+      <ScrollRegion horizontal style={fill ? ds.tableFill : { flexGrow: 0, height: Math.min(tableHeight, height * 0.46) }}
         contentContainerStyle={{ flexGrow: 1 }}>
-        <View role="table" accessibilityLabel="Covers on this car" style={{ flex: 1, minWidth: 510, minHeight: 0 }}>
+        <View role="table" accessibilityLabel="Covers on this car" style={{ flex: 1, minWidth: 552, minHeight: 0 }}>
           <View role="row" style={ds.tableHead}>
             {columns.map(c => (
               <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={ds.th}
@@ -83,7 +85,12 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
                 <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
-                <View role="cell" style={[ds.cell, ds.action]}><Btn small kind="graphite" icon="phone" label="Contact" disabled={!c.agent_phone} onPress={() => setContact(c)} testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={[ds.button, { minHeight: 25, paddingHorizontal: 7, borderRadius: 6 }]} textStyle={{ fontFamily: "System", fontSize: 12 }} /></View>
+                <View role="cell" style={[ds.cell, ds.action]}>
+                  {c.agent_phone?.trim() ? (
+                    <Btn small kind="graphite" icon="phone" label="Contact" onPress={() => setContact(c)}
+                      testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={s.contactButton} textStyle={s.contactLabel} />
+                  ) : <Text style={ds.small}>No phone on file</Text>}
+                </View>
               </View>;
             })}
             {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}
@@ -98,21 +105,21 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
     </View>
     <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}
       width={510} accent={C.whatsapp} icon="phone" testID="dealer-contact"
-      actions={<>
-        <Btn kind="info" label="Call" icon="phone" onPress={() => contact?.agent_phone && void Linking.openURL(telHref(contact.agent_phone))}
-          disabled={!contact?.agent_phone} style={s.contactAction} />
-        <Btn kind="whatsapp" label="WhatsApp" icon="chat" onPress={() => contact?.agent_phone && void Linking.openURL(waHref(contact.agent_phone))}
-          disabled={!contact?.agent_phone} style={s.contactAction} />
-      </>}>
+      actions={contactPhone ? <>
+        <Btn kind="info" label="Call" icon="phone" onPress={() => void Linking.openURL(telHref(contactPhone))} style={s.contactAction} />
+        <Btn kind="whatsapp" label="WhatsApp" icon="chat" onPress={() => void Linking.openURL(waHref(contactPhone))} style={s.contactAction} />
+      </> : undefined}>
       <View style={s.contact}>
         <Text style={ds.small}>{contact?.agent_name && contact.agent_name !== name(contact) ? contact.agent_name : "Phone number"}</Text>
-        <Text selectable style={s.number}>{contact?.agent_phone}</Text>
+        <Text selectable style={s.number}>{contactPhone}</Text>
       </View>
     </Sheet>
   </>;
 }
 
 const s = StyleSheet.create({
+  contactButton: { ...ds.button, minWidth: 94, paddingHorizontal: 9 },
+  contactLabel: { ...ds.th, fontSize: 13 },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
   number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   contactAction: { borderRadius: radius.nav, minWidth: 104 },
