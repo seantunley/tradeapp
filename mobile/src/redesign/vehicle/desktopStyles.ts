@@ -24,7 +24,6 @@ export const ds = StyleSheet.create({
   badgeTextDim: { color: D.text },
   feed: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: D.amber, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
   feedText: { ...body(600), fontSize: 12, lineHeight: 17, color: D.amber },
-  pdfButton: { flexShrink: 0, borderRadius: 7, minHeight: 34 },
   columns: { flexDirection: "row", alignItems: "stretch", gap: 14 },
   columnsStack: { flexDirection: "column" },
   left: { minWidth: 0, gap: 6 },

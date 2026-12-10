@@ -11,7 +11,7 @@ import Check from "lucide-react-native/icons/check";
 import Svg, { Path } from "react-native-svg";
 import { DesktopValuation } from "../DesktopValuation";
 import { km } from "../format";
-import { Btn } from "../ui";
+import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
 import { BuyIn, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
@@ -97,9 +97,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
               </View>
             </View>
           </View>
-          <Btn small kind="primary" icon="download" accessibilityLabel="Trust Report (PDF)"
-            label={x.v.downloadingPdf ? "Preparing…" : "Trust Report (PDF)"} onPress={x.v.handleDownloadPdf}
-            disabled={!!x.v.downloadingPdf} testID="download-pdf" style={ds.pdfButton} />
+          <TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
         </View>
       </View>
       <ScrollRegion style={ds.tableFill} contentContainerStyle={{ gap: 12 }} testID="vehicle-detail-scroll">

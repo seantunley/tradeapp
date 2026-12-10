@@ -22,6 +22,7 @@ import { body, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
 import { Sheet } from "../Sheet";
 import { C, LAYOUT, useDesk } from "../tokens";
+import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
 import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
@@ -220,7 +221,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
         <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
         <View style={s.body}>
           <Title d={d} now={now} />
-          <Btn block kind="primary" icon="vinReports" label="Trust Report" testID="open-trust-report" onPress={openTrustReport} />
+          <TrustReportButton block testID="open-trust-report" onPress={openTrustReport} />
           {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />

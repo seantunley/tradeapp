@@ -16,6 +16,7 @@ import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, radius } from "../tokens";
+import { TrustReportButton } from "../TrustReportButton";
 import { Back, Btn, Panel, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { conditionLabel } from "../vehicle/model";
@@ -143,7 +144,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
       <View style={s.header}>
         <View style={s.headerLine}>
           <Back label="Back to Give cover" onPress={onBack} testID="cover-back" />
-          <Btn small kind="primary" icon="vinReports" label="Trust Report" testID="open-trust-report" onPress={onTrustReport} />
+          <TrustReportButton testID="open-trust-report" onPress={onTrustReport} />
         </View>
         <Text accessibilityRole="header" style={s.title}>{title}</Text>
         <View style={s.headerLine}>
