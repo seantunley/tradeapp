@@ -139,7 +139,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
   const desk = useDesk();
   const router = useRouter();
   const now = useNow();
-  const d = useCarDetail(id, `${opening}#car`);
+  const d = useCarDetail(id, `${opening}#car`, true);
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);

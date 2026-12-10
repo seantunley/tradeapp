@@ -1,20 +1,14 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
 import { useEffect, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 
-/** Where a cover sits against the TransUnion values (the prototype's hint, with one trade value). */
-/** Where a cover sits against the trade value; against the estimated one when that stands in (#704). */
-export function coverHint(val: number | null, trade: number | null, retail: number | null, estimate = false) {
-  const tv = estimate ? "the estimated trade value" : "the trade value";
-  if (!val) return "Inside the band is where most covers land";
-  if (retail && val > retail) return estimate ? "Above the estimated retail. Double-check." : "Above retail. Double-check.";
-  if (trade && val > trade * 1.05) return `Above ${tv}`;
-  if (trade && val < trade * 0.95) return `Below ${tv}`;
-  return trade ? `Close to ${tv}` : "";
-}
+import { coverHint } from "./view";
 
 /**
  * One car's detail, for one opening of it (review #234). `session` names that opening: the signed-in user, the acting
@@ -25,9 +19,11 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  */
 export type CoverDraft = { amount: number | null | undefined; edit: (change: (amount: number | null | undefined) => number | null) => void };
 
-export function useCarDetail(id: string | null, session = "", draft?: CoverDraft) {
+export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft) {
   const key = id ? `${session}#${id}` : null;
-  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; hasTrustReport: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const focused = useIsFocused();
+  const acting = useActingDealership();
+  const [data, setData] = useState<{ key: string; generation: number; sub: any; reports: any[]; hasTrustReport: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
   const val = draft?.amount === undefined ? loadedAmount : draft.amount;
   const setVal = (amount: number | null) => draft ? draft.edit(() => amount) : setLoadedAmount(amount);
@@ -44,10 +40,11 @@ export function useCarDetail(id: string | null, session = "", draft?: CoverDraft
   useEffect(() => {
     if (!id || !key) return;
     let live = true;
+    const generation = authGeneration();
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
-        if (!live) return;
-        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, mine: r?.my_cover ?? null,
+        if (!live || generation !== authGeneration()) return;
+        setData({ key, generation, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         setLoadedAmount(r?.my_cover?.price_zar ?? null);
       })
@@ -59,6 +56,16 @@ export function useCarDetail(id: string | null, session = "", draft?: CoverDraft
   const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
+  const recorded = useRef<typeof current>(null);
+  useEffect(() => {
+    if (!recordView || !focused || acting === "all" || !id || !current || current.sub?.id !== id
+        || current.generation !== authGeneration() || recorded.current === current) return;
+    recorded.current = current;
+    // Only opened detail screens opt in. Placing a cover, a prefetch or a late result from a switched account
+    // must never be registered as a view. A failed view request doesn't block opening the car.
+    void apiFetch(`/api/cover/views/${encodeURIComponent(id)}`, { method: "PUT", generation: current.generation })
+      .catch(() => {});
+  }, [acting, current, focused, id, recordView]);
   const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */

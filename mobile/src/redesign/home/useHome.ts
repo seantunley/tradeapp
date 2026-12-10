@@ -91,7 +91,7 @@ export function useHome() {
     const at = Date.now();
     const [mineR, queueR, givenR, standingR] = await Promise.all([
       apiFetch("/api/submissions/my", { signal }),
-      agent ? apiFetch("/api/cover/submissions", { signal }) : null,
+      agent ? apiFetch("/api/cover/submissions?worklist=1", { signal }) : null,
       agent ? givenThisMonth(signal, new Date(at)) : null,
       agent ? apiFetch("/api/cover/mine", { signal }) : null,
     ]);

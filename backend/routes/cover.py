@@ -26,6 +26,7 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
+import json
 from core.car_name import car_name
 import uuid
 from collections import Counter
@@ -47,7 +48,8 @@ from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core import business_events, cover_view, live_changes
 import docstore
-from core.tenancy import dealership_scope, in_scope, owns, write_guard
+from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
+from core.dealerships import ALL_REFUSED
 from core.notifications import send_push_gated
 from core.stored_documents import submissions_with_trust_report
 from core.util import now_utc
@@ -281,11 +283,27 @@ async def list_declined_cover_submissions(
 
 
 @router.get("/cover/submissions")
-async def list_cover_submissions(visit: bool = False, current: dict = Depends(require_pricing_agent)):
-    """List submissions available for a pricing agent to price. `visit=1` (Give cover opened) records the visit;
-    `last_visit_at` is the one before it, for "New since your last visit" (#211).
+async def list_cover_submissions(visit: bool = False, worklist: bool = False,
+                                 current: dict = Depends(require_pricing_agent)):
+    """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
+    `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
 
-    Rules: status in {pending, priced}, not a draft, and NOT owned by
+    """
+    result = await _available_cover_submissions(visit, current)
+    work = result["submissions"]
+    if worklist and work:
+        viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
+            {"user_id": current["id"], "dealership_id": await visible_dealerships(current),
+             "submission_id": {"$in": [card["id"] for card in work]}},
+            {"_id": 0, "submission_id": 1},
+        ).to_list(None)}
+        for card in work:
+            card["viewed_before"] = card["id"] in viewed
+    return result
+
+
+async def _available_cover_submissions(visit: bool, current: dict):
+    """Rules: status in {pending, priced}, not a draft, and NOT owned by
     this agent's dealership (they can't cover their own stock). Any
     submissions this agent has explicitly declined (via swipe-to-decline)
     are also hidden — unless they've placed a cover on it since (in
@@ -460,6 +478,29 @@ async def coverable_car(current: dict, sub_id: str, *, projection: Optional[dict
         return sub
     mine = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1})
     return sub if mine else None
+
+
+@router.put("/cover/views/{sub_id}")
+async def record_cover_view(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Record an opened Give cover detail for this user and acting dealership."""
+    if current.get("view_all"):
+        raise HTTPException(400, ALL_REFUSED)
+    dealership_id = await visible_dealerships(current)
+    if not dealership_id:
+        raise HTTPException(403, "A dealership is required.")
+    if await coverable_car(current, sub_id) is None:
+        raise HTTPException(404, "Car not found")
+    # The docstore primary key makes repeat opens (including concurrent opens) idempotent.
+    identity = json.dumps([current["id"], dealership_id, sub_id], separators=(",", ":"))
+    view_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
+    try:
+        await db.cover_vehicle_views.insert_one({
+            "_id": view_id, "id": view_id, "user_id": current["id"], "dealership_id": dealership_id,
+            "submission_id": sub_id, "viewed_at": now_utc(),
+        })
+    except DuplicateKeyError:
+        pass
+    return {"viewed": True}
 
 
 COVER_MIN_ZAR = 1_000          # below this is a typing slip, not an offer on a car
