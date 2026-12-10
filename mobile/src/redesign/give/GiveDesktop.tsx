@@ -103,13 +103,14 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       const tag = rowTag(c, g.tab);
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
-          photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
           {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
           {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
         </VehicleRowPreview>
       );
     } },
+    { key: "report", label: "", width: 46, align: "center",
+      render: c => c.has_trust_report === true ? <TrustReportBadge small /> : null },
     ...vehicleIdentityColumns<GiveCar>(car => car, { mileageWidth: fit.km, referenceWidth: 112 }),
     { key: "prov", label: "Province", width: 118, render: (c) => c.dealership_province || "—" },
     { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" /> },
