@@ -1,6 +1,7 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
 import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
+import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
 import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
@@ -9,6 +10,8 @@ export type Cover = {
   status?: string;
   created_at?: string;
   updated_at?: string;
+  price_revision?: CoverPriceRevision | null;
+  price_history_incomplete?: boolean;
   agent_name?: string | null;
   agent_phone?: string | null;
   agent_dealership_name?: string | null;
@@ -173,7 +176,7 @@ export function buyerOptions(covers: Cover[]): BuyerOption[] {
 export function resolveDraft(draft: Draft, options: BuyerOption[]) {
   const found = draft.buyer ? options.find((o) => o.key === draft.buyer) ?? null : null;
   // The same cover re-priced or changed since it was chosen counts as gone too: the owner confirms it again.
-  const picked = found && draft.version && found.version && found.version !== draft.version ? null : found;
+  const picked = found && draft.version !== undefined && (found.version ?? null) !== draft.version ? null : found;
   const stale = !!draft.buyer && !picked;
   const chosen = draft.buyer ? picked : null;
   const final = stale ? null : draft.final ?? chosen?.price ?? null;

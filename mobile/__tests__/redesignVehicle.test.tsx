@@ -56,6 +56,14 @@ describe("recording an outcome", () => {
     expect(resolveDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }, options).canSave).toBe(false);
   });
 
+  it("invalidates a selected legacy cover once a version appears", () => {
+    const draft = { outcome: "done" as const, buyer: "c1", final: 338000, reason: null, version: null };
+    expect(resolveDraft(draft, options).canSave).toBe(true);
+    const revised = buyerOptions(covers.map(c => c.id === "c1"
+      ? { ...c, price_zar: 340000, updated_at: "2026-12-01T12:00:00Z" } : c));
+    expect(resolveDraft(draft, revised)).toMatchObject({ canSave: false, stale: true, final: null });
+  });
+
   it("sends deal done as a sale to the buyer, and no deal with its reason", () => {
     expect(outcomeBody({ outcome: "done", buyer: "c2", final: 330000, reason: null }, options)).toEqual({
       done: true, sold: true, sale_price_zar: 330000, buyer: { kind: "cover", cover_id: "c2", expected_price_zar: 331500, expected_version: "2026-12-01T10:00:00Z" } });

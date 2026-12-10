@@ -497,7 +497,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/submissions/{sid}/untransfer-from-stock` | signed in | Reverse a transfer — deletes the stock item and unlocks the submission's My Offer price.  Sold items cannot be un-transferred. |
 | GET | `/api/submissions/{sub_id}` | signed in |  |
 | POST | `/api/submissions/{sub_id}/ad-blurb` | signed in |  |
-| GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Visible to (a) the submission owner's dealership, (b) admins, (c) the pricing agent who placed each cover. Not visible to other pri |
+| GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Owners and admins can request activity=1 for submission-wide offer times. Visible to (a) the submission owner's dealership, (b) adm |
 | POST | `/api/submissions/{sub_id}/covers` | cover agent | Place OR update a binding cover offer. |
 | POST | `/api/submissions/{sub_id}/covers/{cover_id}/decline` | signed in | The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't decline for it, as an admin can't order its report |
 | PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |

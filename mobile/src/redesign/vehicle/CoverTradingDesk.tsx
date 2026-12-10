@@ -2,33 +2,65 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Constants from "expo-constants";
 
-import { sastLocaleDateString } from "@/src/utils/sast";
+import { parseTime, sastLocaleDateString } from "@/src/utils/sast";
+import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
 import { body, heading, TYPE } from "../fonts";
 import { rand, signed } from "../format";
 import { Sheet } from "../Sheet";
-import { DTable, sortDate, sortTableRows, type Col } from "../Table";
+import { DTable, type Col } from "../Table";
 import { C, radius } from "../tokens";
 import { Btn } from "../ui";
 import { useChangeWatch } from "../useChangeWatch";
-import { coverTime, detailTime, feedCountdown } from "./desktopModel";
+import { detailTime, feedCountdown } from "./desktopModel";
 import { isOpen, openCovers, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverDealerName, coverStatus } from "./view";
 
-function Metric({ label, value, tone = C.white }: { label: string; value: string | number; tone?: string }) {
+function Metric({ label, value, time, tone = C.white }: { label: string; value: string | number; time?: string | null; tone?: string }) {
   return <View style={s.metric}>
     <Text style={s.label}>{label}</Text>
     <Text style={[s.metricValue, { color: tone }]}>{value}</Text>
+    {time ? <Text style={s.label}>{detailTime(time)} SAST</Text> : null}
   </View>;
 }
 
-const updatedAt = (cover: Cover) => cover.updated_at || cover.created_at;
+const timestamp = (value?: string | null) =>
+  typeof value === "string" && value.trim().length > 10 ? parseTime(value)?.getTime() : undefined;
+const placedAt = (cover: Cover) => timestamp(cover.created_at) !== undefined ? cover.created_at : undefined;
+
+function elapsed(at: string | null | undefined, now: number, empty: string) {
+  const then = timestamp(at);
+  if (then === undefined) return empty;
+  const mins = Math.max(0, Math.floor((now - then) / 60000));
+  if (!mins) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  return hours < 24 ? `${hours}h ${mins % 60}m ago` : `${Math.floor(hours / 24)}d ${hours % 24}h ago`;
+}
+
+function Revision({ revision }: { revision: CoverPriceRevision }) {
+  const change = revision.to_zar - revision.from_zar;
+  return <View style={s.revision}>
+    <Text style={s.numeric}>{rand(revision.from_zar)} → {rand(revision.to_zar)}</Text>
+    <Text style={[s.numeric, { color: change > 0 ? C.green : C.amber }]}>{signed(change)}</Text>
+  </View>;
+}
+
+function recentActivity(covers: Cover[]) {
+  return covers.flatMap(cover => {
+    const results: { cover: Cover; at: string; revision?: CoverPriceRevision }[] = [];
+    const placed = placedAt(cover);
+    if (placed) results.push({ cover, at: placed });
+    if (cover.price_revision) results.push({ cover, at: cover.price_revision.at, revision: cover.price_revision });
+    return results;
+  }).sort((a, b) => (timestamp(b.at) ?? 0) - (timestamp(a.at) ?? 0)).slice(0, 5);
+}
 
 export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   x: VehicleScreen; open: boolean; now: number; onClose: () => void; onContact: (cover: Cover) => void;
 }) {
   const { width, height } = useWindowDimensions();
-  const split = width >= 1070;
+  const split = width >= 1320;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sync, setSync] = useState<{ busy: boolean; last: string | null; failed: boolean }>({ busy: false, last: null, failed: false });
   const sequence = useRef(0);
@@ -37,7 +69,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     setSync(previous => ({ ...previous, busy: true }));
-    const [ok] = await Promise.all([loadCoverOffers(), loadSub()]).catch(() => [false]);
+    const [ok] = await Promise.all([loadCoverOffers(true), loadSub()]).catch(() => [false]);
     if (request === sequence.current) {
       setSync(previous => ({ busy: false, last: ok ? new Date().toISOString() : previous.last, failed: !ok }));
     }
@@ -59,7 +91,8 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   const canReview = !!selected && canDecide && isOpen(selected);
   const feed = feedCountdown(x.sub?.feed_until, now);
   const updating = sync.busy || x.outcome.saving;
-  const recent = sortTableRows(x.covers, cover => sortDate(updatedAt(cover)), -1).slice(0, 5);
+  const recent = recentActivity(x.covers);
+  const activity = x.coverActivity;
   const bookHeight = Math.min(400, Math.max(210, height * 0.47), 82 + Math.max(2, x.covers.length) * 60);
   const status = (c: Cover) => c.status === "expired" ? "Expired" : coverStatus(c, x.sub?.deal).text;
   const version = Constants.expoConfig?.version;
@@ -84,7 +117,10 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
           {delta == null ? "—" : delta === 0 ? rand(0) : signed(delta)}
         </Text>;
       } },
-    { key: "updated", label: "Updated", minWidth: 82, flex: 0.8, align: "center", sortValue: c => sortDate(updatedAt(c)), render: coverTime },
+    { key: "placed", label: "Placed (SAST)", minWidth: 130, flex: 1, sortValue: c => timestamp(placedAt(c)),
+      render: c => detailTime(placedAt(c)) },
+    { key: "revised", label: "Price changed (SAST)", minWidth: 145, flex: 1, sortValue: c => timestamp(c.price_revision?.at),
+      render: c => c.price_revision ? detailTime(c.price_revision.at) : "—" },
     { key: "status", label: "Status", minWidth: 90, flex: 0.85, align: "center", sortValue: status,
       render: c => <Text style={[s.status, ranks.has(c.id) && s.leading]}>{status(c)}</Text> },
   ];
@@ -116,14 +152,19 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
 
       <View style={s.metrics}>
         <Metric label="Highest open cover" value={lead ? rand(lead.price_zar) : "—"} tone={C.green} />
-        <Metric label="Open covers" value={offers.length} />
-        <Metric label="Offer spread" value={offers.length > 1 ? rand(lead.price_zar - offers[offers.length - 1].price_zar) : "—"} />
+        <Metric label={activity?.truncated ? "Open covers shown" : "Open covers"} value={offers.length} />
+        <Metric label={activity?.truncated ? "Shown offer spread" : "Offer spread"} value={offers.length > 1 ? rand(lead.price_zar - offers[offers.length - 1].price_zar) : "—"} />
         <Metric label={tradeLabel} value={trade == null ? "—" : rand(trade)} tone={x.tu.estimate ? C.amber : C.white} />
+        <Metric label={activity?.placement_incomplete ? "Latest known new cover" : "Last new cover"}
+          time={activity?.latest_placed_at} value={elapsed(activity?.latest_placed_at, now, activity?.placement_incomplete ? "Unknown" : activity ? "None yet" : "—")} />
+        <Metric label={activity?.revision_incomplete ? "Latest known price change" : "Last price change"}
+          time={activity?.latest_revision_at} value={elapsed(activity?.latest_revision_at, now, activity?.revision_incomplete ? "Unknown" : activity ? "None yet" : "—")} />
       </View>
 
       <View style={[s.workspace, split && s.split]}>
         <View style={[s.book, split && s.bookSplit, { height: bookHeight }]}>
           <Text style={s.heading}>Cover book</Text>
+          {activity?.truncated ? <Text style={s.label}>Showing {x.covers.length} covers. The timing figures include all covers.</Text> : null}
           <DTable spacious columns={columns} rows={x.covers} rowKey={cover => cover.id} onOpen={cover => setSelectedId(cover.id)}
             defaultSort={{ key: "rank", dir: 1 }} label="Cover book" testID="desk-covers"
             empty={<Text style={s.empty}>No covers yet. Offers will appear here as dealers respond.</Text>} />
@@ -133,27 +174,32 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
           {selected ? <>
             <Text style={s.heading} testID="desk-selected-dealer">{coverDealerName(selected)}</Text>
             <Text style={s.selectedPrice}>{rand(selected.price_zar)}</Text>
-            <Text style={s.label}>{[status(selected), detailTime(updatedAt(selected))].join(" · ")}</Text>
+            <Text style={s.label}>{status(selected)}</Text>
+            <Text style={s.label}>{placedAt(selected) ? `Placed ${detailTime(placedAt(selected))} SAST` : "Placement time unavailable"}</Text>
+            {selected.price_revision ? <>
+              <Text style={s.label}>{selected.price_history_incomplete ? "Latest known change" : "Price changed"} {detailTime(selected.price_revision.at)} SAST</Text>
+              <Revision revision={selected.price_revision} />
+            </> : <Text style={s.label}>{selected.price_history_incomplete ? "Price history incomplete" : "No recorded price change"}</Text>}
             {selected.agent_phone?.trim() ? <Btn small kind="graphite" icon="phone" iconColor={C.sky} label="Contact dealer"
               onPress={() => onContact(selected)} testID="desk-contact" style={s.contact} /> : <Text style={s.label}>No phone on file</Text>}
           </> : <Text style={s.empty}>Select a cover to see the dealer and offer details.</Text>}
         </View>
       </View>
       <View style={s.panel} testID="desk-offer-activity">
-        <Text style={s.heading}>Recent offer updates</Text>
+        <Text style={s.heading}>{activity?.truncated ? "Activity for covers shown" : "Recent cover activity"}</Text>
         {recent.length ? (
           <View style={s.activityGrid}>
-            {recent.map(cover => (
-              <View key={cover.id} style={s.activityRow}>
+            {recent.map(({ cover, at, revision }) => (
+              <View key={`${cover.id}:${revision ? "revision" : "placed"}`} style={s.activityRow}>
                 <View style={s.activityText}>
                   <Text style={s.dealerName}>{coverDealerName(cover)}</Text>
-                  <Text style={s.label}>{detailTime(updatedAt(cover))}</Text>
+                  <Text style={s.label}>{revision ? "Price changed" : "New cover"} · {detailTime(at)} SAST</Text>
+                  {revision ? <Revision revision={revision} /> : null}
                 </View>
-                <Text style={[s.numeric, isOpen(cover) && !x.committed && s.leading]}>{rand(cover.price_zar)}</Text>
               </View>
             ))}
           </View>
-        ) : <Text style={s.empty}>No offer updates yet.</Text>}
+        ) : <Text style={s.empty}>{x.covers.length ? "No dated cover activity available." : "No cover activity yet."}</Text>}
       </View>
       {!canDecide && !x.canEdit ? <Text style={s.label}>A manager at your dealership can record the outcome.</Text> : null}
       {!x.committed && feed === "Feed ended" && offers.length ? <Text style={s.label}>Existing covers stay open until an outcome is recorded.</Text> : null}
@@ -198,5 +244,6 @@ const s = StyleSheet.create({
   activityRow: { flexDirection: "row", alignItems: "center", gap: 8, flexGrow: 1, flexBasis: 235,
     padding: 8, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.ink },
   activityText: { flex: 1, minWidth: 0, gap: 2 },
+  revision: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   empty: { ...TYPE.textSm, color: C.sand, paddingVertical: 8 },
 });
