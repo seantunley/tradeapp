@@ -31,6 +31,7 @@ jest.mock("@/src/redesign/Sheet", () => {
     (open ? React.createElement(View, { testID }, React.createElement(Text, null, title), children, actions) : null) };
 });
 
+const { DesktopGallery } = require("@/src/redesign/vehicle/DesktopGallery");
 const { Overlays } = require("@/src/redesign/vehicle/Overlays");
 const VehicleRoute = require("@/app/(app)/vehicle/[id]").default;
 
@@ -48,6 +49,18 @@ beforeEach(() => {
 });
 
 describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
+  it("selects each gallery slot even when two share the same photo URL", async () => {
+    const photos = { front_quarter: "https://example.test/front.jpg", front: "https://example.test/front.jpg",
+      rear: "https://example.test/rear.jpg" };
+    await render(<DesktopGallery sub={{ photos }} />);
+    await fireEvent.press(screen.getByLabelText("Next photo"));
+    expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Next photo"));
+    expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("vehicle-thumb-front"));
+    expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
+  });
+
   it("photos: every photo with its label", async () => {
     await render(<Overlays v={v({ carouselIdx: 0 })} />);
     expect(screen.getByTestId("photos-sheet")).toBeTruthy();
