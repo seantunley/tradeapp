@@ -47,7 +47,7 @@ export function changed(seen: Seen, version: unknown): boolean {
   return before !== m[2];
 }
 
-const subscribers = new Set<() => void>();
+const subscribers = new Set<{ change: () => void; health: (healthy: boolean) => void }>();
 let seen: Seen = fresh();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
@@ -75,11 +75,14 @@ async function tick() {
       const mine = visit;
       try {
         const r: any = await apiFetch("/api/changes", { generation: g });
-        if (g === authGeneration() && mine === visit && subscribers.size && changed(seen, r?.version)) {
-          subscribers.forEach((fn) => fn());
+        if (g === authGeneration() && mine === visit && subscribers.size) {
+          const healthy = typeof r?.version === "string" && /^[0-9a-f]+\.[0-9a-f]+$/.test(r.version);
+          subscribers.forEach(subscriber => subscriber.health(healthy));
+          if (changed(seen, r?.version)) subscribers.forEach(subscriber => subscriber.change());
         }
       } catch {
         // offline or signed out: the next tick tries again; the screens report their own load errors
+        if (g === authGeneration() && mine === visit) subscribers.forEach(subscriber => subscriber.health(false));
       }
     }
   } finally {
@@ -99,16 +102,17 @@ export function resetChangeWatch() {
   running = false;
 }
 
-export function useChangeWatch(onChange: () => void, on = true) {
-  const latest = useRef(onChange);
-  useEffect(() => { latest.current = onChange; });
+export function useChangeWatch(onChange: () => void, on = true, onHealth?: (healthy: boolean) => void) {
+  const latest = useRef({ onChange, onHealth });
+  useEffect(() => { latest.current = { onChange, onHealth }; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
-    const fn = () => latest.current();
-    subscribers.add(fn);
+    const subscriber = { change: () => latest.current.onChange(), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
+    subscribers.add(subscriber);
     schedule();
     return () => {
-      subscribers.delete(fn);
+      subscribers.delete(subscriber);
+      subscriber.health(false);
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
         if (timer) clearTimeout(timer);
         timer = undefined;

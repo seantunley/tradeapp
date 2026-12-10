@@ -16,6 +16,7 @@ import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { desktopViewport } from "@/src/redesign/ScrollRegion";
+import { TradingDeskAccess } from "@/src/redesign/trading-desk/access";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -53,6 +54,7 @@ export default function AppLayout() {
   // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
+    <TradingDeskAccess>
     <DealerDialogs enabled={isWebDealerWide}>
     {redesign && Platform.OS === "web" ? <DealerContextMenu /> : null}
     <View style={[{ flex: 1 }, redesign && { backgroundColor: t.bg }, isWebDealerWide && desktopViewport.frame]}>
@@ -158,6 +160,7 @@ export default function AppLayout() {
         <Tabs.Screen name="partner-api" options={{ href: null }} />
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
+        <Tabs.Screen name="trading-desk" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />
         <Tabs.Screen name="saved-drafts" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
@@ -167,6 +170,7 @@ export default function AppLayout() {
       </View>
     </View>
     </DealerDialogs>
+    </TradingDeskAccess>
   );
 }
 

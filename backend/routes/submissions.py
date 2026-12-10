@@ -388,6 +388,16 @@ def _warn_if_capped(rows: list, cap: int, what: str) -> None:
 MY_CAP = 1000
 
 
+async def my_submissions_scope(current: dict) -> dict:
+    dealership_id = await _get_user_dealership_id(current)
+    if not dealership_id:
+        return {"dealer_id": current["id"]}
+    return {"$or": [
+        {"dealership_id": await visible_dealerships(current)},
+        {"dealer_id": current["id"], "dealership_id": {"$in": [None, ""]}},
+    ]}
+
+
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
@@ -395,17 +405,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # Fetch full docs so we can pluck just the front photo for the list card,
     # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
-    dealership_id = await _get_user_dealership_id(current)
-    query: dict
-    if dealership_id:
-        # Include legacy submissions that pre-date dealership_id but were
-        # authored by this user, so nothing goes missing during migration.
-        query = {"$or": [
-            {"dealership_id": await visible_dealerships(current)},
-            {"dealer_id": current["id"], "dealership_id": {"$in": [None, ""]}},
-        ]}
-    else:
-        query = {"dealer_id": current["id"]}
+    query = await my_submissions_scope(current)
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket

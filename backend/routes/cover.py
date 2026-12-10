@@ -46,6 +46,7 @@ from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core import business_events, cover_view, live_changes
+from core.cover_activity import cover_activity
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
@@ -291,13 +292,18 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     are also hidden — unless they've placed a cover on it since (in
     which case the decline is auto-cleared server-side).
     """
+    return await cover_queue(current, visit=visit)
+
+
+async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False):
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
+    order = [("created_at", 1), ("id", 1)] if desk else [("created_at", -1)]
     cursor = db.submissions.find(
         _open_for_cover_query(my_dealerships),
         _LIST_FIELDS,
-    ).sort("created_at", -1)
+    ).sort(order)
     subs = await cursor.to_list(WAITING_CAP + 1)
-    truncated = len(subs) > WAITING_CAP  # more live cars than the newest WAITING_CAP read: the client says so
+    truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
     # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
@@ -320,9 +326,12 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")}
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
+    offer_fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1}
+    if desk:
+        offer_fields.update(agent_dealership_id=1, history=1, last_price_change=1, original_price_zar=1, declined_at=1)
     my_covers = await db.cover_offers.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
-        {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1},
+        offer_fields,
     ).to_list(len(ids) or 1)
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
     filtered: list = []
@@ -338,7 +347,7 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
         if c:
-            if sid in declined_ids:
+            if sid in declined_ids and not desk:
                 # Auto-clear a lingering decline for a now-covered sub.
                 try:
                     await db.cover_declines.delete_one(
@@ -355,6 +364,8 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
+    if desk:  # feed preview never updates visits or decline records
+        return {"submissions": redo + filtered, "truncated": truncated}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
         {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
@@ -546,18 +557,27 @@ async def place_cover_offer(
                 # ponytail: the newest COVER_HISTORY_CAP versions kept on the cover; an archive when the full record
                 # is needed (#364).
                 prev_history = prev_history[-COVER_HISTORY_CAP:]
+                was_price = existing.get("price_zar")
+                # A stored price may be a whole number or not. True is not a price.
+                had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
+                activity = {}
+                if not existing.get("original_price_zar") or not existing.get("last_price_change"):
+                    placement, previous_change, _ = cover_activity(existing)
+                    if placement and placement["amount"] is not None:
+                        activity["original_price_zar"] = placement["amount"]
+                    if previous_change:
+                        activity["last_price_change"] = previous_change
+                if had_price and price != was_price:
+                    activity["last_price_change"] = {"at": now_iso, "previous": was_price, "amount": price}
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
                     {"$set": {"price_zar": price, "note": note, "status": "active",
-                              "updated_at": now_iso, "history": prev_history},
+                              "updated_at": now_iso, "history": prev_history, **activity},
                      # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
                      "$unset": {"expired_at": "", "declined_at": "", "declined_by": ""}},
                 )
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
-                was_price = existing.get("price_zar")
-                # a stored price may be a whole number or not (CoverOffer.price_zar is a float); True is not a price
-                had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
                 moved = ("raised" if had_price and price > was_price
                          else "reduced" if had_price and price < was_price else "renewed")
                 await business_events.emit(
@@ -584,6 +604,7 @@ async def place_cover_offer(
                     "agent_user_id": current["id"],
                     "agent_dealership_id": current.get("dealership_id"),
                     "price_zar": price,
+                    "original_price_zar": price,
                     "note": note,
                     "status": "active",
                     "created_at": now_iso,
@@ -679,14 +700,14 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
             "limit": GIVEN_CAP}
 
 
-async def _given_rows(my_covers: list, standing_only: bool) -> list:
+async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships: frozenset = frozenset()) -> list:
     """Each cover with its car's allowlisted card (another dealership's car), newest first; a hard-deleted car is
     skipped. `standing_only`: also skip a car whose deal is no longer open (Given; the history keeps them)."""
     if not my_covers:
         return []
     sub_ids = [c["submission_id"] for c in my_covers if c.get("submission_id")]
     subs = await db.submissions.find(
-        {"id": {"$in": sub_ids}},
+        {"id": {"$in": sub_ids}, **({"dealership_id": {"$nin": list(exclude_dealerships)}} if exclude_dealerships else {})},
         _LIST_FIELDS,
     ).to_list(len(sub_ids) or 1)
     subs_by_id = {s["id"]: s for s in subs}

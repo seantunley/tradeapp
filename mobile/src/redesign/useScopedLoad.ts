@@ -25,9 +25,9 @@ const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string };
+type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean };
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key }: Options = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false }: Options = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
@@ -58,10 +58,11 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       (e: any) => {
         if (c.signal.aborted) return;
         gate.loaded(k, null); // a failure: the next automatic load tries again
-        setState((s) => ({ scope, data: s.scope === scope ? s.data : null, error: e?.message || "Couldn't load" }));
+        const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
+        setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
       },
     ).finally(() => { if (flight.current === c) flight.current = null; });
-  }, [scope, skipUnchanged, gate]);
+  }, [scope, skipUnchanged, gate, clearOnDenied]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);

@@ -141,7 +141,7 @@ export function makeCounts(cars: GiveCar[], f: Filters, lastVisit: string | null
 }
 
 /** "13d 4h left" / "18h left": until the car stops taking covers. */
-export function timeLeft(c: GiveCar, now = Date.now()) {
+export function timeLeft(c: { id: string; open_until?: string | null; can_place_cover?: boolean | null }, now = Date.now()) {
   const end = parseTime(c.open_until)?.getTime();
   if (c.can_place_cover === false || (end != null && end <= now)) return "Feed ended";
   if (end == null || !Number.isFinite(end)) return "Deadline unavailable";

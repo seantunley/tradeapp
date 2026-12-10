@@ -1,0 +1,49 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { AppState } from "react-native";
+
+import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { useFeatures } from "@/src/utils/features";
+import { useScopeKey } from "../useScopeKey";
+
+type Access = { receiving: boolean; giving: boolean };
+const denied: Access = { receiving: false, giving: false };
+const DeskAccess = createContext({ ...denied, loading: false, error: false, retry: () => {} });
+
+export function useTradingDeskAccess() {
+  return useContext(DeskAccess);
+}
+
+export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const features = useFeatures();
+  const scope = useScopeKey();
+  const enabled = user?.role === "dealer" && features.tradingDesk === true;
+  const [request, setRequest] = useState(0);
+  const [state, setState] = useState<{ scope: string; access: Access; error: boolean } | null>(null);
+  const retry = useCallback(() => setRequest(previous => previous + 1), []);
+
+  useEffect(() => {
+    if (!enabled) { setState(null); return; }
+    let flight: AbortController | undefined;
+    const check = () => {
+      flight?.abort();
+      const controller = new AbortController();
+      flight = controller;
+      void apiFetch("/api/trading-desk/access", { signal: controller.signal }).then((result) => {
+        if (!controller.signal.aborted) setState({ scope, access: { receiving: result?.receiving === true, giving: result?.giving === true }, error: false });
+      }, (error: { status?: number } | undefined) => {
+        if (controller.signal.aborted) return;
+        const lost = error?.status === 401 || error?.status === 403 || error?.status === 404;
+        setState(previous => ({ scope, access: !lost && previous?.scope === scope ? previous.access : denied, error: true }));
+      });
+    };
+    check();
+    const foreground = AppState.addEventListener("change", state => { if (state === "active") check(); });
+    return () => { flight?.abort(); foreground.remove(); };
+  }, [enabled, request, scope]);
+
+  const current = enabled && state?.scope === scope ? state : null;
+  return <DeskAccess.Provider value={{ ...(current?.access ?? denied), error: current?.error ?? false,
+    loading: user?.role === "dealer" && (!features.loaded || (enabled && !current)), retry }}>{children}</DeskAccess.Provider>;
+}

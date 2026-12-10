@@ -10,12 +10,12 @@ import { useCarCovers } from "./useCarCovers";
 /** Decline all records no deal with this reason (as in the prototype). */
 const DECLINE_ALL = "Covers too low";
 
-export function useCoversScreen(id: string | undefined) {
+export function useCoversScreen(id: string | undefined, focus?: string) {
   const { user } = useAuth();
   const { sub, setSub, covers, reloadCovers, error, unavailable } = useCarCovers(id);
   const o = useOutcome(sub, setSub, covers, reloadCovers);
   const open = openCovers(covers);
-  const [pickId, setPick] = useState<string | null>(null);
+  const [pickId, setPick] = useState<string | null>(focus ?? null);
   const pick = open.find((c) => c.id === pickId) ?? open[0] ?? null;
   const deal = sub?.deal || {};
   const state: "open" | "done" | "nodeal" = deal.done === true ? "done" : deal.done === false ? "nodeal" : "open";
@@ -23,6 +23,8 @@ export function useCoversScreen(id: string | undefined) {
   const kind = deal.buyer?.kind;
   return {
     sub, covers, open, error, unavailable, reload: reloadCovers, pick, setPick, state, winner,
+    focusedCover: focus && open.some(c => c.id === focus) ? focus : null,
+    focusMissing: !!focus && !open.some(c => c.id === focus),
     saving: o.saving,
     canEdit: !!(user?.is_manager ?? user?.is_pricing_agent),
     doneTitle: `${winner ? "Cover accepted" : "Deal done"} · ${rand(deal.sale_price_zar)}`,
