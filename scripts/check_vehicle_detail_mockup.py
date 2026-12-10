@@ -2,8 +2,10 @@
 Start Expo with --web --no-dev --localhost --port 8081 and
 EXPO_PUBLIC_WEB_SESSION_COOKIE=true EXPO_PUBLIC_BACKEND_URL=http://localhost:8081.
 Then: CHROMIUM_PATH=/path/to/chromium python scripts/check_vehicle_detail_mockup.py
-Requires Python Playwright. No outgoing calls or dealer contact actions are sent.
+Requires Python Playwright and Pillow. No outgoing calls or dealer contact actions are sent.
 """
+from io import BytesIO
+from PIL import Image
 import copy
 import json
 import os
@@ -68,6 +70,9 @@ def opened(browser, data, width=1536, height=900):
     page.wait_for_timeout(1000)
     return context, page, errors
 
+def capture(page, name):
+    Image.open(BytesIO(page.screenshot(type="png"))).save(OUT / f"{name}.webp", lossless=True, method=6)
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -75,13 +80,13 @@ def main():
         context, page, errors = opened(browser, data, 1536, 459)
         expect(page.get_by_test_id("covers-row-ocean")).to_be_visible(timeout=30000)
         page.wait_for_function("Array.from(document.images).every(i => i.complete)")
-        page.screenshot(path=str(OUT / "rendered-1536x459.png"))
+        capture(page, "rendered-1536x459")
         assert page.get_by_test_id("dealer-sidebar").bounding_box()["x"] == 0
         expect(page.get_by_test_id("web-nav-submissions")).to_have_attribute("aria-current", "page")
         for width, height in [(1536, 900), (1280, 720), (1024, 768)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(200)
-            page.screenshot(path=str(OUT / f"rendered-{width}x{height}.png"))
+            capture(page, f"rendered-{width}x{height}")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"Overflow at {width}"
         page.set_viewport_size({"width": 1536, "height": 900})
         page.get_by_test_id("vehicle-thumb-front").click()
@@ -129,14 +134,14 @@ def main():
         expect(page.get_by_text("No vehicle photos yet")).to_be_visible()
         expect(page.get_by_test_id("record-sale")).to_have_count(0)
         expect(page.get_by_test_id("no-deal")).to_have_count(0)
-        page.screenshot(path=str(OUT / "empty-readonly.png"))
+        capture(page, "empty-readonly")
         assert not errors, errors
         context.close()
         browser.close()
         browser = launch(p)
         context, page, errors = opened(browser, state(), 390, 844)
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
-        page.screenshot(path=str(OUT / "mobile-390x844.png"))
+        capture(page, "mobile-390x844")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert not errors, errors
         context.close()

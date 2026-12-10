@@ -57,7 +57,7 @@ const s = StyleSheet.create({
   empty: { alignItems: "center", justifyContent: "center", gap: 8 },
   expand: { position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,.6)", padding: 5, borderWidth: 1, borderColor: "#777", borderRadius: 6 },
   strip: { flexDirection: "row", alignItems: "center", height: 49, paddingVertical: 3, gap: 5 },
-  arrow: { width: 24, height: 40, alignItems: "center", justifyContent: "center" }, thumbnails: { gap: 9, alignItems: "center" },
+  arrow: { width: 28, height: 40, alignItems: "center", justifyContent: "center" }, thumbnails: { gap: 14, alignItems: "center" },
   thumbnail: { width: 70, height: 42, borderWidth: 2, borderColor: "#404443", borderRadius: 6, overflow: "hidden" },
   timeline: { width: 226, minWidth: 180, paddingHorizontal: 15, paddingTop: 10, paddingBottom: 5 },
   step: { flexDirection: "row", gap: 10, minHeight: 43, paddingBottom: 8, position: "relative" },

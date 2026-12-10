@@ -10,6 +10,14 @@ The desktop layout uses a full-width workspace with the title and four tabs abov
 
 All production content comes from the existing authenticated vehicle view model. No example dealers, amounts, photos or timestamps are embedded in application code. The image crops in `fixtures/` are test-only crops of the supplied reference.
 
+## Implemented screen
+
+![Actual Expo screen at the reference dimensions](rendered-1536x459.webp)
+
+[Full desktop workspace](rendered-1536x900.webp) · [1280px layout](rendered-1280x720.webp) · [1024px layout](rendered-1024x768.webp) · [Phone](mobile-390x844.webp) · [Read-only and empty state](empty-readonly.webp)
+
+These are lossless captures of the app with browser-intercepted fixtures. Real vehicles retain their own photos and values, and the app uses its existing vector brand marks.
+
 ## Working controls
 
 - Navigation and Back to Submissions use the existing routes. The active navigation state follows the route, with Rewards following its feature flag.
@@ -28,7 +36,7 @@ Times display in SAST. The timer uses the actual feed expiry and says when the f
 
 ## Repeatable browser verification
 
-Install the frontend dependencies and Python Playwright with Chromium. Start Expo in `mobile/`:
+Install the frontend dependencies and Python Playwright and Pillow with Chromium. Start Expo in `mobile/`:
 
 ```sh
 EXPO_UNSTABLE_BONJOUR=0 EXPO_PUBLIC_WEB_SESSION_COOKIE=true EXPO_PUBLIC_BACKEND_URL=http://localhost:8081 npx expo start --web --no-dev --localhost --port 8081
@@ -41,3 +49,14 @@ python scripts/check_vehicle_detail_mockup.py http://localhost:8081
 ```
 
 Set `CHROMIUM_PATH` if using an existing Chromium executable. The script intercepts the API in the browser using deterministic fixtures and does not write to a real account. It checks gallery interaction, contact dialog, tabs, outcome validation and saves, PDF request, read-only/empty states, desktop and phone containment. Screenshots are renders of the actual Expo route, not a separate HTML mockup. This verifies frontend behavior; it does not replace live-backend integration checks.
+
+## Validation — 10 December 2026
+
+- Full frontend suite: **114 suites passed; 900 tests passed, 1 skipped**.
+- TypeScript: no errors.
+- Targeted lint: no errors in the changed implementation and new tests. The existing layout test retains its six pre-existing `require` warnings.
+- Production Expo web export: passed.
+- Browser interaction and screenshots: passed at 1536×459, 1536×900, 1280×720, 1024×768 and 390×844, including permission-restricted and empty states.
+- The regression suite also verifies that outcome drafts survive desktop/phone resizing and that open covers remain selectable after the feed ends.
+
+Backend responses and PDF bytes are fixtures in the browser check. The tests verify that the existing action requests are made correctly; they do not claim a live backend or real PDF-content audit.

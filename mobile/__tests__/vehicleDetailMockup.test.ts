@@ -21,7 +21,7 @@ describe("vehicle detail mockup data", () => {
     expect(feedCountdown(undefined, now)).toBe("Feed time unavailable");
   });
   it("keeps pending steps incomplete and records an actual outcome", () => {
-    const pending = submissionTimeline({ status: "pending" }, Date.now());
+    const pending = submissionTimeline({ status: "pending", priced_at: "2026-12-01T07:14:00Z" }, Date.now());
     expect(pending[1].complete).toBe(false);
     expect(pending[2].current).toBe(false);
     expect(pending[3].complete).toBe(false);

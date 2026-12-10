@@ -30,7 +30,7 @@ export function coverPosition(covers: Cover[], trade?: number | null) {
 }
 export function submissionTimeline(sub: any, now: number) {
   const closed = sub?.deal?.done != null;
-  const priced = sub?.status === "priced" || !!sub?.priced_at;
+  const priced = sub?.status === "priced" || (closed && !!sub?.priced_at);
   const until = parseTime(sub?.feed_until)?.getTime();
   const ended = until != null && Number.isFinite(until) && until <= now;
   return [

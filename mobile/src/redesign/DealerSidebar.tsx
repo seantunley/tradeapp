@@ -23,7 +23,7 @@ export function DealerSidebar() {
   const { user } = useAuth();
   const features = useFeatures();
   const acting = useActingDealership();
-  const name = (acting === "all" ? user?.dealer_group?.name || "All dealerships" : user?.dealer_group?.dealerships.find(d => d.id === acting)?.name)
+  const name = (acting === "all" ? user?.dealer_group?.name || "All dealerships" : user?.dealer_group?.dealerships?.find(d => d.id === acting)?.name)
     || user?.dealership?.name || user?.company_info?.company_name || user?.name || "My dealership";
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join("").toUpperCase();
   return <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
