@@ -32,7 +32,8 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
     <DealerDialogContext.Provider value={enabled ? setDialog : null}>
       {children}
       {enabled && dialog ? (
-        <Sheet open onClose={close} title={titles[dialog]} width={dialog === "settings" ? 440 : 920} testID={`dealer-${dialog}-dialog`}>
+        <Sheet open onClose={close} title={titles[dialog]} width={dialog === "settings" ? 440 : 920} testID={`dealer-${dialog}-dialog`}
+          accent={dialog === "help" ? C.whatsapp : C.sky} icon={dialog === "help" ? "help" : dialog === "profile" ? "user" : "more"}>
           {dialog === "profile" ? <ProfileRedesign embedded /> : dialog === "help" ? <SupportContent embedded onNavigate={close} /> : (
             <>
               {settingsItems.map(item => (
@@ -43,7 +44,7 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
                   <NavIcon name="chevron" size={17} color={C.sand} />
                 </Pressable>
               ))}
-              <View style={s.signOut}><Btn label="Sign out" onPress={signOut} testID="dealer-settings-sign-out" /></View>
+              <View style={s.signOut}><Btn kind="danger" label="Sign out" onPress={signOut} testID="dealer-settings-sign-out" /></View>
             </>
           )}
         </Sheet>

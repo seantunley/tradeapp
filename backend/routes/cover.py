@@ -49,6 +49,7 @@ from core import business_events, cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
+from core.stored_documents import submissions_with_trust_report
 from core.util import now_utc
 from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
@@ -170,12 +171,14 @@ async def _list_cards(subs: list) -> dict:
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
+    with_report = await submissions_with_trust_report(sub_ids)
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
     return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
                                               "open_until": feed_until(s)}),
-                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]]} for s in subs}
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]],
+                      "has_trust_report": s["id"] in with_report} for s in subs}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least

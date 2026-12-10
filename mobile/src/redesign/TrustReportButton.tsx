@@ -1,33 +1,44 @@
 import React, { useId, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { TradeAppMark } from "../components/brand/Wordmark";
 import { body, TYPE } from "./fonts";
 import { C, radius } from "./tokens";
 
-function TrustSeal() {
-  const metal = `metal-${useId().replace(/[^a-z0-9]/gi, "")}`;
+export function TrustSeal() {
+  const id = useId().replace(/[^a-z0-9]/gi, "");
+  const metal = `medal-metal-${id}`;
+  const enamel = `medal-enamel-${id}`;
   const rim = `url(#${metal})`;
   return (
     <View style={s.medal} aria-hidden pointerEvents="none">
       <Svg width={43} height={46} viewBox="0 0 43 46">
         <Defs>
-          <LinearGradient id={metal} x1="0%" y1="0%" x2="80%" y2="100%">
-            <Stop offset="0" stopColor={C.paper} />
-            <Stop offset="0.38" stopColor={C.amber} />
-            <Stop offset="0.7" stopColor={C.sand} />
-            <Stop offset="1" stopColor={C.amber} />
+          <LinearGradient id={metal} x1="12%" y1="0%" x2="88%" y2="100%">
+            <Stop offset="0" stopColor="#FFF3CF" />
+            <Stop offset="0.3" stopColor="#E5B96F" />
+            <Stop offset="0.52" stopColor="#8E612F" />
+            <Stop offset="0.72" stopColor="#FCE1A4" />
+            <Stop offset="1" stopColor="#A46F32" />
           </LinearGradient>
+          <RadialGradient id={enamel} cx="36%" cy="22%" rx="76%" ry="80%">
+            <Stop offset="0" stopColor="#3A3B38" />
+            <Stop offset="0.66" stopColor="#191B1D" />
+            <Stop offset="1" stopColor="#0D0E11" />
+          </RadialGradient>
         </Defs>
-        <Path d="M11 25 3 43l8-2 3 4 9-17m9-3 8 18-8-2-3 4-9-17" fill={C.ink} stroke={rim} strokeWidth="1.2" />
-        <Circle cx="21.5" cy="18.5" r="17" fill={C.head} stroke={rim} strokeWidth="3" />
-        <Circle cx="21.5" cy="18.5" r="18" fill="none" stroke={rim} strokeWidth="1.5" strokeDasharray="1.3 2.2" strokeLinecap="round" />
-        <Circle cx="21.5" cy="18.5" r="14.25" fill="none" stroke={C.sand} strokeWidth="0.5" opacity="0.55" />
-        <Circle cx="10.5" cy="18" r="1" fill={C.amber} />
-        <Circle cx="32.5" cy="18" r="1" fill={C.amber} />
-        <Path d="m16 15 4 4 7-8" fill="none" stroke={C.green} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+        <Path d="m13 25-9 18 8-2 3 4 8-17m7-3 9 18-8-2-3 4-8-17" fill={C.ink} stroke={rim} strokeWidth="1.25" />
+        <Path d="m15 31-5 10m18-10 5 10" stroke="#8E612F" opacity="0.65" />
+        <Circle cx="21.5" cy="20" r="18" fill="#43301C" />
+        <Circle cx="21.5" cy="18.5" r="17.5" fill={rim} stroke="#EED4A3" strokeWidth="0.7" />
+        <Circle cx="21.5" cy="18.5" r="16.2" fill="none" stroke="#5C3D21" strokeWidth="0.7" strokeDasharray="0.9 1.6" />
+        <Circle cx="21.5" cy="18.5" r="15" fill={`url(#${enamel})`} stroke={rim} strokeWidth="1.5" />
+        <Path d="M10 14a12.5 12.5 0 0 1 17-7" fill="none" stroke="#FFF3CF" strokeWidth="0.65" opacity="0.45" />
+        <Circle cx="10.5" cy="19" r="1" fill={C.reportGold} />
+        <Circle cx="32.5" cy="19" r="1" fill={C.reportGold} />
       </Svg>
+      <View style={s.medalMark}><TradeAppMark size={15} tone="onDark" /></View>
       <Text style={s.medalTitle}>TRUST</Text>
     </View>
   );
@@ -81,5 +92,6 @@ const s = StyleSheet.create({
   title: { ...body(700), fontSize: 16, lineHeight: 20, color: C.white },
   sub: { ...TYPE.textXs, fontSize: 11, lineHeight: 15, color: C.sand },
   medal: { width: 43, height: 46, alignItems: "center" },
-  medalTitle: { position: "absolute", top: 22, ...body(700), fontSize: 6, lineHeight: 8, letterSpacing: 0.55, color: C.amber },
+  medalMark: { position: "absolute", top: 8, left: 14 },
+  medalTitle: { position: "absolute", top: 23, ...body(700), fontSize: 6, lineHeight: 8, letterSpacing: 0.55, color: C.reportGold },
 });

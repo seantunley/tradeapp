@@ -27,7 +27,8 @@ import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, Vehic
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, BODY_TYPES, NO_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
+import { BAND_LABELS, BODY_TYPES, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
+import { TrustReportBadge } from "./TrustReportBadge";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -102,6 +103,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       const tag = rowTag(c, g.tab);
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
+          titleAside={c.has_trust_report === true ? <TrustReportBadge /> : null}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
           {tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
           {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
@@ -163,6 +165,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
                 <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
                   onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
+                <SelectBox label="All reports" value={g.f.reports} options={REPORT_FILTERS}
+                  onChange={value => g.set({ reports: REPORT_FILTERS.find(option => option.value === value)?.value ?? null })} testID="give-reports" />
                 <SaveSearch g={g} onPing={onPing} showChips={false} />
                 <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
                 {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
@@ -195,19 +199,26 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const tag = rowTag(c, g.tab);
                 const values = carValues(c);
                 const expanded = c.id === openId;
+                const countdown = Date.parse(c.open_until ?? "") > now ? timeLeft(c, now) : "";
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
                   <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description} plate={c.license_number}
+                    photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
+                    titleBadge={<Tag label={countdown || "Out of the feed"} tone={countdown ? "amber" : "dim"} />}
+                    plateAside={valuationSource(values)}
                     action={expanded ? "Hide details" : "View details"} expanded={expanded}
                     onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
-                    {tag ? <Tag label={tag.label} tone={tag.tone} /> : g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
+                    {tag || g.savedCars.has(c.id) ? (
+                      <View style={s.blockBadges}>
+                        {tag ? <Tag label={tag.label} tone={tag.tone} /> : null}
+                        {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
+                      </View>
+                    ) : null}
                     <VehicleBlockStats items={[
                       { label: "Trade value", value: <Money v={values} what="trade" /> },
                       { label: "Retail value", value: <Money v={values} what="retail" /> },
-                      { label: "Value source", value: valuationSource(values) },
-                      { label: c.my_cover && c.my_cover.status !== "declined" ? "Covers · incl. yours" : "Covers", value: c.open_cover_count ?? "—" },
-                      { label: "Leaves feed in", value: timeLeft(c, now).replace(/ left$/, "") || "Out of the feed" },
+                      { label: "Covers", value: c.open_cover_count ?? "—" },
                     ]} />
                   </VehicleBlock>
                 );
@@ -242,6 +253,7 @@ const s = StyleSheet.create({
   page: { gap: 10 },
   tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  blockBadges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   filter: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, minHeight: 31, borderWidth: 1, borderColor: C.fog, borderRadius: 8, backgroundColor: C.ink },
   filterHover: { backgroundColor: C.slate },
   filterOn: { borderColor: C.green, backgroundColor: C.greenTint },

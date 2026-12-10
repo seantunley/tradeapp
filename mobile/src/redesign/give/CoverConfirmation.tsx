@@ -25,10 +25,10 @@ export function CoverConfirmation({ shown, available, canGive, busy, title, car,
   const comparison = delta == null ? null : Math.abs(delta) < 0.05 ? `Matches the ${benchmarkLabel.toLowerCase()}`
     : `${Math.abs(delta).toFixed(1)}% ${delta < 0 ? "below" : "above"} ${benchmarkLabel.toLowerCase()}`;
   return (
-    <Sheet open={shown} onClose={onClose} title="Review your cover" width={575} testID="cover-confirmation"
+    <Sheet open={shown} onClose={onClose} title="Review your cover" width={575} testID="cover-confirmation" accent={C.green} icon="giveCover"
       actions={<>
         <Btn kind="graphite" label="Cancel" onPress={onClose} style={s.action} />
-        <Btn kind="primary" label={busy ? "Placing cover…" : "Confirm cover"} onPress={onConfirm} disabled={!canGive}
+        <Btn kind="success" label={busy ? "Placing cover…" : "Confirm cover"} onPress={onConfirm} disabled={!canGive}
           style={[s.action, s.confirm]} testID="confirm-cover" />
       </>}>
       {available ? (

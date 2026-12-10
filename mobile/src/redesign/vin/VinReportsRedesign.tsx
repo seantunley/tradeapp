@@ -94,9 +94,9 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
   };
   const btn = desk ? { minWidth: 140 } : null;
   const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
-  const get = ready ? <Btn key="pdf" kind="primary" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
+  const get = ready ? <Btn key="pdf" kind="info" icon="download" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
   return (
-    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet"
+    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" accent={C.sky} icon="vinReports"
       actions={op.open ? (desk ? <>{close}{get}</> : <>{get}{close}</>) : undefined}>
       <View style={{ gap: 12 }}>
         {known ? <Text style={[TYPE.textMd, { color: C.sand }]} testID="vin-sheet-car">{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}

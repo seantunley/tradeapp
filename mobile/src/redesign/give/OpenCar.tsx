@@ -283,9 +283,9 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
     d.give().then((ok) => { if (ok) { onClose(); onProcessed(car.id, m); } });
   };
   return (
-    <Sheet open={!!car} onClose={onClose} title={again ? "Give another price" : "Place cover"} testID="place-sheet"
+    <Sheet open={!!car} onClose={onClose} title={again ? "Give another price" : "Place cover"} testID="place-sheet" accent={C.green} icon="giveCover"
       actions={<>
-        <Btn kind="primary" block label="Confirm cover" onPress={give} disabled={!d.sub || !d.canPlace || !d.val || d.busy} testID="place-confirm" />
+        <Btn kind="success" block label="Confirm cover" onPress={give} disabled={!d.sub || !d.canPlace || !d.val || d.busy} testID="place-confirm" />
         <Btn block label="Cancel" onPress={onClose} />
       </>}>
       <View style={{ gap: 12 }}>

@@ -17,12 +17,12 @@ describe("submissions rows", () => {
   });
 
   it("counts down to the feed deadline and falls back to the date for a submitted car without one", () => {
-    expect(feedStatus(card(car), NOW)).toBe("8d 0h left");
-    expect(feedStatus(card(car), NOW + 8 * DAY)).toBe("Feed ended");
-    expect(feedStatus(card({ ...car, status: "pending", feed_until: "2026-12-07T13:30:00Z" }), NOW)).toBe("3h 30m left");
-    expect(feedStatus(card({ ...car, status: "pending", feed_until: null }), NOW)).toBe("Submitted 1 Dec 2026");
-    expect(feedStatus(card({ ...car, deal: { done: true } }), NOW)).toBe("Off feed");
-    expect(feedStatus(card({ ...car, deal: { done: false } }), NOW)).toBe("Off feed");
+    expect(feedStatus(card(car), NOW)).toEqual({ label: "8d 0h left" });
+    expect(feedStatus(card(car), NOW + 8 * DAY)).toEqual({ label: "Feed ended" });
+    expect(feedStatus(card({ ...car, status: "pending", feed_until: "2026-12-07T13:30:00Z" }), NOW)).toEqual({ label: "3h 30m left" });
+    expect(feedStatus(card({ ...car, status: "pending", feed_until: null }), NOW)).toEqual({ label: "Submitted on", date: "1 Dec 2026" });
+    expect(feedStatus(card({ ...car, deal: { done: true } }), NOW)).toEqual({ label: "Off feed" });
+    expect(feedStatus(card({ ...car, deal: { done: false } }), NOW)).toEqual({ label: "Off feed" });
   });
 
   it("takes the server's feed_until when it sends one", () => {
@@ -32,9 +32,9 @@ describe("submissions rows", () => {
   });
 
   it("believes the server that a car takes no covers, and never calls an unvalued car ready to sell", () => {
-    expect(feedStatus(card({ ...car, can_place_cover: false }), NOW)).toBe("Off feed");
+    expect(feedStatus(card({ ...car, can_place_cover: false }), NOW)).toEqual({ label: "Off feed" });
     const none = card({ ...car, status: "declined" });
-    expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", "Off feed"]);
+    expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", { label: "Off feed" }]);
     expect(counts([none]).none).toBe(1);
     expect(pick([none], "decide", "")).toEqual([]);
     expect(SHORT_STAGE.decide).toBe("Your call"); // Get cover's list still reads it

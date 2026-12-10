@@ -94,7 +94,7 @@ function ContactSupport() {
         <View aria-hidden><NavIcon name="clock" size={15} color={C.sand} /></View>
         <Text style={s.small}>{CONTACT.hours}</Text>
       </View>
-      <Btn kind="primary" block icon="chat" label="WhatsApp support" testID="support-whatsapp"
+      <Btn kind="whatsapp" block icon="chat" label="WhatsApp support" testID="support-whatsapp"
         onPress={() => void contact(`https://wa.me/${CONTACT.whatsapp}`)} style={s.supportButton} />
       <View>
         <ContactRow title="Call support" detail={CONTACT.phone} icon="phone" testID="support-call"

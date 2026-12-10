@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { body, heading } from "./fonts";
 import { Layer } from "./Layer";
-import { NavIcon } from "./NavIcon";
+import { NavIcon, type IconName } from "./NavIcon";
 import { SheetFocusContext } from "./sheetFocusContext";
 import { C, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
@@ -54,10 +54,12 @@ type SheetProps = {
   actions?: React.ReactNode;
   /** Desktop width (`min(600, window - 48)` by default; the listings dialog is 920). */
   width?: number;
+  accent?: string;
+  icon?: IconName;
   testID?: string;
 };
 
-export function Sheet({ open, onClose, title, children, actions, width = 600, testID }: SheetProps) {
+export function Sheet({ open, onClose, title, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
   const desk = useDesk();
   const reduce = useReduceMotion();
   const win = useWindowDimensions();
@@ -128,7 +130,7 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
   if (!shown) return null;
 
   const box = desk
-    ? [s.dialog, { width: Math.min(width, win.width - 48), maxHeight: win.height * 0.85, opacity: p,
+    ? [s.dialog, web({ boxShadow: `0 26px 70px #000b, inset 0 1px 0 ${accent}55` }), { width: Math.min(width, win.width - 48), maxHeight: win.height * 0.85, opacity: p,
       transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [win.height * 0.03, 0] }) }] }]
     : [s.sheet, { maxHeight: win.height * 0.88, paddingBottom: 24 + insets.bottom,
       transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] }) }] }];
@@ -136,7 +138,7 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
     <Layer onRequestClose={onClose}>
       <View style={StyleSheet.absoluteFill} testID={testID ? `${testID}-layer` : undefined}>
         {/* The veil: under the dialog, outside its modal part, so screen readers and Tab never reach it. */}
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: C.veil, opacity: p }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, web({ backdropFilter: "blur(4px)" }), { backgroundColor: C.veil, opacity: p }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} testID={testID ? `${testID}-veil` : undefined} {...web({ tabIndex: -1 })} />
         </Animated.View>
         <View style={[StyleSheet.absoluteFill, desk ? s.center : s.bottom, { pointerEvents: "box-none" }]} accessibilityViewIsModal>
@@ -145,10 +147,14 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
               {desk ? null : <View style={s.grab} />}
               {/* The title and a Close mark stay in view; only the content scrolls; the buttons are pinned below it (owner,
                   9 Dec 2026: a long dialog hid its Close at the very end of the scroll). */}
-              <View style={s.head}>
+              <View style={[s.head, { borderBottomColor: `${accent}48` }]}>
+                {icon ? <View accessibilityElementsHidden aria-hidden style={[s.headIcon, { backgroundColor: `${accent}22`, borderColor: `${accent}58` }]}>
+                  <NavIcon name={icon} size={21} color={accent} />
+                </View> : null}
                 <Text ref={attachHead as never} nativeID={titleId} role="heading" {...web({ tabIndex: -1 })}
-                  style={[heading(700), desk ? { fontSize: 24, lineHeight: 28 } : { fontSize: 40, lineHeight: 46 }, { color: C.white, flex: 1 }]}>{title}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6} style={s.x}
+                  style={[heading(700), desk ? s.titleDesk : s.titlePhone, s.title]}>{title}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6}
+                  style={({ hovered }) => [s.x, hovered && s.xHover]}
                   testID={testID ? `${testID}-x` : undefined}>
                   <NavIcon name="x" size={20} color={C.sand} />
                 </Pressable>
@@ -172,11 +178,16 @@ const s = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
   bottom: { justifyContent: "flex-end" },
   inner: { flexShrink: 1, minHeight: 0 },
-  dialog: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 24, paddingHorizontal: 28 },
+  dialog: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.fog, borderRadius: radius.panel, paddingVertical: 20, paddingHorizontal: 24 },
   sheet: { backgroundColor: C.ink, borderTopLeftRadius: radius.panel, borderTopRightRadius: radius.panel, borderTopWidth: 1, borderTopColor: C.mist, paddingTop: 10, paddingHorizontal: 22 },
   grab: { width: 44, height: 5, borderRadius: 3, backgroundColor: C.mist, alignSelf: "center", marginBottom: 6 },
-  head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  x: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: C.mist },
+  head: { flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 1, paddingBottom: 12 },
+  headIcon: { width: 36, height: 36, borderRadius: radius.nav, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  title: { color: C.white, flex: 1, minWidth: 0 },
+  titleDesk: { fontSize: 25, lineHeight: 30 },
+  titlePhone: { fontSize: 30, lineHeight: 34 },
+  x: { width: 34, height: 34, borderRadius: radius.nav, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: C.mist, backgroundColor: C.slate },
+  xHover: { borderColor: C.fog, backgroundColor: C.washGlyph },
   foot: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.mist },
   actionsDesk: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" },
   actionsPhone: { gap: 12 },

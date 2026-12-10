@@ -68,7 +68,7 @@ const OWN_STOCK = "You cannot cover your own stock.";
 function ReportsSheet({ open, onClose, d, onView }: { open: boolean; onClose: () => void; d: CarDetail; onView: (r: any) => void }) {
   const sub = d.sub;
   return (
-    <Sheet open={open} onClose={onClose} title="VIN-linked reports" testID="reports-sheet"
+    <Sheet open={open} onClose={onClose} title="VIN-linked reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
       actions={<Btn block label="Close" onPress={onClose} />}>
       <View style={{ gap: 8 }}>
         <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>

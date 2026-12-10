@@ -112,21 +112,35 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
   );
 }
 
-export function VehicleBlock({ photo, title, description, plate, children, action, onPress, expanded, testID }: {
+export function VehicleBlock({ photo, photoBadge, title, titleBadge, description, plate, plateAside, children, action, onPress, expanded, testID }: {
   photo?: string | null; title: string; description: string; plate?: string | null; children: React.ReactNode;
+  photoBadge?: React.ReactNode; titleBadge?: React.ReactNode; plateAside?: React.ReactNode;
   action: string; onPress: () => void; expanded?: boolean; testID: string;
 }) {
   return (
     <Pressable accessibilityRole="button" aria-expanded={expanded} onPress={onPress} testID={testID}
       style={({ hovered }) => [s.block, hovered && s.blockHover, expanded && s.blockExpanded]}>
-      <View style={s.photo} aria-hidden>
-        {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <Hatch />}
+      <View style={s.photo}>
+        <View style={StyleSheet.absoluteFill} aria-hidden>
+          {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <Hatch />}
+        </View>
+        {photoBadge ? <View style={s.photoBadge}>{photoBadge}</View> : null}
       </View>
       <View style={s.content}>
         <View style={s.identity}>
-          <Text style={s.title}>{title}</Text>
+          {titleBadge ? (
+            <View style={s.titleRow}>
+              <Text style={[s.title, s.titleWithBadge]}>{title}</Text>
+              {titleBadge}
+            </View>
+          ) : <Text style={s.title}>{title}</Text>}
           {description ? <Text style={s.description}>{description}</Text> : null}
-          {plate ? <Plate small text={plate} /> : null}
+          {plateAside ? (
+            <View style={s.plateRow}>
+              {plate ? <Plate small text={plate} /> : null}
+              <View style={s.plateAside}>{plateAside}</View>
+            </View>
+          ) : plate ? <Plate small text={plate} /> : null}
         </View>
         {children}
       </View>
@@ -140,7 +154,7 @@ export function VehicleBlock({ photo, title, description, plate, children, actio
 
 export function VehicleBlockStats({ items }: { items: { label: string; value: React.ReactNode }[] }) {
   return (
-    <View style={s.stats}>
+    <View style={s.stats} testID="vehicle-block-stats">
       {items.map(({ label, value }) => (
         <View key={label} style={s.stat}>
           <Text style={s.statLabel}>{label}</Text>
@@ -165,14 +179,19 @@ const s = StyleSheet.create({
   blockHover: { borderColor: C.fog, backgroundColor: C.head },
   blockExpanded: { borderColor: C.green },
   photo: { position: "relative", width: "100%", aspectRatio: 16 / 9, backgroundColor: C.slate },
+  photoBadge: { position: "absolute", top: 9, left: 9, right: 9, alignItems: "flex-start", pointerEvents: "box-none" },
   content: { flex: 1, gap: 12, padding: 16 },
   identity: { gap: 4 },
+  titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", columnGap: 8, rowGap: 4 },
   title: { ...TYPE.displaySm, color: C.white },
+  titleWithBadge: { flexGrow: 1, flexBasis: 120, minWidth: 120 },
+  plateRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  plateAside: { marginLeft: "auto" },
   description: { ...TYPE.textSm, color: C.paper },
-  stats: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 10 },
-  stat: { flexBasis: "43%", flexGrow: 1, minWidth: 0, borderTopWidth: 1, borderColor: C.mist, paddingTop: 7, gap: 2 },
+  stats: { marginTop: "auto", flexDirection: "row", columnGap: 10, borderTopWidth: 1, borderColor: C.mist, paddingTop: 8 },
+  stat: { flex: 1, minWidth: 0, gap: 2 },
   statLabel: { ...TYPE.textXs, color: C.paper },
-  value: { ...TYPE.displaySm, fontSize: 22, lineHeight: 28, color: C.white },
+  value: { ...TYPE.displaySm, fontSize: 20, lineHeight: 24, color: C.white },
   action: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, borderTopWidth: 1, borderColor: C.mist, paddingHorizontal: 16, paddingVertical: 11 },
   actionText: { ...TYPE.textSm, ...body(600), color: C.white },
 });

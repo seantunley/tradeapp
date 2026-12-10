@@ -47,9 +47,9 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
           ))}
         </>
       ) : null}
-      <Sheet open={!!form} onClose={() => setForm(null)} title="Save this search" testID="save-sheet"
+      <Sheet open={!!form} onClose={() => setForm(null)} title="Save this search" testID="save-sheet" accent={C.sky} icon="bookmark"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label="Save" onPress={save} disabled={!sv.canSave} testID="saved-save" />
+          <Btn kind="info" block={!desk} style={btn} label="Save" onPress={save} disabled={!sv.canSave} testID="saved-save" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={() => setForm(null)} />
         </>}>
         {form ? (

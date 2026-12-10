@@ -33,7 +33,7 @@ type BtnProps = {
    * `.btn.primary` white fill; `.btn.ghost` white outline; `.btn.danger` red outline; `link` the underlined text link
    * (`.link`). `graphite` is for raised secondary actions. `secondary` is the old name for ghost.
    */
-  kind?: "primary" | "ghost" | "danger" | "link" | "secondary" | "graphite";
+  kind?: "primary" | "ghost" | "danger" | "link" | "secondary" | "graphite" | keyof typeof buttonAccents;
   /** `.btn.sm`: 40 high on the phone, 32 on desktop. */
   small?: boolean;
   /** `.btn.block`: full width. */
@@ -51,11 +51,16 @@ type BtnProps = {
   accessibilityLabel?: string;
 };
 
-/** `.btn`: a full pill, 52 high on the phone and 40 on desktop. Hover: primary turns sand, ghost takes an 8% wash. */
+const buttonAccents = {
+  success: C.green, warning: C.amber, info: C.sky, report: C.reportGold, whatsapp: C.whatsapp,
+};
+
+/** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
 export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
   const desk = useDesk();
   const link = kind === "link";
-  const filled = kind === "primary" || on;
+  const accent = buttonAccents[kind as keyof typeof buttonAccents];
+  const filled = kind === "primary" || !!accent || on;
   const graphite = kind === "graphite" && !filled;
   const ink = filled ? C.void : kind === "danger" ? C.red : C.white;
   const size = small || desk ? 14 : 16;
@@ -72,8 +77,8 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
-          borderColor: kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white,
-          backgroundColor: filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent",
+          borderColor: accent ?? (kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white),
+          backgroundColor: accent ?? (filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent"),
           transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
         }],
         graphite && [s.graphite, webOnly({
@@ -81,6 +86,11 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
           boxShadow: pressed ? `inset 0 1px 3px ${C.void}` : `inset 0 1px 0 ${C.washGlyph}, 0 2px 0 ${C.void}`,
           outline: focused ? `1px solid ${C.green}` : "none", outlineOffset: 2,
         })],
+        accent && webOnly({
+          backgroundImage: `linear-gradient(180deg, rgba(255,255,255,${hovered ? 0.38 : 0.24}), transparent)`,
+          boxShadow: pressed ? "inset 0 1px 3px #0005" : "inset 0 1px 0 #fff6, 0 2px 3px #0005",
+          outline: focused ? `1px solid ${accent}` : "none", outlineOffset: 3,
+        }),
         block && { alignSelf: "stretch" },
         { opacity: disabled ? 0.4 : 1 },
         webOnly({ cursor: disabled ? "not-allowed" : "pointer" }),

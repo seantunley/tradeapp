@@ -12,6 +12,11 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
 
     async def scenario(api, tokens, db):
         agent, owner = auth(tokens["a"]), auth(tokens["b"])
+
+        async def listed_car():
+            cards = (await api.get("/api/cover/submissions", headers=agent)).json()["submissions"]
+            return next(card for card in cards if card["id"] == "sub-b")
+
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {
             "license_number": "CA 432 100",
             "mm_code": "64046082",
@@ -29,8 +34,9 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
         detail = (await api.get("/api/cover/submissions/sub-b", headers=agent)).json()["submission"]
         assert detail["license_number"] == "CA432100" and detail["mm_code"] == "64046082"
-        cards = (await api.get("/api/cover/submissions", headers=agent)).json()["submissions"]
-        assert next(card for card in cards if card["id"] == "sub-b")["license_number"] == "CA432100"
+        card = await listed_car()
+        assert card["license_number"] == "CA432100"
+        assert card["has_trust_report"] is False
         own = (await api.get("/api/submissions/my", headers=owner)).json()["submissions"]
         assert next(car for car in own if car["id"] == "sub-b")["license_number"] == "CA 432 100"
 
@@ -46,6 +52,14 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         for private in ("private-owner@example.com", "0820107654", "R123,456.00", "COVERS RECEIVED"):
             assert private not in report
         assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "agent:ua"}) == 1
+        assert (await listed_car())["has_trust_report"] is False
+
+        owner_response = await api.get("/api/submissions/sub-b/valuation.pdf", headers=owner)
+        assert owner_response.status_code == 200, owner_response.text
+        assert await db.stored_documents.count_documents(
+            {"submission_id": "sub-b", "kind": "valuation", "audience": "owner"}) == 1
+        assert (await listed_car())["has_trust_report"] is True
+        assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
 
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": "2020-01-01T12:00:00Z"}})
         assert (await api.get(path, headers=agent)).status_code == 404  # no longer in the feed

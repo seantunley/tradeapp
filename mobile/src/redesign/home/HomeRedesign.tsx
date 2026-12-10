@@ -139,9 +139,9 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
       <View style={s.desktopCardBody}>
         <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
         <View style={s.plateRow}>
-          <Text style={s.cardMeta}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage) : null,
+          <Text style={[s.cardMeta, s.cardMetaGrow]}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage).replace(/ /g, "\u00a0") : null,
             row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
-          {row.s.license_number ? <Plate small text={row.s.license_number} /> : null}
+          {row.s.license_number ? <Plate small text={row.s.license_number} style={s.cardPlate} /> : null}
         </View>
         {note ? <Text style={s.cardMeta}>{note}</Text> : null}
         <View style={s.desktopCardFooter}><HomeAction row={row} onPress={onPress} /></View>
@@ -432,6 +432,8 @@ const s = StyleSheet.create({
   desktopCar: { ...body(700), color: C.white, fontSize: 16, lineHeight: 21 },
   coverCount: { ...body(700), color: C.white },
   cardMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 16 },
+  cardMetaGrow: { flex: 1, minWidth: 0 },
+  cardPlate: { marginLeft: "auto" },
   scanbig: { flexDirection: "row", alignItems: "center", minHeight: 92, paddingHorizontal: 22, borderRadius: radius.tile, backgroundColor: C.white, marginTop: 22 },
   queue: { flexDirection: "row", alignItems: "center", gap: 16, padding: 18, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.tile },
   stk: { borderWidth: 2, borderColor: C.void, borderRadius: 10 },

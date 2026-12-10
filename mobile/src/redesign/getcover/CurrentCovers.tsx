@@ -106,18 +106,20 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
         </ListToolbar>
       </View>
       {layout.layout === "grid" ? (
-        <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => (
-          <VehicleBlock photo={photo(car)} title={titleOf(car)} description={description(car)} plate={car.license_number} action="Open submission"
-            onPress={() => open(car)} testID={`current-block-${car.id}`}>
-            <Status car={car} />
-            <VehicleBlockStats items={[
-              { label: "Covers", value: count(car) },
-              { label: "Highest cover", value: rand(highest(car)) },
-              { label: "Last cover", value: lastCover(car) },
-              { label: "Live feed", value: feed(car) },
-            ]} />
-          </VehicleBlock>
-        )} />
+        <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
+          const countdown = feed(car);
+          return (
+            <VehicleBlock photo={photo(car)} title={titleOf(car)} description={description(car)} plate={car.license_number} action="Open submission"
+              titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
+              onPress={() => open(car)} testID={`current-block-${car.id}`}>
+              <VehicleBlockStats items={[
+                { label: "Covers", value: count(car) },
+                { label: "Top cover", value: rand(highest(car)) },
+                { label: "Last cover", value: lastCover(car) },
+              ]} />
+            </VehicleBlock>
+          );
+        }} />
       ) : (
         <DTable spacious label="Current covers" columns={listColumns} rows={rows} rowKey={car => car.id} onOpen={open}
           sort={sort} onSort={sortBy} empty={empty} testID="current" />
@@ -130,6 +132,7 @@ const s = StyleSheet.create({
   section: { flex: 1, minHeight: 0, gap: 10 },
   heading: { marginTop: 8 },
   title: { ...heading(700), fontSize: 24, lineHeight: 28, color: C.white },
+  blockFeed: { color: C.sand, fontSize: 12, lineHeight: 18 },
   figure: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, textAlign: "right", fontVariant: ["tabular-nums"] },
   openText: { fontSize: 15 },
 });

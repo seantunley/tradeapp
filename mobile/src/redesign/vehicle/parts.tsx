@@ -171,9 +171,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: 
   const btn = desk ? { minWidth: 140 } : null;
   return (
     <>
-      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet"
+      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet" accent={C.green} icon="check"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
+          <Btn kind="success" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
             onPress={save} disabled={!o.canSave || o.saving} testID="save-outcome" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
@@ -202,9 +202,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: 
             onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
         </Labelled>
       </Sheet>
-      <Sheet open={which === "nodeal"} onClose={onClose} title="No deal" testID="nodeal-sheet"
+      <Sheet open={which === "nodeal"} onClose={onClose} title="No deal" testID="nodeal-sheet" accent={C.amber} icon="info"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
+          <Btn kind="warning" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
         <Text style={[TYPE.textMd, { color: C.sand }]}>{`What happened with the ${x.title}?`}</Text>

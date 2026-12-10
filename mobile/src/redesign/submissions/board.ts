@@ -16,10 +16,10 @@ export const FILTERS: { key: Filter; label: string }[] = [
   ...(["decide", "await", "done", "nodeal", "none"] as CarStatus[]).map((k) => ({ key: k, label: STATUS[k].label })),
 ];
 
-export function feedStatus(c: Card, now: number) {
-  if (c.feedAt != null) return feedCountdown(new Date(c.feedAt).toISOString(), now).replace(/ in feed$/, "");
-  if (c.stage === "done" || c.stage === "nodeal" || c.stage === "none" || (c.stage === "decide" && c.raw.can_place_cover === false)) return "Off feed";
-  return c.submitted === "—" ? c.submitted : `Submitted ${c.submitted}`;
+export function feedStatus(c: Card, now: number): { label: string; date?: string } {
+  if (c.feedAt != null) return { label: feedCountdown(new Date(c.feedAt).toISOString(), now).replace(/ in feed$/, "") };
+  if (c.stage === "done" || c.stage === "nodeal" || c.stage === "none" || (c.stage === "decide" && c.raw.can_place_cover === false)) return { label: "Off feed" };
+  return c.submitted === "—" ? { label: "—" } : { label: "Submitted on", date: c.submitted };
 }
 
 export function card(s: Row) {

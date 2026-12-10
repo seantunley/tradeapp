@@ -8,8 +8,8 @@ import { C, radius } from "./tokens";
 /** Stack the photo above the vehicle name when the table has less horizontal room. */
 export const VEHICLE_PREVIEW_COMPACT_AT = 1200;
 
-export function VehicleRowPreview({ photo, title, description, compact, children }: {
-  photo?: string | null; title: string; description?: string; compact: boolean; children?: React.ReactNode;
+export function VehicleRowPreview({ photo, title, titleAside, description, compact, children }: {
+  photo?: string | null; title: string; titleAside?: React.ReactNode; description?: string; compact: boolean; children?: React.ReactNode;
 }) {
   return (
     <View style={[s.row, compact && s.stacked]}>
@@ -21,6 +21,7 @@ export function VehicleRowPreview({ photo, title, description, compact, children
         {description ? <Text style={s.description}>{description}</Text> : null}
         {children}
       </View>
+      {titleAside ? <View style={compact ? s.badgeCompact : undefined}>{titleAside}</View> : null}
     </View>
   );
 }
@@ -32,6 +33,7 @@ const s = StyleSheet.create({
   photoCompact: { width: 100, height: 60 },
   details: { minWidth: 0, gap: 4 },
   detailsWide: { flex: 1 },
+  badgeCompact: { alignSelf: "flex-start" },
   title: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white },
   description: { ...TYPE.textMd, color: C.paper },
 });

@@ -10,6 +10,7 @@ export type GiveCar = {
   transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;
   license_number?: string | null; mm_code?: string | null; tu_values_mm_code?: string | null;
   thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
+  has_trust_report?: boolean;
   [k: string]: any;
 };
 
@@ -18,12 +19,17 @@ export const TRANSMISSIONS = ["Manual", "Automatic"];
 export const FUELS = ["Petrol", "Diesel", "Hybrid", "Electric"];
 export const CONDITIONS = ["Excellent", "Very good", "Good", "Fair"];
 export const BAND_LABELS = ["Very low", "Low", "Average", "High", "Very high"];
+export type ReportFilter = "with" | "without";
+export const REPORT_FILTERS: { value: ReportFilter; label: string }[] = [
+  { value: "with", label: "With Trust Report" },
+  { value: "without", label: "Without Trust Report" },
+];
 
 export type Filters = {
   q: string; make: string[]; body: string | null; trans: string | null; fuel: string | null; cond: string | null;
-  mil: number[]; prov: string | null; y0: number | null; y1: number | null; newOnly: boolean;
+  mil: number[]; prov: string | null; y0: number | null; y1: number | null; newOnly: boolean; reports: ReportFilter | null;
 };
-export const NO_FILTERS: Filters = { q: "", make: [], body: null, trans: null, fuel: null, cond: null, mil: [], prov: null, y0: null, y1: null, newOnly: false };
+export const NO_FILTERS: Filters = { q: "", make: [], body: null, trans: null, fuel: null, cond: null, mil: [], prov: null, y0: null, y1: null, newOnly: false, reports: null };
 
 export const yearOf = (c: GiveCar) => c.year_registered ?? c.year_of_production ?? null;
 
@@ -70,6 +76,7 @@ export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undef
     && (!f.trans || transOf(c) === f.trans)
     && (!f.fuel || fuelOf(c) === f.fuel)
     && (!f.prov || c.dealership_province === f.prov)
+    && (!f.reports || (c.has_trust_report === true) === (f.reports === "with"))
     && (!f.cond || conditionLabel(c) === f.cond)
     && (!f.mil.length || f.mil.includes(bandOf(c)))
     && (f.y0 == null || (y != null && y >= f.y0))
@@ -79,7 +86,7 @@ export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undef
 
 export const filtersOn = (f: Filters) =>
   (f.trans ? 1 : 0) + (f.fuel ? 1 : 0) + f.make.length + (f.body ? 1 : 0) + (f.prov ? 1 : 0) + (f.cond ? 1 : 0)
-  + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0);
+  + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0) + (f.reports ? 1 : 0);
 
 /** A car whose owner declined this dealer's cover: back in Waiting to give another price, listed first (#460). */
 const redo = (c: GiveCar) => (c.my_cover?.status === "declined" ? 1 : 0);

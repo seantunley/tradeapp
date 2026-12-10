@@ -35,6 +35,16 @@ function Thumb({ uri, w, h, r }: { uri: string | null; w: number; h: number; r: 
 
 const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
 
+function FeedStatus({ car, now }: { car: Card; now: number }) {
+  const { label, date } = feedStatus(car, now);
+  return (
+    <View style={s.feedStatus}>
+      <Text style={s.standing}>{label}</Text>
+      {date ? <Text style={s.sand}>{date}</Text> : null}
+    </View>
+  );
+}
+
 function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: string; setQ: (v: string) => void; f: Filter; setF: (f: Filter) => void; loading: boolean; cut: boolean }) {
   const router = useRouter();
   const now = useNow();
@@ -47,7 +57,7 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: c => c.title, render: (c) => (
       <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
-        {!wide ? <Text style={s.standing}>{feedStatus(c, now)}</Text> : null}
+        {!wide ? <FeedStatus car={c} now={now} /> : null}
         {compact ? <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
       </VehicleRowPreview>
     ) },
@@ -55,7 +65,7 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
     { key: "submitted", label: "Submitted", width: compact ? 96 : 110, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at), render: (c) => c.submitted },
     { key: "covers", label: "Covers", width: compact ? 56 : 58, align: "right", sortValue: c => c.covers, render: (c) => fig(c.covers) },
     { key: "top", label: "Highest cover", width: compact ? 104 : 120, align: "right", sortValue: c => c.topValue, render: (c) => fig(c.top) },
-    { key: "feed", label: "Live feed", flex: 1, minWidth: 116, sortValue: c => c.feedAt, render: c => feedStatus(c, now) },
+    { key: "feed", label: "Live feed", flex: 1, minWidth: 116, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     { key: "status", label: "Status", width: 150, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
     { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
@@ -84,18 +94,20 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
         </ListToolbar>
       </PageControls>
       {vehicleLayout.layout === "grid" ? (
-        <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => (
-          <VehicleBlock photo={c.thumbnail} title={c.title} description={c.sub} plate={c.raw.license_number} action="Open submission"
-            onPress={() => open(c)} testID={`subs-block-${c.id}`}>
-            <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />
-            <VehicleBlockStats items={[
-              { label: "Highest cover", value: c.top },
-              { label: "Covers", value: c.covers },
-            ]} />
-            <Text style={s.standing}>{feedStatus(c, now)}</Text>
-            <Text style={s.sand}>{`Submitted ${c.submitted}`}</Text>
-          </VehicleBlock>
-        )} />
+        <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
+          const feed = feedStatus(c, now);
+          const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
+          return (
+            <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open submission"
+              titleBadge={<Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />} onPress={() => open(c)} testID={`subs-block-${c.id}`}>
+              <VehicleBlockStats items={[
+                { label: "Highest cover", value: c.top },
+                { label: "Covers", value: c.covers },
+                { label: "Live feed", value: feed.date ? "Not live yet" : feed.label },
+              ]} />
+            </VehicleBlock>
+          );
+        }} />
       ) : (
         <DTable spacious label="Your submissions" columns={listColumns} rows={rows} rowKey={c => c.id} onOpen={open}
           sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
@@ -160,6 +172,7 @@ export function SubmissionsRedesign() {
 
 const s = StyleSheet.create({
   sand: { ...TYPE.textSm, color: C.sand },
+  feedStatus: { minWidth: 0, flexShrink: 1, gap: 2 },
   standing: { ...TYPE.textMd, color: C.paper },
   fig: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   openText: { fontSize: 16, lineHeight: 22 },

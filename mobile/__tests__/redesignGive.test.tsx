@@ -14,6 +14,14 @@ const cars = [
 const last = "2026-12-01T16:40:00Z";
 
 describe("Give cover browse", () => {
+  it("filters by a stored Trust Report and includes older cards without the flag under Without", () => {
+    const rows = [{ ...cars[0], has_trust_report: true }, { ...cars[1], has_trust_report: false }, cars[2]];
+    expect(browse(rows, NO_FILTERS, last).res).toHaveLength(3);
+    expect(browse(rows, { ...NO_FILTERS, reports: "with" }, last).res.map(c => c.id)).toEqual([cars[0].id]);
+    expect(browse(rows, { ...NO_FILTERS, reports: "without" }, last).res.map(c => c.id)).toEqual([cars[1].id, cars[2].id]);
+    expect(filtersOn({ ...NO_FILTERS, reports: "with" })).toBe(1);
+  });
+
   it("bands mileage for the car's age", () => {
     expect(bandOf(cars[0], NOW)).toBe(1); // 86 000 km over ~7.9 years: low
     expect(bandOf(cars[1], NOW)).toBe(0); // 22 000 km over ~3.9 years: very low

@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Linking, Text, useWindowDimensions, View } from "react-native";
+import { Linking, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Info from "lucide-react-native/icons/info";
 import { Gauge } from "../Gauge";
 import { coverGauge } from "../give/view";
 import { Sheet } from "../Sheet";
+import { C, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn } from "../ui";
@@ -95,9 +96,24 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
       <Text style={[ds.text, { fontWeight: "700" }]}>Cover comparison</Text>
       {table}
     </View>
-    <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}>
-      <Text style={ds.text}>{contact?.agent_name}</Text><Text style={ds.text}>{contact?.agent_phone}</Text>
-      <View style={ds.row}><Btn label="Call" icon="phone" onPress={() => contact?.agent_phone && void Linking.openURL(telHref(contact.agent_phone))} /><Btn label="WhatsApp" icon="chat" onPress={() => contact?.agent_phone && void Linking.openURL(waHref(contact.agent_phone))} /></View>
+    <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}
+      width={510} accent={C.whatsapp} icon="phone" testID="dealer-contact"
+      actions={<>
+        <Btn kind="info" label="Call" icon="phone" onPress={() => contact?.agent_phone && void Linking.openURL(telHref(contact.agent_phone))}
+          disabled={!contact?.agent_phone} style={s.contactAction} />
+        <Btn kind="whatsapp" label="WhatsApp" icon="chat" onPress={() => contact?.agent_phone && void Linking.openURL(waHref(contact.agent_phone))}
+          disabled={!contact?.agent_phone} style={s.contactAction} />
+      </>}>
+      <View style={s.contact}>
+        <Text style={ds.small}>{contact?.agent_name && contact.agent_name !== name(contact) ? contact.agent_name : "Phone number"}</Text>
+        <Text selectable style={s.number}>{contact?.agent_phone}</Text>
+      </View>
     </Sheet>
   </>;
 }
+
+const s = StyleSheet.create({
+  contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
+  number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  contactAction: { borderRadius: radius.nav, minWidth: 104 },
+});
