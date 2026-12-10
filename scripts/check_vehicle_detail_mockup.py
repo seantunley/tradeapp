@@ -127,7 +127,7 @@ def main():
         assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) < 1
         equal_panels(page)
         page.set_viewport_size({"width": 1024, "height": 768})
-        expect(page.get_by_test_id("cover-comparison-scroll")).to_have_count(0)
+        expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
         equal_panels(page)
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
         gallery_box = page.get_by_test_id("vehicle-gallery").bounding_box()

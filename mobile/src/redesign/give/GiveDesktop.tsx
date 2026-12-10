@@ -15,7 +15,7 @@ import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { Page } from "../Page";
+import { Page, PageControls } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
 import { HeaderActions } from "../TopBar";
@@ -132,69 +132,72 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   );
   return (
     <Page fit style={s.page}>
-      <View style={s.header}>
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={s.title}>{searches ? "Saved searches" : "Give cover"}</Text>
-          <Text style={s.subtitle}>{searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}</Text>
+      <PageControls gap={8} testID="give-controls">
+        <View style={s.header}>
+          <View style={{ flex: 1 }}>
+            <Text accessibilityRole="header" style={s.title}>{searches ? "Saved searches" : "Give cover"}</Text>
+            <Text style={s.subtitle}>{searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}</Text>
+          </View>
+          <HeaderActions activity />
         </View>
-        <HeaderActions activity />
-      </View>
-      {searches ? (
-        <>
-          <View style={s.tools}>
-            <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
-            <SaveSearch g={g} onPing={onPing} showChips={false} />
-          </View>
-          <DTable label="Saved searches" testID="saved-searches-table" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
-            empty={<Empty text="No saved searches. Set filters in the live feed and save your search." />} />
-        </>
-      ) : (
-        <>
-          <View style={s.tabs}>
-            <TabsBar segmented label="Cover status" tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
-              onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
-            <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
-          </View>
-          <View style={s.tools}>
-            <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
-              <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
-                onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
-              <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
-                onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
-              <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
-                onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
+        {searches ? (
+            <View style={s.tools}>
+              <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
+              <SaveSearch g={g} onPing={onPing} showChips={false} />
             </View>
-            <View style={s.search}>
-              <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.fog} /></View>
-              <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
-                placeholderTextColor={C.fog} accessibilityLabel="Search make, model, derivative or reference" testID="give-search"
-                onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
+        ) : (
+          <>
+            <View style={s.tabs}>
+              <TabsBar segmented label="Cover status" tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
+                onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
+              <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
             </View>
-          </View>
-          <View style={s.tools}>
-            <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
-            <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
-            <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
-              onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
-            <SaveSearch g={g} onPing={onPing} showChips={false} />
-            <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
-            {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
-            {vehicleLayout.layout === "grid" ? (
-              <View style={s.tools} role="group" accessibilityLabel="Sort vehicle blocks">
-                <SelectBox label="Sort by" value={g.sort.key} options={columns.filter(col => col.label).map(col => ({ value: col.key, label: col.label }))}
-                  onChange={key => { if (key) g.sortBy(key as GiveSortKey); }} testID="give-block-sort" />
-                <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
-                  onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
+            <View style={s.tools}>
+              <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
+                <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
+                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
+                <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
+                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
+                <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
+                  onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
               </View>
+              <View style={s.search}>
+                <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.fog} /></View>
+                <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
+                  placeholderTextColor={C.fog} accessibilityLabel="Search make, model, derivative or reference" testID="give-search"
+                  onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
+              </View>
+            </View>
+            <View style={s.tools}>
+              <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
+              <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
+              <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
+                onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
+              <SaveSearch g={g} onPing={onPing} showChips={false} />
+              <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
+              {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
+              {vehicleLayout.layout === "grid" ? (
+                <View style={s.tools} role="group" accessibilityLabel="Sort vehicle blocks">
+                  <SelectBox label="Sort by" value={g.sort.key} options={columns.filter(col => col.label).map(col => ({ value: col.key, label: col.label }))}
+                    onChange={key => { if (key) g.sortBy(key as GiveSortKey); }} testID="give-block-sort" />
+                  <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
+                    onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
+                </View>
+              ) : null}
+            </View>
+            {flash ? (
+              <Callout tone="ok" testID="give-flash">
+                <View style={s.flash}><Text style={[TYPE.textSm, { color: C.white, flex: 1 }]}>{flash}</Text><Btn kind="link" label="Dismiss" onPress={onFlashX} /></View>
+              </Callout>
             ) : null}
-          </View>
-          {flash ? (
-            <Callout tone="ok" testID="give-flash">
-              <View style={s.flash}><Text style={[TYPE.textSm, { color: C.white, flex: 1 }]}>{flash}</Text><Btn kind="link" label="Dismiss" onPress={onFlashX} /></View>
-            </Callout>
-          ) : null}
-          <ListStatus g={g} />
-          {vehicleLayout.layout === "grid" ? (
+            <ListStatus g={g} />
+          </>
+        )}
+      </PageControls>
+      {searches ? (
+        <DTable label="Saved searches" testID="saved-searches-table" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
+          empty={<Empty text="No saved searches. Set filters in the live feed and save your search." />} />
+      ) : vehicleLayout.layout === "grid" ? (
             <VehicleBlocks label={label} rows={rows} rowKey={c => c.id} empty={empty} testID="give-blocks"
               openId={openId} renderOpen={renderOpen} renderBlock={c => {
                 const tag = rowTag(c, g.tab);
@@ -221,8 +224,6 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               rows={rows} rowKey={c => c.id} onOpen={onSelect}
               sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
               expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
-          )}
-        </>
       )}
     </Page>
   );

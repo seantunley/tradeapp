@@ -15,7 +15,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand, signed } from "../format";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, TextLink } from "../ui";
@@ -176,7 +176,7 @@ function Screen() {
   if (desk) {
     return (
       <Page fit testID="outcomes-page">
-        {top}
+        <PageControls gap={14}>{top}</PageControls>
         <DesktopVehicles rows={rows} bucket={bucket} open={open} empty={empty} />
         {note}
       </Page>

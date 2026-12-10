@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import Svg, { Circle, Defs, G, LinearGradient, Path, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Stop, Text as SvgText } from "react-native-svg";
 
 import { body, heading, TYPE } from "./fonts";
 import { C } from "./tokens";
@@ -85,13 +85,48 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
   const band = (weight: number) => zones.filter(zone => t(zone.to) > t(zone.from)).map(zone => (
     <Path key={zone.color} d={arc(zone.from, zone.to, r)} fill="none" stroke={zone.color} strokeWidth={weight} />
   ));
-  const mint = (
+  const finish = (
     <Defs>
       <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="0%">
         <Stop offset="0%" stopColor={C.green} />
         <Stop offset="100%" stopColor="#B5F386" />
       </LinearGradient>
+      <LinearGradient id={`${gradient}-rim`} x1="0%" y1="0%" x2="0%" y2="100%">
+        <Stop offset="0%" stopColor="#A4AEBB" />
+        <Stop offset="55%" stopColor="#424A55" />
+        <Stop offset="100%" stopColor="#20242B" />
+      </LinearGradient>
+      <RadialGradient id={`${gradient}-face`} cx="50%" cy="85%" rx="65%" ry="90%">
+        <Stop offset="0%" stopColor="#25303A" />
+        <Stop offset="100%" stopColor="#0E1217" />
+      </RadialGradient>
+      <LinearGradient id={`${gradient}-hub`} x1="0%" y1="0%" x2="0%" y2="100%">
+        <Stop offset="0%" stopColor="#DEE7ED" />
+        <Stop offset="100%" stopColor="#59636E" />
+      </LinearGradient>
     </Defs>
+  );
+  const face = (radius: number) => (
+    <Path d={`${arc(min, max, radius)} Z`} fill={`url(#${gradient}-face)`} stroke="#282F37" strokeWidth={2} />
+  );
+  const rim = (width: number) => (
+    <>
+      <Path d={arc(min, max, r)} fill="none" stroke="#08090A" strokeWidth={width + 9} />
+      <Path d={arc(min, max, r)} fill="none" stroke={`url(#${gradient}-rim)`} strokeWidth={width + 5} />
+      <Path d={arc(min, max, r)} fill="none" stroke="#303842" strokeWidth={width} />
+    </>
+  );
+  const gloss = (edge: number) => (
+    <>
+      <Path d={arc(min, max, r + edge)} fill="none" stroke={C.white} strokeOpacity={0.38} strokeWidth={2} />
+      <Path d={arc(min, max, r - edge)} fill="none" stroke="#0A1117" strokeOpacity={0.64} strokeWidth={3} />
+    </>
+  );
+  const hub = (
+    <>
+      <Circle cx={cx} cy={cy} r={9} fill={`url(#${gradient}-hub)`} stroke={C.white} strokeWidth={1.6} />
+      <Circle cx={cx} cy={cy} r={3.2} fill="#19212B" />
+    </>
   );
 
   if (coverComparison) {
@@ -100,19 +135,23 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
     const color = !hasAmount ? C.sand : amount < lo ? C.red : amount > hi ? C.amber : C.green;
     return (
       <View style={{ width: "100%", maxWidth: width, alignItems: "center" }} testID="cover-comparison-gauge">
-        <Svg viewBox="11 14 238 130" width="100%" style={{ aspectRatio: 238 / 130 }} aria-hidden>
-          {mint}
-          <Path d={arc(min, max, r - 14)} fill={C.ink} stroke={C.mist} strokeWidth={2} />
-          <Path d={arc(min, max, r)} fill="none" stroke={C.fog} strokeWidth={23} />
-          {known ? band(23) : null}
-          {known ? <Path d={arc(min, max, r + 8)} fill="none" stroke={C.white} strokeOpacity={0.28} strokeWidth={2} /> : null}
+        <Svg viewBox="10 13 240 131" width="100%" style={{ aspectRatio: 240 / 131 }} aria-hidden>
+          {finish}
+          {face(r - 11)}
+          {rim(21)}
+          {known ? band(21) : null}
+          {gloss(8)}
+          {Array.from({ length: 9 }, (_, i) => {
+            const value = min + (max - min) * i / 8;
+            return <Path key={i} d={seg(value, r - 19, r - 14)} stroke="#B1BAC3" strokeWidth={1.5} strokeOpacity={0.7} />;
+          })}
           {known && val != null ? <Path d={seg(val, r - 11, r + 12)} stroke={C.white} strokeWidth={3} /> : null}
           {known && retail != null ? <Path d={seg(retail, r - 12, r + 12)} stroke={C.void} strokeWidth={6} /> : null}
           {known && retail != null ? <Path d={seg(retail, r - 12, r + 12)} stroke={C.amber} strokeWidth={3} /> : null}
           <G transform={`rotate(${deg} ${cx} ${cy})`}>
             <Path d={`M${cx - 6} ${cy + 2} L${cx} ${cy - r + 14} L${cx + 6} ${cy + 2} Z`} fill={C.white} stroke={C.void} strokeWidth={2} />
           </G>
-          <Circle cx={cx} cy={cy} r={8} fill={C.ink} stroke={C.white} strokeWidth={3} />
+          {hub}
         </Svg>
         <Text style={[body(700), { color, fontSize: 19, lineHeight: 23, fontVariant: ["tabular-nums"] }]}>{caption}</Text>
         <Text style={[body(400), { color: C.paper, fontSize: 11, lineHeight: 15 }]}>
@@ -135,14 +174,15 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
   return (
     <View style={{ width: "100%", maxWidth: width }} accessibilityRole="image" accessibilityLabel={label}>
       <Svg viewBox="0 -28 260 178" width="100%" style={{ aspectRatio: 260 / 178 }}>
-        {mint}
-        <Path d={`M${cx - r + 8} ${cy} A${r - 8} ${r - 8} 0 0 1 ${cx + r - 8} ${cy} Z`} fill="#16181D" stroke={C.mist} strokeWidth={1} />
+        {finish}
+        {face(r - 7)}
         {Array.from({ length: 41 }, (_, i) => {
           const v = min + ((max - min) * i) / 40, major = i % 10 === 0;
           return <Path key={i} d={seg(v, r + 11, r + (major ? 21 : 16))} stroke={major ? C.sand : C.fog} strokeWidth={major ? 1.5 : 1} />;
         })}
-        <Path d={arc(min, max, r)} fill="none" stroke={C.slate} strokeWidth={14} />
+        {rim(14)}
         {band(14)}
+        {gloss(5)}
         <Path d={seg(lo, r - 9, r + 9)} stroke={C.void} strokeWidth={2} />
         <Path d={seg(hi, r - 9, r + 9)} stroke={C.void} strokeWidth={2} />
         {lbl(lo, r + 30)}{lbl(hi, r + 30)}
@@ -153,8 +193,7 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
         <G transform={`rotate(${deg} ${cx} ${cy})`}>
           <Path d={`M${cx - 4.5} ${cy} L${cx - 1} ${cy - r + 16} L${cx + 1} ${cy - r + 16} L${cx + 4.5} ${cy} L${cx + 2.5} ${cy + 7} L${cx - 2.5} ${cy + 7} Z`} fill={C.white} />
         </G>
-        <Circle cx={cx} cy={cy} r={9} fill={C.void} stroke={C.white} strokeWidth={2} />
-        <Circle cx={cx} cy={cy} r={3} fill={C.white} />
+        {hub}
       </Svg>
       <View style={{ alignItems: "center", marginTop: compact ? 4 : -6 }}>
         {compact ? null : <Text style={[TYPE.textSm, { color: C.sand }]}>{title}</Text>}

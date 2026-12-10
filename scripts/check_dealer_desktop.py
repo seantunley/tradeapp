@@ -1,4 +1,5 @@
 """Exercise the desktop dealer routes against local, intercepted fixtures."""
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -6,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 from check_vehicle_detail_mockup import BASE, PHOTOS, install, launch, state
 
 
-def with_dealer_lists(context, data):
+def with_dealer_lists(context, data, dense=False):
     high = max((cover["price_zar"] for cover in data["covers"]), default=None)
     last = max((cover["updated_at"] for cover in data["covers"] if cover.get("updated_at")), default=None)
     car = {
@@ -94,6 +95,21 @@ def with_dealer_lists(context, data):
         "/api/my-dealership": {"dealership": data["user"]["dealership"]},
         "/api/suppliers": {"categories": ["Tyres"], "suppliers": [{"id": "shop", "name": "Dealer Tyres", "categories": ["Tyres"]}]},
     }
+    if dense:
+        now = datetime.now(timezone.utc)
+        created = (now - timedelta(hours=1)).isoformat()
+        end = (now + timedelta(days=2)).isoformat()
+        def repeat(item, **extra):
+            return [dict(item, **extra, id=f'{item["id"]}-{i}') for i in range(24)]
+        own = [car, *repeat(car, created_at=created, feed_until=end)]
+        for path in ("/api/submissions/my", "/api/history"):
+            replies[path]["submissions"] = own
+        replies["/api/cover/submissions"]["submissions"] += repeat(queue_car, created_at=created, open_until=end)
+        replies["/api/drafts"]["drafts"] += repeat(draft)
+        replies["/api/stats/deal-outcomes/list"]["pending"] = own
+        replies["/api/vin-reports/mine"]["orders"] = repeat({"id": "vin", "vin": "WBA00000000000001", "make": "BMW",
+            "status": "completed", "ordered_at": created})
+        replies["/api/suppliers"]["suppliers"] += repeat(replies["/api/suppliers"]["suppliers"][0])
 
     def route_fixture(route):
         url = urlparse(route.request.url)
@@ -124,6 +140,55 @@ def visit(page, path, test_id):
     contained(page)
 
 
+def check_scroll_regions(browser):
+    context = browser.new_context(viewport={"width": 1440, "height": 720})
+    data = state()
+    data["covers"] += [dict(data["covers"][0], id=f"scroll-cover-{i}", price_zar=440000 + i) for i in range(25)]
+    with_dealer_lists(context, data, dense=True)
+    page = context.new_page()
+
+    def locally_scroll(region, header=None):
+        expect(region).to_be_visible()
+        region.scroll_into_view_if_needed()
+        bounds = region.bounding_box()
+        assert bounds["height"] > 50, (page.url, bounds)
+        assert region.evaluate("el => el.scrollHeight > el.clientHeight"), page.url
+        before = header.bounding_box()["y"] if header else None
+        page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+        page.mouse.wheel(0, 1000)
+        page.wait_for_function("el => el.scrollTop > 0", arg=region.element_handle())
+        assert page.evaluate("window.scrollY === 0 && document.documentElement.scrollHeight <= innerHeight + 1"), page.url
+        if header:
+            assert abs(header.bounding_box()["y"] - before) < 1, page.url
+
+    visit(page, "/", "home-todo")
+    locally_scroll(page.get_by_test_id("home-worklist-scroll"), page.get_by_role("heading", name="Vehicle worklist"))
+    feed = page.get_by_test_id("home-activity-scroll")
+    locally_scroll(feed, page.get_by_role("heading", name="Recent activity"))
+    work = page.get_by_test_id("home-todo").bounding_box()
+    priority = page.get_by_test_id("home-priorities").bounding_box()
+    assert abs(work["y"] + work["height"] - priority["y"] - priority["height"]) < 2, (work, priority)
+    page.get_by_test_id("vehicle-layout-list").click()
+    locally_scroll(page.get_by_test_id("home-table-scroll"), page.get_by_test_id("home-table-head-car"))
+
+    for path, name in [
+        ("/get-cover", "current"), ("/cover", "give-table"), ("/submissions", "subs-table"),
+        ("/history", "history-table"), ("/deal-outcomes", "outcomes-table"), ("/vin-reports", "vin-table"),
+        ("/saved-drafts", "saved-drafts-table"), ("/since", "since-table"), ("/suppliers", "suppliers-list"),
+        ("/covers/mock-car", "covers-received-table"),
+    ]:
+        visit(page, path, name)
+        header = page.get_by_test_id(name).get_by_role("columnheader").first
+        locally_scroll(page.get_by_test_id(f"{name}-scroll"), header)
+
+    page.set_viewport_size({"width": 960, "height": 540})
+    visit(page, "/get-cover", "current")
+    locally_scroll(page.get_by_test_id("current-scroll"), page.get_by_test_id("current-head-car"))
+    visit(page, "/vehicle/mock-car", "covers")
+    locally_scroll(page.get_by_test_id("cover-comparison-scroll"), page.get_by_test_id("covers-head-dealer"))
+    context.close()
+
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -147,7 +212,7 @@ def main():
         expect(photo).to_have_css("background-size", "cover")
         expect(page.get_by_test_id("home-recent-activity")).to_be_visible()
         expect(page.get_by_test_id("home-pipeline")).to_be_visible()
-        expect(page.get_by_test_id("home-performance")).to_be_visible()
+        expect(page.get_by_test_id("home-performance")).to_have_count(0)
         expect(page.get_by_text("Awaiting valuation", exact=False)).to_have_count(0)
         start_url = page.url
         page.get_by_test_id("web-nav-profile").click()
@@ -390,8 +455,9 @@ def main():
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
         assert not errors, errors
         context.close()
+        check_scroll_regions(browser)
         browser.close()
-        print("PASS: desktop dealer workflows and sidebar at 1440, 1024 and 960 pixels; phone at 390 pixels")
+        print("PASS: desktop dealer workflows, local table and feed scrolling, fixed window, short desktop and phone layouts")
 
 
 if __name__ == "__main__":

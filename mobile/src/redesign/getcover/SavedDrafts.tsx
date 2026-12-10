@@ -3,7 +3,7 @@ import { Redirect, useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import type { DraftRow } from "@/src/features/submit/submitTypes";
 import { dayMonthTime } from "../format";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DSTEPS, draftStep } from "../submit/model";
 import { DTable, sortDate, type Col } from "../Table";
 import { useDesk } from "../tokens";
@@ -32,9 +32,11 @@ function DraftsTable() {
   ];
   return (
     <Page fit testID="saved-drafts">
-      <PageHead title="Saved drafts" sub="Continue a vehicle submission."
-        right={<Btn kind="primary" icon="plus" label="New submission" onPress={() => router.push("/submit")} />} />
-      <DTable label="Saved submissions" columns={columns} rows={data ?? []} rowKey={draft => draft.id} onOpen={resume}
+      <PageControls>
+        <PageHead title="Saved drafts" sub="Continue a vehicle submission."
+          right={<Btn kind="primary" icon="plus" label="New submission" onPress={() => router.push("/submit")} />} />
+      </PageControls>
+      <DTable label="Saved submissions" columns={columns} rows={data ?? []} rowKey={draft => draft.id} onOpen={resume} testID="saved-drafts-table"
         empty={<Empty text={loading ? "Loading drafts…" : error ? "Couldn't load your drafts." : "You have no saved drafts."}>
           {error ? <Btn small label="Retry" onPress={reload} /> : null}
         </Empty>} />

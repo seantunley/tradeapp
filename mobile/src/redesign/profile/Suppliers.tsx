@@ -17,7 +17,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { body, TYPE } from "../fonts";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
@@ -172,26 +172,29 @@ function Screen() {
     ) }] : []),
   ];
 
-  return (
-    <Page fit={desk} testID="suppliers-page">
-      <PageHead title="Recon suppliers"
+  const header = <PageHead title="Recon suppliers"
         sub={canEdit
           ? "Shared across your dealership. Assign one to each reconditioning line after a deal is done: the printed Reconditioning Sheet shows who's doing the work."
           : "Your dealership's suppliers. Only managerial users can add, edit or remove them."}
         right={canEdit ? <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" /> : null}
-        style={desk ? { maxWidth: 1100 } : null} />
+        style={desk ? { maxWidth: 1100 } : null} />;
+  return (
+    <Page fit={desk} testID="suppliers-page">
       {desk ? (
         <>
-          <Field value={query} onChangeText={setQuery} placeholder="Search supplier, service or contact"
-            accessibilityLabel="Search suppliers" style={{ maxWidth: 620 }} />
-          <Chips scroll>
-            <Chip label="All services" on={category == null} onPress={() => setCategory(null)} />
-            {categories.map(name => <Chip key={name} label={name} on={category === name} onPress={() => setCategory(name)} />)}
-          </Chips>
+          <PageControls>
+            {header}
+            <Field value={query} onChangeText={setQuery} placeholder="Search supplier, service or contact"
+              accessibilityLabel="Search suppliers" style={{ maxWidth: 620 }} />
+            <Chips scroll>
+              <Chip label="All services" on={category == null} onPress={() => setCategory(null)} />
+              {categories.map(name => <Chip key={name} label={name} on={category === name} onPress={() => setCategory(name)} />)}
+            </Chips>
+          </PageControls>
           <DTable label="Recon suppliers" testID="suppliers-list" columns={columns} rows={shown} rowKey={supplier => supplier.id}
             empty={list?.length ? <Empty text="No suppliers match these filters." /> : content} />
         </>
-      ) : <Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} testID="suppliers-list">{content}</Panel>}
+      ) : <>{header}<Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} testID="suppliers-list">{content}</Panel></>}
       <Sheet open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"
         actions={(
           <>

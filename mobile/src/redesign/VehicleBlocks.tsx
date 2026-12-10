@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import LayoutGrid from "lucide-react-native/icons/layout-grid";
 import List from "lucide-react-native/icons/list";
@@ -9,6 +9,7 @@ import { body, TYPE } from "./fonts";
 import { SelectBox } from "./give/SelectBox";
 import { Hatch } from "./Hatch";
 import { NavIcon } from "./NavIcon";
+import { ScrollRegion } from "./ScrollRegion";
 import { nextTableSort, type Col, type TableSort } from "./Table";
 import { C, LAYOUT, radius } from "./tokens";
 import { Btn } from "./ui";
@@ -96,7 +97,7 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
   const panelAfter = openedAt < 0 ? -1 : Math.min(rows.length, (Math.floor(openedAt / columns) + 1) * columns) - 1;
 
   return (
-    <ScrollView style={s.scroll} contentContainerStyle={s.scrollContent} testID={testID} accessibilityLabel={label}>
+    <ScrollRegion style={s.scroll} contentContainerStyle={s.scrollContent} testID={testID} accessibilityLabel={label}>
       {rows.length ? (
         <View style={s.grid} onLayout={e => setMeasured(Math.floor(e.nativeEvent.layout.width))}>
           {rows.flatMap((row, i) => {
@@ -107,7 +108,7 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
           })}
         </View>
       ) : empty}
-    </ScrollView>
+    </ScrollRegion>
   );
 }
 

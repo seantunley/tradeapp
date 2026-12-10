@@ -7,6 +7,7 @@ import { DealerDialogs } from "../DealerDialogs";
 import { MainArea, SkipLink } from "../SkipLink";
 import { C, useDesk } from "../tokens";
 import { PublicBar } from "./PublicBar";
+import { desktopViewport } from "../ScrollRegion";
 
 export function SupportShell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -14,10 +15,10 @@ export function SupportShell({ children }: { children: React.ReactNode }) {
   if (desk && user?.role === "dealer") {
     return (
       <DealerDialogs>
-        <View style={s.workspace}>
+        <View style={[s.workspace, desktopViewport.frame]}>
           <SkipLink />
           <DealerSidebar />
-          <MainArea style={s.content}>{children}</MainArea>
+          <MainArea style={[s.content, desktopViewport.column]}>{children}</MainArea>
         </View>
       </DealerDialogs>
     );

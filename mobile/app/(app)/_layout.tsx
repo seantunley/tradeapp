@@ -14,6 +14,7 @@ import { TabBar } from "@/src/redesign/TabBar";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
+import { desktopViewport } from "@/src/redesign/ScrollRegion";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -52,12 +53,12 @@ export default function AppLayout() {
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
     <DealerDialogs enabled={isWebDealerWide}>
-    <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
+    <View style={[{ flex: 1 }, redesign && { backgroundColor: t.bg }, isWebDealerWide && desktopViewport.frame]}>
       {isWebDealerWide ? null : <DealershipSwitcher />}
       {redesign ? <SkipLink /> : null}
       <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
       {redesign && isWebDealerWide ? <DealerSidebar /> : null}
-      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
+      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && desktopViewport.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
@@ -171,6 +172,5 @@ export default function AppLayout() {
  * background still fills the window.
  */
 const layoutStyles = StyleSheet.create({
-  column: { minWidth: 0 },
   loading: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

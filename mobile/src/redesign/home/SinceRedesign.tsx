@@ -9,7 +9,7 @@ import { useRouter } from "expo-router";
 import { feedLine } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
 import { ago, dayMonthTime, parseRand, rand } from "../format";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { Btn, Chips, Chip, Empty, Tag } from "../ui";
@@ -39,12 +39,14 @@ function RecentActivity({ h }: { h: Home }) {
   ];
   return (
     <Page fit testID="since-page">
-      <PageHead title="Recent activity" sub={h.dealership || "Cover and deal activity"}
-        right={<Btn small label="Home" onPress={() => router.push("/")} testID="since-home" />} />
-      <Chips>{activityFilters.map(([id, label]) => <Chip key={id} label={label} on={filter === id} onPress={() => setFilter(id)} />)}</Chips>
-      {h.unreadLine ? <Text style={sand} testID="since-unread">{h.unreadLine}</Text> : null}
+      <PageControls>
+        <PageHead title="Recent activity" sub={h.dealership || "Cover and deal activity"}
+          right={<Btn small label="Home" onPress={() => router.push("/")} testID="since-home" />} />
+        <Chips>{activityFilters.map(([id, label]) => <Chip key={id} label={label} on={filter === id} onPress={() => setFilter(id)} />)}</Chips>
+        {h.unreadLine ? <Text style={sand} testID="since-unread">{h.unreadLine}</Text> : null}
+      </PageControls>
       <DTable label="Recent activity" defaultSort={{ key: "time", dir: -1 }} columns={columns} rows={rows.filter(event => filter === "all" || event.kind === filter)}
-        rowKey={event => event.id} onOpen={open} empty={<Empty text={h.error ? "Couldn't load recent activity." : h.loading ? "Loading activity…" : "No activity matches this view."}>
+        rowKey={event => event.id} onOpen={open} testID="since-table" empty={<Empty text={h.error ? "Couldn't load recent activity." : h.loading ? "Loading activity…" : "No activity matches this view."}>
           {h.error ? <Btn small label="Retry" onPress={h.reload} testID="since-retry" /> : null}
         </Empty>} />
     </Page>

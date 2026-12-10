@@ -20,7 +20,7 @@ import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/sc
 import { VIN_RULE, vinProblem } from "@/src/utils/vin";
 import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { C, radius } from "../tokens";
 import { Btn, Field, Labelled, Panel } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
@@ -240,69 +240,71 @@ function GetCover() {
   })();
 
   return (
-    <Page testID="get-cover">
-      <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission."
-        right={
-          <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
-            <Btn small style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
-              onPress={() => router.push("/saved-drafts" as never)}
-              label={<><FileText size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
-            <Btn small style={s.draftButton} testID="resume-draft"
-              accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
-              disabled={!latest} onPress={() => {
-                if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
-              }}
-              label={<><Play size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>Resume draft</Text></>} />
-          </View>
-        } />
-      <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
-        <Panel style={[s.entryPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
-          <View style={s.scanLayout}>
-            <View style={s.methodArea}>
-              <Text accessibilityRole="header" style={s.scanTitle}>Read the disc</Text>
-              <Text style={s.scanCaption}>Choose how to scan the vehicle’s licence disc.</Text>
-              <View role="group" accessibilityLabel="How to read the disc" style={s.methods}>
-                {MODES.map(([key, label, icon]) => {
-                  const active = mode === key;
-                  const color = active ? C.green : C.white;
-                  return (
-                    <Pressable key={key} role="button" accessibilityLabel={key === "phone" ? "My phone (recommended)" : label}
-                      accessibilityState={{ selected: active }} aria-pressed={active} testID={`mode-${key}`}
-                      onPress={() => { setMode(key); deskRead.clear(); }}
-                      style={({ hovered }) => [s.method, hovered && s.methodHover, active && s.methodOn]}>
-                      {active ? <View style={s.check} aria-hidden><NavIcon name="check" size={11} color={C.void} /></View> : null}
-                      {key === "phone" ? <Smartphone size={24} strokeWidth={1.7} color={color} aria-hidden /> : <NavIcon name={icon} size={24} color={color} />}
-                      <Text style={s.methodLabel}>{label}
-                        {key === "phone" ? <Text style={s.recommendedLabel}>{"\n(recommended)"}</Text> : null}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+    <Page fit testID="get-cover">
+      <PageControls fraction={0.59} gap={16} testID="get-cover-controls">
+        <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission."
+          right={
+            <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
+              <Btn small style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
+                onPress={() => router.push("/saved-drafts" as never)}
+                label={<><FileText size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
+              <Btn small style={s.draftButton} testID="resume-draft"
+                accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
+                disabled={!latest} onPress={() => {
+                  if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
+                }}
+                label={<><Play size={15} color={C.white} aria-hidden /><Text style={s.draftLabel}>Resume draft</Text></>} />
             </View>
-            <View style={s.stage} testID={`stage-${mode}`}>{stage}</View>
-          </View>
-        </Panel>
-        <Panel style={[s.entryPanel, sideBySide && { flex: 1 }]} testID="enter-it">
-          <View>
-            <Text accessibilityRole="header" style={s.scanTitle}>Enter it yourself</Text>
-            <Text style={s.scanCaption}>Already have the details? Enter the registration and VIN below.</Text>
-          </View>
-          <View style={s.manualFields}>
-            <Labelled label="Registration" style={s.regField} labelStyle={s.manualLabel}>
-              <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 123 456" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
-                style={s.manualInput} onSubmitEditing={go} testID="enter-reg" />
-            </Labelled>
-            <Labelled label="VIN" style={s.vinField} labelStyle={s.manualLabel}
-              hint={check.error || check.ok ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
-              <Field value={vinText} onChangeText={setVin} placeholder="17 characters" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
-                style={s.manualInput} onSubmitEditing={go} testID="enter-vin" />
-            </Labelled>
-          </View>
-          <Btn kind="primary" small block label="Continue to vehicle details" onPress={go} disabled={!check.ok}
-            style={[s.scanButton, !check.ok && s.continueDisabled]} textStyle={!check.ok ? s.disabledText : undefined} testID="enter-continue" />
-        </Panel>
-      </View>
+          } />
+        <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
+          <Panel style={[s.entryPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
+            <View style={s.scanLayout}>
+              <View style={s.methodArea}>
+                <Text accessibilityRole="header" style={s.scanTitle}>Read the disc</Text>
+                <Text style={s.scanCaption}>Choose how to scan the vehicle’s licence disc.</Text>
+                <View role="group" accessibilityLabel="How to read the disc" style={s.methods}>
+                  {MODES.map(([key, label, icon]) => {
+                    const active = mode === key;
+                    const color = active ? C.green : C.white;
+                    return (
+                      <Pressable key={key} role="button" accessibilityLabel={key === "phone" ? "My phone (recommended)" : label}
+                        accessibilityState={{ selected: active }} aria-pressed={active} testID={`mode-${key}`}
+                        onPress={() => { setMode(key); deskRead.clear(); }}
+                        style={({ hovered }) => [s.method, hovered && s.methodHover, active && s.methodOn]}>
+                        {active ? <View style={s.check} aria-hidden><NavIcon name="check" size={11} color={C.void} /></View> : null}
+                        {key === "phone" ? <Smartphone size={24} strokeWidth={1.7} color={color} aria-hidden /> : <NavIcon name={icon} size={24} color={color} />}
+                        <Text style={s.methodLabel}>{label}
+                          {key === "phone" ? <Text style={s.recommendedLabel}>{"\n(recommended)"}</Text> : null}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={s.stage} testID={`stage-${mode}`}>{stage}</View>
+            </View>
+          </Panel>
+          <Panel style={[s.entryPanel, sideBySide && { flex: 1 }]} testID="enter-it">
+            <View>
+              <Text accessibilityRole="header" style={s.scanTitle}>Enter it yourself</Text>
+              <Text style={s.scanCaption}>Already have the details? Enter the registration and VIN below.</Text>
+            </View>
+            <View style={s.manualFields}>
+              <Labelled label="Registration" style={s.regField} labelStyle={s.manualLabel}>
+                <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 123 456" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
+                  style={s.manualInput} onSubmitEditing={go} testID="enter-reg" />
+              </Labelled>
+              <Labelled label="VIN" style={s.vinField} labelStyle={s.manualLabel}
+                hint={check.error || check.ok ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
+                <Field value={vinText} onChangeText={setVin} placeholder="17 characters" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
+                  style={s.manualInput} onSubmitEditing={go} testID="enter-vin" />
+              </Labelled>
+            </View>
+            <Btn kind="primary" small block label="Continue to vehicle details" onPress={go} disabled={!check.ok}
+              style={[s.scanButton, !check.ok && s.continueDisabled]} textStyle={!check.ok ? s.disabledText : undefined} testID="enter-continue" />
+          </Panel>
+        </View>
+      </PageControls>
       <CurrentCovers />
     </Page>
   );

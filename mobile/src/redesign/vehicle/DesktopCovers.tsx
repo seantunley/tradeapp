@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import { Linking, Text, useWindowDimensions, View } from "react-native";
 import Info from "lucide-react-native/icons/info";
 import { Gauge } from "../Gauge";
 import { coverGauge } from "../give/view";
 import { Sheet } from "../Sheet";
+import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn } from "../ui";
 import { useNow } from "../useNow";
@@ -47,6 +48,7 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
   </View>;
 }
 export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean }) {
+  const { height } = useWindowDimensions();
   const [contact, setContact] = useState<Cover | null>(null);
   const [sort, setSort] = useState<TableSort>({ key: "amount", dir: -1 });
   const trade = x.tu.trade;
@@ -60,8 +62,9 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
   ];
   const covers = sortTableRows(x.covers, columns.find(c => c.key === sort.key)?.value, sort.dir);
   const table = (
-      <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
-        <View role="table" accessibilityLabel="Covers on this car" style={{ flex: 1, minWidth: 510 }}>
+      <ScrollRegion horizontal style={fill ? ds.tableFill : { flexGrow: 0, height: Math.min(Math.max(82, 30 + covers.length * 44), height * 0.46) }}
+        contentContainerStyle={{ flexGrow: 1 }}>
+        <View role="table" accessibilityLabel="Covers on this car" style={{ flex: 1, minWidth: 510, minHeight: 0 }}>
           <View role="row" style={ds.tableHead}>
             {columns.map(c => (
               <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={ds.th}
@@ -70,25 +73,27 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
                 testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} />
             ))}
           </View>
-          {covers.map(c => {
-            const status = coverStatus(c, x.sub?.deal);
-            const delta = trade != null ? c.price_zar - trade : null;
-            return <View key={c.id} role="row" style={ds.tableRow} testID={`covers-row-${c.id}`}>
-              <View role="cell" style={[ds.cell, ds.dealer]}><Text style={ds.td}>{name(c)}</Text>{status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}</View>
-              <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
-              <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
-              <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
-              <View role="cell" style={[ds.cell, ds.action]}><Btn small icon="phone" label="Contact" disabled={!c.agent_phone} onPress={() => setContact(c)} testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={[ds.button, { minHeight: 25, paddingHorizontal: 7, borderRadius: 6 }]} textStyle={{ fontFamily: "System", fontSize: 12 }} /></View>
-            </View>;
-          })}
-          {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}
+          <ScrollRegion style={ds.tableFill} role="rowgroup" testID="cover-comparison-scroll">
+            {covers.map(c => {
+              const status = coverStatus(c, x.sub?.deal);
+              const delta = trade != null ? c.price_zar - trade : null;
+              return <View key={c.id} role="row" style={ds.tableRow} testID={`covers-row-${c.id}`}>
+                <View role="cell" style={[ds.cell, ds.dealer]}><Text style={ds.td}>{name(c)}</Text>{status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}</View>
+                <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
+                <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
+                <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
+                <View role="cell" style={[ds.cell, ds.action]}><Btn small icon="phone" label="Contact" disabled={!c.agent_phone} onPress={() => setContact(c)} testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={[ds.button, { minHeight: 25, paddingHorizontal: 7, borderRadius: 6 }]} textStyle={{ fontFamily: "System", fontSize: 12 }} /></View>
+              </View>;
+            })}
+            {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}
+          </ScrollRegion>
         </View>
-      </ScrollView>
+      </ScrollRegion>
   );
   return <>
     <View style={[ds.panel, ds.table, fill && ds.tableFill]} testID="covers">
       <Text style={[ds.text, { fontWeight: "700" }]}>Cover comparison</Text>
-      {fill ? <ScrollView style={ds.tableFill} testID="cover-comparison-scroll">{table}</ScrollView> : table}
+      {table}
     </View>
     <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}>
       <Text style={ds.text}>{contact?.agent_name}</Text><Text style={ds.text}>{contact?.agent_phone}</Text>

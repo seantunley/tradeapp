@@ -1,6 +1,6 @@
 /** Submission workspace rebuilt to the supplied gallery/timeline/cover-comparison mockup. */
 import React from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import Clock from "lucide-react-native/icons/clock";
@@ -21,6 +21,7 @@ import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
 import { stripItems } from "./model";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable, DesktopOutcome } from "./DesktopCovers";
+import { ScrollRegion } from "../ScrollRegion";
 import { feedCountdown } from "./desktopModel";
 import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -88,7 +89,7 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const stacked = width < 1440;
   const stage = x.stage === "decide" ? "Ready to sell" : x.stageLabel;
   return <>
-    <ScrollView style={ds.page} contentContainerStyle={ds.content} testID="vehicle-detail-desktop">
+    <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <View style={ds.headerBlock} testID="vehicle-header">
         <Pressable onPress={() => router.push("/(app)/submissions" as never)} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>Back to Submissions</Text></Pressable>
         <View style={ds.header}>
@@ -107,21 +108,23 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
             disabled={!!x.v.downloadingPdf} testID="download-pdf" style={ds.pdfButton} />
         </View>
       </View>
-      <View style={[ds.columns, stacked && ds.columnsStack]}>
-        <View style={[ds.left, !stacked && ds.leftWide]}>
-          <View style={ds.mediaRow}><DesktopGallery key={x.sub?.id} sub={x.sub} /><DesktopTimeline sub={x.sub} now={now} /></View>
-          {!stacked ? <VehicleFacts x={x} /> : null}
-        </View>
-        <View style={stacked ? ds.right : ds.rightWide}>
-          <View style={[ds.right, !stacked && ds.coverColumnWide]}>
-            <DesktopOutcome x={x} />
-            <DesktopCoverTable x={x} fill={!stacked} />
+      <ScrollRegion style={ds.tableFill} contentContainerStyle={{ gap: 12 }} testID="vehicle-detail-scroll">
+        <View style={[ds.columns, stacked && ds.columnsStack]}>
+          <View style={[ds.left, !stacked && ds.leftWide]}>
+            <View style={ds.mediaRow}><DesktopGallery key={x.sub?.id} sub={x.sub} /><DesktopTimeline sub={x.sub} now={now} /></View>
+            {!stacked ? <VehicleFacts x={x} /> : null}
+          </View>
+          <View style={stacked ? ds.right : ds.rightWide}>
+            <View style={[ds.right, !stacked && ds.coverColumnWide]}>
+              <DesktopOutcome x={x} />
+              <DesktopCoverTable x={x} fill={!stacked} />
+            </View>
           </View>
         </View>
-      </View>
-      {stacked ? <VehicleFacts x={x} /> : null}
-      <DetailPanels x={x} />
-    </ScrollView>
+        {stacked ? <VehicleFacts x={x} /> : null}
+        <DetailPanels x={x} />
+      </ScrollRegion>
+    </View>
     <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} /><Overlays v={x.v} />
   </>;
 }

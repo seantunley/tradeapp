@@ -7,7 +7,8 @@ import { km, rand } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
-import { Page } from "../Page";
+import { Page, PageControls } from "../Page";
+import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
@@ -18,7 +19,7 @@ import { useNow } from "../useNow";
 import { statusOf } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
-import { HomeOverview, HomePerformance, HomeStats } from "./HomeOverview";
+import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
@@ -145,18 +146,19 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
 
 function Desktop({ h }: { h: Home }) {
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const now = useNow();
   const [filter, setFilter] = useState<HomeFilter>("all");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(CARD_PAGE);
   const [gridWidth, setGridWidth] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [sort, setSort] = useState<TableSort>({ key: "priority", dir: 1 });
   const layout = useVehicleLayout("home", "grid");
   const chooseFilter = (next: HomeFilter) => { setFilter(next); setLimit(CARD_PAGE); };
   const open = (row: Todo) => router.push((row.k === "give" ? `/cover/${row.id}` : `/vehicle/${row.id}`) as never);
-  const beside = width >= 1200;
+  const beside = width >= 1200 && height >= 560;
   const overviewWidth = Math.min(428, Math.max(298, Math.round((width - DEALER_SIDEBAR_WIDTH - 50) * 0.32)));
   const q = query.trim().toLowerCase();
   const matching = h.items.filter(row => matches(filter, row, now)
@@ -185,72 +187,95 @@ function Desktop({ h }: { h: Home }) {
   const empty = <Empty text={h.items.length ? "No vehicles match these filters." : h.data ? "No open cars right now." : h.error ? "Couldn't load your cars." : "Checking for vehicles…"}>
     {h.items.length ? <TextLink label="Clear filters" size={14} onPress={() => { setQuery(""); chooseFilter("all"); }} /> : null}
   </Empty>;
+  const overviewActions = {
+    onReady: () => { chooseFilter("ready"); setOverviewOpen(false); },
+    onExpiring: () => { chooseFilter("expiring"); setOverviewOpen(false); },
+    onCheck: () => { chooseFilter("check"); setOverviewOpen(false); },
+  };
+  const showMore = shown.length > limit ? <Btn small label={`Show more · ${limit} of ${shown.length} vehicles`}
+    onPress={() => setLimit(count => count + CARD_PAGE)} style={s.showMore} /> : null;
 
   return (
-    <Page testID="home-page" style={s.desktopPage}>
-      <View style={s.homeHeading}>
-        <View style={s.homeHeadingCopy}>
-          <Text accessibilityRole="header" style={s.homeTitle}>{h.dealership || "Home"}</Text>
-          <SubLine h={h} />
+    <Page fit testID="home-page" style={s.desktopPage}>
+      <PageControls gap={12} fraction={0.36} testID="home-controls">
+        <View style={s.homeHeading}>
+          <View style={s.homeHeadingCopy}>
+            <Text accessibilityRole="header" style={s.homeTitle}>{h.dealership || "Home"}</Text>
+            <SubLine h={h} />
+          </View>
+          <View style={s.headerActions}>
+            {!beside && h.data ? <Btn small label="Overview" onPress={() => setOverviewOpen(true)} testID="home-overview-open" /> : null}
+            <Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" style={s.headerButton} />
+          </View>
         </View>
-        <Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" style={s.headerButton} />
-      </View>
-      <LoadError h={h} />
-      <HomeStats h={h} />
+        <LoadError h={h} />
+        <HomeStats h={h} />
+      </PageControls>
       <View style={[s.dashboard, beside && s.dashboardBeside]}>
         <View style={s.worklist}>
-          <NewBanner h={h} />
-          <View style={s.desktopTools} role="group" accessibilityLabel="Find an open vehicle">
-            <View style={s.search}>
-              <View pointerEvents="none" aria-hidden style={s.searchIcon}><NavIcon name="search" size={18} color={C.fog} /></View>
-              <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, reference or VIN"
-                accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="home-search" style={s.searchField} placeholderTextColor={C.fog} />
+          <PageControls gap={10} fraction={0.27} testID="home-worklist-controls">
+            <NewBanner h={h} />
+            <View style={s.desktopTools} role="group" accessibilityLabel="Find an open vehicle">
+              <View style={s.search}>
+                <View pointerEvents="none" aria-hidden style={s.searchIcon}><NavIcon name="search" size={18} color={C.fog} /></View>
+                <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, reference or VIN"
+                  accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="home-search" style={s.searchField} placeholderTextColor={C.fog} />
+              </View>
+              <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
+              {layout.layout === "grid" ? <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
+                options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Feed expiry" }] : []), { value: "latest", label: "Latest expiry first" },
+                  { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
+                onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
+              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.lime} />
             </View>
-            <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
-            {layout.layout === "grid" ? <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
-              options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Feed expiry" }] : []), { value: "latest", label: "Latest expiry first" },
-                { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
-              onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
-            <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.lime} />
-          </View>
+          </PageControls>
           <Panel style={s.worklistPanel} testID="home-todo">
-            <View style={s.worklistHead}>
-              <View style={s.worklistHeadingLeft}>
-                <Text accessibilityRole="header" style={s.worklistTitle}>Vehicle worklist</Text>
-                {h.data ? <Text style={s.cardMeta}>{shown.length} vehicle{shown.length === 1 ? "" : "s"}</Text> : null}
+            <PageControls gap={8} fraction={0.25}>
+              <View style={s.worklistHead}>
+                <View style={s.worklistHeadingLeft}>
+                  <Text accessibilityRole="header" style={s.worklistTitle}>Vehicle worklist</Text>
+                  {h.data ? <Text style={s.cardMeta}>{shown.length} vehicle{shown.length === 1 ? "" : "s"}</Text> : null}
+                </View>
+                <TextLink label="View submissions →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
               </View>
-              <TextLink label="View submissions →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
-            </View>
-            <Chips>
-              {filters.map(item => {
-                if ((item.id === "check" || item.id === "expiring" || item.id === "waiting") && !item.count && filter !== item.id) return null;
-                return <Chip key={item.id} label={h.data ? `${item.label} · ${item.count}` : item.label} on={filter === item.id} onPress={() => chooseFilter(item.id)}
-                  testID={`home-f-${item.id === "ready" ? "call" : item.id}`} />;
-              })}
-            </Chips>
-            <CutNote h={h} />
+              <Chips>
+                {filters.map(item => {
+                  if ((item.id === "check" || item.id === "expiring" || item.id === "waiting") && !item.count && filter !== item.id) return null;
+                  return <Chip key={item.id} label={h.data ? `${item.label} · ${item.count}` : item.label} on={filter === item.id} onPress={() => chooseFilter(item.id)}
+                    testID={`home-f-${item.id === "ready" ? "call" : item.id}`} />;
+                })}
+              </Chips>
+              <CutNote h={h} />
+            </PageControls>
             {layout.layout === "grid" ? shown.length ? (
-              <View style={s.desktopGrid} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
-                {shown.slice(0, limit).map(row => <HomeCard key={homeRowKey(row)} row={row} h={h} now={now} width={cardWidth} onPress={() => open(row)} />)}
-              </View>
+              <ScrollRegion style={s.worklistBody} contentContainerStyle={s.gridContent} testID="home-worklist-scroll" accessibilityLabel="Vehicle worklist">
+                <View style={s.desktopGrid} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
+                  {shown.slice(0, limit).map(row => <HomeCard key={homeRowKey(row)} row={row} h={h} now={now} width={cardWidth} onPress={() => open(row)} />)}
+                </View>
+                {showMore}
+              </ScrollRegion>
             ) : empty : (
               <DTable label="Vehicle worklist" columns={columns} rows={shown.slice(0, limit)} rowKey={homeRowKey}
                 sort={sort} onSort={sortBy} empty={empty} testID="home-table" />
             )}
-            {shown.length > limit ? <Btn small label={`Show more · ${limit} of ${shown.length} vehicles`} onPress={() => setLimit(count => count + CARD_PAGE)}
-              style={s.showMore} /> : null}
+            {layout.layout === "list" ? showMore : null}
           </Panel>
-          <HomePerformance h={h} now={now} />
         </View>
-        <View style={[s.overview, beside && { width: overviewWidth }]}>
-          <HomeOverview h={h} now={now} onReady={() => chooseFilter("ready")} onExpiring={() => chooseFilter("expiring")} onCheck={() => chooseFilter("check")} />
-        </View>
+        {beside ? (
+          <View style={[s.overview, { width: overviewWidth }]} testID="home-overview">
+            <HomeOverview h={h} now={now} {...overviewActions} showPipeline={height >= 800}
+              onInsights={height < 840 ? () => setOverviewOpen(true) : undefined} />
+          </View>
+        ) : null}
       </View>
       <Sheet open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filter vehicles" width={480} testID="home-filter-dialog">
         <View style={s.filterOptions}>
           {filters.map(item => <Btn key={item.id} kind={item.id === filter ? "primary" : "ghost"} label={`${item.label} · ${item.count}`}
             onPress={() => { chooseFilter(item.id); setFiltersOpen(false); }} />)}
         </View>
+      </Sheet>
+      <Sheet open={overviewOpen} onClose={() => setOverviewOpen(false)} title={beside ? "Cover insights" : "Overview"} testID="home-overview-dialog">
+        {beside ? <HomeInsights h={h} now={now} /> : <HomeOverview h={h} now={now} embedded {...overviewActions} onNavigate={() => setOverviewOpen(false)} />}
       </Sheet>
     </Page>
   );
@@ -360,19 +385,22 @@ const s = StyleSheet.create({
   desktopPage: { paddingHorizontal: 25, paddingTop: 9, gap: 13 },
   homeHeading: { justifyContent: "space-between", alignItems: "center", flexDirection: "row", gap: 15 },
   homeHeadingCopy: { flex: 1, minWidth: 0, gap: 3 },
+  headerActions: { flexDirection: "row", gap: 8, alignItems: "center" },
   homeTitle: { ...body(700), color: C.white, fontSize: 36, lineHeight: 41 },
   headerButton: { minHeight: 38, borderRadius: 9, paddingHorizontal: 13 },
-  dashboard: { gap: 12 },
-  dashboardBeside: { flexDirection: "row", alignItems: "flex-start" },
-  worklist: { flex: 1, gap: 10, minWidth: 0 },
-  overview: { gap: 10 },
+  dashboard: { flex: 1, minHeight: 0, gap: 12 },
+  dashboardBeside: { flexDirection: "row", alignItems: "stretch" },
+  worklist: { flex: 1, gap: 10, minWidth: 0, minHeight: 0 },
+  overview: { gap: 10, minHeight: 0 },
   desktopTools: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   search: { flex: 1, minWidth: 170 },
   searchIcon: { position: "absolute", left: 12, top: 9, zIndex: 1 },
   searchField: { minHeight: 36, borderRadius: 8, backgroundColor: C.white, color: C.void, paddingLeft: 38, paddingVertical: 5 },
   toolButton: { minHeight: 36, borderRadius: 8, borderColor: C.fog },
   filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  worklistPanel: { paddingHorizontal: 10, paddingVertical: 8, gap: 8, borderRadius: 10, borderColor: "#3C4045" },
+  worklistPanel: { flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8, gap: 8, borderRadius: 10, borderColor: "#3C4045" },
+  worklistBody: { flex: 1, minHeight: 0 },
+  gridContent: { gap: 8, paddingBottom: 4 },
   worklistHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   worklistTitle: { ...body(700), color: C.white, fontSize: 17, lineHeight: 24 },
   worklistHeadingLeft: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 },

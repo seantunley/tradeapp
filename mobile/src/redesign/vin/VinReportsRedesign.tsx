@@ -10,7 +10,7 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear } from "../format";
 import { NavIcon } from "../NavIcon";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
@@ -299,12 +299,14 @@ function Screen({ orderPage }: { orderPage: boolean }) {
   );
   if (desk) {
     const report = v.reports.find(item => item.id === v.pick);
+    const header = <PageHead title={ordering ? "Order a VIN report" : "VIN reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
+      right={ordering ? <Btn small label="Back to VIN reports" onPress={() => setOrdering(false)} disabled={v.busy} />
+        : <Btn small kind="primary" label="Order report" onPress={() => setOrdering(true)} />} />;
     return (
       <Page fit={!ordering} testID="vin-desktop">
-        <PageHead title={ordering ? "Order a VIN report" : "VIN reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
-          right={ordering ? <Btn small label="Back to VIN reports" onPress={() => setOrdering(false)} disabled={v.busy} />
-            : <Btn small kind="primary" label="Order report" onPress={() => setOrdering(true)} />} />
         {ordering ? (
+          <>
+          {header}
           <View style={s.orderLayout}>
             <View style={s.orderForm}><Form v={v} desk /></View>
             <Panel title="Order summary" style={s.orderSummary}>
@@ -315,10 +317,14 @@ function Screen({ orderPage }: { orderPage: boolean }) {
               </Rows>
             </Panel>
           </View>
+          </>
         ) : (
           <>
-            {search}
-            <Chips>{filters.map(([value, label]) => <Chip key={value} label={label} on={status === value} onPress={() => setStatus(value)} />)}</Chips>
+            <PageControls>
+              {header}
+              {search}
+              <Chips>{filters.map(([value, label]) => <Chip key={value} label={label} on={status === value} onPress={() => setStatus(value)} />)}</Chips>
+            </PageControls>
             <Reports v={v} q={q} desk status={status} />
           </>
         )}

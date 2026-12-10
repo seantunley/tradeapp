@@ -117,7 +117,7 @@ export function CurrentCovers() {
 }
 
 const s = StyleSheet.create({
-  section: { gap: 10 },
+  section: { flex: 1, minHeight: 0, gap: 10 },
   heading: { marginTop: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 },
   title: { ...heading(700), fontSize: 24, lineHeight: 28, color: C.white },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },

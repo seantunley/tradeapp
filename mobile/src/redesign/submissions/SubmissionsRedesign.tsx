@@ -10,7 +10,7 @@ import { useRouter } from "expo-router";
 import { STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
@@ -60,24 +60,26 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   const empty = <Empty text={loading ? "Loading your submissions…" : q.trim() ? "No submissions match your search." : EMPTY} />;
   return (
     <Page fit testID="subs-page">
-      <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover."
-        right={<Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit")} testID="subs-new" />} />
-      <View style={s.tools}>
-        <View style={{ flex: 1, minWidth: 180 }}>
-          <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
-            autoCorrect={false} testID="subs-search" style={s.search} />
+      <PageControls gap={16}>
+        <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover."
+          right={<Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit")} testID="subs-new" />} />
+        <View style={s.tools}>
+          <View style={{ flex: 1, minWidth: 180 }}>
+            <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
+              autoCorrect={false} testID="subs-search" style={s.search} />
+          </View>
+          {vehicleLayout.layout === "grid" ? (
+            <>
+              <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
+                onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
+              <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
+                onPress={() => sortBy(sort.key)} testID="subs-sort-direction" />
+            </>
+          ) : null}
+          <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
         </View>
-        {vehicleLayout.layout === "grid" ? (
-          <>
-            <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
-              onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
-            <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
-              onPress={() => sortBy(sort.key)} testID="subs-sort-direction" />
-          </>
-        ) : null}
-        <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
-      </View>
-      <Filters cards={cards} f={f} setF={setF} cut={cut} />
+        <Filters cards={cards} f={f} setF={setF} cut={cut} />
+      </PageControls>
       {vehicleLayout.layout === "grid" ? (
         <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => (
           <VehicleBlock photo={c.thumbnail} title={c.title} description={c.sub} action="Open submission"

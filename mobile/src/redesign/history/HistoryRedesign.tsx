@@ -9,7 +9,7 @@ import { useRouter } from "expo-router";
 
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
-import { Page, PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
@@ -140,13 +140,15 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const empty = <Nothing h={h} text={NO_MATCH} />;
   return (
     <Page fit testID="history-page">
-      <PageHead title={h.tab === "given" ? "Covers given" : "History"} sub={h.tab === "given" ? "Review your covers and their recorded outcomes." : "Review your vehicles and deal outcomes."}
-        right={h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
-      {h.tab === "mine" ? <DealOutcomesLink /> : null}
-      <Top h={h} g={g} />
+      <PageControls gap={14}>
+        <PageHead title={h.tab === "given" ? "Covers given" : "History"} sub={h.tab === "given" ? "Review your covers and their recorded outcomes." : "Review your vehicles and deal outcomes."}
+          right={h.tab === "mine" ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
+        {h.tab === "mine" ? <DealOutcomesLink /> : null}
+        <Top h={h} g={g} />
+        {h.tab === "mine" ? <MineFilters h={h} tools={<HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-block-sort" />} /> : null}
+      </PageControls>
       {h.tab === "mine" ? (
         <>
-          <MineFilters h={h} tools={<HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-block-sort" />} />
           {layout.layout === "grid" ? (
             <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
               <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} action="Open submission"

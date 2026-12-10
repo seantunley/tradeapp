@@ -1,12 +1,12 @@
 /** Covers received, desktop (#4b): the car, the live-feed banner (#454), covers as radio choices, Accept or Decline all. */
 import React, { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { ago, rand, signed } from "../format";
 import { body, heading } from "../fonts";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
-import { PageHead } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, sortDate, type Col } from "../Table";
 import { LAYOUT, useTokens } from "../tokens";
 import { useNow } from "../useNow";
@@ -44,8 +44,8 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
     { key: "updated", label: "Updated", sortValue: c => sortDate(c.updated_at || c.created_at), render: c => ago(c.updated_at || c.created_at, now) || "—" },
   ];
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView contentContainerStyle={s.page}>
+    <Page fit style={s.page}>
+      <PageControls gap={18}>
         <Back label="Get cover" onPress={() => router.navigate("/get-cover")} />
         <PageHead title="Covers received" sub={[titleOf(x.sub), x.sub?.reference].filter(Boolean).join(" · ")}
           right={<Btn small label="Full vehicle" onPress={() => router.push(`/vehicle/${x.sub?.id}` as never)} />} />
@@ -66,8 +66,6 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
               </Text>
               {banner ? <Text style={[s.text13, { color: t.warning }]}>{banner.title} · {banner.sub}</Text> : null}
             </Panel>
-            <DTable label="Cover comparison" defaultSort={{ key: "amount", dir: -1 }} columns={columns} rows={x.open} rowKey={c => c.id}
-              onOpen={x.canEdit ? c => x.setPick(c.id) : undefined} testID="covers-received-table" />
           </>
         ) : null}
         {x.state === "open" && n === 0 ? (
@@ -100,7 +98,11 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} testID="undo" /> : null}
           </View>
         ) : null}
-      </ScrollView>
+      </PageControls>
+      {x.state === "open" && n > 0 ? (
+        <DTable label="Cover comparison" defaultSort={{ key: "amount", dir: -1 }} columns={columns} rows={x.open} rowKey={c => c.id}
+          onOpen={x.canEdit ? c => x.setPick(c.id) : undefined} testID="covers-received-table" />
+      ) : null}
       <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
         <Pressable style={s.scrim} onPress={() => setConfirm(false)} />
         <View style={[s.dialog, { backgroundColor: t.bg, borderColor: t.divider }]}>
@@ -120,14 +122,14 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
           </View>
         </View>
       </Modal>
-    </View>
+    </Page>
   );
 }
 
 const s = StyleSheet.create({
   dealer: { flexDirection: "row", alignItems: "center", gap: 8, width: "100%" },
   // Left-aligned in the 40px gutter, never a centred column (owner's standing rule); it may stop short of the right.
-  page: { width: "100%", maxWidth: 860 + 2 * LAYOUT.gutterDesk, paddingTop: 36, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48, gap: 18 },
+  page: { width: "100%", maxWidth: 860 + 2 * LAYOUT.gutterDesk, paddingTop: 24, paddingHorizontal: LAYOUT.gutterDesk, gap: 18 },
   text12: { ...body(400), fontSize: 12, lineHeight: 18.6 },
   text13: { ...body(400), fontSize: 13, lineHeight: 20.15 },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },

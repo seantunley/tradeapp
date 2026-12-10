@@ -9,11 +9,12 @@
  * its own: it never opens the row. Phone screens list rows instead.
  */
 import React, { useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 
 import { body } from "./fonts";
 import { NavIcon } from "./NavIcon";
+import { ScrollRegion } from "./ScrollRegion";
 import { C, radius } from "./tokens";
 
 export type Col<T> = {
@@ -157,7 +158,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
 
   return (
     <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
-      <View role="rowgroup">
+      <View role="rowgroup" style={s.header}>
         <View style={[s.head, !flat && { backgroundColor: expand ? C.slate : C.head }]} role="row">
           {columns.map((c, i) => (
             <TableHeading key={c.key} label={c.label} align={c.align} style={[cell(c, i), headCell]} textStyle={headText}
@@ -167,7 +168,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
           ))}
         </View>
       </View>
-      <ScrollView style={s.body} role="rowgroup">
+      <ScrollRegion style={s.body} role="rowgroup" testID={testID ? `${testID}-scroll` : undefined}>
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
           const on = k === sel;
@@ -195,7 +196,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
             </React.Fragment>
           );
         }) : empty}
-      </ScrollView>
+      </ScrollRegion>
     </View>
   );
 }
@@ -203,6 +204,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
 const s = StyleSheet.create({
   block: { flex: 1, minHeight: 0, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
   flat: { flex: 1, minHeight: 0 },
+  header: { flexShrink: 0 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
   thText: { fontSize: 12, lineHeight: 18, color: C.sand },

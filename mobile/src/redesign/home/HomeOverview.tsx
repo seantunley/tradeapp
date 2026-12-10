@@ -2,12 +2,14 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import Svg, { Circle, Path, Polyline } from "react-native-svg";
+import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 
-import { parseTime, sastMonth, sastStartOfDay } from "@/src/utils/sast";
+import { parseTime, sastStartOfDay } from "@/src/utils/sast";
 import { statusOf } from "../carStatus";
 import { body, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { NavIcon, type IconName } from "../NavIcon";
+import { ScrollRegion } from "../ScrollRegion";
 import { C, radius } from "../tokens";
 import { Panel, TextLink } from "../ui";
 import { activity, inFilter, month, when } from "./model";
@@ -17,10 +19,6 @@ const DAY = 86_400_000;
 const MARK = C.lime;
 const BORDER = "#3C4045";
 const marked = (value: number, partial: boolean) => partial ? `${value}+` : String(value);
-const isThisMonth = (value: unknown, now: number) => {
-  const d = parseTime(value);
-  return d != null && sastMonth(d) === sastMonth(new Date(now));
-};
 const received = (h: Home) => Object.values(h.data?.covers ?? {}).flat();
 
 export function HomeStats({ h }: { h: Home }) {
@@ -63,26 +61,33 @@ function PanelTitle({ title, children }: { title: string; children?: React.React
   );
 }
 
-function RecentActivity({ h, now }: { h: Home; now: number }) {
+function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
+  h: Home; now: number; embedded: boolean; onInsights?: () => void; onNavigate?: () => void;
+}) {
   const router = useRouter();
   const data = h.data;
   if (!data) return null;
-  const recent = activity(data.mine, data.queue, data.given ?? [], data.covers, now, 5);
+  const recent = activity(data.mine, data.queue, data.given ?? [], data.covers, now, 24);
   return (
-    <Panel style={s.panel} testID="home-recent-activity">
-      <PanelTitle title="Recent activity"><TextLink label="View history →" onPress={() => router.push("/since")} size={13} style={s.link} /></PanelTitle>
-      {recent.length ? recent.map(event => (
-        <Pressable key={event.id} accessibilityRole="link" accessibilityLabel={event.text} onPress={() => router.push(event.to as never)}
-          style={({ hovered }) => [s.activity, hovered && s.hover]}>
-          <NavIcon name={event.kind === "cover" ? "giveCover" : event.kind === "outcome" ? "check" : "submissions"} size={16} color={event.kind === "cover" ? MARK : C.paper} />
-          <View style={s.activityLabel}>
-            <Text style={s.text}>{event.kind === "cover" ? (event.id.startsWith("received:") ? "Cover received" : "Cover given")
-              : event.kind === "queue" ? "Car added to the queue" : event.text}</Text>
-            {event.vehicle.reference ? <Text style={s.small}>{event.vehicle.reference}</Text> : null}
-          </View>
-          <Text style={s.small}>{when(event.at, now)}</Text>
-        </Pressable>
-      )) : <Text style={s.small}>No recent cover or deal activity.</Text>}
+    <Panel style={[s.panel, embedded ? s.embeddedActivity : s.activityPanel]} testID="home-recent-activity">
+      <PanelTitle title="Recent activity">
+        {onInsights ? <TextLink label="Insights" onPress={onInsights} size={13} style={s.link} /> : null}
+        <TextLink label="View history →" onPress={() => { onNavigate?.(); router.push("/since"); }} size={13} style={s.link} />
+      </PanelTitle>
+      <ScrollRegion style={s.activityPanel} testID="home-activity-scroll" accessibilityLabel="Recent activity feed">
+        {recent.length ? recent.map(event => (
+          <Pressable key={event.id} accessibilityRole="link" accessibilityLabel={event.text} onPress={() => { onNavigate?.(); router.push(event.to as never); }}
+            style={({ hovered }) => [s.activity, hovered && s.hover]}>
+            <NavIcon name={event.kind === "cover" ? "giveCover" : event.kind === "outcome" ? "check" : "submissions"} size={16} color={event.kind === "cover" ? MARK : C.paper} />
+            <View style={s.activityLabel}>
+              <Text style={s.text}>{event.kind === "cover" ? (event.id.startsWith("received:") ? "Cover received" : "Cover given")
+                : event.kind === "queue" ? "Car added to the queue" : event.text}</Text>
+              {event.vehicle.reference ? <Text style={s.small}>{event.vehicle.reference}</Text> : null}
+            </View>
+            <Text style={s.small}>{when(event.at, now)}</Text>
+          </Pressable>
+        )) : <Text style={s.small}>No recent cover or deal activity.</Text>}
+      </ScrollRegion>
     </Panel>
   );
 }
@@ -177,8 +182,14 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
   );
 }
 
-export function HomeOverview({ h, now, onReady, onExpiring, onCheck }: {
+export function HomeInsights({ h, now }: { h: Home; now: number }) {
+  if (!h.data) return null;
+  return <><Pipeline h={h} now={now} /><CoverActivity h={h} now={now} /></>;
+}
+
+export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = false, onInsights, onNavigate, showPipeline }: {
   h: Home; now: number; onReady: () => void; onExpiring: () => void; onCheck: () => void;
+  embedded?: boolean; onInsights?: () => void; onNavigate?: () => void; showPipeline?: boolean;
 }) {
   const router = useRouter();
   if (!h.data) return null;
@@ -186,89 +197,37 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck }: {
   const expiring = h.items.filter(row => inFilter("today", row, now)).length;
   const since = h.since;
   const fresh = since != null ? received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) > since).length : 0;
-  const priorities: { label: string; icon: IconName; action: () => void }[] = [];
-  if (expiring) priorities.push({ label: `${expiring} vehicle${expiring === 1 ? "" : "s"} leaving the feed within 24h`, icon: "clock", action: onExpiring });
-  if (needsAttention) priorities.push({ label: `${needsAttention} submission${needsAttention === 1 ? "" : "s"} to check`, icon: "submissions", action: onCheck });
-  if (fresh) priorities.push({ label: `${fresh} new cover${fresh === 1 ? "" : "s"} to review`, icon: "giveCover", action: () => router.push("/since") });
-  else if (h.calls) priorities.push({ label: `Choose a cover on ${h.calls} car${h.calls === 1 ? "" : "s"}`, icon: "giveCover", action: onReady });
+  const priorities: { label: string; hint: string; count: number; icon: IconName; color: string; background: string; action: () => void }[] = [];
+  if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles leaving the feed within 24h", count: expiring,
+    icon: "clock", color: C.amber, background: C.amberTint, action: onExpiring });
+  if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
+    hint: fresh ? "See the offers received since your last visit" : "Review offers on vehicles ready to sell",
+    icon: "giveCover", color: C.green, background: C.greenTint, action: fresh ? () => { onNavigate?.(); router.push("/since"); } : onReady });
+  if (needsAttention) priorities.push({ label: "Check submissions", hint: "Open vehicles that need a follow-up", count: needsAttention,
+    icon: "submissions", color: C.paper, background: C.slate, action: onCheck });
   return (
     <>
-      <RecentActivity h={h} now={now} />
-      <Pipeline h={h} now={now} />
-      <CoverActivity h={h} now={now} />
-      <Panel style={[s.panel, s.priorities]}>
-        <PanelTitle title="Priority actions" />
+      <RecentActivity h={h} now={now} embedded={embedded} onInsights={onInsights} onNavigate={onNavigate} />
+      {onInsights ? (showPipeline ? <Pipeline h={h} now={now} /> : null) : <HomeInsights h={h} now={now} />}
+      <Panel style={[s.panel, s.priorities]} testID="home-priorities">
+        <View style={s.priorityHead}>
+          <TriangleAlert size={18} color={C.amber} aria-hidden />
+          <Text accessibilityRole="header" style={s.title}>Priority actions</Text>
+        </View>
         {priorities.length ? priorities.map(item => (
-          <Pressable key={item.label} role="button" onPress={item.action} style={({ hovered }) => [s.activity, hovered && s.hover]}>
-            <NavIcon name={item.icon} size={18} color={C.amber} />
-            <Text style={[s.text, s.activityCopy]}>{item.label}</Text>
-            <NavIcon name="chevron" size={15} color={C.paper} />
+          <Pressable key={item.label} role="button" accessibilityLabel={`${item.label}, ${item.count}`} onPress={item.action}
+            style={({ hovered, pressed }) => [s.priorityRow, (hovered || pressed) && s.priorityHover]}>
+            <View style={[s.priorityIcon, { backgroundColor: item.background }]}><NavIcon name={item.icon} size={17} color={item.color} /></View>
+            <View style={s.activityCopy}>
+              <Text style={s.priorityLabel}>{item.label}</Text>
+              <Text style={s.small}>{item.hint}</Text>
+            </View>
+            <Text style={[s.priorityCount, { backgroundColor: item.background, color: item.color }]}>{item.count}</Text>
+            <NavIcon name="chevron" size={15} color={C.sand} />
           </Pressable>
         )) : <Text style={s.small}>No priority actions right now.</Text>}
       </Panel>
     </>
-  );
-}
-
-export function HomePerformance({ h, now }: { h: Home; now: number }) {
-  const [teamRange, setTeamRange] = useState<string | null>("month");
-  const router = useRouter();
-  if (!h.data) return null;
-  const { mine, given, mineCut, givenCut } = h.data;
-  const totals = month(mine, given, new Date(now));
-  const recent = mine.filter(car => isThisMonth(car.created_at, now));
-  const done = recent.filter(car => car.deal?.done === true).length;
-  const metrics = [
-    { label: "Submitted", value: marked(totals.submitted, mineCut) },
-    { label: "Deals done", value: marked(totals.done, mineCut) },
-    ...(totals.given == null ? [] : [{ label: "Covers given", value: marked(totals.given, givenCut) }]),
-    { label: "Submitted this month with a deal", value: !mineCut && recent.length ? `${Math.round(done / recent.length * 100)}%` : "—" },
-  ];
-  const names = new Map<string, { name: string; submitted: number; ready: number; done: number }>();
-  for (const car of teamRange === "month" ? recent : mine) {
-    if (!car.submitted_by_name) continue;
-    const id = car.submitted_by_user_id ?? car.submitted_by_name;
-    const member = names.get(id) ?? { name: car.submitted_by_name, submitted: 0, ready: 0, done: 0 };
-    member.submitted += 1;
-    if (car.deal?.done === true) member.done += 1;
-    if (statusOf(car) === "decide" && (car.open_cover_count ?? car.cover_count ?? 0) > 0) member.ready += 1;
-    names.set(id, member);
-  }
-  const team = [...names.entries()].sort(([, a], [, b]) => b.submitted - a.submitted || a.name.localeCompare(b.name)).slice(0, 3);
-  return (
-    <View style={s.performance} testID="home-performance">
-      <Panel style={[s.panel, s.lowerPanel]}>
-        <PanelTitle title="This month’s performance"><TextLink label="Deal outcomes" onPress={() => router.push("/deal-outcomes")} size={12} style={s.link} /></PanelTitle>
-        <View style={s.metrics}>
-          {metrics.map(metric => (
-            <View key={metric.label} style={s.metric}>
-              <Text style={s.statValue}>{metric.value}</Text>
-              <Text style={s.small}>{metric.label}</Text>
-            </View>
-          ))}
-        </View>
-      </Panel>
-      <Panel style={[s.panel, s.lowerPanel]}>
-        <PanelTitle title="Team / branch activity">
-          <SelectBox label="Team activity period" value={teamRange} options={[{ value: "month", label: "This month" }, { value: "all", label: "All listed" }]}
-            onChange={value => { if (value) setTeamRange(value); }} />
-        </PanelTitle>
-        {team.length ? (
-          <>
-            <View style={s.teamRow}>
-              <Text style={[s.small, s.activityCopy]}>Team member</Text>
-              {["Submitted", "Ready", "Deals done"].map(label => <Text key={label} style={[s.small, s.teamNumber]}>{label}</Text>)}
-            </View>
-            {team.map(([id, member]) => (
-              <View key={id} style={s.teamRow}>
-                <Text style={[s.text, s.activityCopy]}>{member.name}</Text>
-                {[member.submitted, member.ready, member.done].map((n, i) => <Text key={i} style={[s.text, s.teamNumber]}>{marked(n, mineCut)}</Text>)}
-              </View>
-            ))}
-          </>
-        ) : <Text style={s.small}>No named submitters on the listed vehicles for this period.</Text>}
-      </Panel>
-    </View>
   );
 }
 
@@ -284,6 +243,8 @@ const s = StyleSheet.create({
   title: { ...body(700), color: C.white, fontSize: 17, lineHeight: 23 },
   link: { color: MARK },
   activity: { flexDirection: "row", alignItems: "center", gap: 9, borderTopWidth: 1, borderColor: C.mist, paddingVertical: 6 },
+  activityPanel: { flex: 1, minHeight: 0 },
+  embeddedActivity: { height: 220 },
   hover: { backgroundColor: C.slate },
   activityCopy: { flex: 1, minWidth: 0 },
   activityLabel: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 9 },
@@ -297,11 +258,12 @@ const s = StyleSheet.create({
   activityChart: { flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 5 },
   spark: { flex: 1, minWidth: 80 },
   chartFoot: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, borderTopWidth: 1, borderColor: C.mist },
-  priorities: { borderColor: C.amber },
-  performance: { flexDirection: "row", flexWrap: "wrap", gap: 11 },
-  lowerPanel: { flex: 1, minWidth: 260, flexBasis: 260 },
-  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingVertical: 8 },
-  metric: { flex: 1, minWidth: 56, gap: 3, borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 8 },
-  teamRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 3, borderTopWidth: 1, borderColor: C.mist },
-  teamNumber: { width: 66, textAlign: "center" },
+  priorities: { borderColor: "#6B522F", flexShrink: 0 },
+  priorityHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 2 },
+  priorityRow: { flexDirection: "row", alignItems: "center", gap: 9, padding: 8, borderRadius: 8, backgroundColor: C.void,
+    borderWidth: 1, borderColor: C.mist },
+  priorityHover: { borderColor: C.fog, backgroundColor: C.slate },
+  priorityIcon: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
+  priorityLabel: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19 },
+  priorityCount: { ...body(700), textAlign: "center", minWidth: 24, fontSize: 13, lineHeight: 20, paddingHorizontal: 5, borderRadius: radius.pill, overflow: "hidden" },
 });
