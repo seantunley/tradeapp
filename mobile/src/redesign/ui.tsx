@@ -284,13 +284,15 @@ const FieldInfo = createContext<{ label: string; labelId: string; noteId?: strin
  * named by the label (aria-labelledby on the web, the accessibility label on iOS and Android) and described by the
  * hint or error (aria-describedby); an error marks it invalid and is announced when it appears.
  */
-export function Labelled({ label, hint, error, children, style }: { label: string; hint?: string; error?: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+export function Labelled({ label, hint, error, children, style, labelStyle }: {
+  label: string; hint?: string; error?: string; children: React.ReactNode; style?: StyleProp<ViewStyle>; labelStyle?: StyleProp<TextStyle>;
+}) {
   const [id] = useState(() => `field-${++seq}`);
   const note = error || hint;
   return (
     <FieldInfo.Provider value={{ label, labelId: `${id}-label`, noteId: note ? `${id}-note` : undefined, error }}>
       <View style={[{ gap: 6, minWidth: 0 }, style]}>
-        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>
+        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }, labelStyle]}>{label}</Text>
         {children}
         {note ? (
           <Text nativeID={`${id}-note`} role={error ? "alert" : undefined} accessibilityLiveRegion={error ? "polite" : "none"}

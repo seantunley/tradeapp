@@ -172,7 +172,7 @@ function StageText({ title, text, labelFor }: { title: string; text?: string; la
 function GetCover() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const sideBySide = width >= 1120;
+  const sideBySide = width >= 1440;
   const now = useNow();
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
@@ -231,7 +231,7 @@ function GetCover() {
     const mins = minutesLeft(link?.expires_at);
     return (
       <View style={s.gsIn}>
-        <SmartphoneNfc size={27} strokeWidth={1.6} color={C.green} aria-hidden />
+        <SmartphoneNfc size={31} strokeWidth={1.7} color={C.green} aria-hidden />
         {link?.phase === "used" ? (
           <StageText title="Scan with your phone" text="This link was used. Send a new one to scan another car." />
         ) : link?.phase === "expired" ? (
@@ -297,7 +297,7 @@ function GetCover() {
           </View>
         } />
       <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
-        <Panel style={[s.compactPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
+        <Panel style={[s.entryPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
           <View style={s.scanLayout}>
             <View style={s.methodArea}>
               <Text accessibilityRole="header" style={s.scanTitle}>Read the disc</Text>
@@ -308,13 +308,13 @@ function GetCover() {
                   const color = active ? C.green : C.white;
                   return (
                     <Pressable key={key} role="button" accessibilityLabel={key === "phone" ? "My phone (recommended)" : label}
-                      accessibilityState={{ selected: active }} testID={`mode-${key}`}
+                      accessibilityState={{ selected: active }} aria-pressed={active} testID={`mode-${key}`}
                       onPress={() => { setMode(key); deskRead.clear(); }}
                       style={({ hovered }) => [s.method, hovered && s.methodHover, active && s.methodOn]}>
                       {active ? <View style={s.check} aria-hidden><NavIcon name="check" size={11} color={C.void} /></View> : null}
-                      {key === "phone" ? <Smartphone size={21} strokeWidth={1.6} color={color} aria-hidden /> : <NavIcon name={icon} size={21} color={color} />}
+                      {key === "phone" ? <Smartphone size={24} strokeWidth={1.7} color={color} aria-hidden /> : <NavIcon name={icon} size={24} color={color} />}
                       <Text style={s.methodLabel}>{label}
-                        {key === "phone" ? <Text style={{ color: C.green }}>{"\n(recommended)"}</Text> : null}
+                        {key === "phone" ? <Text style={s.recommendedLabel}>{"\n(recommended)"}</Text> : null}
                       </Text>
                     </Pressable>
                   );
@@ -324,22 +324,24 @@ function GetCover() {
             <View style={s.stage} testID={`stage-${mode}`}>{stage}</View>
           </View>
         </Panel>
-        <Panel style={[s.compactPanel, sideBySide && { flex: 1 }]} testID="enter-it">
+        <Panel style={[s.entryPanel, sideBySide && { flex: 1 }]} testID="enter-it">
           <View>
             <Text accessibilityRole="header" style={s.scanTitle}>Enter it yourself</Text>
             <Text style={s.scanCaption}>Already have the details? Enter the registration and VIN below.</Text>
           </View>
           <View style={s.manualFields}>
-            <Labelled label="Registration" style={s.regField}>
+            <Labelled label="Registration" style={s.regField} labelStyle={s.manualLabel}>
               <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 123 456" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
                 style={s.manualInput} onSubmitEditing={go} testID="enter-reg" />
             </Labelled>
-            <Labelled label="VIN" style={s.vinField} hint={check.error || check.ok ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
+            <Labelled label="VIN" style={s.vinField} labelStyle={s.manualLabel}
+              hint={check.error || check.ok ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
               <Field value={vinText} onChangeText={setVin} placeholder="17 characters" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
                 style={s.manualInput} onSubmitEditing={go} testID="enter-vin" />
             </Labelled>
           </View>
-          <Btn kind="primary" small block label="Continue to vehicle details" onPress={go} disabled={!check.ok} style={s.scanButton} testID="enter-continue" />
+          <Btn kind="primary" small block label="Continue to vehicle details" onPress={go} disabled={!check.ok}
+            style={[s.scanButton, !check.ok && s.continueDisabled]} textStyle={!check.ok ? s.disabledText : undefined} testID="enter-continue" />
         </Panel>
       </View>
       <View style={s.recent}>
@@ -358,28 +360,32 @@ const s = StyleSheet.create({
   draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   draftButton: { minHeight: 30, paddingHorizontal: 10, borderRadius: 7, borderColor: C.fog, backgroundColor: C.ink },
   draftLabel: { ...body(600), fontSize: 12, lineHeight: 16, color: C.white },
-  compactPanel: { minWidth: 0, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 13, gap: 8 },
-  scanLayout: { flexDirection: "row", alignItems: "flex-start", gap: 13 },
+  entryPanel: { minWidth: 0, padding: 16, gap: 10, backgroundColor: C.slate, borderColor: C.fog },
+  scanLayout: { flexDirection: "row", alignItems: "flex-start", gap: 15 },
   methodArea: { flex: 1, minWidth: 0 },
-  scanTitle: { ...body(700), fontSize: 17, lineHeight: 22, color: C.white },
-  stageTitle: { ...body(700), fontSize: 14, lineHeight: 19, color: C.white },
-  scanCaption: { ...body(400), fontSize: 12, lineHeight: 16, color: C.paper },
-  methods: { flexDirection: "row", gap: 6, marginTop: 10 },
-  method: { flex: 1, minWidth: 0, minHeight: 75, justifyContent: "center", alignItems: "center", gap: 5, padding: 4,
-    borderRadius: radius.nav, borderWidth: 1, borderColor: C.fog, backgroundColor: C.head },
-  methodHover: { backgroundColor: C.slate },
-  methodOn: { backgroundColor: C.greenTint, borderColor: C.green },
-  methodLabel: { ...body(500), fontSize: 11, lineHeight: 14, color: C.white, textAlign: "center" },
-  check: { position: "absolute", top: 4, right: 4, width: 15, height: 15, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: C.green },
-  stage: { width: "34%", minWidth: 148, alignSelf: "stretch", borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 13 },
-  gsIn: { gap: 4, alignItems: "flex-start" },
+  scanTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
+  stageTitle: { ...body(700), fontSize: 16, lineHeight: 21, color: C.white },
+  scanCaption: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
+  methods: { flexDirection: "row", gap: 8, marginTop: 12 },
+  method: { flex: 1, minWidth: 0, minHeight: 88, justifyContent: "center", alignItems: "center", gap: 6, padding: 5,
+    borderRadius: radius.nav, borderWidth: 1, borderColor: C.fog, backgroundColor: C.ink },
+  methodHover: { backgroundColor: C.mist, borderColor: C.paper },
+  methodOn: { backgroundColor: `${C.green}33`, borderColor: C.green, borderWidth: 2 },
+  methodLabel: { ...body(600), fontSize: 13, lineHeight: 16, maxWidth: "100%", color: C.white, textAlign: "center" },
+  recommendedLabel: { ...body(500), fontSize: 11, lineHeight: 14, color: C.green },
+  check: { position: "absolute", top: 4, right: 4, width: 17, height: 17, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: C.green },
+  stage: { width: "31%", minWidth: 148, alignSelf: "stretch", borderLeftWidth: 1, borderColor: C.fog, paddingLeft: 15 },
+  gsIn: { gap: 6, alignItems: "flex-start" },
   gsBtn: { marginTop: 8 },
-  scanButton: { minHeight: 29, borderRadius: 6, marginTop: 3, paddingHorizontal: 7 },
+  scanButton: { minHeight: 36, borderRadius: 7, marginTop: 3, paddingHorizontal: 9 },
+  continueDisabled: { opacity: 1, backgroundColor: C.mist, borderColor: C.fog },
+  disabledText: { color: C.paper },
   manualFields: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   regField: { flex: 1 },
   vinField: { flex: 1.2 },
-  manualInput: { backgroundColor: C.white, color: C.void, minHeight: 33, borderRadius: 6, paddingHorizontal: 9, fontSize: 12 },
-  drop: { minHeight: 112, alignSelf: "stretch", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
+  manualLabel: { ...body(600), color: C.paper },
+  manualInput: { backgroundColor: C.white, color: C.void, minHeight: 38, borderRadius: 7, paddingHorizontal: 10, fontSize: 14 },
+  drop: { minHeight: 122, alignSelf: "stretch", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
     borderStyle: "dashed", borderRadius: 14 },
   recent: { gap: 8 },
   car: { flexDirection: "row", alignItems: "center", gap: 10 },
