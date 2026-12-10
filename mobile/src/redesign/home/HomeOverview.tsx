@@ -18,6 +18,7 @@ import type { Home } from "./useHome";
 const DAY = 86_400_000;
 const MARK = C.lime;
 const BORDER = "#3C4045";
+const PRIORITY_YELLOW = "#F4CE65";
 const marked = (value: number, partial: boolean) => partial ? `${value}+` : String(value);
 const received = (h: Home) => Object.values(h.data?.covers ?? {}).flat();
 
@@ -199,7 +200,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
   const fresh = since != null ? received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) > since).length : 0;
   const priorities: { label: string; hint: string; count: number; icon: IconName; color: string; background: string; action: () => void }[] = [];
   if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles leaving the feed within 24h", count: expiring,
-    icon: "clock", color: C.amber, background: C.amberTint, action: onExpiring });
+    icon: "clock", color: PRIORITY_YELLOW, background: "rgba(244,206,101,0.14)", action: onExpiring });
   if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
     hint: fresh ? "See the offers received since your last visit" : "Review offers on vehicles ready to sell",
     icon: "giveCover", color: C.green, background: C.greenTint, action: fresh ? () => { onNavigate?.(); router.push("/since"); } : onReady });
@@ -211,7 +212,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
       {onInsights ? (showPipeline ? <Pipeline h={h} now={now} /> : null) : <HomeInsights h={h} now={now} />}
       <Panel style={[s.panel, s.priorities]} testID="home-priorities">
         <View style={s.priorityHead}>
-          <TriangleAlert size={18} color={C.amber} aria-hidden />
+          <TriangleAlert size={18} color={PRIORITY_YELLOW} aria-hidden />
           <Text accessibilityRole="header" style={s.title}>Priority actions</Text>
         </View>
         {priorities.length ? priorities.map(item => (
@@ -258,11 +259,11 @@ const s = StyleSheet.create({
   activityChart: { flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 5 },
   spark: { flex: 1, minWidth: 80 },
   chartFoot: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, borderTopWidth: 1, borderColor: C.mist },
-  priorities: { borderColor: "#6B522F", flexShrink: 0 },
+  priorities: { borderColor: "#987638", backgroundColor: "#1C170F", flexShrink: 0 },
   priorityHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 2 },
-  priorityRow: { flexDirection: "row", alignItems: "center", gap: 9, padding: 8, borderRadius: 8, backgroundColor: C.void,
-    borderWidth: 1, borderColor: C.mist },
-  priorityHover: { borderColor: C.fog, backgroundColor: C.slate },
+  priorityRow: { flexDirection: "row", alignItems: "center", gap: 9, padding: 8, borderRadius: 8, backgroundColor: "#221C12",
+    borderWidth: 1, borderColor: "#463721" },
+  priorityHover: { borderColor: "#987638", backgroundColor: "#352A17" },
   priorityIcon: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
   priorityLabel: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19 },
   priorityCount: { ...body(700), textAlign: "center", minWidth: 24, fontSize: 13, lineHeight: 20, paddingHorizontal: 5, borderRadius: radius.pill, overflow: "hidden" },

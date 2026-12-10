@@ -73,7 +73,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
         </View>
         <View style={s.insight}>
           {g ? <View style={detail ? s.detailDial : s.dial}>
-            <Gauge width={detail ? 115 : 140} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} retail={v.retail ?? undefined} amount={d.val ?? v.trade ?? 0}
+            <Gauge width={detail ? 174 : 164} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} retail={v.retail ?? undefined} amount={d.val ?? v.trade ?? 0}
               title="Your cover" caption={change} coverComparison={{ estimated: v.estimate, hasAmount: difference != null }} />
           </View> : null}
           {detail ? values : (
@@ -126,7 +126,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
 }
 
 const s = StyleSheet.create({
-  inline: { gap: 8 },
+  inline: { flexGrow: 1, justifyContent: "space-between", gap: 8 },
   detail: { gap: 8 },
   detailPrivacy: { ...TYPE.textXs, color: C.paper },
   values: { flexDirection: "row" },
@@ -146,8 +146,8 @@ const s = StyleSheet.create({
   detailAdjust: { minHeight: 34, width: 34 },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },
-  dial: { flex: 0.95, minWidth: 93, alignItems: "center" },
-  detailDial: { flex: 0.7, minWidth: 79, alignItems: "center" },
+  dial: { flex: 0.95, minWidth: 126, alignItems: "center" },
+  detailDial: { flex: 0.9, minWidth: 132, alignItems: "center" },
   privacy: { flex: 1, flexDirection: "row", gap: 5, paddingVertical: 5 },
   privacyDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 7 },
   privacyText: { flex: 1, ...body(400), color: C.paper, fontSize: 11, lineHeight: 15 },

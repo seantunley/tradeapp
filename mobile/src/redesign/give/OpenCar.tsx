@@ -67,7 +67,8 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const thumbnails = (from: number, to: number) => list.slice(from, to).map((p, k) => {
     const index = k + from;
     return (
-      <Pressable key={p.label} onPress={() => setI(index)} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}: ${p.label}`}
+      <Pressable key={p.label} onPress={() => list.length === 1 && preview ? preview.setOpen(true) : setI(index)}
+        accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}: ${p.label}`}
         aria-current={index === at} style={({ hovered }: any) => [
           s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
           index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
@@ -91,11 +92,11 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
           <Maximize size={16} color={C.white} aria-hidden />
         </Pressable> : <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>}
       </View>
-      {thumbs && (!preview || list.length > 1) ? (
+      {thumbs ? (
         <View style={[preview ? s.filmstrip : s.thumbs, preview?.arrowsOnPhoto && s.detailFilmstrip]}>
-          {!arrowsOnPhoto ? arrow(-1, s.arrow) : null}
+          {!arrowsOnPhoto && list.length > 1 ? arrow(-1, s.arrow) : null}
           {thumbnails(preview ? start : 0, preview ? start + 5 : list.length)}
-          {!arrowsOnPhoto ? arrow(1, s.arrow) : null}
+          {!arrowsOnPhoto && list.length > 1 ? arrow(1, s.arrow) : null}
         </View>
       ) : null}
       {preview ? (
@@ -210,30 +211,33 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   ];
 
   const photos = vehiclePhotos(sub?.photos);
+  if (!photos.length && car.thumbnail) photos.push({ uri: car.thumbnail, label: "Vehicle thumbnail" });
   const widePanel = layout.cols === 3 && s.fillPanel;
   const gallery = (
     <View style={[s.panel, widePanel, s.galleryPanel]}>
-      <Gallery photos={photos.length ? photos : car.thumbnail ? [{ uri: car.thumbnail, label: "Vehicle thumbnail" }] : []}
-        title={title} height={layout.photo} preview={{ open: photosOpen, setOpen: setPhotosOpen }} />
+      <Gallery photos={photos} title={title} height={layout.photo} fill={layout.cols === 3}
+        preview={{ open: photosOpen, setOpen: setPhotosOpen }} />
     </View>
   );
   const details = (
-    <View style={[s.panel, widePanel]}>
-      <Text accessibilityRole="header" style={s.panelTitle}>Vehicle details</Text>
-      {facts.map(({ icon: Icon, label, value }) => (
-        <View key={label} style={s.fact}>
-          <Icon size={15} color={C.paper} aria-hidden />
-          <Text style={s.factLabel}>{label}</Text>
-          <Text style={s.factValue}>{value || "—"}</Text>
-        </View>
-      ))}
+    <View style={[s.panel, widePanel]} testID="give-open-details">
+      <Text accessibilityRole="header" style={[s.panelTitle, s.detailsTitle]}>Vehicle details</Text>
+      <View style={s.grow}>
+        {facts.map(({ icon: Icon, label, value }) => (
+          <View key={label} style={s.fact}>
+            <Icon size={15} color={C.paper} aria-hidden />
+            <Text style={s.factLabel}>{label}</Text>
+            <Text style={[s.factValue, (!value || value === "—") && s.emptyFact]}>{value || "—"}</Text>
+          </View>
+        ))}
+      </View>
       <View style={s.links}>
         <Btn small icon="submissions" label="Details" testID="open-details" style={[s.button, s.link]} textStyle={s.buttonText}
           onPress={() => router.push(`/cover/${car.id}` as never)} />
         <Btn small icon="vinReports" label="Reports" testID="give-open-reports" style={[s.button, s.link]} textStyle={s.buttonText}
           onPress={() => router.push({ pathname: "/cover/[id]", params: { id: car.id, tab: "reports" } })} />
-        <Btn small icon="gallery" label={photos.length > 0 ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
-          style={[s.button, s.link]} textStyle={s.buttonText} disabled={!photos.length && !car.thumbnail} onPress={() => setPhotosOpen(true)} />
+        <Btn small icon="gallery" label={photos.length ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
+          style={[s.button, s.link]} textStyle={s.buttonText} disabled={!photos.length} onPress={() => setPhotosOpen(true)} />
       </View>
       {saved ? <Btn small icon="bookmark" label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
         style={s.button} textStyle={s.buttonText} onPress={() => void saved.toggle(car.id)} /> : null}
@@ -314,6 +318,7 @@ const s = StyleSheet.create({
   grow: { flexGrow: 1 },
   coverPanel: { gap: 8 },
   panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
+  detailsTitle: { fontSize: 16, lineHeight: 22 },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
   round: { position: "absolute", top: "50%", transform: [{ translateY: -20 }], width: 40, height: 40, borderRadius: 20,
     borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
@@ -331,11 +336,12 @@ const s = StyleSheet.create({
   arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34, flexShrink: 0 },
   largePhoto: { position: "relative", minHeight: 200, maxHeight: 500, aspectRatio: 1.7, backgroundColor: C.void },
   lightboxNav: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 6 },
-  fact: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },
-  factLabel: { ...body(400), fontSize: 12, lineHeight: 15, color: C.paper },
-  factValue: { ...body(500), flex: 1, fontSize: 12, lineHeight: 15, color: C.white, textAlign: "right" },
-  links: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginTop: 7, marginBottom: 6 },
+  fact: { flexDirection: "row", alignItems: "center", flexGrow: 1, gap: 8, minHeight: 25, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },
+  factLabel: { ...body(500), fontSize: 13, lineHeight: 18, color: C.paper },
+  factValue: { ...body(600), flex: 1, fontSize: 14, lineHeight: 18, color: C.white, textAlign: "right" },
+  emptyFact: { color: C.dusk },
+  links: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 6 },
   link: { flexGrow: 1 },
-  button: { minHeight: 30, borderRadius: 7, paddingHorizontal: 5, gap: 4, borderColor: C.fog },
-  buttonText: { fontSize: 12, lineHeight: 16 },
+  button: { minHeight: 32, borderRadius: 7, paddingHorizontal: 5, gap: 4, borderColor: C.fog },
+  buttonText: { fontSize: 13, lineHeight: 18 },
 });

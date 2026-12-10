@@ -134,11 +134,21 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     <Page fit style={s.page}>
       <PageControls gap={8} testID="give-controls">
         <View style={s.header}>
-          <View style={{ flex: 1 }}>
+          <View style={s.headerCopy}>
             <Text accessibilityRole="header" style={s.title}>{searches ? "Saved searches" : "Give cover"}</Text>
             <Text style={s.subtitle}>{searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}</Text>
           </View>
-          <HeaderActions activity />
+          <View style={s.headerActions}>
+            {!searches ? (
+              <View style={s.search}>
+                <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.sand} /></View>
+                <Field value={g.f.q} onChangeText={q => g.set({ q })} placeholder="Search make, model, derivative or reference"
+                  accessibilityLabel="Search make, model, derivative or reference" testID="give-search"
+                  onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
+              </View>
+            ) : null}
+            <HeaderActions activity />
+          </View>
         </View>
         {searches ? (
             <View style={s.tools}>
@@ -150,40 +160,34 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             <View style={s.tabs}>
               <TabsBar segmented label="Cover status" tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
                 onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
+            </View>
+            <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
+              <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
+                onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
+              <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
+                onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
+              <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
+                onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
+            </View>
+            <View style={s.filterLine}>
+              <View style={[s.tools, s.filterFields]}>
+                <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
+                <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
+                <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
+                  onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
+                <SaveSearch g={g} onPing={onPing} showChips={false} />
+                <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
+                {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
+                {vehicleLayout.layout === "grid" ? (
+                  <View style={s.tools} role="group" accessibilityLabel="Sort vehicle blocks">
+                    <SelectBox label="Sort by" value={g.sort.key} options={columns.filter(col => col.label).map(col => ({ value: col.key, label: col.label }))}
+                      onChange={key => { if (key) g.sortBy(key as GiveSortKey); }} testID="give-block-sort" />
+                    <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
+                      onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
+                  </View>
+                ) : null}
+              </View>
               <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
-            </View>
-            <View style={s.tools}>
-              <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
-                <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
-                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
-                <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
-                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
-                <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
-                  onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
-              </View>
-              <View style={s.search}>
-                <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.fog} /></View>
-                <Field value={g.f.q} onChangeText={(q) => g.set({ q })} placeholder="Search make, model, derivative or reference"
-                  placeholderTextColor={C.fog} accessibilityLabel="Search make, model, derivative or reference" testID="give-search"
-                  onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
-              </View>
-            </View>
-            <View style={s.tools}>
-              <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
-              <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
-              <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
-                onChange={v => g.set({ mil: v == null ? [] : [Number(v)] })} testID="give-band" />
-              <SaveSearch g={g} onPing={onPing} showChips={false} />
-              <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
-              {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
-              {vehicleLayout.layout === "grid" ? (
-                <View style={s.tools} role="group" accessibilityLabel="Sort vehicle blocks">
-                  <SelectBox label="Sort by" value={g.sort.key} options={columns.filter(col => col.label).map(col => ({ value: col.key, label: col.label }))}
-                    onChange={key => { if (key) g.sortBy(key as GiveSortKey); }} testID="give-block-sort" />
-                  <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
-                    onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
-                </View>
-              ) : null}
             </View>
             {flash ? (
               <Callout tone="ok" testID="give-flash">
@@ -241,11 +245,15 @@ function Money({ v, what }: { v: ReturnType<typeof carValues>; what: "trade" | "
 
 const s = StyleSheet.create({
   page: { gap: 10 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 4 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 4 },
+  headerCopy: { flex: 1, minWidth: 0 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { ...body(700), color: C.white, fontSize: 28, lineHeight: 32, letterSpacing: -0.7 },
   subtitle: { ...TYPE.textSm, color: C.paper },
   tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  filterLine: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  filterFields: { flex: 1, minWidth: 0 },
   filter: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, minHeight: 31, borderWidth: 1, borderColor: C.fog, borderRadius: 8, backgroundColor: C.ink },
   filterHover: { backgroundColor: C.slate },
   filterOn: { borderColor: C.green, backgroundColor: C.greenTint },
@@ -253,9 +261,9 @@ const s = StyleSheet.create({
   controlText: { ...body(600), color: C.paper, fontSize: 12, lineHeight: 16 },
   button: { borderRadius: 7 },
   linkText: { fontSize: 12, color: C.paper },
-  search: { flex: 1, minWidth: 218, justifyContent: "center" },
+  search: { width: 324, justifyContent: "center" },
   searchIcon: { position: "absolute", zIndex: 1, left: 10 },
-  searchField: { backgroundColor: C.white, color: C.void, borderRadius: 7, minHeight: 32, paddingVertical: 4, paddingLeft: 32, fontSize: 13 },
+  searchField: { borderRadius: 10, minHeight: 36, paddingVertical: 4, paddingLeft: 32, fontSize: 14 },
   searchFocus: { outlineStyle: "solid", outlineColor: C.green, outlineWidth: 2, outlineOffset: 1 },
   figure: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   flash: { flexDirection: "row", alignItems: "center", gap: 10 },

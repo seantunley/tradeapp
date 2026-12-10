@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Stop, Text as SvgText } from "react-native-svg";
 
 import { body, heading, TYPE } from "./fonts";
 import { C } from "./tokens";
@@ -41,6 +41,13 @@ type Props = {
 };
 
 const cx = 130, cy = 132, r = 100;
+const BAND_INNER = 80, BAND_OUTER = 111;
+const finishes = {
+  red: { edge: "#54151A", body: "#DD343D", light: "#FF9B97" },
+  green: { edge: "#184F31", body: "#55CF74", light: "#C4FFA6" },
+  amber: { edge: "#75400C", body: "#EE9D30", light: "#FFE3A0" },
+  neutral: { edge: "#212A33", body: "#46525D", light: "#87929D" },
+} as const;
 const SWEEP_MS = 1100;
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 4); // close to the prototype's cubic-bezier(.16,1,.3,1)
 
@@ -48,6 +55,10 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
   const t = (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min || 1)));
   const pt = (v: number, rad: number) => { const a = Math.PI * t(v); return [cx - rad * Math.cos(a), cy - rad * Math.sin(a)] as const; };
   const arc = (v1: number, v2: number, rad: number) => { const [x1, y1] = pt(v1, rad), [x2, y2] = pt(v2, rad); return `M${x1} ${y1} A${rad} ${rad} 0 0 1 ${x2} ${y2}`; };
+  const bandPath = (v1: number, v2: number) => {
+    const [x1, y1] = pt(v1, BAND_INNER), [x2, y2] = pt(v2, BAND_INNER);
+    return `${arc(v1, v2, BAND_OUTER)} L${x2} ${y2} A${BAND_INNER} ${BAND_INNER} 0 0 0 ${x1} ${y1} Z`;
+  };
   const seg = (v: number, r1: number, r2: number) => { const [x1, y1] = pt(v, r1), [x2, y2] = pt(v, r2); return `M${x1} ${y1} L${x2} ${y2}`; };
   const target = -90 + 180 * t(amount);
   const atReference = coverComparison?.hasAmount === false;
@@ -78,54 +89,78 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
   }, [target, reduce, atReference]);
   const deg = reduce || atReference || typeof requestAnimationFrame === "undefined" ? target : swept;
   const zones = [
-    { from: min, to: lo, color: C.red },
-    { from: lo, to: hi, color: `url(#${gradient})` },
-    { from: hi, to: max, color: C.amber },
-  ];
-  const band = (weight: number) => zones.filter(zone => t(zone.to) > t(zone.from)).map(zone => (
-    <Path key={zone.color} d={arc(zone.from, zone.to, r)} fill="none" stroke={zone.color} strokeWidth={weight} />
-  ));
+    { from: min, to: lo, finish: "red" },
+    { from: lo, to: hi, finish: "green" },
+    { from: hi, to: max, finish: "amber" },
+  ] as const;
   const finish = (
     <Defs>
-      <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="0%">
-        <Stop offset="0%" stopColor={C.green} />
-        <Stop offset="100%" stopColor="#B5F386" />
+      {Object.entries(finishes).map(([name, paint]) => (
+        <RadialGradient key={name} id={`${gradient}-${name}`} cx={cx} cy={cy} rx={BAND_OUTER} ry={BAND_OUTER} gradientUnits="userSpaceOnUse">
+          <Stop offset={BAND_INNER / BAND_OUTER} stopColor={paint.edge} />
+          <Stop offset="81%" stopColor={paint.body} />
+          <Stop offset="94%" stopColor={paint.light} />
+          <Stop offset="100%" stopColor={paint.body} />
+        </RadialGradient>
+      ))}
+      <LinearGradient id={`${gradient}-case`} x1="0%" y1="0%" x2="30%" y2="100%">
+        <Stop offset="0%" stopColor="#DAE2E8" />
+        <Stop offset="22%" stopColor="#657480" />
+        <Stop offset="57%" stopColor="#242D37" />
+        <Stop offset="96%" stopColor="#465663" />
+        <Stop offset="100%" stopColor="#16202A" />
       </LinearGradient>
-      <LinearGradient id={`${gradient}-rim`} x1="0%" y1="0%" x2="0%" y2="100%">
-        <Stop offset="0%" stopColor="#A4AEBB" />
-        <Stop offset="55%" stopColor="#424A55" />
-        <Stop offset="100%" stopColor="#20242B" />
-      </LinearGradient>
-      <RadialGradient id={`${gradient}-face`} cx="50%" cy="85%" rx="65%" ry="90%">
-        <Stop offset="0%" stopColor="#25303A" />
-        <Stop offset="100%" stopColor="#0E1217" />
+      <RadialGradient id={`${gradient}-face`} cx="47%" cy="73%" rx="56%" ry="85%">
+        <Stop offset="0%" stopColor="#425567" />
+        <Stop offset="55%" stopColor="#243340" />
+        <Stop offset="100%" stopColor="#0A0F15" />
       </RadialGradient>
       <LinearGradient id={`${gradient}-hub`} x1="0%" y1="0%" x2="0%" y2="100%">
-        <Stop offset="0%" stopColor="#DEE7ED" />
-        <Stop offset="100%" stopColor="#59636E" />
+        <Stop offset="0%" stopColor="#FFFFFF" />
+        <Stop offset="32%" stopColor="#A9B8C3" />
+        <Stop offset="68%" stopColor="#333D47" />
+        <Stop offset="100%" stopColor="#8494A0" />
       </LinearGradient>
     </Defs>
   );
-  const face = (radius: number) => (
-    <Path d={`${arc(min, max, radius)} Z`} fill={`url(#${gradient}-face)`} stroke="#282F37" strokeWidth={2} />
-  );
-  const rim = (width: number) => (
+  const housing = `${arc(min, max, 119)} L249 139 Q249 150 236 150 H24 Q11 150 11 139 Z`;
+  const needle = `M${cx - 6} ${cy + 6} L${cx - 2} ${cy - r + 16} L${cx} ${cy - r + 9} L${cx + 6} ${cy + 6} Z`;
+  const dial = (known: boolean) => (
     <>
-      <Path d={arc(min, max, r)} fill="none" stroke="#08090A" strokeWidth={width + 9} />
-      <Path d={arc(min, max, r)} fill="none" stroke={`url(#${gradient}-rim)`} strokeWidth={width + 5} />
-      <Path d={arc(min, max, r)} fill="none" stroke="#303842" strokeWidth={width} />
+      <Ellipse cx={cx} cy={151} rx={116} ry={6} fill="#06080A" opacity={0.65} />
+      <Path d={housing} fill="#070A10" transform="translate(0 5)" />
+      <Path d={housing} fill={`url(#${gradient}-case)`} stroke="#111A22" strokeWidth={2} />
+      <Path d={arc(min, max, 116)} fill="none" stroke="#CBD8E1" strokeOpacity={0.65} strokeWidth={1.4} />
+      <Path d={`${arc(min, max, 85)} L215 132 Q215 142 205 142 H55 Q45 142 45 132 Z`}
+        fill={`url(#${gradient}-face)`} stroke="#101922" strokeWidth={3} />
+      <Path d={bandPath(min, max)} fill="#111820" transform="translate(0 6)" />
+      {(known ? zones : [{ from: min, to: max, finish: "neutral" } as const]).filter(zone => t(zone.to) > t(zone.from)).map(zone => (
+        <Path key={zone.finish} d={bandPath(zone.from, zone.to)} fill={`url(#${gradient}-${zone.finish})`}
+          stroke={finishes[zone.finish].edge} strokeWidth={1.5} />
+      ))}
+      <Path d={arc(min, max, BAND_OUTER - 2)} fill="none" stroke={C.white} strokeOpacity={0.5} strokeWidth={1.6} />
+      <Path d={arc(min, max, BAND_INNER - 3)} fill="none" stroke="#080D13" strokeWidth={3.5} />
+      {Array.from({ length: 13 }, (_, i) => {
+        const value = min + (max - min) * i / 12;
+        const major = i % 3 === 0;
+        return <Path key={i} d={seg(value, major ? 67 : 72, 76)} stroke={major ? "#CFDCE5" : "#8B9BA9"} strokeWidth={major ? 2 : 1.4} />;
+      })}
+      {known && val != null ? <Path d={seg(val, 76, 114)} stroke={C.void} strokeWidth={5} /> : null}
+      {known && val != null ? <Path d={seg(val, 76, 114)} stroke={C.white} strokeWidth={2.6} /> : null}
+      {known && retail != null ? <Path d={seg(retail, 76, 114)} stroke={C.void} strokeWidth={5} /> : null}
+      {known && retail != null ? <Path d={seg(retail, 76, 114)} stroke={C.amber} strokeWidth={2.6} /> : null}
     </>
   );
-  const gloss = (edge: number) => (
+  const pointer = (
     <>
-      <Path d={arc(min, max, r + edge)} fill="none" stroke={C.white} strokeOpacity={0.38} strokeWidth={2} />
-      <Path d={arc(min, max, r - edge)} fill="none" stroke="#0A1117" strokeOpacity={0.64} strokeWidth={3} />
-    </>
-  );
-  const hub = (
-    <>
-      <Circle cx={cx} cy={cy} r={9} fill={`url(#${gradient}-hub)`} stroke={C.white} strokeWidth={1.6} />
-      <Circle cx={cx} cy={cy} r={3.2} fill="#19212B" />
+      <G transform={`rotate(${deg} ${cx} ${cy})`}>
+        <Path d={needle} fill="#03060B" opacity={0.75} transform="translate(3 4)" />
+        <Path d={needle} fill={C.white} stroke="#8FA3AF" strokeWidth={1.2} />
+        <Path d={`M${cx} ${cy - r + 9} L${cx + 6} ${cy + 6} H${cx} Z`} fill="#7B97AC" />
+      </G>
+      <Circle cx={cx} cy={cy + 3} r={13} fill="#0A0F16" />
+      <Circle cx={cx} cy={cy} r={11} fill={`url(#${gradient}-hub)`} stroke={C.white} strokeWidth={1.6} />
+      <Circle cx={cx} cy={cy} r={5} fill="#273543" stroke="#71828F" strokeWidth={1} />
     </>
   );
 
@@ -135,23 +170,10 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
     const color = !hasAmount ? C.sand : amount < lo ? C.red : amount > hi ? C.amber : C.green;
     return (
       <View style={{ width: "100%", maxWidth: width, alignItems: "center" }} testID="cover-comparison-gauge">
-        <Svg viewBox="10 13 240 131" width="100%" style={{ aspectRatio: 240 / 131 }} aria-hidden>
+        <Svg viewBox="4 8 252 151" width="100%" style={{ aspectRatio: 252 / 151 }} aria-hidden>
           {finish}
-          {face(r - 11)}
-          {rim(21)}
-          {known ? band(21) : null}
-          {gloss(8)}
-          {Array.from({ length: 9 }, (_, i) => {
-            const value = min + (max - min) * i / 8;
-            return <Path key={i} d={seg(value, r - 19, r - 14)} stroke="#B1BAC3" strokeWidth={1.5} strokeOpacity={0.7} />;
-          })}
-          {known && val != null ? <Path d={seg(val, r - 11, r + 12)} stroke={C.white} strokeWidth={3} /> : null}
-          {known && retail != null ? <Path d={seg(retail, r - 12, r + 12)} stroke={C.void} strokeWidth={6} /> : null}
-          {known && retail != null ? <Path d={seg(retail, r - 12, r + 12)} stroke={C.amber} strokeWidth={3} /> : null}
-          <G transform={`rotate(${deg} ${cx} ${cy})`}>
-            <Path d={`M${cx - 6} ${cy + 2} L${cx} ${cy - r + 14} L${cx + 6} ${cy + 2} Z`} fill={C.white} stroke={C.void} strokeWidth={2} />
-          </G>
-          {hub}
+          {dial(known)}
+          {pointer}
         </Svg>
         <Text style={[body(700), { color, fontSize: 19, lineHeight: 23, fontVariant: ["tabular-nums"] }]}>{caption}</Text>
         <Text style={[body(400), { color: C.paper, fontSize: 11, lineHeight: 15 }]}>
@@ -167,33 +189,19 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
       textAnchor={a < 0.35 ? "end" : a > 0.65 ? "start" : "middle"}>{kRand(v)}</SvgText>;
   };
   const end = (x: number, v: number) => (
-    <SvgText x={x} y={cy + 16} fill={C.fog} fontSize={compact ? 14 : 10} fontFamily={body(500).fontFamily as string} textAnchor="middle">{kRand(v)}</SvgText>
+    <SvgText x={x} y={cy + 38} fill={C.sand} fontSize={compact ? 14 : 10} fontFamily={body(500).fontFamily as string} textAnchor="middle">{kRand(v)}</SvgText>
   );
   const label = `${title} ${rand(amount)}. Close to the trade value between ${rand(lo)} and ${rand(hi)}${val ? `, TransUnion trade ${rand(val)}` : ""}.`;
 
   return (
     <View style={{ width: "100%", maxWidth: width }} accessibilityRole="image" accessibilityLabel={label}>
-      <Svg viewBox="0 -28 260 178" width="100%" style={{ aspectRatio: 260 / 178 }}>
+      <Svg viewBox="0 -28 260 205" width="100%" style={{ aspectRatio: 260 / 205 }}>
         {finish}
-        {face(r - 7)}
-        {Array.from({ length: 41 }, (_, i) => {
-          const v = min + ((max - min) * i) / 40, major = i % 10 === 0;
-          return <Path key={i} d={seg(v, r + 11, r + (major ? 21 : 16))} stroke={major ? C.sand : C.fog} strokeWidth={major ? 1.5 : 1} />;
-        })}
-        {rim(14)}
-        {band(14)}
-        {gloss(5)}
-        <Path d={seg(lo, r - 9, r + 9)} stroke={C.void} strokeWidth={2} />
-        <Path d={seg(hi, r - 9, r + 9)} stroke={C.void} strokeWidth={2} />
+        {dial(true)}
         {lbl(lo, r + 30)}{lbl(hi, r + 30)}
-        {dots.map((v, i) => { const [x, y] = pt(v, r - 20); return <Circle key={`d${i}`} cx={x} cy={y} r={3.5} fill={C.sand} />; })}
-        {val ? <Path d={`M${pt(val, r - 12).join(" ")} L${pt(val, r + 9).join(" ")}`} stroke={C.white} strokeWidth={2.5} strokeLinecap="round" /> : null}
-        {retail != null ? <Path d={seg(retail, r - 12, r + 9)} stroke={C.amber} strokeWidth={2.5} /> : null}
+        {dots.map((v, i) => { const [x, y] = pt(v, 62); return <Circle key={`d${i}`} cx={x} cy={y} r={3.5} fill={C.sand} />; })}
         {end(cx - r, min)}{end(cx + r, max)}
-        <G transform={`rotate(${deg} ${cx} ${cy})`}>
-          <Path d={`M${cx - 4.5} ${cy} L${cx - 1} ${cy - r + 16} L${cx + 1} ${cy - r + 16} L${cx + 4.5} ${cy} L${cx + 2.5} ${cy + 7} L${cx - 2.5} ${cy + 7} Z`} fill={C.white} />
-        </G>
-        {hub}
+        {pointer}
       </Svg>
       <View style={{ alignItems: "center", marginTop: compact ? 4 : -6 }}>
         {compact ? null : <Text style={[TYPE.textSm, { color: C.sand }]}>{title}</Text>}

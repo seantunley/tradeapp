@@ -61,24 +61,26 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   return (
     <Page fit testID="subs-page">
       <PageControls gap={16}>
-        <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover."
-          right={<Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit")} testID="subs-new" />} />
-        <View style={s.tools}>
-          <View style={{ flex: 1, minWidth: 180 }}>
+        <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover." right={
+          <View style={s.tools}>
             <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
-              autoCorrect={false} testID="subs-search" style={s.search} />
+              autoCorrect={false} testID="subs-search" style={[s.search, { width: width >= 1120 ? 340 : 205 }]} />
+            <Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit")} testID="subs-new" />
           </View>
-          {vehicleLayout.layout === "grid" ? (
-            <>
-              <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
-                onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
-              <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
-                onPress={() => sortBy(sort.key)} testID="subs-sort-direction" />
-            </>
-          ) : null}
-          <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
-        </View>
-        <Filters cards={cards} f={f} setF={setF} cut={cut} />
+        } />
+        <Filters cards={cards} f={f} setF={setF} cut={cut} actions={
+          <View style={s.tools}>
+            {vehicleLayout.layout === "grid" ? (
+              <>
+                <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
+                  onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
+                <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
+                  onPress={() => sortBy(sort.key)} testID="subs-sort-direction" />
+              </>
+            ) : null}
+            <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
+          </View>
+        } />
       </PageControls>
       {vehicleLayout.layout === "grid" ? (
         <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => (
@@ -101,16 +103,21 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   );
 }
 
-function Filters({ cards, f, setF, cut }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean }) {
+function Filters({ cards, f, setF, cut, actions }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean; actions?: React.ReactElement }) {
   const n = counts(cards);
   const more = cut ? "+" : "";
   return (
-    <View role="group" accessibilityLabel="Filter">
-      <Chips scroll>
-        {FILTERS.filter((o) => o.key !== "none" || n.none || f === "none").map((o) => (
-          <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
-        ))}
-      </Chips>
+    <View>
+      <View style={actions && s.filterLine}>
+        <View role="group" accessibilityLabel="Filter" style={actions && s.filterChips}>
+          <Chips scroll={!actions}>
+            {FILTERS.filter((o) => o.key !== "none" || n.none || f === "none").map((o) => (
+              <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+            ))}
+          </Chips>
+        </View>
+        {actions}
+      </View>
       {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
     </View>
   );
@@ -159,7 +166,9 @@ const s = StyleSheet.create({
   fig: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   openText: { fontSize: 16, lineHeight: 22 },
   search: { minHeight: 36, fontSize: 14 },
-  tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  tools: { flexDirection: "row", alignItems: "center", gap: 10 },
+  filterLine: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  filterChips: { flex: 1, minWidth: 0 },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
   pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
   pamt: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },

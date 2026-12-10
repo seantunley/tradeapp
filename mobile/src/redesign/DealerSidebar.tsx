@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, usePathname, type Href } from "expo-router";
+import { Link, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
@@ -9,8 +9,8 @@ import Clock from "lucide-react-native/icons/clock";
 import CarFront from "lucide-react-native/icons/car-front";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
-import ChevronDown from "lucide-react-native/icons/chevron-down";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
+import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
@@ -39,7 +39,8 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 export function DealerSidebar() {
   const path = usePathname() || "/";
   const active = activeKey(path);
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const showDialog = useDealerDialog();
   const features = useFeatures();
   useRestoreActing(user);
@@ -49,6 +50,10 @@ export function DealerSidebar() {
     || user?.dealership?.name || user?.company_info?.company_name || user?.name || "My dealership";
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
   const links = shownWith(MENU, features);
+  const signOut = async () => {
+    await logout();
+    router.replace("/(auth)/login");
+  };
 
   return (
     <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
@@ -64,17 +69,21 @@ export function DealerSidebar() {
       <View style={s.footer}>
         {showDialog ? (
           <View style={s.footerTools}>
-            <Pressable role="button" aria-haspopup="dialog" style={({ hovered }) => [s.link, s.helpLink, hovered && s.hover]}
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help" style={({ hovered }) => [s.iconButton, hovered && s.hover]}
               onPress={() => showDialog("help")} testID="web-nav-help">
               <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-              <Text style={s.label}>Help</Text>
             </Pressable>
             <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
-              onPress={() => showDialog("settings")} style={({ hovered }) => [s.settings, hovered && s.hover]}>
+              onPress={() => showDialog("settings")} style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
               <Settings size={18} color={C.paper} strokeWidth={1.7} aria-hidden />
             </Pressable>
           </View>
-        ) : <SidebarLink href="/support" label="Help" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />}
+        ) : (
+          <Link href="/support" accessibilityLabel="Help" aria-current={path === "/support" ? "page" : undefined}
+            testID="web-nav-help" style={[s.iconButton, path === "/support" && s.selected]}>
+            <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+          </Link>
+        )}
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
             <Text style={s.caption}>Working in</Text>
@@ -98,6 +107,10 @@ export function DealerSidebar() {
               <Account name={name} initials={initials} />
             </Link>
           )}
+          <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
+            style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
+            <LogOut size={18} color={C.paper} strokeWidth={1.7} aria-hidden />
+          </Pressable>
         </View>
       </View>
     </View>
@@ -109,7 +122,6 @@ function Account({ name, initials }: { name: string; initials: string }) {
     <>
       <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
       <Text numberOfLines={1} style={s.dealer}>{name}</Text>
-      <ChevronDown size={13} color={C.sand} aria-hidden />
     </>
   );
 }
@@ -126,12 +138,11 @@ const s = StyleSheet.create({
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
   footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
-  footerTools: { flexDirection: "row", alignItems: "center", gap: 3 },
-  helpLink: { flex: 1 },
+  footerTools: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 3 },
   switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
   accountRow: { flexDirection: "row", alignItems: "center", gap: 3, borderTopWidth: 1, borderColor: C.mist, marginTop: 3, paddingTop: 5 },
   profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, padding: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
-  settings: { alignItems: "center", justifyContent: "center", width: 32, height: 36, borderRadius: radius.nav },
+  iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: radius.nav },
   avatar: { width: 31, height: 31, borderRadius: 16, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },
   dealer: { ...body(700), fontSize: 12, color: C.white, flex: 1, minWidth: 0 },
