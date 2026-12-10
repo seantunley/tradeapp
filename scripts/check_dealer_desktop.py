@@ -37,6 +37,8 @@ def with_dealer_lists(context, data):
         "/api/cover/submissions": {"submissions": [queue_car]},
         "/api/cover/submissions/mock-queue": {
             "submission": {**queue_car, "photos": {key: f"{BASE}/__mock_photos/{file}.png" for key, file in PHOTOS.items()}},
+            "can_place_cover": True,
+            "feed_until": queue_car["open_until"],
         },
         "/api/cover/mine": {"submissions": [], "has_more": False},
         "/api/cover/declined-submissions": {"submissions": []},
@@ -192,7 +194,10 @@ def main():
         assert data["writes"] == [{"price_zar": 416000}]
         row.click()
         page.get_by_test_id("give-open-reports").click()
-        expect(page.get_by_role("tab", name="Reports", exact=True)).to_have_attribute("aria-selected", "true")
+        expect(page.get_by_test_id("reports-sheet")).to_be_visible()
+        expect(page.get_by_test_id("cover-vehicle-details")).to_be_visible()
+        expect(page.get_by_test_id("cover-condition-panels")).to_be_visible()
+        page.keyboard.press("Escape")
         page.get_by_test_id("web-nav-giveCover").click()
         expect(row).to_be_visible()
         page.get_by_test_id("give-searches").click()

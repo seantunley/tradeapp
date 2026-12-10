@@ -27,7 +27,7 @@ function CoverOpening({ id, reportsTab }: { id: string; reportsTab: boolean }) {
   const scope = useScopeKey();
   const queue = useQueue(scope);
   const opening = `${scope}|${id}`; // a change remounts the page; so does A after B (B's page replaced A's)
-  return <CoverCar key={`${opening}|${reportsTab}`} id={id} opening={opening} queue={queue} initialTab={reportsTab ? "reports" : undefined} />;
+  return <CoverCar key={`${opening}|${reportsTab}`} id={id} opening={opening} queue={queue} openReportsOnLoad={reportsTab} />;
 }
 
 function AdminRedirect({ id }: { id?: string }) {

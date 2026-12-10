@@ -47,12 +47,13 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
 
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
 export function Gallery({ sub, photos, title, height, thumbs = true, flat, preview }: {
-  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height: number; thumbs?: boolean; flat?: boolean;
-  preview?: { open: boolean; setOpen: (open: boolean) => void };
+  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; thumbs?: boolean; flat?: boolean;
+  preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
-  const box = [s.photo, { height }, flat && { borderRadius: 0 }];
+  const box = [s.photo, height == null ? s.photoRatio : { height }, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
+  const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
@@ -67,7 +68,10 @@ export function Gallery({ sub, photos, title, height, thumbs = true, flat, previ
     const index = k + from;
     return (
       <Pressable key={p.label} onPress={() => setI(index)} accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}: ${p.label}`}
-        aria-current={index === at} style={({ hovered }: any) => [s.thumb, preview && s.previewThumb, index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 }]}>
+        aria-current={index === at} style={({ hovered }: any) => [
+          s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
+          index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
+        ]}>
         <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
       </Pressable>
     );
@@ -76,10 +80,10 @@ export function Gallery({ sub, photos, title, height, thumbs = true, flat, previ
     <View style={{ gap: preview ? 6 : 8 }}>
       <View style={box}>
         <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
-        {!preview && list.length > 1 ? (
+        {arrowsOnPhoto && list.length > 1 ? (
           <>
-            {arrow(-1, [s.round, { left: 10, top: (height - 40) / 2 }])}
-            {arrow(1, [s.round, { right: 10, top: (height - 40) / 2 }])}
+            {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
+            {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
         {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
@@ -87,10 +91,10 @@ export function Gallery({ sub, photos, title, height, thumbs = true, flat, previ
         </Pressable> : <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>}
       </View>
       {thumbs && (!preview || list.length > 1) ? (
-        <View style={preview ? s.filmstrip : s.thumbs}>
-          {preview ? arrow(-1, s.arrow) : null}
+        <View style={[preview ? s.filmstrip : s.thumbs, preview?.arrowsOnPhoto && s.detailFilmstrip]}>
+          {!arrowsOnPhoto ? arrow(-1, s.arrow) : null}
           {thumbnails(preview ? start : 0, preview ? start + 5 : list.length)}
-          {preview ? arrow(1, s.arrow) : null}
+          {!arrowsOnPhoto ? arrow(1, s.arrow) : null}
         </View>
       ) : null}
       {preview ? (
@@ -123,8 +127,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, compact, inline }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; compact?: boolean; inline?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, detail }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; detail?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
@@ -132,7 +136,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   const sub = d.sub;
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
-  const label = declinedMine ? "Give another price" : inline ? "Place cover" : "Give cover";
+  const label = declinedMine ? "Give another price" : inline || detail ? "Place cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
@@ -157,7 +161,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = (
       <>
         {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} compact={compact} inline={inline} />
+        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} inline={inline} detail={detail} />
       </>
     );
   }
@@ -309,13 +313,18 @@ const s = StyleSheet.create({
   coverPanel: { gap: 8 },
   panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
-  round: { position: "absolute", width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
+  photoRatio: { aspectRatio: 2 },
+  round: { position: "absolute", top: "50%", transform: [{ translateY: -20 }], width: 40, height: 40, borderRadius: 20,
+    borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
+  roundDark: { backgroundColor: C.overPhoto },
   count: { ...TYPE.textXs, position: "absolute", top: 10, left: 10, color: C.white, backgroundColor: "rgba(10,10,10,0.65)", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, overflow: "hidden" },
   thumb: { width: 72, height: 46, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate, opacity: 0.55, borderWidth: 2, borderColor: "transparent" },
   thumbOn: { opacity: 1, borderColor: C.white },
   thumbs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   filmstrip: { flexDirection: "row", alignItems: "center", gap: 4 },
+  detailFilmstrip: { justifyContent: "center", gap: 7 },
   previewThumb: { flex: 1, minWidth: 0, height: 36, opacity: 0.75, borderWidth: 1 },
+  detailThumb: { maxWidth: 110, height: 45 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
   arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34 },

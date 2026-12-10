@@ -34,52 +34,59 @@ export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean })
   );
 }
 
-export function CoverBox({ d, label, onGive, onDecline, compact, inline }: {
-  d: CarDetail; label: string; onGive: () => void; onDecline: () => void; compact?: boolean; inline?: boolean;
+export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail }: {
+  d: CarDetail; label: string; onGive: () => void; onDecline: () => void; compact?: boolean; inline?: boolean; detail?: boolean;
 }) {
   const v = carValues(d.sub); // TransUnion's, or the estimate (its label is the hint's, #704)
   const g = coverGauge(v.trade, v.retail, d.val);
-  if (inline) {
+  if (inline || detail) {
     const difference = v.trade && d.val ? (100 * (d.val - v.trade)) / v.trade : null;
     const change = difference == null ? "—" : `${difference > 0 ? "+" : ""}${difference.toFixed(1)}%`;
-    return (
-      <View style={s.inline}>
-        <View style={s.values}>
-          <View style={s.value}>
-            <Text style={s.inlineText}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
-            <Text style={s.amount}>{rand(v.trade)}</Text>
-          </View>
-          <View style={[s.value, s.retail]}>
-            <Text style={s.inlineText}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
-            <Text style={s.amount}>{rand(v.retail)}</Text>
-          </View>
+    const privacy = detail ? "The submitting dealer sees your cover and name. Other dealers never do."
+      : "The submitting dealer sees your cover and name, and other dealers never do.";
+    const values = (
+      <View style={[s.values, detail && s.detailValues]}>
+        <View style={s.value}>
+          <Text style={s.inlineText}>{!detail && v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
+          <Text style={[s.amount, detail && s.detailAmount]}>{rand(v.trade)}</Text>
         </View>
+        <View style={[s.value, s.retail]}>
+          <Text style={s.inlineText}>{!detail && v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
+          <Text style={[s.amount, detail && s.detailAmount]}>{rand(v.retail)}</Text>
+        </View>
+      </View>
+    );
+    return (
+      <View style={detail ? s.detail : s.inline}>
+        {detail ? <Text style={s.detailPrivacy}>{privacy}</Text> : values}
         <View style={{ gap: 4 }}>
-          <Text style={s.inlineText}>Your cover</Text>
+          {detail ? null : <Text style={s.inlineText}>Your cover</Text>}
           <View style={s.stepper}>
             <View style={s.inlineField}>
-              <Text style={[s.amount, s.currency]} pointerEvents="none">R</Text>
+              <Text style={[s.amount, s.currency, detail && s.detailInputText]} pointerEvents="none">R</Text>
               <Field testID="cover-value" accessibilityLabel="Your cover" value={d.val ? group(d.val) : ""} keyboardType="number-pad"
-                onChangeText={n => d.setVal(parseRand(n))} style={s.inlineInput} />
+                onChangeText={n => d.setVal(parseRand(n))} style={[s.inlineInput, detail && s.detailInput]} />
             </View>
-            <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={s.adjust} textStyle={s.stepSymbol} />
-            <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={s.adjust} textStyle={s.stepSymbol} />
+            <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, detail && s.detailAdjust]} textStyle={s.stepSymbol} />
+            <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, detail && s.detailAdjust]} textStyle={s.stepSymbol} />
           </View>
         </View>
         <View style={s.insight}>
-          {g ? <View style={s.dial}>
-            <Gauge width={140} min={g.min} max={g.max} lo={g.lo} hi={g.hi} amount={d.val ?? v.trade ?? 0}
+          {g ? <View style={detail ? s.detailDial : s.dial}>
+            <Gauge width={detail ? 172 : 140} min={g.min} max={g.max} lo={g.lo} hi={g.hi} amount={d.val ?? v.trade ?? 0}
               title="Your cover" caption={change} coverComparison={{ estimated: v.estimate }} />
           </View> : null}
-          <View style={[s.privacy, g && s.privacyDivider]}>
-            <NavIcon name="info" size={15} color={C.paper} />
-          <Text style={s.privacyText}>The submitting dealer sees your cover and name, and other dealers never do.</Text>
-          </View>
+          {detail ? values : (
+            <View style={[s.privacy, g && s.privacyDivider]}>
+              <NavIcon name="info" size={15} color={C.paper} />
+              <Text style={s.privacyText}>{privacy}</Text>
+            </View>
+          )}
         </View>
         {d.val != null && v.retail != null && d.val > v.retail ? <Text style={[s.inlineText, { color: C.amber }]}>{d.hint}</Text> : null}
         <View style={s.inlineActions}>
-          <Btn small label="Decline this car" onPress={onDecline} disabled={d.busy} style={s.action} textStyle={s.actionText} testID="cover-decline" />
-          <Btn small kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={s.action} textStyle={s.actionText} testID="cover-give" />
+          <Btn small label="Decline this car" onPress={onDecline} disabled={d.busy} style={[s.action, detail && s.detailAction]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-decline" />
+          <Btn small kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={[s.action, detail && s.detailPrimary]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-give" />
         </View>
       </View>
     );
@@ -120,25 +127,36 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline }: {
 
 const s = StyleSheet.create({
   inline: { gap: 8 },
+  detail: { gap: 12 },
+  detailPrivacy: { ...TYPE.textSm, color: C.paper },
   values: { flexDirection: "row" },
+  detailValues: { flex: 1, minWidth: 0, borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 6 },
   value: { flex: 1, gap: 1, paddingHorizontal: 6 },
   retail: { borderLeftWidth: 1, borderLeftColor: C.mist, paddingLeft: 12 },
   inlineText: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 15 },
   amount: { ...body(700), ...tabular, color: C.white, fontSize: 18, lineHeight: 21 },
+  detailAmount: { fontSize: 20, lineHeight: 25 },
   stepper: { flexDirection: "row", alignItems: "center", gap: 7 },
   inlineField: { flex: 1, minWidth: 0, justifyContent: "center" },
   currency: { position: "absolute", left: 10, zIndex: 1 },
   inlineInput: { ...body(700), ...tabular, minHeight: 35, paddingVertical: 4, paddingLeft: 29, paddingRight: 8, borderRadius: 7, fontSize: 18 },
+  detailInputText: { fontSize: 24, lineHeight: 29 },
+  detailInput: { minHeight: 46, paddingLeft: 34, fontSize: 24 },
   adjust: { minHeight: 32, width: 32, borderRadius: 7, borderColor: C.fog, paddingHorizontal: 0 },
+  detailAdjust: { minHeight: 42, width: 42 },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },
   dial: { flex: 0.95, minWidth: 93, alignItems: "center" },
+  detailDial: { flex: 0.78, minWidth: 104, alignItems: "center" },
   privacy: { flex: 1, flexDirection: "row", gap: 5, paddingVertical: 5 },
   privacyDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 7 },
   privacyText: { flex: 1, ...body(400), color: C.paper, fontSize: 11, lineHeight: 15 },
   inlineActions: { flexDirection: "row", gap: 7 },
   action: { flex: 1, minHeight: 32, borderRadius: 7, paddingHorizontal: 4 },
   actionText: { fontSize: 12, lineHeight: 16 },
+  detailAction: { minHeight: 42 },
+  detailPrimary: { minHeight: 42, backgroundColor: C.green, borderColor: C.green },
+  detailActionText: { fontSize: 15, lineHeight: 20 },
   adj: { flexDirection: "row", gap: 8 },
   two: { flexDirection: "row", alignItems: "flex-start", gap: 20 },
   bar: { paddingTop: 12, paddingHorizontal: 18, paddingBottom: 18, borderTopWidth: 1, borderTopColor: C.mist, backgroundColor: C.ink, gap: 10 },

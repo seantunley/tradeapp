@@ -26,6 +26,7 @@ jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null }));
 let mockPdf: { args: unknown[]; reject: (e: unknown) => void }[] = [];
 jest.mock("@/src/utils/guardedPdf", () => ({
   openGuardedPdf: (...args: unknown[]) => new Promise((_ok, reject) => { mockPdf.push({ args, reject }); }),
@@ -116,6 +117,12 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByText("2021 VW Polo")).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
     expect(screen.getByTestId("tu-strip")).toBeTruthy();
+    expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
+    expect(screen.getByTestId("cover-vehicle-details")).toBeTruthy();
+    expect(screen.getByText("Live listings")).toBeTruthy();
+    expect(screen.getByText("Condition & service")).toBeTruthy();
+    expect(screen.getByText("Reconditioning estimate")).toBeTruthy();
+    expect(screen.getByText("Recalls & known issues")).toBeTruthy();
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
     for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
