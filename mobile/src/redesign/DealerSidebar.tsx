@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
@@ -26,13 +26,10 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
   href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
 }) {
   return (
-    <Link href={href} asChild>
-      <Pressable testID={testID} aria-current={active ? "page" : undefined}
-        style={({ hovered }) => [s.link, hovered && s.hover, active && s.selected]}>
-        {active && <View style={s.indicator} aria-hidden />}
-        <Icon size={19} color={active ? C.white : C.paper} strokeWidth={1.6} />
-        <Text style={[s.label, active && s.labelActive]}>{label}</Text>
-      </Pressable>
+    <Link href={href} testID={testID} aria-current={active ? "page" : undefined} style={[s.link, active && s.selected]}>
+      {active && <View style={s.indicator} aria-hidden />}
+      <Icon size={19} color={active ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
+      <Text style={[s.label, active && s.labelActive]}>{label}</Text>
     </Link>
   );
 }
@@ -75,16 +72,14 @@ export function DealerSidebar() {
             </select>
           </View>
         ) : null}
-        <Link href="/profile" asChild>
-          <Pressable accessibilityLabel={`Profile: ${name}`} aria-current={path === "/profile" ? "page" : undefined}
-            style={({ hovered }) => [s.profile, hovered && s.hover, path === "/profile" && s.selected]}>
-            <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
-            <View style={s.profileText}>
-              <Text numberOfLines={1} style={s.dealer}>{name}</Text>
-              <Text style={s.caption}>Profile</Text>
-            </View>
-            <ChevronRight size={15} color={C.sand} />
-          </Pressable>
+        <Link href="/profile" accessibilityLabel={`Profile: ${name}`} aria-current={path === "/profile" ? "page" : undefined}
+          testID="web-nav-profile" style={[s.profile, path === "/profile" && s.selected]}>
+          <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
+          <View style={s.profileText}>
+            <Text numberOfLines={1} style={s.dealer}>{name}</Text>
+            <Text style={s.caption}>Profile</Text>
+          </View>
+          <ChevronRight size={15} color={C.sand} aria-hidden />
         </Link>
       </View>
     </View>
@@ -96,15 +91,14 @@ const s = StyleSheet.create({
   brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 66, flexShrink: 0, textDecorationLine: "none" },
   menu: { flex: 1, minHeight: 0 },
   items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
-  link: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
-  hover: { backgroundColor: C.wash },
+  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: C.slate },
   indicator: { position: "absolute", left: 2, top: 9, bottom: 9, width: 2, borderRadius: 2, backgroundColor: C.paper },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
   footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
   switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
-  profile: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, padding: 6, minHeight: 48, borderRadius: radius.nav, textDecorationLine: "none" },
+  profile: { display: "flex", flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, padding: 6, minHeight: 48, borderRadius: radius.nav, textDecorationLine: "none" },
   profileText: { flex: 1, minWidth: 0 },
   avatar: { width: 31, height: 31, borderRadius: 16, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },

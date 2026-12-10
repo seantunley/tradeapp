@@ -262,9 +262,11 @@ function GetCover() {
       </View>
       </View>
     ) },
-    { key: "n", label: "Covers", flex: 0.7, align: "right", render: (c) => String(c.cover_count ?? 0) },
+    { key: "n", label: "Covers", flex: 0.7, align: "right", render: (c) => String(c.open_cover_count ?? c.cover_count ?? 0) },
     { key: "hi", label: "Highest cover", flex: 1, align: "right", render: (c) => (
-      c.cover_count ? <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{rand(c.highest_cover_zar)}</Text> : "—"
+      <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>
+        {rand(c.top_cover_zar ?? (c.open_cover_count == null ? c.highest_cover_zar : null))}
+      </Text>
     ) },
     ...(sideBySide ? [{ key: "last", label: "Last cover", flex: 1, align: "right" as const, render: (c: any) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") }] : []),
     { key: "feed", label: "Live feed", flex: 1, align: "right", render: (c) => feedLeft(c.feed_until, now) },

@@ -74,6 +74,7 @@ const FONTS = {
  * sand text selection and font smoothing. */
 const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
 *::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-thumb{background:${C.mist};border-radius:8px}
+[data-testid="dealer-sidebar"] a[data-testid^="web-nav-"]:hover:not([aria-current="page"]){background:${C.wash}}
 :focus-visible:not(input):not(textarea){outline:2px solid ${C.white}!important;outline-offset:3px}
 ::selection{background:${C.sand};color:${C.void}}
 body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.white}}`;

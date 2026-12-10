@@ -94,6 +94,8 @@ def main():
         visit(page, "/", "home-todo")
         expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
         expect(page.get_by_test_id("web-nav-home")).to_have_attribute("aria-current", "page")
+        expect(page.get_by_test_id("web-nav-home")).to_have_css("display", "flex")
+        expect(page.get_by_test_id("web-nav-profile")).to_have_css("display", "flex")
         expect(page.get_by_test_id("home-choose-mock-car")).to_be_visible()
         page.get_by_test_id("home-search").fill("no matching vehicle")
         expect(page.get_by_text("No vehicles match these filters.")).to_be_visible()
@@ -122,27 +124,32 @@ def main():
         visit(page, "/profile", "profile-sections")
         page.get_by_role("tab", name="Security").click()
         expect(page.get_by_test_id("profile-security")).to_be_visible()
-        for width in (1024, 960):
-            page.set_viewport_size({"width": width, "height": 800})
-            visit(page, "/", "home-page")
-            page.get_by_test_id("home-give-mock-queue").click()
-            expect(page.get_by_test_id("cover-panel")).to_be_visible()
+        page.set_viewport_size({"width": 1024, "height": 800})
+        visit(page, "/", "home-page")
+        page.get_by_test_id("home-give-mock-queue").click()
+        expect(page.get_by_test_id("cover-panel")).to_be_visible()
+        contained(page)
+        for path, marker in (
+            ("/", "home-todo"), ("/since", "since-page"), ("/get-cover", "current"),
+            ("/submissions", "subs-table"), ("/cover", "give-table"),
+            ("/covers/mock-car", "covers-received-table"), ("/history", "history-table"),
+            ("/submit", "submit-desktop"), ("/suppliers", "suppliers-list"), ("/more", "more"),
+            ("/privacy", "privacy-nav-0"), ("/support", "faq-search"),
+        ):
+            page.set_viewport_size({"width": 1024, "height": 800})
+            visit(page, path, marker)
+            expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
+            page.set_viewport_size({"width": 960, "height": 800})
+            expect(page.get_by_test_id(marker)).to_be_visible()
+            expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
             contained(page)
-            for path, marker in (
-                ("/", "home-todo"), ("/since", "since-page"), ("/get-cover", "current"),
-                ("/submissions", "subs-table"), ("/cover", "give-table"),
-                ("/covers/mock-car", "covers-received-table"), ("/history", "history-table"),
-                ("/submit", "submit-desktop"), ("/suppliers", "suppliers-list"), ("/more", "more"),
-                ("/privacy", "privacy-nav-0"), ("/support", "faq-search"),
-            ):
-                visit(page, path, marker)
-                expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
         page.set_viewport_size({"width": 390, "height": 844})
         visit(page, "/", "home-page")
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
         assert not errors, errors
         context.close()
         browser.close()
+        print("PASS: desktop dealer workflows and sidebar at 1440, 1024 and 960 pixels; phone at 390 pixels")
 
 
 if __name__ == "__main__":
