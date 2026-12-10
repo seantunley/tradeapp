@@ -4,17 +4,16 @@
  * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in), sorted
  * by pressing a column head as the prototype's (`gsort`; leaving the feed soonest first). A row
  * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
- * Narrower tables (review #618) fold the province into the car's line and slim the figures, then drop the photo.
+ * Narrower tables fold the province into the car's line and leave room for a smaller photo.
  */
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import House from "lucide-react-native/icons/house";
 import Star from "lucide-react-native/icons/star";
 
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
-import { body, tabular, TYPE } from "../fonts";
-import { Hatch } from "../Hatch";
+import { body, heading, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { DTable, type Col } from "../Table";
@@ -22,6 +21,7 @@ import { C, LAYOUT } from "../tokens";
 import { HeaderActions } from "../TopBar";
 import { useNow } from "../useNow";
 import { Btn, Callout, Empty, Field, Tag, TabsBar, Toggle } from "../ui";
+import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, NO_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { ListStatus } from "./ListStatus";
@@ -39,7 +39,12 @@ import { autoName, type Saved } from "./useSaved";
 export function tableFit(window: number, sidebar = 0) {
   const width = Math.min(window, 1600) - sidebar - 2 * LAYOUT.gutterDesk;
   const narrow = width < 1000;
-  return { photo: width >= 940, province: !narrow, km: narrow ? 78 : 96, money: narrow ? 86 : 104, covers: narrow ? 50 : 70, left: narrow ? 94 : 110 };
+  const compact = window < VEHICLE_PREVIEW_COMPACT_AT;
+  return {
+    compact, province: !narrow,
+    km: compact ? 72 : narrow ? 78 : 96, money: compact ? 78 : narrow ? 86 : 104,
+    covers: compact ? 42 : narrow ? 50 : 70, left: compact ? 85 : narrow ? 94 : 110,
+  };
 }
 
 function FeedFilter({ label, on, onPress, icon, testID }: {
@@ -85,14 +90,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     { key: "car", label: "Car", flex: 3, render: (c) => {
       const tag = rowTag(c, g.tab);
       return (
-        <View style={s.car}>
-          {fit.photo ? <View style={s.thumb}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View> : null}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.carName} numberOfLines={2}>{carTitle(c)}</Text>
-            <Text style={s.carMeta}>{[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}</Text>
-            {tag ? <Tag label={tag.label} tone={tag.tone} style={{ marginTop: 4 }} /> : null}
-          </View>
-        </View>
+        <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
+          description={[c.reference, c.body_type, conditionLabel(c), !fit.province && c.dealership_province, g.savedCars.has(c.id) && "saved"].filter(Boolean).join(" · ")}>
+          {tag ? <Tag label={tag.label} tone={tag.tone} /> : null}
+        </VehicleRowPreview>
       );
     } },
     fit.province && { key: "prov", label: "Province", flex: 1, render: (c) => c.dealership_province || "—" },
@@ -174,7 +175,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             </Callout>
           ) : null}
           <ListStatus g={g} />
-          <DTable compact label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
+          <DTable label={`${TABS.find(([k]) => k === g.tab)?.[1]} cars`} columns={columns.filter((c): c is Col<GiveCar> => !!c)}
             rows={sortGive(g.res, g.sort, carTitle)} rowKey={(c) => c.id} onOpen={onSelect}
             sort={g.sort} onSort={(k) => g.sortBy(k as GiveSortKey)}
             expand={(c) => (c.id === openId ? renderOpen(c) : null)} empty={empty} testID="give-table" />
@@ -212,10 +213,6 @@ const s = StyleSheet.create({
   searchIcon: { position: "absolute", zIndex: 1, left: 10 },
   searchField: { backgroundColor: C.white, color: C.void, borderRadius: 7, minHeight: 32, paddingVertical: 4, paddingLeft: 32, fontSize: 13 },
   searchFocus: { outlineStyle: "solid", outlineColor: C.green, outlineWidth: 2, outlineOffset: 1 },
-  car: { flexDirection: "row", alignItems: "center", gap: 12, alignSelf: "stretch" },
-  carName: { ...body(700), color: C.white, fontSize: 13, lineHeight: 16 },
-  carMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 15 },
-  figure: { ...body(500), ...tabular, fontSize: 13, lineHeight: 17, color: C.white },
-  thumb: { width: 66, height: 36, borderRadius: 5, overflow: "hidden", backgroundColor: C.slate },
+  figure: { ...heading(600), fontSize: 18, lineHeight: 24, color: C.white },
   flash: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

@@ -14,6 +14,7 @@ import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
+import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { counts, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard } from "./useBoard";
 
@@ -34,23 +35,20 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   const router = useRouter();
   const { width } = useWindowDimensions();
   const wide = width >= 1240;
+  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
   const [oldest, setOldest] = useState(false);
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", flex: 1.8, render: (c) => (
-      <View style={s.vehicle}>
-        {wide ? <Thumb uri={c.thumbnail} w={54} h={38} r={7} /> : null}
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={s.car}>{c.title}</Text>
-          <Text style={s.sand}>{c.sub}</Text>
-        </View>
-      </View>
+      <VehicleRowPreview photo={c.thumbnail} title={c.title} description={c.sub} compact={compact}>
+        {compact ? <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
+      </VehicleRowPreview>
     ) },
     { key: "submitted", label: "Submitted", width: 91, render: (c) => c.submitted },
     { key: "covers", label: "Covers", width: 45, align: "right", render: (c) => fig(c.covers) },
     { key: "top", label: "Highest cover", width: 90, align: "right", render: (c) => fig(c.top) },
     ...(wide ? [{ key: "where", label: "Where it stands", flex: 1, render: (c: Card) => <Text style={s.sand}>{c.standing}</Text> }] : []),
-    { key: "status", label: "Status", width: 132, render: (c) => <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
+    ...(!compact ? [{ key: "status", label: "Status", width: 132, render: (c: Card) => <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> }] : []),
     { key: "open", label: "", width: 70, align: "right", render: (c) => <Btn small label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} /> },
   ];
   const shown = pick(cards, f, q);
@@ -126,12 +124,10 @@ export function SubmissionsRedesign() {
 }
 
 const s = StyleSheet.create({
-  car: { ...heading(600), fontSize: 16, lineHeight: 18, color: C.white },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
   search: { minHeight: 36, fontSize: 14 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  vehicle: { flexDirection: "row", alignItems: "center", gap: 9, width: "100%" },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
   pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
   pamt: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },

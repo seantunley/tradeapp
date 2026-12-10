@@ -125,11 +125,17 @@ def main():
         expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
         page.get_by_test_id("web-nav-submissions").click()
         expect(page.get_by_test_id("subs-open-mock-car")).to_be_visible()
+        submission_photo = page.get_by_test_id("subs-table-row-mock-car").get_by_test_id("vehicle-row-photo")
+        expect(submission_photo).to_have_css("width", "128px")
+        expect(submission_photo).to_have_css("height", "72px")
         page.get_by_test_id("subs-open-mock-car").click()
         expect(page.get_by_test_id("covers-row-ocean")).to_be_visible()
         page.get_by_test_id("web-nav-giveCover").click()
         row = page.get_by_test_id("give-table-row-mock-queue")
         expect(row).to_be_visible()
+        feed_photo = row.get_by_test_id("vehicle-row-photo")
+        expect(feed_photo).to_have_css("width", "128px")
+        expect(feed_photo).to_have_css("height", "72px")
         for filter_id in ("give-prov", "give-body", "give-band"):
             expect(page.get_by_test_id(filter_id)).to_be_visible()
         row.click()
@@ -191,6 +197,10 @@ def main():
             page.set_viewport_size({"width": 960, "height": 800})
             expect(page.get_by_test_id(marker)).to_be_visible()
             expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
+            if path in ("/submissions", "/cover"):
+                preview = page.get_by_test_id("vehicle-row-photo")
+                expect(preview).to_have_css("width", "84px")
+                expect(preview).to_have_css("height", "52px")
             if path == "/cover":
                 row.click()
                 place = page.get_by_test_id("cover-give")

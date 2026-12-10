@@ -181,17 +181,18 @@ describe("Give cover at every desktop width (review #618)", () => {
     expect(layoutFor(619).cols).toBe(1);
   });
 
-  it("slims the table as the window narrows: the province joins the car's line, then the photo goes", () => {
-    expect(tableFit(1440)).toMatchObject({ photo: true, province: true });
-    expect(tableFit(1280)).toMatchObject({ photo: true, province: true });
-    expect(tableFit(1024)).toMatchObject({ photo: true, province: false });
-    expect(tableFit(960)).toMatchObject({ photo: false, province: false });
+  it("uses a smaller preview and folds province into the car's details on narrower desktops", () => {
+    expect(tableFit(1440)).toMatchObject({ compact: false, province: true });
+    expect(tableFit(1280)).toMatchObject({ compact: false, province: true });
+    expect(tableFit(1024)).toMatchObject({ compact: true, province: false });
+    expect(tableFit(960)).toMatchObject({ compact: true, province: false });
   });
 
   it("at 1024 wide the province is in the car's line instead of its own column", async () => {
     mockWidth = 1024;
     mockG.res = [car("a", { dealership_province: "Gauteng", body_type: "SUV" })];
     await render(<GiveRedesign />);
+    expect(screen.getByTestId("vehicle-row-photo")).toBeTruthy();
     expect(screen.queryByText("Province")).toBeNull();
     expect(screen.getByText("TA-a · SUV · Gauteng")).toBeTruthy();
     for (const h of ["Trade value", "Retail value", "Covers", "Leaves feed in"]) expect(screen.getByText(h)).toBeTruthy();
