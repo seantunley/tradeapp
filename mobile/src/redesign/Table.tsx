@@ -10,6 +10,7 @@
  */
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 
 import { body } from "./fonts";
 import { NavIcon } from "./NavIcon";
@@ -22,8 +23,32 @@ export type Col<T> = {
   width?: number;
   flex?: number;
   align?: "left" | "right";
+  sortValue?: (row: T) => SortValue;
   render: (row: T) => React.ReactNode;
 };
+
+type SortValue = string | number | boolean | null | undefined;
+export type TableSort = { key: string; dir: 1 | -1 };
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+export const sortDate = (value?: string | null) => value ? Date.parse(value) : null;
+
+export function nextTableSort(sort: TableSort | undefined, key: string): TableSort {
+  return { key, dir: sort?.key === key && sort.dir === 1 ? -1 : 1 };
+}
+
+export function sortTableRows<T>(rows: T[], getValue: ((row: T) => SortValue) | undefined, dir: TableSort["dir"] = 1): T[] {
+  if (!getValue) return rows;
+  const missing = (value: SortValue) => value == null || value === "" || Number.isNaN(value);
+  return rows.map(row => ({ row, value: getValue(row) })).sort((a, b) => {
+    const left = a.value;
+    const right = b.value;
+    if (missing(left) || missing(right)) return Number(missing(left)) - Number(missing(right));
+    const order = typeof left === "string" || typeof right === "string"
+      ? collator.compare(String(left), String(right)) : Number(left) - Number(right);
+    return order * dir;
+  }).map(({ row }) => row);
+}
 
 type Props<T> = {
   columns: Col<T>[];
@@ -41,10 +66,10 @@ type Props<T> = {
   flat?: boolean;
   /** More room for tables with larger vehicle previews and figures. */
   spacious?: boolean;
-  /** Sortable heads (prototype `.give-desk th button`): every labelled column's head is a button; the sorted one says
-   * its order (aria-sort) and shows an arrow, in white (desktop.css). `dir` 1 is ascending. */
-  sort?: { key: string; dir: 1 | -1 };
+  /** Controlled sorting for screens that share their order with another view. */
+  sort?: TableSort;
   onSort?: (key: string) => void;
+  defaultSort?: TableSort;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -66,7 +91,31 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand, flat, spacious, sort, onSort, style, testID }: Props<T>) {
+export function TableHeading({ label, align, style, textStyle, dir, onSort, testID, buttonID }: {
+  label: string; align?: Col<unknown>["align"]; style?: StyleProp<ViewStyle>;
+  textStyle: React.ComponentProps<typeof Text>["style"]; dir?: TableSort["dir"];
+  onSort?: () => void; testID?: string; buttonID?: string;
+}) {
+  return (
+    <View role="columnheader" style={style} testID={testID}
+      {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
+      {onSort ? (
+        <Pressable role="button" onPress={onSort} testID={buttonID}
+          style={[s.sortBtn, align === "right" && s.sortRight]}>
+          <Text style={[textStyle, s.sortLabel, dir && s.sortActive]}>{label}</Text>
+          <View style={s.sortIcon} aria-hidden>
+            {dir ? <NavIcon name={dir === 1 ? "up" : "downArrow"} size={12} color={C.white} /> : <ChevronsUpDown size={12} color={C.sand} />}
+          </View>
+        </Pressable>
+      ) : <Text style={textStyle}>{label}</Text>}
+    </View>
+  );
+}
+
+export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, empty, expand, flat, spacious, sort, onSort, defaultSort, style, testID }: Props<T>) {
+  const [localSort, setLocalSort] = useState(defaultSort);
+  const activeSort = onSort ? sort : localSort;
+  const rows = onSort ? incomingRows : sortTableRows(incomingRows, columns.find(c => c.key === activeSort?.key)?.sortValue, activeSort?.dir);
   const keys = rows.map(rowKey);
   const [sel, setSel] = useState<string | null>(null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
@@ -110,26 +159,12 @@ export function DTable<T>({ columns, rows, rowKey, onOpen, label, empty, expand,
     <View style={[flat ? s.flat : s.block, style]} testID={testID} role="table" accessibilityLabel={label} {...({ onKeyDown } as object)}>
       <View role="rowgroup">
         <View style={[s.head, !flat && { backgroundColor: expand ? C.slate : C.head }]} role="row">
-          {columns.map((c, i) => {
-            const on = sort?.key === c.key;
-            if (!onSort || !c.label) {
-              return (
-                <View key={c.key} style={[cell(c, i), headCell]} role="columnheader">
-                  <Text style={headText}>{c.label}</Text>
-                </View>
-              );
-            }
-            return (
-              <View key={c.key} style={[cell(c, i), headCell]} role="columnheader" {...({ "aria-sort": on ? (sort!.dir === 1 ? "ascending" : "descending") : "none" } as object)}
-                testID={testID ? `${testID}-head-${c.key}` : undefined}>
-                <Pressable role="button" onPress={() => onSort(c.key)} testID={testID ? `${testID}-sort-${c.key}` : undefined}
-                  style={[s.sortBtn, c.align === "right" && { justifyContent: "flex-end" }]}>
-                  <Text style={[headText, on && { color: C.white }]}>{c.label}</Text>
-                  {on ? <NavIcon name={expand ? (sort!.dir === 1 ? "downArrow" : "up") : (sort!.dir === 1 ? "chevUp" : "down")} size={expand ? 13 : 16} color={C.white} /> : null}
-                </Pressable>
-              </View>
-            );
-          })}
+          {columns.map((c, i) => (
+            <TableHeading key={c.key} label={c.label} align={c.align} style={[cell(c, i), headCell]} textStyle={headText}
+              dir={activeSort?.key === c.key ? activeSort.dir : undefined}
+              onSort={c.label && (onSort || c.sortValue) ? () => onSort ? onSort(c.key) : setLocalSort(previous => nextTableSort(previous, c.key)) : undefined}
+              testID={testID ? `${testID}-head-${c.key}` : undefined} buttonID={testID ? `${testID}-sort-${c.key}` : undefined} />
+          ))}
         </View>
       </View>
       <ScrollView style={s.body} role="rowgroup">
@@ -174,6 +209,10 @@ const s = StyleSheet.create({
   thSpacious: { paddingVertical: 12 },
   thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
+  sortRight: { justifyContent: "flex-end" },
+  sortLabel: { flexShrink: 1 },
+  sortIcon: { flexShrink: 0 },
+  sortActive: { color: C.white },
   body: { flex: 1, minHeight: 0 },
   tr: { flexDirection: "row", alignItems: "center" },
   xrow: { flexDirection: "row", paddingHorizontal: 7, paddingTop: 6, paddingBottom: 8, backgroundColor: C.head },

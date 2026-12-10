@@ -54,7 +54,7 @@ describe("Home model", () => {
     expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Waiting for covers");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
-    expect(mineLabel(nv[0].s)).toBe("No valuation");
+    expect(mineLabel(nv[0].s)).toBe("Check submission");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);

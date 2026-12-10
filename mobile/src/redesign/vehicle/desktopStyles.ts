@@ -49,7 +49,6 @@ export const ds = StyleSheet.create({
   summaryMain: { flex: 1, minWidth: 0, gap: 6 },
   price: { ...heading(700), fontSize: 27, lineHeight: 32, color: D.text },
   gauge: { width: 168, borderLeftWidth: 1, borderColor: D.border, paddingLeft: 18, alignItems: "center", justifyContent: "center", gap: 0 },
-  gaugePercent: { ...heading(700), fontSize: 20, lineHeight: 24, color: D.green },
   table: { padding: 10, paddingBottom: 20 },
   tableFill: { flex: 1, minHeight: 0 },
   tableHead: { flexDirection: "row", backgroundColor: C.slate, marginTop: 5, minHeight: 28, alignItems: "center" },

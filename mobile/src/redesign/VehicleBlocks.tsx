@@ -13,15 +13,15 @@ import { C, LAYOUT, radius } from "./tokens";
 type Layout = "list" | "grid";
 
 /** Remember the desktop layout for each screen. The Submissions key also works with its earlier grid. */
-export function useVehicleLayout(screen: "give" | "submissions") {
+export function useVehicleLayout(screen: "give" | "submissions" | "home", initial: Layout = "list") {
   const key = `${screen}.viewMode`;
-  const [layout, setLayout] = useState<Layout>("list");
+  const [layout, setLayout] = useState<Layout>(initial);
   const changed = useRef(false);
 
   useEffect(() => {
     let live = true;
     void AsyncStorage.getItem(key).then(saved => {
-      if (live && !changed.current && saved === "grid") setLayout("grid");
+      if (live && !changed.current && (saved === "grid" || saved === "list")) setLayout(saved);
     }).catch(() => {});
     return () => { live = false; };
   }, [key]);

@@ -11,7 +11,7 @@ import { STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { Page, PageHead } from "../Page";
-import { DTable, type Col } from "../Table";
+import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Tag } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
@@ -37,25 +37,26 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
   const { width } = useWindowDimensions();
   const wide = width >= 1360;
   const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
-  const [oldest, setOldest] = useState(false);
+  const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", flex: 1.8, render: (c) => (
+    { key: "car", label: "Vehicle", flex: 1.8, sortValue: c => c.title, render: (c) => (
       <VehicleRowPreview photo={c.thumbnail} title={c.title} description={c.sub} compact={compact}>
         {!wide && c.standing ? <Text style={s.standing}>{c.standing}</Text> : null}
         {compact ? <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
       </VehicleRowPreview>
     ) },
-    { key: "submitted", label: "Submitted", width: compact ? 96 : 110, render: (c) => c.submitted },
-    { key: "covers", label: "Covers", width: compact ? 52 : 58, align: "right", render: (c) => fig(c.covers) },
-    { key: "top", label: "Highest cover", width: compact ? 96 : 115, align: "right", render: (c) => fig(c.top) },
-    ...(wide ? [{ key: "where", label: "Where it stands", flex: 1, render: (c: Card) => c.standing }] : []),
-    ...(!compact ? [{ key: "status", label: "Status", width: 150, render: (c: Card) => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> }] : []),
+    { key: "submitted", label: "Submitted", width: compact ? 96 : 110, sortValue: c => sortDate(c.raw.created_at), render: (c) => c.submitted },
+    { key: "covers", label: "Covers", width: compact ? 56 : 58, align: "right", sortValue: c => c.covers, render: (c) => fig(c.covers) },
+    { key: "top", label: "Highest cover", width: compact ? 104 : 120, align: "right", sortValue: c => c.topValue, render: (c) => fig(c.top) },
+    { key: "where", label: "Where it stands", flex: 1, sortValue: c => c.standing, render: c => c.standing },
+    { key: "status", label: "Status", width: 150, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
     { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
-  const shown = pick(cards, f, q);
-  const rows = oldest ? shown.slice().reverse() : shown;
+  const rows = sortTableRows(pick(cards, f, q), columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
+  const listColumns = columns.filter(c => (wide || c.key !== "where") && (!compact || c.key !== "status"));
+  const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const empty = <Empty text={loading ? "Loading your submissions…" : q.trim() ? "No submissions match your search." : EMPTY} />;
   return (
     <Page fit testID="subs-page">
@@ -66,8 +67,14 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
           <Field value={q} onChangeText={setQ} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search vehicle, reference or VIN"
             autoCorrect={false} testID="subs-search" style={s.search} />
         </View>
-        <SelectBox label="Newest first" value={oldest ? "oldest" : null} options={[{ value: "oldest", label: "Oldest first" }]}
-          onChange={value => setOldest(value === "oldest")} testID="subs-sort" />
+        {vehicleLayout.layout === "grid" ? (
+          <>
+            <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
+              onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
+            <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
+              onPress={() => sortBy(sort.key)} testID="subs-sort-direction" />
+          </>
+        ) : null}
         <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
       </View>
       <Filters cards={cards} f={f} setF={setF} cut={cut} />
@@ -85,7 +92,8 @@ function Desktop({ cards, q, setQ, f, setF, loading, cut }: { cards: Card[]; q: 
           </VehicleBlock>
         )} />
       ) : (
-        <DTable spacious label="Your submissions" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open} testID="subs-table" empty={empty} />
+        <DTable spacious label="Your submissions" columns={listColumns} rows={rows} rowKey={c => c.id} onOpen={open}
+          sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
       )}
     </Page>
   );

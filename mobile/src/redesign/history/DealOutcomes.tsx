@@ -16,7 +16,7 @@ import { apiFetch } from "@/src/api";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand, signed } from "../format";
 import { Page, PageHead } from "../Page";
-import { DTable, type Col } from "../Table";
+import { DTable, sortDate, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
@@ -126,16 +126,16 @@ function Screen() {
   if (desk) {
     const COLS: Col<OutcomeRow>[] = [
       { key: "photo", label: "", width: 72, render: (x) => <Thumb uri={x.front_photo} w={72} h={48} r={8} /> },
-      { key: "car", label: "Vehicle", flex: 1.6, render: (x) => (
+      { key: "car", label: "Vehicle", flex: 1.6, sortValue: x => titleOf(x), render: (x) => (
         <View style={{ gap: 2 }}>
           <Text style={s.car}>{titleOf(x)}</Text>
           <Text style={s.sand}>{x.reference ?? ""}</Text>
         </View>
       ) },
-      { key: "priced", label: "Valued", width: 120, render: (x) => dayMonthYear(x.priced_at) },
-      { key: "km", label: "Mileage", width: 110, align: "right", render: (x) => (x.mileage != null ? km(x.mileage) : "—") },
-      { key: "fig", label: bucket === "deal_done" ? "Profit" : "Valuation", width: 130, align: "right", render: (x) => <Text style={s.fig}>{outcomeFigure(x, bucket)}</Text> },
-      { key: "out", label: "Outcome", flex: 0.8, render: (x) => <OutcomeTag row={x} bucket={bucket} /> },
+      { key: "priced", label: "Valued", width: 120, sortValue: x => sortDate(x.priced_at), render: (x) => dayMonthYear(x.priced_at) },
+      { key: "km", label: "Mileage", width: 110, align: "right", sortValue: x => x.mileage, render: (x) => (x.mileage != null ? km(x.mileage) : "—") },
+      { key: "fig", label: bucket === "deal_done" ? "Profit" : "Valuation", width: 130, align: "right", sortValue: x => bucket === "deal_done" ? x.profit_zar : x.price, render: (x) => <Text style={s.fig}>{outcomeFigure(x, bucket)}</Text> },
+      { key: "out", label: "Outcome", flex: 0.8, sortValue: x => !!x.auto_expired, render: (x) => <OutcomeTag row={x} bucket={bucket} /> },
     ];
     return (
       <Page fit testID="outcomes-page">

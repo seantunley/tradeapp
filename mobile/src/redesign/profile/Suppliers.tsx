@@ -161,9 +161,9 @@ function Screen() {
     (!category || supplier.categories.includes(category)) &&
     (!q || [supplier.name, supplier.contact_name, supplier.contact_phone, ...supplier.categories].join(" ").toLowerCase().includes(q)));
   const columns: Col<Supplier>[] = [
-    { key: "name", label: "Supplier", flex: 1.25, render: supplier => supplier.name },
-    { key: "service", label: "Categories of work", flex: 1.5, render: supplier => supplier.categories.join(" · ") || "—" },
-    { key: "contact", label: "Contact", render: supplier => [supplier.contact_name, supplier.contact_phone].filter(Boolean).join(" · ") || "—" },
+    { key: "name", label: "Supplier", flex: 1.25, sortValue: supplier => supplier.name, render: supplier => supplier.name },
+    { key: "service", label: "Categories of work", flex: 1.5, sortValue: supplier => supplier.categories.join(" ? "), render: supplier => supplier.categories.join(" · ") || "—" },
+    { key: "contact", label: "Contact", sortValue: supplier => supplier.contact_name || supplier.contact_phone, render: supplier => [supplier.contact_name, supplier.contact_phone].filter(Boolean).join(" · ") || "—" },
     ...(canEdit ? [{ key: "act", label: "Actions", width: 151, align: "right" as const, render: (supplier: Supplier) => (
       <View style={st.actions}>
         <Btn small label="Edit" onPress={() => openForm(supplier)} accessibilityLabel={`Edit ${supplier.name}`} testID={`supplier-edit-${supplier.id}`} />

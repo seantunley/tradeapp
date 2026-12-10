@@ -23,7 +23,7 @@ import { VIN_RULE, vinProblem } from "@/src/utils/vin";
 import { body, heading, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Page, PageHead } from "../Page";
-import { DTable, type Col } from "../Table";
+import { DTable, sortDate, type Col } from "../Table";
 import { C, radius } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Empty, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
@@ -257,7 +257,7 @@ function GetCover() {
   })();
 
   const columns: Col<any>[] = [
-    { key: "car", label: "Vehicle", flex: 2.1, render: (c) => (
+    { key: "car", label: "Vehicle", flex: 2.1, sortValue: c => carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name), render: (c) => (
       <View style={s.car}>
       {sideBySide ? <View style={s.thumb}>{c.thumbnail || c.front_photo ? <Image source={{ uri: c.thumbnail || c.front_photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}</View> : null}
       <View style={{ gap: 2 }}>
@@ -266,15 +266,15 @@ function GetCover() {
       </View>
       </View>
     ) },
-    { key: "n", label: "Covers", flex: 0.7, align: "right", render: (c) => String(c.open_cover_count ?? c.cover_count ?? 0) },
-    { key: "hi", label: "Highest cover", flex: 1, align: "right", render: (c) => (
+    { key: "n", label: "Covers", flex: 0.7, align: "right", sortValue: c => c.open_cover_count ?? c.cover_count ?? 0, render: (c) => String(c.open_cover_count ?? c.cover_count ?? 0) },
+    { key: "hi", label: "Highest cover", flex: 1, align: "right", sortValue: c => c.top_cover_zar ?? (c.open_cover_count == null ? c.highest_cover_zar : null), render: (c) => (
       <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>
         {rand(c.top_cover_zar ?? (c.open_cover_count == null ? c.highest_cover_zar : null))}
       </Text>
     ) },
-    ...(sideBySide ? [{ key: "last", label: "Last cover", flex: 1, align: "right" as const, render: (c: any) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") }] : []),
-    { key: "feed", label: "Live feed", flex: 1, align: "right", render: (c) => feedLeft(c.feed_until, now) },
-    { key: "st", label: "Status", flex: 1.1, align: "right", render: (c) => { const [l, tone] = STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await; return <Tag label={l} tone={tone} style={{ alignSelf: "flex-end" }} />; } },
+    ...(sideBySide ? [{ key: "last", label: "Last cover", flex: 1, align: "right" as const, sortValue: (c: any) => sortDate(c.last_cover_at), render: (c: any) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") }] : []),
+    { key: "feed", label: "Live feed", flex: 1, align: "right", sortValue: c => sortDate(c.feed_until), render: (c) => feedLeft(c.feed_until, now) },
+    { key: "st", label: "Status", flex: 1.1, align: "right", sortValue: c => (STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await)[0], render: (c) => { const [l, tone] = STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await; return <Tag label={l} tone={tone} style={{ alignSelf: "flex-end" }} />; } },
     { key: "open", label: "Action", width: 72, align: "right", render: (c) => (
       <Btn small label="Open" onPress={() => router.push(`/vehicle/${c.id}` as never)} />
     ) },

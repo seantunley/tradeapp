@@ -10,7 +10,7 @@ import { useRouter } from "expo-router";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { Page, PageHead } from "../Page";
-import { DTable, type Col } from "../Table";
+import { DTable, sortDate, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
@@ -126,16 +126,16 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const { width } = useWindowDimensions();
   const wide = width >= 1180;
   const MINE: Col<Mine>[] = [
-    { key: "car", label: "Vehicle", flex: 1.5, render: ({ raw }) => (
+    { key: "car", label: "Vehicle", flex: 1.5, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw }) => (
       <View style={s.desktopVehicle}>
         {wide ? <Thumb uri={photo(raw)} w={54} h={38} r={7} /> : null}
         <View style={{ flex: 1 }}>{carCell(titleOf(raw), [raw.reference, raw.mileage != null ? km(raw.mileage) : null].filter(Boolean).join(" · "))}</View>
       </View>
     ) },
-    { key: "submitted", label: "Submitted", width: 91, render: ({ raw }) => dayMonthYear(raw.created_at) },
-    { key: "val", label: "Valuation", width: 90, align: "right", render: ({ raw }) => (raw.status === "priced" ? fig(rand(raw.price)) : "—") },
-    { key: "top", label: "Top cover", width: 90, align: "right", render: ({ raw }) => (raw.highest_cover_zar ? fig(rand(raw.highest_cover_zar)) : "—") },
-    { key: "status", label: "Status", width: 126, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
+    { key: "submitted", label: "Submitted", width: 91, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
+    { key: "val", label: "Valuation", width: 90, align: "right", sortValue: ({ raw }) => raw.status === "priced" ? raw.price : null, render: ({ raw }) => (raw.status === "priced" ? fig(rand(raw.price)) : "—") },
+    { key: "top", label: "Top cover", width: 90, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => (raw.highest_cover_zar ? fig(rand(raw.highest_cover_zar)) : "—") },
+    { key: "status", label: "Status", width: 126, sortValue: ({ status }) => status, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
   ];
   return (
     <Page fit testID="history-page">
@@ -203,10 +203,10 @@ function GivenTab({ h, g }: { h: History; g: GivenPages }) {
   if (desk) {
     const COLS: Col<Given>[] = [
       { key: "photo", label: "", width: 72, render: (r) => <Thumb uri={photo(r)} w={72} h={48} r={8} /> },
-      { key: "car", label: "Vehicle", flex: 1.6, render: (r) => carCell(titleOf(r) || r.reference, r.reference ?? "") },
-      { key: "placed", label: "Placed", flex: 1, render: (r) => givenAt(r) },
-      { key: "amount", label: "Your cover", width: 130, align: "right", render: (r) => fig(rand(r.my_cover?.price_zar ?? 0)) },
-      { key: "result", label: "Result", flex: 1, render: (r) => <Tag label={givenOutcome(r.my_cover?.status)} tone="line" /> },
+      { key: "car", label: "Vehicle", flex: 1.6, sortValue: r => titleOf(r) || r.reference, render: (r) => carCell(titleOf(r) || r.reference, r.reference ?? "") },
+      { key: "placed", label: "Placed", flex: 1, sortValue: r => sortDate(r.my_cover?.updated_at || r.my_cover?.created_at), render: (r) => givenAt(r) },
+      { key: "amount", label: "Your cover", width: 130, align: "right", sortValue: r => r.my_cover?.price_zar, render: (r) => fig(rand(r.my_cover?.price_zar ?? 0)) },
+      { key: "result", label: "Result", flex: 1, sortValue: r => givenOutcome(r.my_cover?.status), render: (r) => <Tag label={givenOutcome(r.my_cover?.status)} tone="line" /> },
     ];
     return (
       <>

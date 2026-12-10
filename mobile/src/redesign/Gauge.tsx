@@ -1,6 +1,6 @@
 /**
- * The trade-range gauge (desktop.css `.gauge`, app.js `gauge()`): a half dial with the trade range as a green band,
- * white dots for covers, a white tick for the TransUnion trade value, and a needle on one amount. The needle sweeps
+ * A half dial with colour bands below, near and above trade, dots for covers, a reference tick and a needle.
+ * The needle sweeps
  * in once when the gauge first shows and moves to a new amount after that; with reduced motion it simply sits there.
  * Every figure comes from the caller (the backend): the gauge draws, it never values a car.
  */
@@ -34,7 +34,7 @@ type Props = {
   /** In a form beside the cover field: bigger scale labels, no title or amount under it. */
   compact?: boolean;
   /** Compares a cover with the trade value under a small dial. */
-  coverComparison?: { estimated: boolean };
+  coverComparison?: { estimated: boolean; hasAmount?: boolean; hasReference?: boolean };
   width?: number;
 };
 
@@ -70,24 +70,46 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
     return () => cancelAnimationFrame(raf);
   }, [target, reduce]);
   const deg = reduce || typeof requestAnimationFrame === "undefined" ? target : swept;
+  const zones = [
+    { from: min, to: lo, color: C.red },
+    { from: lo, to: hi, color: `url(#${gradient})` },
+    { from: hi, to: max, color: C.amber },
+  ];
+  const band = (weight: number) => zones.filter(zone => t(zone.to) > t(zone.from)).map(zone => (
+    <Path key={zone.color} d={arc(zone.from, zone.to, r)} fill="none" stroke={zone.color} strokeWidth={weight} />
+  ));
+  const mint = (
+    <Defs>
+      <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="0%">
+        <Stop offset="0%" stopColor={C.green} />
+        <Stop offset="100%" stopColor="#B5F386" />
+      </LinearGradient>
+    </Defs>
+  );
 
   if (coverComparison) {
+    const hasAmount = coverComparison.hasAmount !== false;
+    const known = coverComparison.hasReference !== false;
+    const color = !hasAmount ? C.sand : amount < lo ? C.red : amount > hi ? C.amber : C.green;
     return (
       <View style={{ width: "100%", maxWidth: width, alignItems: "center" }}>
-        <Svg viewBox="20 20 220 112" width="100%" style={{ aspectRatio: 220 / 112 }} aria-hidden>
-          <Defs>
-            <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="0%">
-              <Stop offset="0%" stopColor={C.green} />
-              <Stop offset="100%" stopColor={C.amber} />
-            </LinearGradient>
-          </Defs>
-          <Path d={arc(min, max, r)} fill="none" stroke={C.fog} strokeWidth={20} />
-          <Path d={arc(min, hi, r)} fill="none" stroke={`url(#${gradient})`} strokeWidth={20} />
-          <G transform={`rotate(${deg} ${cx} ${cy})`}>
-            <Path d={`M${cx - 4} ${cy} L${cx} ${cy - r + 13} L${cx + 4} ${cy} Z`} fill={C.white} />
-          </G>
+        <Svg viewBox="11 14 238 130" width="100%" style={{ aspectRatio: 238 / 130 }} aria-hidden>
+          {mint}
+          <Path d={arc(min, max, r - 14)} fill={C.ink} stroke={C.mist} strokeWidth={2} />
+          <Path d={arc(min, max, r)} fill="none" stroke={C.fog} strokeWidth={23} />
+          {known ? band(23) : null}
+          {known ? <Path d={arc(min, max, r + 8)} fill="none" stroke={C.white} strokeOpacity={0.28} strokeWidth={2} /> : null}
+          {known && val != null ? <Path d={seg(val, r - 11, r + 12)} stroke={C.white} strokeWidth={3} /> : null}
+          {hasAmount ? (
+            <>
+              <G transform={`rotate(${deg} ${cx} ${cy})`}>
+                <Path d={`M${cx - 6} ${cy + 2} L${cx} ${cy - r + 14} L${cx + 6} ${cy + 2} Z`} fill={C.white} stroke={C.void} strokeWidth={2} />
+              </G>
+              <Circle cx={cx} cy={cy} r={8} fill={C.ink} stroke={C.white} strokeWidth={3} />
+            </>
+          ) : null}
         </Svg>
-        <Text style={[body(700), { color: C.green, fontSize: 18, lineHeight: 21 }]}>{caption}</Text>
+        <Text style={[body(700), { color, fontSize: 19, lineHeight: 23, fontVariant: ["tabular-nums"] }]}>{caption}</Text>
         <Text style={[body(400), { color: C.paper, fontSize: 11, lineHeight: 15 }]}>
           {coverComparison.estimated ? "vs estimated trade value" : "vs trade value"}
         </Text>
@@ -108,13 +130,14 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
   return (
     <View style={{ width: "100%", maxWidth: width }} accessibilityRole="image" accessibilityLabel={label}>
       <Svg viewBox="0 -28 260 178" width="100%" style={{ aspectRatio: 260 / 178 }}>
+        {mint}
         <Path d={`M${cx - r + 8} ${cy} A${r - 8} ${r - 8} 0 0 1 ${cx + r - 8} ${cy} Z`} fill="#16181D" stroke={C.mist} strokeWidth={1} />
         {Array.from({ length: 41 }, (_, i) => {
           const v = min + ((max - min) * i) / 40, major = i % 10 === 0;
           return <Path key={i} d={seg(v, r + 11, r + (major ? 21 : 16))} stroke={major ? C.sand : C.fog} strokeWidth={major ? 1.5 : 1} />;
         })}
         <Path d={arc(min, max, r)} fill="none" stroke={C.slate} strokeWidth={14} />
-        <Path d={arc(lo, hi, r)} fill="none" stroke={C.green} strokeWidth={14} />
+        {band(14)}
         <Path d={seg(lo, r - 9, r + 9)} stroke={C.void} strokeWidth={2} />
         <Path d={seg(hi, r - 9, r + 9)} stroke={C.void} strokeWidth={2} />
         {lbl(lo, r + 30)}{lbl(hi, r + 30)}

@@ -4,7 +4,7 @@
  */
 import { parseTime, sastMonth } from "@/src/utils/sast";
 import { carName } from "@/src/utils/carName";
-import { feedUntil, STATUS, statusOf } from "../carStatus";
+import { feedUntil, statusOf } from "../carStatus";
 import { ago, rand } from "../format";
 import { titleOf, type Cover } from "../vehicle/model";
 
@@ -42,8 +42,12 @@ export type Todo =
  *  one of them, covers or not. */
 export const isOpenCar = (s: Row) => { const st = statusOf(s); return st !== "done" && st !== "nodeal"; };
 
-/** What a car of yours without covers to choose from is waiting for: covers, a valuation, or nothing (no value). */
-export const mineLabel = (s: Row) => (statusOf(s) === "decide" ? "Waiting for covers" : STATUS[statusOf(s)].label);
+/** Home describes an open submission by what the dealer can do next. */
+export const mineLabel = (s: Row) => {
+  const status = statusOf(s);
+  if (status === "decide") return "Waiting for covers";
+  return status === "await" ? "Submission in progress" : "Check submission";
+};
 
 /** A car of yours's covers as counted: open ones, none open of some given (declined or withdrawn), or none yet. */
 export function coversLine(s: Row) {

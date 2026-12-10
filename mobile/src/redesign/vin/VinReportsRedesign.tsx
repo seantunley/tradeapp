@@ -132,20 +132,20 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
 
 /** `.dtab` columns: Car and VIN, Report (ordered on), Status, Download PDF. */
 const columns = (v: VinReports): Col<Order>[] => [
-  { key: "car", label: "Car and VIN", flex: 1.3, render: (o) => (
+  { key: "car", label: "Car and VIN", flex: 1.3, sortValue: o => `${o.make ?? ""} ${o.vin}`, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{o.make || "Vehicle"}</Text>
       <Text style={sand}>{o.vin}</Text>
     </View>
   ) },
-  { key: "report", label: "Report", flex: 1.1, render: (o) => (
+  { key: "report", label: "Report", flex: 1.1, sortValue: reportOf, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text style={[TYPE.textSm, { color: C.white }]}>{reportOf(o)}</Text>
       {o.ordered_at ? <Text style={sand}>{`Ordered ${dayMonthYear(o.ordered_at)}`}</Text> : null}
       {failText(o) ? <Text style={[TYPE.textSm, { color: C.red }]}>{failText(o)}</Text> : null}
     </View>
   ) },
-  { key: "status", label: "Status", width: 96, render: (o) => <Tag {...statusOf(o)} /> },
+  { key: "status", label: "Status", width: 96, sortValue: o => statusOf(o).label, render: (o) => <Tag {...statusOf(o)} /> },
   { key: "pdf", label: "", width: 130, align: "right", render: (o) => <Pdf o={o} v={v} /> },
 ];
 

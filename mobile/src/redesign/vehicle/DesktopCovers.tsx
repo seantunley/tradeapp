@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { Linking, ScrollView, Text, View } from "react-native";
-import Svg, { Path, Circle } from "react-native-svg";
 import Info from "lucide-react-native/icons/info";
+import { Gauge } from "../Gauge";
 import { Sheet } from "../Sheet";
+import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn } from "../ui";
 import { useNow } from "../useNow";
 import { rand, signed } from "../format";
@@ -14,19 +15,11 @@ import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
 export function CompactCoverGauge({ x }: { x: VehicleScreen }) {
   const value = coverPosition(x.committed ? [] : x.covers, x.tu.trade);
-  // -10% to +10%, clamping only the needle. The label always reports the actual percentage.
-  const angle = Math.PI * (1 - Math.max(0, Math.min(1, ((value?.percent ?? 0) + 10) / 20)));
-  const nx = 65 + 51 * Math.cos(angle), ny = 65 - 51 * Math.sin(angle);
+  const caption = value ? `${value.percent >= 0 ? "+" : ""}${value.percent.toFixed(1)}%` : "—";
   return <View style={ds.gauge} testID="cover-gauge" accessibilityLabel={value ? `Average open cover ${rand(value.mean)}, ${value.percent.toFixed(1)} percent versus ${x.tu.estimate ? "estimated " : ""}trade value` : "No open covers or current trade value"}>
     <Text style={[ds.text, { fontSize: 12, lineHeight: 18, fontWeight: "600" }]}>Where covers sit</Text>
-    <Svg width={130} height={70} viewBox="0 0 130 70" aria-hidden>
-      <Path d="M10 65 A55 55 0 0 1 120 65" stroke="#737674" strokeWidth={13} fill="none" />
-      <Path d="M10 65 A55 55 0 0 1 65 10" stroke={value ? "#91D18E" : "#737674"} strokeWidth={13} fill="none" />
-      <Path d="M65 10 A55 55 0 0 1 103.9 26.1" stroke={value ? "#E6C675" : "#737674"} strokeWidth={13} fill="none" />
-      {value ? <><Path d={`M62 65 L${nx} ${ny} L68 65 Z`} fill={D.text} /><Circle cx={65} cy={65} r={3} fill={D.text} /></> : null}
-    </Svg>
-    <Text style={[ds.gaugePercent, value && value.percent < 0 && { color: D.amber }]}>{value ? `${value.percent >= 0 ? "+" : ""}${value.percent.toFixed(1)}%` : "—"}</Text>
-    <Text style={[ds.small, { textAlign: "center" }]}>{x.tu.estimate ? "vs estimated trade" : "vs trade value"}</Text>
+    <Gauge width={126} min={-10} max={10} lo={-5} hi={5} val={0} amount={value?.percent ?? 0} title="Where covers sit" caption={caption}
+      coverComparison={{ estimated: x.tu.estimate, hasAmount: !!value, hasReference: x.tu.trade != null && x.tu.trade > 0 }} />
   </View>;
 }
 export function DesktopOutcome({ x }: { x: VehicleScreen }) {
@@ -52,14 +45,27 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
 }
 export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean }) {
   const [contact, setContact] = useState<Cover | null>(null);
-  const covers = [...x.covers].sort((a, b) => b.price_zar - a.price_zar);
+  const [sort, setSort] = useState<TableSort>({ key: "amount", dir: -1 });
   const trade = x.tu.trade;
   const name = (c: Cover) => c.agent_dealership_name || c.agent_name || "Dealer";
+  const columns = [
+    { key: "dealer", label: "Dealer", style: ds.dealer, value: name },
+    { key: "amount", label: "Cover amount", style: ds.amount, value: (c: Cover) => c.price_zar },
+    { key: "versus", label: x.tu.estimate ? "vs Est. trade" : "vs Trade value", style: ds.versus, value: (c: Cover) => trade == null ? null : c.price_zar - trade },
+    { key: "updated", label: "Updated", style: ds.updated, value: (c: Cover) => sortDate(c.updated_at || c.created_at) },
+    { key: "action", label: "Action", style: ds.action },
+  ];
+  const covers = sortTableRows(x.covers, columns.find(c => c.key === sort.key)?.value, sort.dir);
   const table = (
       <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
-        <View role="table" accessibilityLabel="Covers on this car, highest first" style={{ flex: 1, minWidth: 510 }}>
+        <View role="table" accessibilityLabel="Covers on this car" style={{ flex: 1, minWidth: 510 }}>
           <View role="row" style={ds.tableHead}>
-            {[["Dealer", ds.dealer], ["Cover amount", ds.amount], [x.tu.estimate ? "vs Est. trade" : "vs Trade value", ds.versus], ["Updated", ds.updated], ["Action", ds.action]].map(([label, style]) => <View key={label as string} role="columnheader" style={[ds.cell, style as any]}><Text style={ds.th}>{label as string}</Text></View>)}
+            {columns.map(c => (
+              <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={ds.th}
+                dir={sort.key === c.key ? sort.dir : undefined}
+                onSort={c.value ? () => setSort(previous => nextTableSort(previous, c.key)) : undefined}
+                testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} />
+            ))}
           </View>
           {covers.map(c => {
             const status = coverStatus(c, x.sub?.deal);
@@ -78,7 +84,7 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
   );
   return <>
     <View style={[ds.panel, ds.table, fill && ds.tableFill]} testID="covers">
-      <Text style={ds.text}><Text style={{ fontWeight: "700" }}>Cover comparison</Text> (highest first)</Text>
+      <Text style={[ds.text, { fontWeight: "700" }]}>Cover comparison</Text>
       {fill ? <ScrollView style={ds.tableFill} testID="cover-comparison-scroll">{table}</ScrollView> : table}
     </View>
     <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}>

@@ -46,11 +46,11 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
   });
 
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
-export function Gallery({ sub, photos, title, height, thumbs = true, flat, preview }: {
-  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; thumbs?: boolean; flat?: boolean;
+export function Gallery({ sub, photos, title, height, aspectRatio = 2, thumbs = true, flat, preview }: {
+  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; thumbs?: boolean; flat?: boolean;
   preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
-  const box = [s.photo, height == null ? s.photoRatio : { height }, flat && { borderRadius: 0 }];
+  const box = [s.photo, height == null ? { aspectRatio } : { height }, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
   const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
@@ -79,7 +79,8 @@ export function Gallery({ sub, photos, title, height, thumbs = true, flat, previ
   return (
     <View style={{ gap: preview ? 6 : 8 }}>
       <View style={box}>
-        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
+        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "contain" : "cover"}
+          accessibilityLabel={`${title}, ${cur.label}`} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
@@ -313,7 +314,6 @@ const s = StyleSheet.create({
   coverPanel: { gap: 8 },
   panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
-  photoRatio: { aspectRatio: 2 },
   round: { position: "absolute", top: "50%", transform: [{ translateY: -20 }], width: 40, height: 40, borderRadius: 20,
     borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
   roundDark: { backgroundColor: C.overPhoto },

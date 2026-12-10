@@ -7,7 +7,7 @@ import { ago, rand, signed } from "../format";
 import { body, heading } from "../fonts";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 import { PageHead } from "../Page";
-import { DTable, type Col } from "../Table";
+import { DTable, sortDate, type Col } from "../Table";
 import { LAYOUT, useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Back, Btn, Panel, Tag } from "../ui";
@@ -26,7 +26,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
   const low = x.open.at(-1)?.price_zar;
   const high = x.open[0]?.price_zar;
   const columns: Col<Cover>[] = [
-    { key: "dealer", label: "Dealer", flex: 1.5, render: c => (
+    { key: "dealer", label: "Dealer", flex: 1.5, sortValue: c => c.agent_dealership_name || c.agent_name, render: c => (
       <View style={s.dealer}>
         {x.canEdit ? <Radio on={c.id === x.pick?.id} /> : null}
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -35,13 +35,13 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
         </View>
       </View>
     ) },
-    { key: "amount", label: "Cover amount", align: "right", render: c => rand(c.price_zar) },
-    { key: "difference", label: values.estimate ? "vs estimated trade" : "vs trade", align: "right", render: c => {
+    { key: "amount", label: "Cover amount", align: "right", sortValue: c => c.price_zar, render: c => rand(c.price_zar) },
+    { key: "difference", label: values.estimate ? "vs estimated trade" : "vs trade", align: "right", sortValue: c => values.trade == null ? null : c.price_zar - values.trade, render: c => {
       if (values.trade == null) return "—";
       const delta = c.price_zar - values.trade;
       return <Text style={[s.text13, { color: delta >= 0 ? t.green : t.amber }]}>{signed(delta)}</Text>;
     } },
-    { key: "updated", label: "Updated", render: c => ago(c.updated_at || c.created_at, now) || "—" },
+    { key: "updated", label: "Updated", sortValue: c => sortDate(c.updated_at || c.created_at), render: c => ago(c.updated_at || c.created_at, now) || "—" },
   ];
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -66,7 +66,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
               </Text>
               {banner ? <Text style={[s.text13, { color: t.warning }]}>{banner.title} · {banner.sub}</Text> : null}
             </Panel>
-            <DTable label="Cover comparison, highest first" columns={columns} rows={x.open} rowKey={c => c.id}
+            <DTable label="Cover comparison" defaultSort={{ key: "amount", dir: -1 }} columns={columns} rows={x.open} rowKey={c => c.id}
               onOpen={x.canEdit ? c => x.setPick(c.id) : undefined} testID="covers-received-table" />
           </>
         ) : null}

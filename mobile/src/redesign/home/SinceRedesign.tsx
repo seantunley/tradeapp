@@ -8,7 +8,7 @@ import { useRouter } from "expo-router";
 
 import { feedLine } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
-import { ago, dayMonthTime, rand } from "../format";
+import { ago, dayMonthTime, parseRand, rand } from "../format";
 import { Page, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
@@ -26,15 +26,15 @@ function RecentActivity({ h }: { h: Home }) {
   const rows = h.data ? activity(h.data.mine, h.data.queue, h.data.given ?? [], h.data.covers, h.now, 60) : [];
   const open = (event: Activity) => router.push(event.to as never);
   const columns: Col<Activity>[] = [
-    { key: "vehicle", label: "Vehicle", flex: 1.5, render: ({ vehicle }) => (
+    { key: "vehicle", label: "Vehicle", flex: 1.5, sortValue: ({ vehicle }) => titleOf(vehicle), render: ({ vehicle }) => (
       <View style={{ gap: 2 }}>
         <Text style={[TYPE.displaySm, { fontSize: 17, lineHeight: 21, color: C.white }]}>{titleOf(vehicle)}</Text>
         {vehicle.reference ? <Text style={sand}>{vehicle.reference}</Text> : null}
       </View>
     ) },
-    { key: "activity", label: "Activity", flex: 1.6, render: event => event.text },
-    { key: "amount", label: "Amount", width: 85, align: "right", render: event => event.value || "—" },
-    { key: "time", label: "Recorded (SAST)", width: 103, render: event => dayMonthTime(new Date(event.at).toISOString()) },
+    { key: "activity", label: "Activity", flex: 1.6, sortValue: event => event.text, render: event => event.text },
+    { key: "amount", label: "Amount", width: 85, align: "right", sortValue: event => parseRand(event.value), render: event => event.value || "—" },
+    { key: "time", label: "Recorded (SAST)", width: 103, sortValue: event => event.at, render: event => dayMonthTime(new Date(event.at).toISOString()) },
     { key: "open", label: "Action", width: 67, align: "right", render: event => <Btn small label="Open" onPress={() => open(event)} /> },
   ];
   return (
@@ -43,7 +43,7 @@ function RecentActivity({ h }: { h: Home }) {
         right={<Btn small label="Home" onPress={() => router.push("/")} testID="since-home" />} />
       <Chips>{activityFilters.map(([id, label]) => <Chip key={id} label={label} on={filter === id} onPress={() => setFilter(id)} />)}</Chips>
       {h.unreadLine ? <Text style={sand} testID="since-unread">{h.unreadLine}</Text> : null}
-      <DTable label="Recent activity" columns={columns} rows={rows.filter(event => filter === "all" || event.kind === filter)}
+      <DTable label="Recent activity" defaultSort={{ key: "time", dir: -1 }} columns={columns} rows={rows.filter(event => filter === "all" || event.kind === filter)}
         rowKey={event => event.id} onOpen={open} empty={<Empty text={h.error ? "Couldn't load recent activity." : h.loading ? "Loading activity…" : "No activity matches this view."}>
           {h.error ? <Btn small label="Retry" onPress={h.reload} testID="since-retry" /> : null}
         </Empty>} />

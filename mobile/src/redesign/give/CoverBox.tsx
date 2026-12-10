@@ -73,8 +73,8 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
         </View>
         <View style={s.insight}>
           {g ? <View style={detail ? s.detailDial : s.dial}>
-            <Gauge width={detail ? 172 : 140} min={g.min} max={g.max} lo={g.lo} hi={g.hi} amount={d.val ?? v.trade ?? 0}
-              title="Your cover" caption={change} coverComparison={{ estimated: v.estimate }} />
+            <Gauge width={detail ? 115 : 140} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} amount={d.val ?? v.trade ?? 0}
+              title="Your cover" caption={change} coverComparison={{ estimated: v.estimate, hasAmount: difference != null }} />
           </View> : null}
           {detail ? values : (
             <View style={[s.privacy, g && s.privacyDivider]}>
@@ -127,36 +127,36 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
 
 const s = StyleSheet.create({
   inline: { gap: 8 },
-  detail: { gap: 12 },
-  detailPrivacy: { ...TYPE.textSm, color: C.paper },
+  detail: { gap: 8 },
+  detailPrivacy: { ...TYPE.textXs, color: C.paper },
   values: { flexDirection: "row" },
   detailValues: { flex: 1, minWidth: 0, borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 6 },
   value: { flex: 1, gap: 1, paddingHorizontal: 6 },
   retail: { borderLeftWidth: 1, borderLeftColor: C.mist, paddingLeft: 12 },
   inlineText: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 15 },
   amount: { ...body(700), ...tabular, color: C.white, fontSize: 18, lineHeight: 21 },
-  detailAmount: { fontSize: 20, lineHeight: 25 },
+  detailAmount: { fontSize: 16, lineHeight: 20 },
   stepper: { flexDirection: "row", alignItems: "center", gap: 7 },
   inlineField: { flex: 1, minWidth: 0, justifyContent: "center" },
   currency: { position: "absolute", left: 10, zIndex: 1 },
   inlineInput: { ...body(700), ...tabular, minHeight: 35, paddingVertical: 4, paddingLeft: 29, paddingRight: 8, borderRadius: 7, fontSize: 18 },
-  detailInputText: { fontSize: 24, lineHeight: 29 },
-  detailInput: { minHeight: 46, paddingLeft: 34, fontSize: 24 },
+  detailInputText: { fontSize: 20, lineHeight: 24 },
+  detailInput: { minHeight: 37, paddingLeft: 30, fontSize: 20 },
   adjust: { minHeight: 32, width: 32, borderRadius: 7, borderColor: C.fog, paddingHorizontal: 0 },
-  detailAdjust: { minHeight: 42, width: 42 },
+  detailAdjust: { minHeight: 34, width: 34 },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },
   dial: { flex: 0.95, minWidth: 93, alignItems: "center" },
-  detailDial: { flex: 0.78, minWidth: 104, alignItems: "center" },
+  detailDial: { flex: 0.7, minWidth: 79, alignItems: "center" },
   privacy: { flex: 1, flexDirection: "row", gap: 5, paddingVertical: 5 },
   privacyDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 7 },
   privacyText: { flex: 1, ...body(400), color: C.paper, fontSize: 11, lineHeight: 15 },
   inlineActions: { flexDirection: "row", gap: 7 },
   action: { flex: 1, minHeight: 32, borderRadius: 7, paddingHorizontal: 4 },
   actionText: { fontSize: 12, lineHeight: 16 },
-  detailAction: { minHeight: 42 },
-  detailPrimary: { minHeight: 42, backgroundColor: C.green, borderColor: C.green },
-  detailActionText: { fontSize: 15, lineHeight: 20 },
+  detailAction: { minHeight: 35 },
+  detailPrimary: { minHeight: 35, backgroundColor: C.green, borderColor: C.green },
+  detailActionText: { fontSize: 13, lineHeight: 18 },
   adj: { flexDirection: "row", gap: 8 },
   two: { flexDirection: "row", alignItems: "flex-start", gap: 20 },
   bar: { paddingTop: 12, paddingHorizontal: 18, paddingBottom: 18, borderTopWidth: 1, borderTopColor: C.mist, backgroundColor: C.ink, gap: 10 },

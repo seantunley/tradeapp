@@ -83,9 +83,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     setSearches(false);
   };
   const savedColumns: Col<Saved>[] = [
-    { key: "name", label: "Search", render: search => search.name },
-    { key: "filters", label: "Filters", flex: 1.5, render: search => autoName({ ...NO_FILTERS, ...search.filters }) },
-    { key: "alerts", label: "Alerts", width: 78, render: search => (
+    { key: "name", label: "Search", sortValue: search => search.name, render: search => search.name },
+    { key: "filters", label: "Filters", flex: 1.5, sortValue: search => autoName({ ...NO_FILTERS, ...search.filters }), render: search => autoName({ ...NO_FILTERS, ...search.filters }) },
+    { key: "alerts", label: "Alerts", width: 78, sortValue: search => search.alerts, render: search => (
       <Toggle value={search.alerts} onChange={() => g.saved.toggle(search)} label={`Alerts for ${search.name}`} />
     ) },
     { key: "run", label: "Action", width: 108, align: "right", render: search => (
@@ -145,7 +145,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
             <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
             <SaveSearch g={g} onPing={onPing} showChips={false} />
           </View>
-          <DTable label="Saved searches" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
+          <DTable label="Saved searches" testID="saved-searches-table" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
             empty={<Empty text="No saved searches. Set filters in the live feed and save your search." />} />
         </>
       ) : (

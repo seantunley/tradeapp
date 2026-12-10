@@ -43,11 +43,10 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
           <Text style={s.label}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
           <Text style={s.value}>{rand(v.retail)}</Text>
         </View>
-        <Btn small icon="vinReports" label={`VIN-linked reports (${d.reports.length})`} onPress={onReports} style={s.button} testID="open-reports" />
       </View>
       {v.estimate ? <View testID="tu-strip-estimate"><EstimateTag answered={v.answered} /></View> : null}
-      {sub.tu_values_list_price != null || updated ? (
-        <View style={s.stripRow}>
+      <View style={s.stripFooter}>
+        <View style={s.stripNote}>
           {sub.tu_values_list_price != null ? (
             <View style={s.inline}>
               <Text style={s.label}>New list price</Text>
@@ -56,7 +55,8 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
           ) : null}
           {updated ? <Text style={s.label}>{updated}</Text> : null}
         </View>
-      ) : null}
+        <Btn small icon="vinReports" label={`VIN-linked reports (${d.reports.length})`} onPress={onReports} style={s.button} testID="open-reports" />
+      </View>
     </Panel>
   );
 }
@@ -109,6 +109,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, queu
 }) {
   const { width } = useWindowDimensions();
   const stacked = width < 1120;
+  const listingsBesideCover = width >= 1200;
   const [photosOpen, setPhotosOpen] = useState(false);
   const sub = d.sub;
   const condition = conditionLabel(sub);
@@ -142,21 +143,25 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, queu
         </View>
       </View>
       <View style={[s.columns, stacked && s.stacked]}>
-        <View style={[s.column, !stacked && s.equalColumn]}>
+        <View style={[s.column, !stacked && s.galleryColumn]}>
           <View style={s.gallery} testID="cover-vehicle-gallery">
-            <Gallery sub={sub} title={title} preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
+            <Gallery sub={sub} title={title} aspectRatio={16 / 9} preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
           </View>
           <ValuationStrip d={d} onReports={onReports} />
-          <Listings sites={market} compact />
         </View>
-        <View style={[s.column, !stacked && s.equalColumn]}>
-          <Panel style={s.coverPanel} testID="cover-panel">
-            <View style={s.coverHeader}>
-              <Text accessibilityRole="header" style={s.coverTitle}>Your cover</Text>
-              {status}
+        <View style={[s.column, !stacked && s.detailsColumn]}>
+          <View style={[s.columns, !listingsBesideCover && s.stacked]} testID="cover-and-listings">
+            <Panel style={[s.coverPanel, listingsBesideCover && s.coverWidth]} testID="cover-panel">
+              <View style={s.coverHeader}>
+                <Text accessibilityRole="header" style={s.coverTitle}>Your cover</Text>
+                {status}
+              </View>
+              {cover}
+            </Panel>
+            <View style={listingsBesideCover && s.listingsWidth} testID="cover-live-listings">
+              <Listings sites={market} compact />
             </View>
-            {cover}
-          </Panel>
+          </View>
           <VehicleDetails sub={sub} />
         </View>
       </View>
@@ -183,17 +188,23 @@ const s = StyleSheet.create({
   columns: { flexDirection: "row", alignItems: "stretch", gap: 12 },
   stacked: { flexDirection: "column" },
   column: { gap: 10, minWidth: 0 },
+  galleryColumn: { flex: 2 },
+  detailsColumn: { flex: 3 },
+  listingsWidth: { flex: 1, minWidth: 170 },
+  coverWidth: { flex: 1.8, minWidth: 0 },
   equalColumn: { flex: 1, minWidth: 0 },
   gallery: { borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, backgroundColor: C.ink, padding: 5 },
   strip: { paddingHorizontal: 14, paddingVertical: 8, gap: 5 },
   stripRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 9 },
+  stripFooter: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 6 },
+  stripNote: { flex: 1, minWidth: 90, paddingHorizontal: 4 },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   valuation: { flex: 1, minWidth: 90, paddingHorizontal: 4 },
   valuationDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 12 },
   button: { borderRadius: 7 },
-  coverPanel: { paddingHorizontal: 16, paddingVertical: 12, gap: 8, backgroundColor: C.slate },
+  coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 6, backgroundColor: C.slate },
   coverHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
-  coverTitle: { ...body(700), fontSize: 23, lineHeight: 28, color: C.white },
+  coverTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
   specs: { flexDirection: "row", alignItems: "stretch", gap: 10 },
   specColumn: { flex: 1, minWidth: 0, gap: 7 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
