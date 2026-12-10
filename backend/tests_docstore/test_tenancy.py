@@ -251,6 +251,7 @@ def run_as_dealer_a(monkeypatch, scenario):
 AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{sub_id}/covers"),
              # The separately rendered, agent-redacted PDF uses the same coverable-car access check.
              ("GET", "/api/cover/submissions/{sub_id}/trust-report.pdf"),
+             ("PUT", "/api/cover/views/{sub_id}"),
              ("GET", "/api/cover/submissions/{sub_id}"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
              ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers"),
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)

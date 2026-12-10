@@ -15,10 +15,10 @@ export const photoList = (sub: any) => PHOTO_ORDER.map(p => resolvePhoto(sub?.ph
 export function DesktopGallery({ sub }: { sub: any }) {
   const [expanded, setExpanded] = useState(false);
   const photos = PHOTO_ORDER.map(p => ({ ...p, uri: resolvePhoto(sub?.photos, p.key, p.fallback) })).filter(p => !!p.uri);
-  const [selected, setSelected] = useState<string | null>(null);
-  const index = Math.max(0, photos.findIndex(p => p.uri === selected));
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const index = Math.max(0, photos.findIndex(p => p.key === selectedKey));
   const current = photos[index];
-  const move = (step: number) => { if (photos.length) setSelected(photos[(index + step + photos.length) % photos.length].uri!); };
+  const move = (step: number) => { if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
   return <>
     <View style={[ds.panel, s.gallery]} testID="vehicle-gallery">
       {current ? <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button" accessibilityLabel={`Enlarge ${current.label} photo`} style={s.hero}>
@@ -27,7 +27,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
       <View style={s.strip}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" disabled={photos.length < 2} onPress={() => move(-1)} style={s.arrow}><ChevronLeft size={20} color={D.text} /></Pressable>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.thumbnails}>
-          {photos.map((photo, i) => <Pressable key={photo.key} onPress={() => setSelected(photo.uri!)} accessibilityRole="button" aria-pressed={i === index} accessibilityLabel={`Show ${photo.label} photo`} testID={`vehicle-thumb-${photo.key}`} style={[s.thumbnail, i === index && { borderColor: D.text }]}>
+          {photos.map((photo, i) => <Pressable key={photo.key} onPress={() => setSelectedKey(photo.key)} accessibilityRole="button" aria-pressed={i === index} accessibilityLabel={`Show ${photo.label} photo`} testID={`vehicle-thumb-${photo.key}`} style={[s.thumbnail, i === index && { borderColor: D.text }]}>
             <Image source={{ uri: photo.uri! }} style={StyleSheet.absoluteFill} resizeMode="cover" />
           </Pressable>)}
         </ScrollView>

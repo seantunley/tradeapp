@@ -32,6 +32,7 @@ jest.mock("@/src/utils/guardedPdf", () => ({
   openGuardedPdf: (...args: unknown[]) => new Promise((_ok, reject) => { mockPdf.push({ args, reject }); }),
 }));
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useFocusEffect: (effect: React.EffectCallback) => jest.requireActual<typeof React>("react").useEffect(effect, [effect]),
   useRouter: () => mockRouter, useLocalSearchParams: () => mockParams,
   Redirect: ({ href }: { href: string }) => {
