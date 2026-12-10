@@ -17,7 +17,7 @@ import { Btn } from "../ui";
 import { useNow } from "../useNow";
 import { BuyIn, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
-import { HistoryTab, ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
+import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
 import { stripItems } from "./model";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable, DesktopOutcome } from "./DesktopCovers";
@@ -64,26 +64,19 @@ function DetailPanel({ title, id, children }: { title: string; id: string; child
   );
 }
 
-function DetailPanels({ x, wide }: { x: VehicleScreen; wide: boolean }) {
+function DetailPanels({ x }: { x: VehicleScreen }) {
   const reports = x.reportRows.filter(report => report.key !== "pdf");
   return (
-    <View style={wide ? ds.detailRow : ds.detailStack}>
-      <View style={[ds.detailRow, wide && ds.detailGroup]}>
-        <DetailPanel title="Live market listings" id="vehicle-market">
-          <SiteButtons compact sites={x.market} onOpen={site => x.openListings(site.site)} />
-        </DetailPanel>
-        <DetailPanel title="Condition & recon" id="vehicle-recon">
-          <VehicleRecon x={x} compact />
-        </DetailPanel>
-      </View>
-      <View style={[ds.detailRow, wide && ds.detailGroup]}>
-        <DetailPanel title="VIN reports" id="vehicle-reports">
-          {reports.length ? <ReportsTab compact rows={reports} /> : <Text style={ds.small}>No VIN reports available for this vehicle.</Text>}
-        </DetailPanel>
-        <DetailPanel title="Offer history" id="vehicle-history">
-          <HistoryTab compact history={x.sub?.price_history || []} />
-        </DetailPanel>
-      </View>
+    <View style={ds.detailRow}>
+      <DetailPanel title="Live market listings" id="vehicle-market">
+        <SiteButtons compact sites={x.market} onOpen={site => x.openListings(site.site)} />
+      </DetailPanel>
+      <DetailPanel title="Condition & recon" id="vehicle-recon">
+        <VehicleRecon x={x} compact />
+      </DetailPanel>
+      <DetailPanel title="VIN reports" id="vehicle-reports">
+        {reports.length ? <ReportsTab compact rows={reports} /> : <Text style={ds.small}>No VIN reports available for this vehicle.</Text>}
+      </DetailPanel>
     </View>
   );
 }
@@ -119,13 +112,15 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
           <View style={ds.mediaRow}><DesktopGallery key={x.sub?.id} sub={x.sub} /><DesktopTimeline sub={x.sub} now={now} /></View>
           {!stacked ? <VehicleFacts x={x} /> : null}
         </View>
-        <View style={[ds.right, !stacked && ds.rightWide]}>
-          <DesktopOutcome x={x} />
-          <DesktopCoverTable x={x} />
+        <View style={stacked ? ds.right : ds.rightWide}>
+          <View style={[ds.right, !stacked && ds.coverColumnWide]}>
+            <DesktopOutcome x={x} />
+            <DesktopCoverTable x={x} fill={!stacked} />
+          </View>
         </View>
       </View>
       {stacked ? <VehicleFacts x={x} /> : null}
-      <DetailPanels x={x} wide={width >= 1360} />
+      <DetailPanels x={x} />
     </ScrollView>
     <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} /><Overlays v={x.v} />
   </>;

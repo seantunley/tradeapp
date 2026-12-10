@@ -145,17 +145,17 @@ export function ReportsTab({ rows, compact }: { rows: ReportRow[]; compact?: boo
   );
 }
 
-export function HistoryTab({ history, compact }: { history: any[]; compact?: boolean }) {
-  if (!history.length) return <Text style={[sand, compact ? s.reportCaption : { paddingVertical: 14 }]}>No valuation history yet.</Text>;
+export function HistoryTab({ history }: { history: any[] }) {
+  if (!history.length) return <Text style={[sand, { paddingVertical: 14 }]}>No valuation history yet.</Text>;
   return (
     <Rows>
       {history.map((h, i) => (
-        <Row compact={compact} key={i}>
+        <Row key={i}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[s.fig, compact && s.compactText]}>{h.comment || (h.action === "offer" ? "Initial offer" : "Price updated")}</Text>
+            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{h.comment || (h.action === "offer" ? "Initial offer" : "Price updated")}</Text>
             <Text style={sand}>{h.at ? dayMonthTime(h.at) : "—"}</Text>
           </View>
-          {h.new_price != null ? <Text style={[s.fig, compact && s.compactText]}>{rand(h.new_price)}</Text> : null}
+          {h.new_price != null ? <Text style={s.fig}>{rand(h.new_price)}</Text> : null}
         </Row>
       ))}
     </Rows>

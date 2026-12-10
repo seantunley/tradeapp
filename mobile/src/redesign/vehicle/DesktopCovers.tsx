@@ -50,14 +50,12 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
     </View><CompactCoverGauge x={x} />
   </View>;
 }
-export function DesktopCoverTable({ x }: { x: VehicleScreen }) {
+export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean }) {
   const [contact, setContact] = useState<Cover | null>(null);
   const covers = [...x.covers].sort((a, b) => b.price_zar - a.price_zar);
   const trade = x.tu.trade;
   const name = (c: Cover) => c.agent_dealership_name || c.agent_name || "Dealer";
-  return <>
-    <View style={[ds.panel, ds.table]} testID="covers">
-      <Text style={ds.text}><Text style={{ fontWeight: "700" }}>Cover comparison</Text> (highest first)</Text>
+  const table = (
       <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
         <View role="table" accessibilityLabel="Covers on this car, highest first" style={{ flex: 1, minWidth: 510 }}>
           <View role="row" style={ds.tableHead}>
@@ -77,6 +75,11 @@ export function DesktopCoverTable({ x }: { x: VehicleScreen }) {
           {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}
         </View>
       </ScrollView>
+  );
+  return <>
+    <View style={[ds.panel, ds.table, fill && ds.tableFill]} testID="covers">
+      <Text style={ds.text}><Text style={{ fontWeight: "700" }}>Cover comparison</Text> (highest first)</Text>
+      {fill ? <ScrollView style={ds.tableFill} testID="cover-comparison-scroll">{table}</ScrollView> : table}
     </View>
     <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${name(contact)}` : "Contact dealer"}>
       <Text style={ds.text}>{contact?.agent_name}</Text><Text style={ds.text}>{contact?.agent_phone}</Text>

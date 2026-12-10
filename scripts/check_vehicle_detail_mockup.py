@@ -74,6 +74,13 @@ def opened(browser, data, width=1536, height=900):
 def capture(page, name):
     Image.open(BytesIO(page.screenshot(type="png"))).save(OUT / f"{name}.webp", lossless=True, method=6)
 
+def equal_panels(page):
+    panels = page.locator('[data-testid="vehicle-market"], [data-testid="vehicle-recon"], [data-testid="vehicle-reports"]')
+    boxes = panels.evaluate_all("(elements) => elements.map(el => el.getBoundingClientRect().toJSON())")
+    assert len(boxes) == 3
+    for axis in ("y", "width", "height"):
+        assert max(box[axis] for box in boxes) - min(box[axis] for box in boxes) < 1, boxes
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -106,23 +113,31 @@ def main():
         expect(facts.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()
         expect(facts.get_by_text("My Offer", exact=True)).to_be_visible()
         expect(facts.get_by_test_id("buy-in")).to_have_attribute("aria-label", "My Offer")
-        market, recon, reports, history = [page.get_by_test_id(f"vehicle-{name}") for name in ("market", "recon", "reports", "history")]
+        market, recon, reports = [page.get_by_test_id(f"vehicle-{name}") for name in ("market", "recon", "reports")]
         expect(market.get_by_test_id("market-autotrader")).to_be_visible()
         expect(recon.get_by_text("R 3 200", exact=True)).to_have_count(2)
         expect(reports.get_by_test_id("report-kredo_vin_history")).to_be_visible()
         expect(reports.get_by_test_id("report-pdf")).to_have_count(0)
-        expect(history.get_by_text("Initial offer")).to_be_visible()
+        expect(page.get_by_role("heading", name="Offer history")).to_have_count(0)
+        expect(page.get_by_text("Initial offer", exact=True)).to_have_count(0)
         cover_table = page.get_by_test_id("covers")
+        covers_box = cover_table.bounding_box()
+        facts_box = facts.bounding_box()
         assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
-        assert len({panel.bounding_box()["y"] for panel in (market, recon, reports, history)}) == 1
+        assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) < 1
+        equal_panels(page)
         page.set_viewport_size({"width": 1024, "height": 768})
-        assert market.bounding_box()["y"] == recon.bounding_box()["y"] < reports.bounding_box()["y"] == history.bounding_box()["y"]
+        expect(page.get_by_test_id("cover-comparison-scroll")).to_have_count(0)
+        equal_panels(page)
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
         gallery_box = page.get_by_test_id("vehicle-gallery").bounding_box()
         outcome_box = page.get_by_test_id("vehicle-outcome").bounding_box()
         covers_box = cover_table.bounding_box()
         assert 0 <= outcome_box["y"] - gallery_box["y"] - gallery_box["height"] <= 20
         assert covers_box["y"] + covers_box["height"] < facts.bounding_box()["y"]
+        page.set_viewport_size({"width": 960, "height": 768})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        equal_panels(page)
         page.set_viewport_size({"width": 1536, "height": 900})
         page.get_by_test_id("vehicle-thumb-front").click()
         expect(page.get_by_test_id("vehicle-thumb-front")).to_have_attribute("aria-pressed", "true")
@@ -157,6 +172,24 @@ def main():
         browser.close()
         print("PASS: desktop screenshots, gallery, contact, cover comparison, detail panels, sale/no-deal and PDF", flush=True)
         browser = launch(p)
+        many = state()
+        many["covers"].extend(
+            {**COVERS[-1], "id": f"cover-{i}", "price_zar": 400000 - 1000 * i}
+            for i in range(12)
+        )
+        context, page, errors = opened(browser, many)
+        table = page.get_by_test_id("covers").bounding_box()
+        details = page.get_by_test_id("vehicle-facts").bounding_box()
+        assert abs(table["y"] + table["height"] - details["y"] - details["height"]) < 1
+        last_cover = page.get_by_test_id("covers-row-cover-11")
+        expect(last_cover).not_to_be_in_viewport()
+        last_cover.scroll_into_view_if_needed()
+        expect(last_cover).to_be_in_viewport()
+        assert page.get_by_test_id("cover-comparison-scroll").evaluate("el => el.scrollTop > 0")
+        assert not errors, errors
+        context.close()
+        browser.close()
+        browser = launch(p)
         empty = state()
         empty["user"].update(is_manager=False, is_pricing_agent=False)
         empty.update(no_photos=True, covers=[])
@@ -174,6 +207,7 @@ def main():
         context, page, errors = opened(browser, state(), 390, 844)
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
         expect(page.get_by_role("tablist", name="Car details")).to_be_visible()
+        expect(page.get_by_role("tab", name="Offer history")).to_be_visible()
         capture(page, "mobile-390x844")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert not errors, errors
