@@ -33,7 +33,6 @@ type Submission = {
   cover_count?: number | null;
   top_cover_zar?: number | null;
   highest_cover_zar?: number | null;
-  last_cover_zar?: number | null;
   feed_until?: string | null;
 };
 
@@ -66,7 +65,6 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   }, { watch: true });
   const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
-  const lastCover = (car: Submission) => <Text style={s.figure}>{rand(car.last_cover_zar)}</Text>;
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
 
   const columns: Col<Submission>[] = [
@@ -79,7 +77,6 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
     { key: "n", label: "Covers", ...metric(64, 0.55), align: "center", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
     { key: "hi", label: "Highest cover", ...metric(compact ? 106 : 114, 1), align: "right", sortValue: highest,
       render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
-    { key: "last", label: "Last cover", ...metric(compact ? 94 : 100, 0.9), align: "right", sortValue: car => car.last_cover_zar, render: lastCover },
     { key: "feed", label: "Live feed", ...metric(compact ? 94 : 100, 0.9), align: "center", sortValue: car => sortDate(car.feed_until), render: feed },
     { key: "st", label: "Status", ...metric(124, 0.95), align: "center", sortValue: car => coverStatus(car).label, render: car => <Status car={car} centered /> },
     { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
@@ -116,7 +113,6 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
               <VehicleBlockStats items={[
                 { label: "Covers", value: count(car) },
                 { label: "Highest cover", value: rand(highest(car)) },
-                { label: "Last cover", value: rand(car.last_cover_zar) },
               ]} />
             </VehicleBlock>
           );
