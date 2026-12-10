@@ -1,4 +1,4 @@
-/** Covers received, desktop (#4b): the car, the live-feed banner (#454), covers as radio choices, Accept or Decline all. */
+/** Covers received, desktop (#4b): the car, the live-feed banner (#454), covers as radio choices, Accept or Record no deal. */
 import React, { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -55,7 +55,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
               <View style={s.actions}>
                 <Btn small kind="primary" label={`Accept cover · ${rand(x.pick?.price_zar)}`} onPress={() => setConfirm(true)}
                   disabled={x.saving} testID="accept-cover" />
-                <Btn small label="Decline all" onPress={x.declineAll} disabled={x.saving} testID="decline-all" />
+                <Btn small label="Record no deal" onPress={x.sheet.noDeal} disabled={x.saving} testID="record-no-deal" />
               </View>
             ) : null}>
               <Text style={[heading(700), { fontSize: 29, lineHeight: 34, color: t.text }]}>
@@ -92,8 +92,8 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
         {x.state === "nodeal" ? (
           <View style={[s.result, { borderColor: t.divider, flexDirection: "row", alignItems: "center", gap: 12 }]}>
             <View style={{ flex: 1 }}>
-              <Text style={[heading(600), { fontSize: 24, color: t.text }]}>{x.declinedAll ? "All covers declined" : "No deal"}</Text>
-              <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text65 }]}>{x.declinedAll ? "Recorded as no deal." : x.reason}</Text>
+              <Text style={[heading(600), { fontSize: 24, color: t.text }]}>No deal</Text>
+              <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text65 }]}>{x.reason}</Text>
             </View>
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} testID="undo" /> : null}
           </View>

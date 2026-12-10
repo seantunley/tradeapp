@@ -27,13 +27,13 @@ import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
 import { useScanLink } from "./useScanLink";
 
-/** What the last step says about the valuation (#331): TradeAPP doesn't value cars, TransUnion's trade value does. */
+/** The lookup supplies reference figures for a vehicle submitted for cover. */
 const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null) => string> = {
-  ok: (trade) => `TransUnion trade value: ${rand(trade)}. Submitting accepts it as this car's valuation, and the car goes straight to cover.`,
+  ok: (trade) => `TransUnion trade reference: ${rand(trade)}. Submit the vehicle to receive covers from other dealers.`,
   loading: () => "Getting the TransUnion trade value…",
-  none: () => "TransUnion has no trade value for this car. It goes straight to cover without a valuation.",
-  error: () => "Couldn't reach TransUnion. Submitting sends the car straight to cover without a valuation.",
-  missing: () => "TransUnion needs the VIN, registration and mileage. Without them the car goes straight to cover without a valuation.",
+  none: () => "TransUnion has no trade figure for this car. You can still submit this vehicle for cover.",
+  error: () => "Couldn’t reach TransUnion. You can still submit this vehicle for cover.",
+  missing: () => "TransUnion needs the VIN, registration and mileage for its lookup. You can still submit this vehicle for cover.",
 };
 
 function confirmReset(yes: () => void) {
@@ -92,7 +92,7 @@ export function SubmitRedesign() {
       setChecking(false);
     }
     setSent(sentFrom(vm));
-    vm.handleSubmit(quote.id); // submitting accepts the TransUnion trade value shown (#331)
+    vm.handleSubmit(quote.id);
   };
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).
@@ -131,7 +131,10 @@ export function SubmitRedesign() {
   );
 
   if (vm.submittedModalOpen && sent) {
-    const done = <Done sent={sent} onBack={() => { vm.setSubmittedModalOpen(false); router.push("/get-cover" as never); }}
+    const done = <Done sent={sent} onBack={() => {
+      vm.setSubmittedModalOpen(false);
+      router.replace(vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as never : "/submissions");
+    }}
       onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }

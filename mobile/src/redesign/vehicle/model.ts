@@ -9,6 +9,7 @@ export type Cover = {
   status?: string;
   created_at?: string;
   updated_at?: string;
+  history?: { price_zar?: number | null; at?: string | null }[];
   agent_name?: string | null;
   agent_phone?: string | null;
   agent_dealership_name?: string | null;

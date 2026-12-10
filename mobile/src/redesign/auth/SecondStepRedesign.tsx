@@ -3,7 +3,7 @@
  * useSecondStep does the work), drawn with the sign-in form's fields, buttons and links. The code field's visible
  * label and its accessible name are both "Authenticator or recovery code".
  */
-import React from "react";
+import React, { useState } from "react";
 import { Linking, Platform, Text, View } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import * as Clipboard from "expo-clipboard";
@@ -53,6 +53,7 @@ function SetupBlock({ setup }: { setup: TotpSetup }) {
 
 export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondStep; phone?: boolean; onCancel: () => void; onDone: () => void }) {
   const { code: value, changeCode, busy, error, setup, session, submit, savedCodes, cancel } = useSecondStep(step, onDone, onCancel);
+  const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
 
   if (session) {
     const codes: string[] = session.recovery_codes;
@@ -64,7 +65,12 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
           {codes.map((c) => <Text key={c} style={code} selectable>{c}</Text>)}
         </View>
         <View style={{ alignItems: "flex-start" }}>
-          <TextLink label="Copy all" onPress={() => Clipboard.setStringAsync(codes.join("\n"))} />
+          <TextLink label="Copy all" onPress={async () => {
+            setCopyResult(null);
+            try { setCopyResult(await Clipboard.setStringAsync(codes.join("\n")) ? "copied" : "failed"); }
+            catch { setCopyResult("failed"); }
+          }} />
+          {copyResult ? <Text role="status" style={sub}>{copyResult === "copied" ? "Codes copied" : "Select and copy the codes manually."}</Text> : null}
         </View>
         {error ? <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]} testID="mfa-error">{error}</Text> : null}
         <Btn kind="primary" block onPress={savedCodes} disabled={busy} testID="recovery-codes-done"

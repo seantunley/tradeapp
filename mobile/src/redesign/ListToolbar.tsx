@@ -20,14 +20,14 @@ export function ListToolbar({ filters, beforeSearch, search, children }: {
   );
 }
 
-export function ListSearch({ value, onChangeText, placeholder, accessibilityLabel = placeholder, testID }: {
-  value: string; onChangeText: (value: string) => void; placeholder: string; accessibilityLabel?: string; testID?: string;
+export function ListSearch({ value, onChangeText, placeholder, accessibilityLabel = placeholder, testID, autoFocus }: {
+  value: string; onChangeText: (value: string) => void; placeholder: string; accessibilityLabel?: string; testID?: string; autoFocus?: boolean;
 }) {
   return (
     <View style={s.search}>
       <View pointerEvents="none" aria-hidden style={s.icon}><NavIcon name="search" size={16} color={C.sand} /></View>
       <Field value={value} onChangeText={onChangeText} placeholder={placeholder} accessibilityLabel={accessibilityLabel}
-        autoCorrect={false} returnKeyType="search" testID={testID} style={s.input} />
+        autoCorrect={false} autoFocus={autoFocus} returnKeyType="search" testID={testID} style={s.input} />
     </View>
   );
 }

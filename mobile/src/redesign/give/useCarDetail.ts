@@ -26,12 +26,16 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  * A write needs this session's detail loaded. One write at a time, guarded by a ref so a second tap in the same
  * frame (before `busy` renders) is refused; Previous / Next ask `pending()` too.
  */
-export function useCarDetail(id: string | null, session = "", recordView = false) {
+export type CoverDraft = { amount: number | null | undefined; edit: (change: (amount: number | null | undefined) => number | null) => void };
+
+export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft) {
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
-  const [data, setData] = useState<{ key: string; generation: number; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
-  const [val, setVal] = useState<number | null>(null);
+  const [data, setData] = useState<{ key: string; generation: number; sub: any; reports: any[]; hasTrustReport: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
+  const val = draft?.amount === undefined ? loadedAmount : draft.amount;
+  const setVal = (amount: number | null) => draft ? draft.edit(() => amount) : setLoadedAmount(amount);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -49,9 +53,9 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
-        setData({ key, generation, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
+        setData({ key, generation, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
-        setVal(r?.my_cover?.price_zar ?? null);
+        setLoadedAmount(r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
     return () => { live = false; };
@@ -92,10 +96,15 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   };
 
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
+    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, mine: current?.mine ?? null,
+    canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)
-    val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? values.trade ?? 0) + n)),
+    val, setVal, adjust: (n: number) => {
+      const step = (amount: number | null | undefined) => Math.max(0, ((amount === undefined ? loadedAmount : amount) ?? values.trade ?? 0) + n);
+      if (draft) draft.edit(step);
+      else setLoadedAmount(step);
+    },
     busy,
     /** A write is in flight (read synchronously, before `busy` has rendered). */
     pending: () => inflight.current,

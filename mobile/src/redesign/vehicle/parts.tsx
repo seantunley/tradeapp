@@ -163,7 +163,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 }
 
 /** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
-export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: "sale" | "nodeal" | null; onClose: () => void }) {
+export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title">; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
   // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.

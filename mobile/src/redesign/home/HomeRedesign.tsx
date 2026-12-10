@@ -38,11 +38,11 @@ function Thumb({ uri, w, h, r, contain }: { uri?: string | null; w: number; h: n
   );
 }
 
-/** The sub line under the dealership's name: ready to sell in amber, then the queue and awaiting valuation. */
+/** The sub line under the dealership's name shows ready-to-sell cars, the queue and submissions in progress. */
 function SubLine({ h }: { h: Home }) {
   return (
     <Text style={[TYPE.textMd, { color: C.sand }]} testID="home-sub">
-      <Text style={{ color: h.calls ? C.amber : C.sand }}>{h.readyLine}</Text>
+      <Text style={{ color: h.ready ? C.green : C.sand }}>{h.readyLine}</Text>
       {h.waitLine ? ` · ${h.waitLine}` : ""}
     </Text>
   );
@@ -84,7 +84,7 @@ type HomeFilter = "all" | "ready" | "waiting" | "progress" | "give" | "expiring"
 const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "ready", label: "Ready to sell" },
-  { id: "waiting", label: "Waiting for cover" },
+  { id: "waiting", label: "Awaiting covers" },
   { id: "progress", label: "In progress" },
   { id: "give", label: "Give cover" },
   { id: "expiring", label: "Expiring soon" },
@@ -95,8 +95,8 @@ const CARD_PAGE = 18;
 function matches(filter: HomeFilter, row: Todo, now: number) {
   switch (filter) {
     case "all": return true;
-    case "ready": return row.k === "call";
-    case "waiting": return row.k === "mine" && statusOf(row.s) === "decide";
+    case "ready": return (row.k === "call" || row.k === "mine") && statusOf(row.s) === "decide";
+    case "waiting": return row.k === "mine" && statusOf(row.s) === "waiting";
     case "progress": return row.k === "mine" && statusOf(row.s) === "await";
     case "give": return row.k === "give";
     case "expiring": return inFilter("today", row, now);
@@ -124,7 +124,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   const uri = photo(row.s);
   const state = feedState(row, now);
   const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
-  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id])}</>
+  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id])}{row.isNew ? "  ·  New covers" : ""}</>
     : row.k === "mine" ? coversLine(row.s) : null;
   const badge = worklistStatus(row);
   return (
@@ -137,7 +137,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
               <Text style={s.timeText}>{state === "in" ? left(row.at, now) : "Feed ended"}</Text></View>
           ) : null}
           <Text style={[s.photoStatus, badge.tone === "amber" && s.givePhotoStatus, badge.tone === "green" && s.placedPhotoStatus,
-            row.k === "call" && s.readyPhotoStatus]}>{badge.label}</Text>
+            (row.k === "call" || row.k === "mine") && badge.tone === "green" && s.readyPhotoStatus]}>{badge.label}</Text>
         </View>
       </View>
       <View style={s.desktopCardBody}>

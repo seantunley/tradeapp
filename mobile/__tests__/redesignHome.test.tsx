@@ -51,7 +51,7 @@ describe("Home model", () => {
     // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
     expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
     expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
-    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Waiting for covers");
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Ready to sell");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
     expect(mineLabel(nv[0].s)).toBe("Check submission");
@@ -176,7 +176,7 @@ describe("Home screen", () => {
       batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
         ? { truncated: true, submissions: [
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
-          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, feed_until: at(10) },
+          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, can_place_cover: true, feed_until: at(10) },
           { id: "sold", status: "priced", make_name: "BMW", model_name: "X3", deal: { done: true }, feed_until: at(100) }] }
         : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
           : { submissions: [], has_more: false }));
@@ -187,7 +187,7 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/Waiting for covers · None yet/)).toBeTruthy();
+    expect(screen.getByText(/Awaiting covers · None yet/)).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h

@@ -29,7 +29,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
   href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
 }) {
   return (
-    <Link href={href} testID={testID} aria-current={active ? "page" : undefined} style={[s.link, active && s.selected]}>
+    <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined} style={[s.link, active && s.selected]}>
       {active && <View style={s.indicator} aria-hidden />}
       <Icon size={19} color={active ? C.white : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[s.label, active && s.labelActive]}>{label}</Text>
@@ -66,7 +66,7 @@ export function DealerSidebar() {
           <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
             active={path !== "/since" && active === item.key} testID={`web-nav-${item.key}`} />
         ))}
-        <SidebarLink href="/since" label="Alerts" icon={Bell} active={path === "/since"} testID="web-nav-alerts" />
+        <SidebarLink href="/since" label="Recent activity" icon={Bell} active={path === "/since"} testID="web-nav-alerts" />
       </ScrollView>
       <View style={s.footer}>
         {group ? (

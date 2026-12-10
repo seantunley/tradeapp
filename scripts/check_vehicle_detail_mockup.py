@@ -128,7 +128,12 @@ def main():
         expect(page.get_by_role("heading", name="Offer history")).to_have_count(0)
         expect(page.get_by_text("Initial offer", exact=True)).to_have_count(0)
         cover_table = page.get_by_test_id("covers")
+        actions = [cover_table.get_by_test_id(key) for key in ("open-cover-trading-desk", "contact-ocean", "contact-metro", "contact-city")]
+        sizes = [action.bounding_box() for action in actions]
+        for axis in ("x", "width", "height"):
+            assert max(size[axis] for size in sizes) - min(size[axis] for size in sizes) < 1, sizes
         covers_box = cover_table.bounding_box()
+        assert sizes[0]["x"] + sizes[0]["width"] <= covers_box["x"] + covers_box["width"]
         facts_box = facts.bounding_box()
         assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
         assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) < 1

@@ -3,7 +3,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
-import { SupportRedesign } from "@/src/redesign/support/SupportRedesign";
+import { SupportContent, SupportRedesign } from "@/src/redesign/support/SupportRedesign";
 
 let mockResolve: (v: unknown) => void = () => {};
 const mockApiFetch = jest.fn((_path: string, _init?: unknown) => new Promise((resolve) => { mockResolve = resolve; }));
@@ -29,6 +29,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 
 describe("Support feedback", () => {
   it("sends once however fast Send is pressed", async () => {
+    mockApiFetch.mockClear();
     await render(<SupportRedesign />);
     await fireEvent.changeText(screen.getByTestId("feedback-text"), "Add dark mode please");
     await act(async () => {
@@ -41,5 +42,21 @@ describe("Support feedback", () => {
     await act(async () => mockResolve({ ok: true }));
     expect(screen.getByText("Thanks, we've got it.")).toBeTruthy();
     expect(screen.getByText("“Add dark mode please”")).toBeTruthy();
+  });
+
+  it.each([false, true])("includes the vehicle only with consent (%s)", async include => {
+    mockApiFetch.mockClear();
+    await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Submission details" }} />);
+    expect(screen.getByText("TA-315 · Submission details")).toBeTruthy();
+    const toggle = screen.getByTestId("feedback-include-vehicle");
+    expect(toggle.props.accessibilityState.checked).toBe(false);
+    if (include) await fireEvent.press(toggle);
+    await fireEvent.changeText(screen.getByTestId("feedback-text"), "Please check the page");
+    await fireEvent.press(screen.getByTestId("feedback-send"));
+    const request = mockApiFetch.mock.calls[0][1] as { body: string };
+    expect(JSON.parse(request.body)).toEqual(include
+      ? { message: "Please check the page", page: "Submission details", vehicle_reference: "TA-315" }
+      : { message: "Please check the page", page: "/support" });
+    await act(async () => mockResolve({ ok: true }));
   });
 });
