@@ -1,6 +1,6 @@
 /** Submission workspace rebuilt to the supplied gallery/timeline/cover-comparison mockup. */
 import React from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import Clock from "lucide-react-native/icons/clock";
@@ -38,7 +38,7 @@ export function TabBody({ x }: { x: VehicleScreen }) {
 function VehicleFacts({ x }: { x: VehicleScreen }) {
   const spec = (key: string) => x.specs.find(s => s.k === key)?.v || "—";
   const service = spec("Service history");
-  return <View style={[ds.panel, { paddingHorizontal: 16, paddingVertical: 8 }]} testID="vehicle-facts">
+  return <View style={[ds.panel, { paddingHorizontal: 16, paddingVertical: 6 }]} testID="vehicle-facts">
     <Text style={ds.heading}>Vehicle details</Text>
     <View style={[ds.row, { justifyContent: "space-between", flexWrap: "wrap", paddingVertical: 7, borderBottomWidth: 1, borderColor: D.border }]}>
       <View style={[ds.row, { gap: 10 }]}><Settings2 size={19} color={D.text} /><Text style={[ds.text, { fontSize: 12 }]}>{spec("Transmission")}</Text></View>
@@ -76,8 +76,15 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
               {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={[ds.small, { color: D.amber, fontWeight: "600" }]}>{feedCountdown(x.sub?.feed_until, now)}</Text></View> : null}
             </View>
           </View>
-          <View role="tablist" accessibilityLabel="Car details" style={ds.tabs}>
-            {TABS.map(tab => <Pressable key={tab.key} accessibilityRole="tab" aria-selected={currentTab === tab.key} accessibilityState={{ selected: currentTab === tab.key }} aria-controls="vehicle-tab-panel" testID={`tab-${tab.key}`} onPress={() => x.setTab(tab.key)} style={[ds.tab, currentTab === tab.key && ds.tabOn]}>
+          <View role="tablist" accessibilityLabel="Car details" style={[ds.tabs, !stacked && { alignSelf: "flex-start", marginTop: -6 }]}>
+            {TABS.map(tab => <Pressable key={tab.key} accessibilityRole="tab" aria-selected={currentTab === tab.key} accessibilityState={{ selected: currentTab === tab.key }} {...(Platform.OS === "web" ? { tabIndex: currentTab === tab.key ? 0 : -1, onKeyDown: (e: { key: string; preventDefault: () => void; currentTarget: HTMLElement }) => {
+                const index = TABS.findIndex(t => t.key === tab.key);
+                const next = e.key === "ArrowRight" ? (index + 1) % TABS.length : e.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+                if (next < 0) return;
+                e.preventDefault(); x.setTab(TABS[next].key);
+                (e.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[next] as HTMLElement | undefined)?.focus();
+              } } : {})}
+              aria-controls="vehicle-tab-panel" testID={`tab-${tab.key}`} onPress={() => x.setTab(tab.key)} style={[ds.tab, currentTab === tab.key && ds.tabOn]}>
               <Text style={[ds.text, { fontSize: 13, color: currentTab === tab.key ? D.bg : D.text, fontWeight: currentTab === tab.key ? "700" : "400" }]}>{tab.label}</Text>
             </Pressable>)}
           </View>

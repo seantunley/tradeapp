@@ -2,7 +2,7 @@ import { StyleSheet } from "react-native";
 export const D = { bg: "#080808", panel: "#151819", border: "#363A3B", text: "#FAFAFA", muted: "#C7C7BF", green: "#A7EA8D", amber: "#E8C77C" };
 export const ds = StyleSheet.create({
   page: { flex: 1, backgroundColor: D.bg },
-  content: { paddingLeft: 26, paddingRight: 15, paddingTop: 8, paddingBottom: 24, gap: 8 },
+  content: { paddingLeft: 26, paddingRight: 15, paddingTop: 12, paddingBottom: 24, gap: 4 },
   text: { fontFamily: "System", fontSize: 14, lineHeight: 20, color: D.text },
   small: { fontFamily: "System", fontSize: 12, lineHeight: 16, color: D.muted },
   heading: { fontFamily: "System", fontSize: 16, lineHeight: 21, fontWeight: "700", color: D.text },
@@ -18,7 +18,7 @@ export const ds = StyleSheet.create({
   tab: { flex: 1, minHeight: 28, alignItems: "center", justifyContent: "center", borderRadius: 5 },
   tabOn: { backgroundColor: D.text },
   columns: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
-  left: { flex: 1.28, minWidth: 0, gap: 8 },
+  left: { flex: 1.28, minWidth: 0, gap: 6 },
   right: { flex: 1, minWidth: 0, gap: 14 },
   mediaRow: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   panel: { backgroundColor: D.panel, borderWidth: 1, borderColor: D.border, borderRadius: 9, overflow: "hidden" },
@@ -34,6 +34,6 @@ export const ds = StyleSheet.create({
   tableRow: { flexDirection: "row", minHeight: 34, alignItems: "center", borderBottomWidth: 1, borderColor: D.border },
   cell: { paddingHorizontal: 6, paddingVertical: 3, minWidth: 0 },
   dealer: { flex: 1.4 }, amount: { flex: 1.1 }, versus: { flex: 1 }, updated: { width: 66 }, action: { width: 100 },
-  th: { fontFamily: "System", fontWeight: "600", fontSize: 11, lineHeight: 15, color: D.text },
-  td: { fontFamily: "System", fontSize: 12, lineHeight: 17, color: D.text },
+  th: { fontFamily: "System", fontWeight: "600", fontSize: 12, lineHeight: 15, color: D.text },
+  td: { fontFamily: "System", fontSize: 13, lineHeight: 18, color: D.text },
 });

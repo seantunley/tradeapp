@@ -28,7 +28,7 @@ export function DealerSidebar() {
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join("").toUpperCase();
   return <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
     <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home"><Wordmark height={38} tone="onDark" tagline={false} /></Link>
-    <ScrollView style={s.menu} contentContainerStyle={{ gap: 4 }}>
+    <ScrollView style={s.menu} contentContainerStyle={{ gap: 1 }}>
       {shownWith(MENU, features).map(item => { const Icon = ICONS[item.key]; return <Link key={item.key} href={item.to as never} testID={`web-nav-${item.key}`} aria-current={active === item.key ? "page" : undefined} style={[s.link, active === item.key && s.selected]}>
         <Icon size={22} color={C.white} strokeWidth={1.5} /><Text style={[s.label, active === item.key && { fontWeight: "700" }]}>{item.label}</Text>
       </Link>; })}
