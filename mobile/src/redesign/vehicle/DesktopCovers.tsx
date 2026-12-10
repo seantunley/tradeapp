@@ -17,6 +17,9 @@ import { CoverTradingDesk } from "./CoverTradingDesk";
 import { coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { COVER_TABLE, D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
+
+const actionWidth = 156;
+
 export function CompactCoverGauge({ x }: { x: VehicleScreen }) {
   const value = coverPosition(x.committed ? [] : x.covers, x.tu.trade);
   const scale = coverGauge(x.tu.trade, x.tu.retail, value?.mean) ?? { min: -10, max: 10, lo: -5, hi: 5 };
@@ -61,14 +64,13 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
     { key: "amount", label: "Cover amount", style: ds.amount, value: (c: Cover) => c.price_zar },
     { key: "versus", label: x.tu.estimate ? "vs Est. trade" : "vs Trade value", style: ds.versus, value: (c: Cover) => trade == null ? null : c.price_zar - trade },
     { key: "updated", label: "Updated", style: ds.updated, value: (c: Cover) => sortDate(c.updated_at || c.created_at) },
-    { key: "action", label: "Action", style: ds.action },
+    { key: "action", label: "Action", style: s.actionColumn },
   ];
   const covers = sortTableRows(x.covers, columns.find(c => c.key === sort.key)?.value, sort.dir);
   const tableHeight = COVER_TABLE.headerGap + COVER_TABLE.header + Math.max(1, covers.length) * COVER_TABLE.row;
   const table = (
-      <ScrollRegion horizontal style={fill ? ds.tableFill : { flexGrow: 0, height: Math.min(tableHeight, height * 0.46) }}
-        contentContainerStyle={{ flexGrow: 1 }}>
-        <View role="table" accessibilityLabel="Covers on this car" style={{ flex: 1, minWidth: 552, minHeight: 0 }}>
+        <View role="table" accessibilityLabel="Covers on this car"
+          style={fill ? ds.tableFill : { height: Math.min(tableHeight, height * 0.46) }}>
           <View role="row" style={ds.tableHead}>
             {columns.map(c => (
               <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={ds.th}
@@ -91,10 +93,10 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
                 <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
-                <View role="cell" style={[ds.cell, ds.action]}>
+                <View role="cell" style={[ds.cell, s.actionColumn]}>
                   {c.agent_phone?.trim() ? (
                     <Btn small kind="graphite" icon="phone" label="Contact" onPress={() => setContact(c)}
-                      testID={`contact-${c.id}`} accessibilityLabel={`Contact ${coverDealerName(c)}`} style={s.contactButton} textStyle={s.contactLabel} />
+                      testID={`contact-${c.id}`} accessibilityLabel={`Contact ${coverDealerName(c)}`} style={s.tableButton} textStyle={s.tableLabel} />
                   ) : <Text style={ds.small}>No phone on file</Text>}
                 </View>
               </View>;
@@ -102,13 +104,13 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
             {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}
           </ScrollRegion>
         </View>
-      </ScrollRegion>
   );
   return <>
     <View style={[ds.panel, ds.table, fill && ds.tableFill]} testID="covers">
       <View style={s.tableTitle}>
         <Text accessibilityRole="header" style={ds.heading}>Cover comparison</Text>
-        <Btn small kind="graphite" icon="eye" label="Open trading desk" onPress={() => setDeskOpen(true)} testID="open-cover-trading-desk" />
+        <Btn small kind="graphite" icon="eye" label="Open trading desk" onPress={() => setDeskOpen(true)}
+          testID="open-cover-trading-desk" style={s.tableButton} textStyle={s.tableLabel} />
       </View>
       {table}
     </View>
@@ -128,9 +130,10 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
 }
 
 const s = StyleSheet.create({
-  tableTitle: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" },
-  contactButton: { ...ds.button, minWidth: 94, paddingHorizontal: 9 },
-  contactLabel: { ...ds.th, fontSize: 13 },
+  tableTitle: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between", paddingRight: ds.cell.paddingHorizontal },
+  actionColumn: { width: actionWidth + 2 * ds.cell.paddingHorizontal, alignItems: "center" },
+  tableButton: { ...ds.button, width: actionWidth, gap: 7, paddingHorizontal: 8 },
+  tableLabel: { ...ds.th, fontSize: 13 },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
   number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   contactAction: { borderRadius: radius.nav, minWidth: 104 },

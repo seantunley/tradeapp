@@ -44,9 +44,8 @@ export const ds = StyleSheet.create({
   tableFill: { flex: 1, minHeight: 0 },
   tableHead: { flexDirection: "row", backgroundColor: C.slate, marginTop: COVER_TABLE.headerGap, minHeight: COVER_TABLE.header, alignItems: "center" },
   tableRow: { flexDirection: "row", minHeight: COVER_TABLE.row, alignItems: "center", borderBottomWidth: 1, borderColor: D.border },
-  cell: { paddingHorizontal: 8, paddingVertical: 4, minWidth: 0 },
-  dealer: { flex: 1.4 }, amount: { flex: 1.1 }, versus: { flex: 1 }, updated: { width: 90 },
-  action: { width: 128, alignItems: "center" },
+  cell: { paddingHorizontal: 6, paddingVertical: 4, minWidth: 0 },
+  dealer: { flex: 1.4 }, amount: { flex: 1.1 }, versus: { flex: 1.1 }, updated: { width: 72 },
   th: { ...body(600), fontSize: 12, lineHeight: 15, color: D.text },
   td: { ...body(), fontSize: 14, lineHeight: 19, color: D.text },
 });
