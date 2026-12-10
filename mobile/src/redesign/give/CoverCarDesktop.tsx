@@ -163,7 +163,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
           {d.canPlace && d.feedUntil ? (
             <View style={s.feed}>
               <NavIcon name="clock" size={14} color={C.amber} />
-              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now)}</Text>
+              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now, "open-for-cover")}</Text>
             </View>
           ) : null}
         </View>

@@ -83,6 +83,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
   const now = useNow();
   const { width } = useWindowDimensions();
   const stacked = width < 1440;
+  const feed = feedCountdown(x.sub?.feed_until, now, x.sub?.can_place_cover === false ? "remaining" : "open-for-cover");
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader testID="vehicle-header" make={x.sub?.make_name}
@@ -93,7 +94,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>
             <Tag {...x.statusBadge} testID="vehicle-status" />
-            {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feedCountdown(x.sub?.feed_until, now)}</Text></View> : null}
+            {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
           </View>
         </View>
       </VehicleDetailHeader>

@@ -19,12 +19,12 @@ export function VehicleDetailHeader({ back, report, actions, make, children, tes
       </View>
       <View style={[s.row, narrow && s.stack]}>
         <View style={[s.identity, narrow && s.identityStack]}>
-          <View style={s.identityText}>{children}</View>
           {logo ? (
             <View style={s.makeTile} testID="vehicle-make-logo" aria-hidden>
               <Image source={logo} style={s.makeLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
             </View>
           ) : null}
+          <View style={s.identityText}>{children}</View>
         </View>
         <View style={s.report}>{report}</View>
         {narrow ? null : <View style={s.actions}>{actions}</View>}
