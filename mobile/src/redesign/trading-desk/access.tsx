@@ -23,8 +23,9 @@ export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{ scope: string; access: Access; error: boolean } | null>(null);
   const retry = useCallback(() => setRequest(previous => previous + 1), []);
 
+  if (!enabled && state) setState(null);
   useEffect(() => {
-    if (!enabled) { setState(null); return; }
+    if (!enabled) return;
     let flight: AbortController | undefined;
     const check = () => {
       flight?.abort();

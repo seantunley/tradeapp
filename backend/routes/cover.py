@@ -46,12 +46,12 @@ from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core import business_events, cover_view, live_changes
-from core.cover_activity import cover_activity
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, write_guard
 from core.notifications import send_push_gated
 from core.stored_documents import submissions_with_trust_report
 from core.util import now_utc
+from core.desk_cover_activity import cover_activity as desk_offer_activity
 from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
 
@@ -562,7 +562,7 @@ async def place_cover_offer(
                 had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
                 activity = {}
                 if not existing.get("original_price_zar") or not existing.get("last_price_change"):
-                    placement, previous_change, _ = cover_activity(existing)
+                    placement, previous_change, _ = desk_offer_activity(existing)
                     if placement and placement["amount"] is not None:
                         activity["original_price_zar"] = placement["amount"]
                     if previous_change:

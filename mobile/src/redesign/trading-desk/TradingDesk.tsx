@@ -104,8 +104,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
 }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("priority");
-  const [order, setOrder] = useState<string[]>([]);
-  const browse = useRef(false);
+  const [order, setOrder] = useState<string[] | null>(null);
   const selected = useRef<string | null>(null);
   const scroll = useRef<ScrollView>(null);
   const y = useRef(0);
@@ -114,20 +113,18 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
   const priority = [...feed.rows];
   if (sort === "vehicle") priority.sort((a, b) => deskTitle(a).localeCompare(deskTitle(b), undefined, { numeric: true }) || a.id.localeCompare(b.id));
   const ids = priority.map(car => car.id);
-  const displayIds = browse.current ? holdOrder(order, ids) : ids;
+  const displayIds = order ? holdOrder(order, ids) : ids;
   const reordered = ids.some((id, index) => id !== displayIds[index]);
   const term = query.trim().toLowerCase();
   const rows = displayIds.map(id => cars.get(id)!).filter(car => !term
     || [deskTitle(car), car.reference, car.dealership_province].some(value => value?.toLowerCase().includes(term)));
-  const restore = useRef({ visible, restoreFocus });
-  restore.current = { visible, restoreFocus };
 
   const restorePosition = useCallback((focus: boolean) => {
-    if (!restore.current.visible) return;
+    if (!visible) return;
     scroll.current?.scrollTo({ y: y.current, animated: false });
     const id = selected.current;
-    if (focus && restore.current.restoreFocus && id) nodes.current.get(id)?.focus?.();
-  }, []);
+    if (focus && restoreFocus && id) nodes.current.get(id)?.focus?.();
+  }, [visible, restoreFocus]);
   useFocusEffect(useCallback(() => {
     const frame = requestAnimationFrame(() => restorePosition(true));
     return () => cancelAnimationFrame(frame);
@@ -139,15 +136,13 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
   }, [visible, restorePosition]);
 
   function freeze() {
-    if (!browse.current) { browse.current = true; setOrder(displayIds); }
+    if (!order) setOrder(displayIds);
   }
 
   function applyOrder() {
-    setOrder(ids);
-    browse.current = false;
+    setOrder(null);
   }
 
-  let previousGroup: ReturnType<typeof deadlineGroup> | undefined;
   return <View testID={`desk-pane-${pane}`} style={[s.pane, !visible && s.hidden]}>
     <View style={s.paneHead}>
       <View style={s.paneTitle}>
@@ -163,7 +158,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
         <View style={s.search}><ListSearch fluid value={query} onChangeText={setQuery} placeholder="Search vehicles"
           accessibilityLabel="Search vehicle or TA number" testID={`desk-search-${pane}`} /></View>
         <SelectBox label={pane === "receiving" ? "Latest activity" : "Soonest deadline"} value={sort === "vehicle" ? "Vehicle name" : null}
-          options={[{ value: "Vehicle name", label: "Vehicle name" }]} onChange={value => { browse.current = false; setSort(value ? "vehicle" : "priority"); }}
+          options={[{ value: "Vehicle name", label: "Vehicle name" }]} onChange={value => { setOrder(null); setSort(value ? "vehicle" : "priority"); }}
           testID={`desk-sort-${pane}`} />
       </View>
       {feed.error ? <Text role="status" style={[s.caption, s.urgent]}>{feed.at ? "Refresh failed. Showing the previous results." : "Couldn’t load this feed."}</Text> : null}
@@ -174,10 +169,9 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
     <ScrollRegion ref={scroll} style={s.scroll} accessibilityLabel={`${paneLabel(pane)} vehicles`} testID={`desk-scroll-${pane}`}
       onScroll={event => { if (!visible) return; y.current = event.nativeEvent.contentOffset.y; if (y.current > 0) freeze(); }} scrollEventThrottle={32}
       maintainVisibleContentPosition={{ minIndexForVisible: 0 }} keyboardShouldPersistTaps="handled">
-      {rows.map(car => {
+      {rows.map((car, index) => {
         const group = pane === "giving" && sort === "priority" ? deadlineGroup(car, now) : undefined;
-        const heading = group && group !== previousGroup ? groupLabels[group] : null;
-        previousGroup = group;
+        const heading = group && (index === 0 || deadlineGroup(rows[index - 1], now) !== group) ? groupLabels[group] : null;
         return <View key={car.id}>
           {heading ? <Text accessibilityRole="header" style={s.group}>{heading}</Text> : null}
           <DeskRow car={car} pane={pane} now={now} setNode={node => { if (node) nodes.current.set(car.id, node); else nodes.current.delete(car.id); }}

@@ -25,7 +25,7 @@ def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch
         # Put the eventual latest revision outside the comparison's top 100.
         await db.cover_offers.insert_many([
             {"id": f"older-{i}", "submission_id": "sub-b", "agent_user_id": f"agent-{i}", "agent_dealership_id": "DA",
-             "price_zar": 500000 + i, "created_at": ago, "status": "active"} for i in range(102)
+             "price_zar": 500000 + i, "created_at": ago, "updated_at": ago, "status": "active"} for i in range(102)
         ])
         await db.submissions.insert_one({"id": "listed", "dealer_id": "ub", "status": "pending", "created_at": ago})
         path = "/api/submissions/sub-b/covers"
@@ -108,6 +108,11 @@ def test_rollout_and_feed_reads_follow_the_acting_dealership(monkeypatch):
         assert (await api.get(receiving, headers=all_branches)).json()["truncated"] is True
         assert (await api.get(giving, headers=home)).json()["submissions"] == []
         assert (await api.get(giving, headers=branch)).json()["submissions"][0]["my_cover"]["price_zar"] == 330000
+        await db.cover_offers.insert_one({"id": "former-branch", "submission_id": "sub-c", "agent_user_id": "ua",
+            "agent_dealership_id": "removed-branch", "status": "active", "price_zar": 222222, "created_at": now})
+        for path in (giving, "/api/trading-desk/deadlines?all=1"):
+            response = await api.get(path, headers=all_branches)
+            assert response.status_code == 200 and "330000" in response.text and "222222" not in response.text
         assert (await api.get("/api/trading-desk/deadlines?all=1", headers=home)).json()["submissions"] == []
         monkeypatch.setenv("TRADING_DESK_DEALERSHIPS", "DB")
         assert (await api.get(receiving, headers=all_branches)).status_code == 404
@@ -116,3 +121,12 @@ def test_rollout_and_feed_reads_follow_the_acting_dealership(monkeypatch):
         assert (await api.get(receiving, headers=branch)).status_code == 404
 
     with_group(monkeypatch, scenario)
+
+
+def test_unknown_versions_cannot_create_a_desk_price_change():
+    from core.desk_cover_activity import cover_activity
+
+    placed = "2026-12-01T10:00:00Z"
+    _, change, complete = cover_activity({"created_at": placed, "updated_at": "2026-12-03T10:00:00Z",
+        "price_zar": 435000, "history": [{"at": placed, "price_zar": 425000}, None]})
+    assert change is None and not complete

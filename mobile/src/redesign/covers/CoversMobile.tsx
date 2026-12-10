@@ -1,4 +1,4 @@
-/** Covers received, phone (#4c): the car, covers as radio rows, Accept / Decline all bar, and the confirm sheet. */
+/** Covers received, phone: cover selection, acceptance and recording no deal. */
 import React, { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -84,7 +84,7 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
         ) : null}
         {x.state === "nodeal" ? (
           <View style={[s.box, { borderColor: t.divider, padding: 18 }]}>
-            <Text style={[heading(600), { fontSize: 20, color: t.text }]}>{x.declinedAll ? "All covers declined" : "No deal"}</Text>
+            <Text style={[heading(600), { fontSize: 20, color: t.text }]}>No deal</Text>
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} style={{ marginTop: 8, alignSelf: "flex-start" }} testID="undo" /> : null}
           </View>
         ) : null}
@@ -92,7 +92,7 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
       {x.state === "open" && n > 0 && x.canEdit ? (
         <View style={[s.bar, { borderTopColor: t.divider, paddingBottom: 24 + insets.bottom }]}>
           <Btn kind="primary" size={17} label={["Accept ·", rand(x.pick?.price_zar)]} onPress={() => setConfirm(true)} style={{ flex: 1, minHeight: 52 }} testID="accept-cover" />
-          <Btn label="Decline all" onPress={x.declineAll} disabled={x.saving} style={{ width: 110, minHeight: 52 }} testID="decline-all" />
+          <Btn label="Record no deal" onPress={x.sheet.noDeal} disabled={x.saving} style={{ width: 110, minHeight: 52 }} testID="record-no-deal" />
         </View>
       ) : null}
       <Modal visible={confirm} transparent animationType="slide" onRequestClose={() => setConfirm(false)}>

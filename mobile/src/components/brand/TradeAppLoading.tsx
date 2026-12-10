@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { Animated, Easing, Platform, StyleSheet, View, type ActivityIndicatorProps } from "react-native";
 
 import { useReduceMotion } from "@/src/redesign/useReduceMotion";
@@ -9,7 +9,7 @@ export function TradeAppLoading({
   accessibilityLabel = "Loading", accessibilityHint,
 }: ActivityIndicatorProps) {
   const reduced = useReduceMotion();
-  const pulse = useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
   const visible = animating || !hidesWhenStopped;
   const dimension = size === "small" ? 20 : size === "large" ? 36 : size;
 

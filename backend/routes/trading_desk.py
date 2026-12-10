@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from core.auth import get_current_user, is_cover_agent
 from core.config import trading_desk_enabled
-from core.cover_activity import cover_activity, valid_cover_price
+from core.desk_cover_activity import cover_activity, valid_cover_price
 from core.cover_view import list_card
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -155,9 +155,12 @@ async def receiving(
 
 async def _desk_offers_scope(current: dict) -> dict:
     query = {"agent_user_id": current["id"]}
-    if not current.get("view_all"):
-        acting = await _get_user_dealership_id(current)
-        home = current.get("home_dealership_id") or acting
+    acting = await _get_user_dealership_id(current)
+    home = current.get("home_dealership_id") or acting
+    if current.get("view_all"):
+        branches = list(await dealership_scope(current) or ())
+        query["agent_dealership_id"] = {"$in": branches + ([None] if home in branches else [])}
+    else:
         query["agent_dealership_id"] = {"$in": [acting, None]} if acting == home else acting
     return query
 

@@ -56,7 +56,7 @@ def install(context, data):
     context.route("**/__mock_photos/*.png", lambda r: r.fulfill(path=str(FIXTURES / urlparse(r.request.url).path.split("/")[-1]), content_type="image/png"))
     context.add_init_script("if (location.protocol.startsWith('http')) { localStorage.setItem('app.auth.token', JSON.stringify('visual-fixture-only')); localStorage.setItem('app.theme', JSON.stringify('dark')); }")
 def launch(p):
-    args = ["--no-sandbox"] if sys.platform == "win32" else ["--no-sandbox", "--disable-dev-shm-usage", "--no-zygote", "--single-process"]
+    args = ["--no-sandbox"] if sys.platform == "win32" else ["--no-sandbox", "--disable-dev-shm-usage"]
     return p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True, args=args)
 def opened(browser, data, width=1536, height=900):
     context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
@@ -111,7 +111,7 @@ def main():
         page.set_viewport_size({"width": 1536, "height": 900})
         header = page.get_by_test_id("vehicle-header")
         title = header.get_by_role("heading")
-        pdf = header.get_by_role("button", name="Trust Report (PDF)")
+        pdf = header.get_by_role("button", name="Download Trust Report PDF")
         expect(pdf).to_be_visible()
         assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
         assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Ready to sell").bounding_box()["y"]

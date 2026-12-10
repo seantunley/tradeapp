@@ -5,6 +5,8 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { CoversDesktop } from "@/src/redesign/covers/CoversDesktop";
+import { OutcomeSheets } from "@/src/redesign/vehicle/parts";
+import { titleOf } from "@/src/redesign/vehicle/model";
 import { CoversMobile } from "@/src/redesign/covers/CoversMobile";
 import { useCoversScreen } from "@/src/redesign/covers/useCoversScreen";
 import { useAuth } from "@/src/context/AuthContext";
@@ -43,5 +45,8 @@ function Screen({ id, fromDesk, focus }: { id: string; fromDesk: boolean; focus?
     );
   }
   const deskBack = fromDesk ? backToDesk : undefined;
-  return Platform.OS === "web" && width >= COLUMN.wideFrom ? <CoversDesktop x={x} deskBack={deskBack} /> : <CoversMobile x={x} deskBack={deskBack} />;
+  return <>
+    {Platform.OS === "web" && width >= COLUMN.wideFrom ? <CoversDesktop x={x} deskBack={deskBack} /> : <CoversMobile x={x} deskBack={deskBack} />}
+    {x.sheet.which === "nodeal" && <OutcomeSheets x={{ outcome: x.outcome, title: titleOf(x.sub) }} which="nodeal" onClose={x.sheet.close} />}
+  </>;
 }
