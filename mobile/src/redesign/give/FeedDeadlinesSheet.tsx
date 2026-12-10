@@ -78,7 +78,7 @@ function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected:
   );
 }
 
-function CoverDetails({ row, onView }: { row: DeadlineRow; onView: () => void }) {
+function CoverDetails({ row, onView, wide, height }: { row: DeadlineRow; onView: () => void; wide: boolean; height: number }) {
   const { car } = row;
   const values = carValues(car);
   const trade = values.trade;
@@ -90,15 +90,17 @@ function CoverDetails({ row, onView }: { row: DeadlineRow; onView: () => void })
     [row.earlyClose ? "Scheduled feed close" : "Feed closes", fullTime(row.end)],
   ];
   return (
-    <View style={s.panel} testID="feed-deadline-selected">
-      <View style={s.controlRow}><Text style={s.label}>Selected cover</Text><OfferStatus row={row} /></View>
-      <Text style={s.heading}>{carTitle(car)}</Text>
-      <Text style={[s.figure, s.green]}>{rand(car.my_cover.price_zar)}</Text>
-      {trade == null ? null : (
-        <Text style={s.label}>{signed(car.my_cover.price_zar - trade)} vs {values.estimate ? "estimated trade" : "trade value"}</Text>
-      )}
-      {facts.map(([label, value]) => <View key={label} style={s.fact}><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></View>)}
-      {row.standing && row.group === "off" ? <Text style={s.label}>Your cover stays open until an outcome is recorded.</Text> : null}
+    <View style={[s.panel, wide && s.selectedWide, { height }]} testID="feed-deadline-selected">
+      <ScrollRegion style={s.detailScroll} contentContainerStyle={s.detailContent}>
+        <View style={s.controlRow}><Text style={s.label}>Selected cover</Text><OfferStatus row={row} /></View>
+        <Text style={s.heading}>{carTitle(car)}</Text>
+        <Text style={[s.figure, s.green]}>{rand(car.my_cover.price_zar)}</Text>
+        {trade == null ? null : (
+          <Text style={s.label}>{signed(car.my_cover.price_zar - trade)} vs {values.estimate ? "estimated trade" : "trade value"}</Text>
+        )}
+        {facts.map(([label, value]) => <View key={label} style={s.fact}><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></View>)}
+        {row.standing && row.group === "off" ? <Text style={s.label}>Your cover stays open until an outcome is recorded.</Text> : null}
+      </ScrollRegion>
       <Btn small kind="graphite" icon="eye" iconColor={C.green} label="View cover" onPress={onView} testID="feed-deadline-view-cover" />
     </View>
   );
@@ -125,6 +127,7 @@ function DeadlinesContent({ now, onClose }: { now: number; onClose: () => void }
       || plateMatches(row.car.license_number, term)));
   const selected = visible.find(row => row.id === selectedId) ?? groups.flatMap(group => visible.filter(row => row.group === group.key))[0];
   const wide = width >= 1120;
+  const panelHeight = Math.min(420, Math.max(356, height * 0.45));
 
   return <>
     {error ? <Callout lead="Feed deadlines couldn’t be refreshed" testID="feed-deadline-error">
@@ -147,7 +150,7 @@ function DeadlinesContent({ now, onClose }: { now: number; onClose: () => void }
       </View>
       {visible.length ? (
         <View style={[s.layout, wide && s.split]}>
-          <ScrollRegion style={[s.groups, wide && s.groupsWide, { maxHeight: Math.max(260, height * 0.49) }]}
+          <ScrollRegion style={[s.groups, wide ? [s.groupsWide, { height: panelHeight }] : { maxHeight: panelHeight }]}
             contentContainerStyle={s.groupSpace} testID="feed-deadlines-scroll">
             {groups.map(group => {
               const rows = visible.filter(row => row.group === group.key);
@@ -159,9 +162,8 @@ function DeadlinesContent({ now, onClose }: { now: number; onClose: () => void }
               ) : null;
             })}
           </ScrollRegion>
-          {selected ? <View style={wide ? s.selectedWide : undefined}>
-            <CoverDetails row={selected} onView={() => { onClose(); router.push(`/cover/${selected.car.id}` as never); }} />
-          </View> : null}
+          {selected ? <CoverDetails row={selected} wide={wide} height={panelHeight}
+            onView={() => { onClose(); router.push(`/cover/${selected.car.id}` as never); }} /> : null}
         </View>
       ) : <Empty text={search || filter !== "all" ? "No covers match these filters." : "Your placed covers will appear here."} />}
     </> : loading ? <Text style={s.label}>Loading your covers…</Text> : null}
@@ -209,6 +211,8 @@ const s = StyleSheet.create({
   status: { width: 102, alignItems: "flex-start" },
   expiring: { color: C.amber },
   panel: { gap: 10, padding: 12, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
+  detailScroll: { flex: 1, minHeight: 0 },
+  detailContent: { gap: 10 },
   green: { color: C.green },
   fact: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 6, borderTopWidth: 1, borderColor: C.mist, paddingTop: 7 },
   footer: { ...TYPE.textSm, color: C.sand, flexGrow: 1 },

@@ -71,7 +71,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   const selectedChange = selected && activity.find(event => event.cover.id === selected.id && event.kind !== "placed");
   const selectedPlacement = selected && activity.find(event => event.cover.id === selected.id && event.kind === "placed");
   const incomplete = typeof totalCoverOffers === "number" && totalCoverOffers > x.covers.length;
-  const timelineHeight = Math.min(440, Math.max(240, height * 0.46));
+  const workspaceHeight = Math.min(440, Math.max(300, height * 0.45));
   const version = Constants.expoConfig?.version;
   const date = sastLocaleDateString(now, "en-GB", { day: "numeric", month: "short", year: "numeric" });
   const lastDetail = (event: CoverEvent) => `${detailTime(eventTime(event))} · ${coverDealerName(event.cover)}`;
@@ -114,7 +114,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
         <Metric label={tradeLabel} value={trade == null ? "—" : rand(trade)} tone={x.tu.estimate ? C.amber : C.white} />
       </View>
 
-      <View style={[s.workspace, split && s.split]}>
+      <View style={[s.workspace, split && [s.split, { height: workspaceHeight }]]}>
         <View style={[s.panel, split && s.timelineWide]} testID="desk-offer-activity">
           <View style={s.panelHead}>
             <Text style={s.heading}>Offer timeline</Text>
@@ -122,7 +122,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
           </View>
           {incomplete ? <Text style={s.label}>Activity and summary from {x.covers.length} of {totalCoverOffers} covers.</Text> : null}
           {activity.length ? (
-            <ScrollRegion style={{ maxHeight: timelineHeight }} testID="desk-timeline-scroll">
+            <ScrollRegion style={split ? s.scrollingPanel : { maxHeight: workspaceHeight }} testID="desk-timeline-scroll">
               {activity.slice(0, activityLimit).map(event => (
                 <Pressable key={event.key} accessibilityRole="button" onPress={() => setSelectedId(event.cover.id)}
                   style={({ hovered }) => [s.activityRow, hovered && s.hover]} testID={`desk-event-${event.cover.id}-${event.kind}`}>
@@ -146,13 +146,31 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
             </ScrollRegion>
           ) : <Text style={s.empty}>No dated cover activity yet.</Text>}
         </View>
-        <View style={[s.sidebar, split && s.sidebarWide]}>
-          <View style={s.panel}>
+        <View style={[s.panel, split && s.sidebarWide]} testID="desk-selected-cover">
+          <ScrollRegion style={split ? s.scrollingPanel : { maxHeight: workspaceHeight }} contentContainerStyle={s.sidebarContent}>
+            <View style={s.selectedDetails}>
+              <Text style={s.label}>{selected?.id && selected.id === lead?.id ? "Leading offer" : "Selected cover"}</Text>
+              {selected ? <>
+                <Text style={s.heading} testID="desk-selected-dealer">{coverDealerName(selected)}</Text>
+                <Text style={s.selectedPrice}>{rand(selected.price_zar)}</Text>
+                {trade != null ? <Text style={s.label}>{signed(selected.price_zar - trade)} vs {x.tu.estimate ? "estimated trade" : "trade"}</Text> : null}
+                <Text style={s.label}>{status(selected)} · Placed {detailTime(selected.created_at)}</Text>
+                {selectedPlacement?.amount != null && selectedChange ? (
+                  <Text style={s.label}>Original offer {rand(selectedPlacement.amount)}</Text>
+                ) : null}
+                {selectedChange && selectedChange.amount != null && selectedChange.previous != null ? (
+                  <Text style={[s.label, { color: eventColor[selectedChange.kind] }]}>
+                    {signed(selectedChange.amount - selectedChange.previous)} at {detailTime(eventTime(selectedChange))}
+                  </Text>
+                ) : null}
+                {selected.agent_phone?.trim() ? null : <Text style={s.label}>No phone on file</Text>}
+              </> : <Text style={s.empty}>Select a cover to see the dealer and offer details.</Text>}
+            </View>
             <View style={s.panelHead}>
               <Text style={s.heading}>{x.committed ? "Recorded covers" : "Open covers"}</Text>
               <Text style={s.label}>Highest first</Text>
             </View>
-            <ScrollRegion style={s.offerList} testID="desk-covers">
+            <View testID="desk-covers">
               {(x.committed ? x.covers : offers).map((cover, index) => (
                 <Pressable key={cover.id} accessibilityRole="button" accessibilityState={{ selected: cover.id === selected?.id }}
                   onPress={() => setSelectedId(cover.id)} style={({ hovered }) => [s.offerRow, hovered && s.hover]}
@@ -166,26 +184,8 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
                 </Pressable>
               ))}
               {!(x.committed ? x.covers.length : offers.length) ? <Text style={s.empty}>No {x.committed ? "recorded" : "open"} covers.</Text> : null}
-            </ScrollRegion>
-          </View>
-          <View style={s.panel}>
-            <Text style={s.label}>{selected?.id && selected.id === lead?.id ? "Leading offer" : "Selected cover"}</Text>
-            {selected ? <>
-              <Text style={s.heading} testID="desk-selected-dealer">{coverDealerName(selected)}</Text>
-              <Text style={s.selectedPrice}>{rand(selected.price_zar)}</Text>
-              {trade != null ? <Text style={s.label}>{signed(selected.price_zar - trade)} vs {x.tu.estimate ? "estimated trade" : "trade"}</Text> : null}
-              <Text style={s.label}>{status(selected)} · Placed {detailTime(selected.created_at)}</Text>
-              {selectedPlacement?.amount != null && selectedChange ? (
-                <Text style={s.label}>Original offer {rand(selectedPlacement.amount)}</Text>
-              ) : null}
-              {selectedChange && selectedChange.amount != null && selectedChange.previous != null ? (
-                <Text style={[s.label, { color: eventColor[selectedChange.kind] }]}>
-                  {signed(selectedChange.amount - selectedChange.previous)} at {detailTime(eventTime(selectedChange))}
-                </Text>
-              ) : null}
-              {selected.agent_phone?.trim() ? null : <Text style={s.label}>No phone on file</Text>}
-            </> : <Text style={s.empty}>Select a cover to see the dealer and offer details.</Text>}
-          </View>
+            </View>
+          </ScrollRegion>
         </View>
       </View>
       {!canDecide && !x.canEdit ? <Text style={s.label}>A manager at your dealership can record the outcome.</Text> : null}
@@ -212,10 +212,12 @@ const s = StyleSheet.create({
   label: { ...TYPE.textSm, color: C.sand },
   metricValue: { ...heading(700), fontSize: 29, lineHeight: 34, fontVariant: ["tabular-nums"] },
   workspace: { gap: 12 },
-  split: { flexDirection: "row", alignItems: "flex-start" },
+  split: { flexDirection: "row", alignItems: "stretch" },
   timelineWide: { flex: 1 },
-  sidebar: { gap: 10 },
   sidebarWide: { width: 360, flexShrink: 0 },
+  scrollingPanel: { flex: 1, minHeight: 0 },
+  sidebarContent: { gap: 8 },
+  selectedDetails: { gap: 6, paddingBottom: 12, borderBottomWidth: 1, borderColor: C.mist },
   heading: { ...body(700), fontSize: 16, lineHeight: 21, color: C.white },
   dealerName: { ...body(600), fontSize: 14, lineHeight: 19, color: C.white },
   rank: { ...TYPE.textMd, color: C.sand, fontVariant: ["tabular-nums"] },
@@ -229,7 +231,6 @@ const s = StyleSheet.create({
   eventTime: { ...TYPE.textSm, color: C.paper, width: 156, fontVariant: ["tabular-nums"] },
   eventValues: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "flex-end" },
   previousPrice: { ...TYPE.textSm, color: C.sand, textDecorationLine: "line-through" },
-  offerList: { maxHeight: 210 },
   offerRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 6, paddingVertical: 8,
     borderTopWidth: 1, borderColor: C.mist },
   more: { paddingTop: 8, alignItems: "flex-start" },
