@@ -1,0 +1,126 @@
+import React, { useState } from "react";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useRouter } from "expo-router";
+
+import { apiFetch } from "@/src/api";
+import { heading } from "../fonts";
+import { ago, km, rand } from "../format";
+import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { C } from "../tokens";
+import { Btn, Empty, Tag, TextLink } from "../ui";
+import { useNow } from "../useNow";
+import { useScopedLoad } from "../useScopedLoad";
+import { stageOf, titleOf } from "../vehicle/model";
+import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { feedLeft, STATUS } from "./model";
+
+type Submission = {
+  id: string;
+  retracted?: boolean;
+  status?: string;
+  deal?: { done?: boolean | null };
+  mileage?: number | null;
+  reference?: string | null;
+  license_number?: string | null;
+  front_photo?: string | null;
+  thumbnail?: string | null;
+  open_cover_count?: number | null;
+  cover_count?: number | null;
+  top_cover_zar?: number | null;
+  highest_cover_zar?: number | null;
+  last_cover_at?: string | null;
+  feed_until?: string | null;
+};
+
+const photo = (car: Submission) => car.front_photo || car.thumbnail;
+const description = (car: Submission) => [
+  car.reference, car.license_number, car.mileage != null ? km(car.mileage).replace(/ /g, "\u00a0") : null,
+].filter(Boolean).join(" · ");
+const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
+const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
+const coverStatus = (car: Submission) => stageOf(car) === "await" ? STATUS.await : STATUS.decide;
+
+function Status({ car }: { car: Submission }) {
+  const [label, tone] = coverStatus(car);
+  return <Tag large label={label} tone={tone} />;
+}
+
+export function CurrentCovers() {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const now = useNow();
+  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
+  const layout = useVehicleLayout("get-cover");
+  const [sort, setSort] = useState<TableSort>();
+  const { data, error, loading, reload } = useScopedLoad(async signal => {
+    const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my", { signal });
+    const submissions = Array.isArray(mine) ? mine : mine?.submissions ?? [];
+    return submissions.filter(car => !car.retracted && (stageOf(car) === "await" || stageOf(car) === "decide"));
+  }, { watch: true });
+  const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
+  const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
+  const lastCover = (car: Submission) => car.last_cover_at ? ago(car.last_cover_at, now) : "—";
+  const feed = (car: Submission) => feedLeft(car.feed_until, now);
+
+  const columns: Col<Submission>[] = [
+    { key: "car", label: "Vehicle", flex: 2, sortValue: titleOf, render: car => (
+      <VehicleRowPreview photo={photo(car)} title={titleOf(car)} description={description(car)} compact={compact}>
+        {compact ? <Status car={car} /> : null}
+      </VehicleRowPreview>
+    ) },
+    { key: "n", label: "Covers", width: 60, align: "right", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
+    { key: "hi", label: "Highest cover", width: compact ? 106 : 122, align: "right", sortValue: highest,
+      render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
+    { key: "last", label: "Last cover", width: 90, align: "right", sortValue: car => sortDate(car.last_cover_at), render: lastCover },
+    { key: "feed", label: "Live feed", width: compact ? 98 : 124, align: "right", sortValue: car => sortDate(car.feed_until), render: feed },
+    { key: "st", label: "Status", width: 132, align: "right", sortValue: car => coverStatus(car)[0], render: car => <Status car={car} /> },
+    { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
+      <Btn label="Open" onPress={() => open(car)} accessibilityLabel={`Open ${titleOf(car)}`} textStyle={s.openText} />
+    ) },
+  ];
+  const rows = sortTableRows(data ?? [], columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
+  const listColumns = columns.filter(column => (width >= 1360 || column.key !== "last") && (!compact || column.key !== "st"));
+  const empty = <Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : "No current covers."}>
+    {error ? <Btn small label="Retry" onPress={reload} /> : null}
+  </Empty>;
+
+  return (
+    <View style={s.section}>
+      <View style={s.heading}>
+        <Text accessibilityRole="header" style={s.title}>Current covers</Text>
+        <View style={s.tools}>
+          {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
+          <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
+          <TextLink label="All submissions" size={14} onPress={() => router.push("/submissions")} />
+        </View>
+      </View>
+      {layout.layout === "grid" ? (
+        <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => (
+          <VehicleBlock photo={photo(car)} title={titleOf(car)} description={description(car)} action="Open submission"
+            onPress={() => open(car)} testID={`current-block-${car.id}`}>
+            <Status car={car} />
+            <VehicleBlockStats items={[
+              { label: "Covers", value: count(car) },
+              { label: "Highest cover", value: rand(highest(car)) },
+              { label: "Last cover", value: lastCover(car) },
+              { label: "Live feed", value: feed(car) },
+            ]} />
+          </VehicleBlock>
+        )} />
+      ) : (
+        <DTable spacious label="Current covers" columns={listColumns} rows={rows} rowKey={car => car.id} onOpen={open}
+          sort={sort} onSort={sortBy} empty={empty} testID="current" />
+      )}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  section: { gap: 10 },
+  heading: { marginTop: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  title: { ...heading(700), fontSize: 24, lineHeight: 28, color: C.white },
+  tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  figure: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, textAlign: "right", fontVariant: ["tabular-nums"] },
+  openText: { fontSize: 15 },
+});

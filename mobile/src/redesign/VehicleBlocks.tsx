@@ -6,14 +6,17 @@ import List from "lucide-react-native/icons/list";
 
 import { DEALER_SIDEBAR_WIDTH } from "./DealerSidebar";
 import { body, TYPE } from "./fonts";
+import { SelectBox } from "./give/SelectBox";
 import { Hatch } from "./Hatch";
 import { NavIcon } from "./NavIcon";
+import { nextTableSort, type Col, type TableSort } from "./Table";
 import { C, LAYOUT, radius } from "./tokens";
+import { Btn } from "./ui";
 
 type Layout = "list" | "grid";
 
 /** Remember the desktop layout for each screen. The Submissions key also works with its earlier grid. */
-export function useVehicleLayout(screen: "give" | "submissions" | "home", initial: Layout = "list") {
+export function useVehicleLayout(screen: "give" | "submissions" | "home" | "get-cover" | "history" | "deal-outcomes", initial: Layout = "list") {
   const key = `${screen}.viewMode`;
   const [layout, setLayout] = useState<Layout>(initial);
   const changed = useRef(false);
@@ -55,6 +58,22 @@ export function VehicleLayoutSwitch({ layout, onChange }: { layout: Layout; onCh
         );
       })}
     </View>
+  );
+}
+
+export function VehicleBlockSort<T>({ columns, sort, onChange, testID }: {
+  columns: Col<T>[]; sort?: TableSort; onChange: (sort: TableSort | undefined) => void; testID: string;
+}) {
+  const options = columns.filter(column => column.sortValue).map(column => ({ value: column.key, label: column.label }));
+  return (
+    <>
+      <SelectBox label="Sort by" value={sort?.key ?? null} options={options}
+        onChange={key => { if (!key) onChange(undefined); else if (key !== sort?.key) onChange(nextTableSort(sort, key)); }} testID={testID} />
+      {sort ? (
+        <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
+          onPress={() => onChange(nextTableSort(sort, sort.key))} testID={`${testID}-direction`} />
+      ) : null}
+    </>
   );
 }
 

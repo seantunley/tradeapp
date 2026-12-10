@@ -1,5 +1,5 @@
 """Exercise the desktop dealer routes against local, intercepted fixtures."""
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -7,11 +7,15 @@ from check_vehicle_detail_mockup import BASE, PHOTOS, install, launch, state
 
 
 def with_dealer_lists(context, data):
+    high = max((cover["price_zar"] for cover in data["covers"]), default=None)
+    last = max((cover["updated_at"] for cover in data["covers"] if cover.get("updated_at")), default=None)
     car = {
         **data["sub"],
         "cover_count": 3,
         "open_cover_count": 3,
-        "top_cover_zar": 435000,
+        "top_cover_zar": high,
+        "highest_cover_zar": high,
+        "last_cover_at": last,
         "front_photo": f"{BASE}/__mock_photos/front.png",
     }
     draft = {
@@ -29,16 +33,41 @@ def with_dealer_lists(context, data):
         "thumbnail": car["front_photo"],
         "can_place_cover": True,
     }
+    past_cover = {
+        **queue_car,
+        "id": "mock-past-cover",
+        "reference": "TA-02499",
+        "can_place_cover": False,
+        "my_cover": {
+            "id": "mock-bid",
+            "status": "closed",
+            "price_zar": 410000,
+            "created_at": car["created_at"],
+        },
+    }
     replies = {
         "/api/submissions/my": {"submissions": [car]},
         "/api/drafts": {"drafts": [draft]},
         "/api/drafts/mock-draft": {"draft": draft},
         "/api/history": {"submissions": [car]},
+        "/api/stats/deal-outcomes/list": {
+            "period_days": 90,
+            "counts": {"pending": 1, "deal_done": 0, "no_deal": 0},
+            "percentages": {"deal_done": 0, "no_deal": 0},
+            "pending": [car],
+            "deal_done": [],
+            "no_deal": [],
+        },
         "/api/cover/submissions": {"submissions": [queue_car]},
         "/api/cover/submissions/mock-queue": {
             "submission": {**queue_car, "photos": {key: f"{BASE}/__mock_photos/{file}.png" for key, file in PHOTOS.items()}},
             "can_place_cover": True,
             "feed_until": queue_car["open_until"],
+        },
+        "/api/cover/submissions/mock-past-cover": {
+            "submission": {**past_cover, "photos": {"front_quarter": car["front_photo"]}},
+            "my_cover": past_cover["my_cover"],
+            "can_place_cover": False,
         },
         "/api/cover/mine": {"submissions": [], "has_more": False},
         "/api/cover/declined-submissions": {"submissions": []},
@@ -67,10 +96,14 @@ def with_dealer_lists(context, data):
     }
 
     def route_fixture(route):
-        path = urlparse(route.request.url).path
+        url = urlparse(route.request.url)
+        path = url.path
         if path == "/api/submissions/mock-queue/covers" and route.request.method == "POST":
             data["writes"].append(route.request.post_data_json)
             route.fulfill(json={})
+            return
+        if path == "/api/cover/mine" and parse_qs(url.query).get("all") == ["1"]:
+            route.fulfill(json={"submissions": [past_cover], "has_more": False})
             return
         if path in replies:
             route.fulfill(json=replies[path])
@@ -126,6 +159,20 @@ def main():
         expect(page.get_by_text("No vehicles match these filters.")).to_be_visible()
         page.get_by_test_id("web-nav-getCover").click()
         expect(page.get_by_test_id("get-cover")).to_be_visible()
+        current = page.get_by_test_id("current-row-mock-car")
+        current_photo = current.get_by_test_id("vehicle-row-photo")
+        expect(current_photo).to_have_css("width", "152px")
+        expect(current_photo).to_have_css("height", "88px")
+        assert current.bounding_box()["height"] >= 120
+        page.get_by_test_id("current-sort-hi").click()
+        expect(page.get_by_test_id("current-head-hi")).to_have_attribute("aria-sort", "ascending")
+        layout.get_by_role("button", name="Blocks", exact=True).click()
+        expect(page.get_by_test_id("current-block-mock-car")).to_be_visible()
+        expect(page.get_by_test_id("current-block-sort")).to_have_value("hi")
+        page.reload(wait_until="domcontentloaded")
+        expect(page.get_by_test_id("current-block-mock-car")).to_be_visible()
+        layout.get_by_role("button", name="List", exact=True).click()
+        expect(current).to_be_visible()
         expect(page.get_by_test_id("stage-phone")).to_be_visible()
         page.get_by_test_id("mode-cam").click()
         expect(page.get_by_test_id("start-camera")).to_be_visible()
@@ -243,6 +290,28 @@ def main():
         visit(page, "/profile", "profile-sections")
         page.get_by_role("tab", name="Security").click()
         expect(page.get_by_test_id("profile-security")).to_be_visible()
+        visit(page, "/history", "history-table")
+        page.get_by_test_id("history-tf-all").click()
+        history_photo = page.get_by_test_id("history-table-row-mock-car").get_by_test_id("vehicle-row-photo")
+        expect(history_photo).to_have_css("width", "152px")
+        expect(history_photo).to_have_css("height", "88px")
+        page.get_by_test_id("history-table-sort-top").click()
+        layout.get_by_role("button", name="Blocks", exact=True).click()
+        expect(page.get_by_test_id("history-block-mock-car")).to_be_visible()
+        expect(page.get_by_test_id("history-block-sort")).to_have_value("top")
+        page.get_by_test_id("history-tab-given").click()
+        given_block = page.get_by_test_id("history-given-block-mock-bid")
+        expect(given_block.get_by_text("Closed", exact=True)).to_be_visible()
+        layout.get_by_role("button", name="List", exact=True).click()
+        given_row = page.get_by_test_id("history-given-row-mock-bid")
+        expect(given_row.get_by_test_id("vehicle-row-photo")).to_have_css("width", "152px")
+        given_row.click()
+        expect(page.get_by_test_id("cover-panel")).to_be_visible()
+        visit(page, "/deal-outcomes", "outcomes-table")
+        expect(page.get_by_test_id("outcomes-table-row-mock-car").get_by_test_id("vehicle-row-photo")).to_have_css("width", "152px")
+        layout.get_by_role("button", name="Blocks", exact=True).click()
+        expect(page.get_by_test_id("outcomes-block-mock-car")).to_be_visible()
+        layout.get_by_role("button", name="List", exact=True).click()
         page.set_viewport_size({"width": 1024, "height": 800})
         visit(page, "/", "home-page")
         page.get_by_test_id("home-give-mock-queue").click()
@@ -251,7 +320,7 @@ def main():
         for path, marker in (
             ("/", "home-todo"), ("/since", "since-page"), ("/get-cover", "current"),
             ("/submissions", "subs-table"), ("/cover", "give-table"),
-            ("/covers/mock-car", "covers-received-table"), ("/history", "history-table"),
+            ("/covers/mock-car", "covers-received-table"), ("/history", "history-table"), ("/deal-outcomes", "outcomes-table"),
             ("/submit", "submit-desktop"), ("/suppliers", "suppliers-list"), ("/more", "more"),
             ("/privacy", "privacy-nav-0"), ("/support", "faq-search"),
         ):
@@ -261,7 +330,7 @@ def main():
             page.set_viewport_size({"width": 960, "height": 800})
             expect(page.get_by_test_id(marker)).to_be_visible()
             expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
-            if path in ("/submissions", "/cover"):
+            if path in ("/submissions", "/cover", "/get-cover", "/history", "/deal-outcomes"):
                 preview = page.get_by_test_id("vehicle-row-photo")
                 expect(preview).to_have_css("width", "100px")
                 expect(preview).to_have_css("height", "60px")

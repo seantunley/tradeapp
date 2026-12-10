@@ -10,11 +10,13 @@ import { useRouter } from "expo-router";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { Page, PageHead } from "../Page";
-import { DTable, sortDate, type Col } from "../Table";
+import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
+import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { CoversGivenPages, givenOutcome, type GivenPages } from "./CoversGiven";
 import { CHIPS, plural, TIMEFRAMES, TONE } from "./model";
 import { useHistory, type History } from "./useHistory";
@@ -37,12 +39,8 @@ function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r:
 
 const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 const fig = (v: string) => <Text style={s.fig}>{v}</Text>;
-const carCell = (name: string, sub: string) => (
-  <View style={{ gap: 2 }}>
-    <Text style={s.car}>{name}</Text>
-    <Text style={s.sand}>{sub}</Text>
-  </View>
-);
+const description = (car: Record<string, any>) => [car.reference, car.mileage != null ? km(car.mileage) : null].filter(Boolean).join(" · ");
+const valuation = (car: Mine) => car.raw.status === "priced" ? car.raw.price : null;
 
 function Timeframe({ h }: { h: History }) {
   return (
@@ -95,11 +93,12 @@ function Top({ h, g }: { h: History; g: GivenPages | null }) {
   );
 }
 
-function MineFilters({ h }: { h: History }) {
+function MineFilters({ h, tools }: { h: History; tools?: React.ReactNode }) {
+  const field = <Field value={h.q} onChangeText={h.setQ} placeholder="Search reference, make or model" accessibilityLabel="Search history"
+    autoCorrect={false} testID="history-search" />;
   return (
     <>
-      <Field value={h.q} onChangeText={h.setQ} placeholder="Search reference, make or model" accessibilityLabel="Search history"
-        autoCorrect={false} testID="history-search" />
+      {tools ? <View style={s.tools}><View style={s.search}>{field}</View>{tools}</View> : field}
       <View role="group" accessibilityLabel="Status">
         <Chips scroll>
           {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
@@ -124,19 +123,21 @@ function Nothing({ h, text }: { h: History; text: string }) {
 function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const wide = width >= 1180;
-  const MINE: Col<Mine>[] = [
+  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
+  const layout = useVehicleLayout("history");
+  const [sort, setSort] = useState<TableSort>();
+  const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
+  const columns: Col<Mine>[] = [
     { key: "car", label: "Vehicle", flex: 1.5, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw }) => (
-      <View style={s.desktopVehicle}>
-        {wide ? <Thumb uri={photo(raw)} w={54} h={38} r={7} /> : null}
-        <View style={{ flex: 1 }}>{carCell(titleOf(raw), [raw.reference, raw.mileage != null ? km(raw.mileage) : null].filter(Boolean).join(" · "))}</View>
-      </View>
+      <VehicleRowPreview photo={photo(raw)} title={titleOf(raw)} description={description(raw)} compact={compact} />
     ) },
-    { key: "submitted", label: "Submitted", width: 91, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
-    { key: "val", label: "Valuation", width: 90, align: "right", sortValue: ({ raw }) => raw.status === "priced" ? raw.price : null, render: ({ raw }) => (raw.status === "priced" ? fig(rand(raw.price)) : "—") },
-    { key: "top", label: "Top cover", width: 90, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => (raw.highest_cover_zar ? fig(rand(raw.highest_cover_zar)) : "—") },
-    { key: "status", label: "Status", width: 126, sortValue: ({ status }) => status, render: ({ status }) => <Tag label={status} tone={TONE[status]} /> },
+    { key: "submitted", label: "Submitted", width: 104, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
+    { key: "val", label: "Valuation", width: 104, align: "right", sortValue: valuation, render: r => fig(rand(valuation(r))) },
+    { key: "top", label: "Top cover", width: 108, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => fig(rand(raw.highest_cover_zar || null)) },
+    { key: "status", label: "Status", width: compact ? 116 : 140, sortValue: ({ status }) => status, render: ({ status }) => <Tag large label={status} tone={TONE[status]} /> },
   ];
+  const rows = sortTableRows(h.shown, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
+  const empty = <Nothing h={h} text={NO_MATCH} />;
   return (
     <Page fit testID="history-page">
       <PageHead title={h.tab === "given" ? "Covers given" : "History"} sub={h.tab === "given" ? "Review your covers and their recorded outcomes." : "Review your vehicles and deal outcomes."}
@@ -145,12 +146,38 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
       <Top h={h} g={g} />
       {h.tab === "mine" ? (
         <>
-          <MineFilters h={h} />
-          <DTable label="My cars" columns={MINE} rows={h.shown} rowKey={(r) => r.raw.id} testID="history-table"
-            onOpen={(r) => router.push(`/vehicle/${r.raw.id}` as never)} empty={<Nothing h={h} text={NO_MATCH} />} />
+          <MineFilters h={h} tools={<HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-block-sort" />} />
+          {layout.layout === "grid" ? (
+            <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
+              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} action="Open submission"
+                onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
+                <Tag label={r.status} tone={TONE[r.status]} />
+                <VehicleBlockStats items={[
+                  { label: "Top cover", value: rand(r.raw.highest_cover_zar || null) },
+                  { label: "Valuation", value: rand(valuation(r)) },
+                  { label: "Submitted", value: dayMonthYear(r.raw.created_at) },
+                ]} />
+              </VehicleBlock>
+            )} />
+          ) : (
+            <DTable spacious label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
+              sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} onOpen={open} empty={empty} />
+          )}
         </>
-      ) : g ? <GivenTab h={h} g={g} /> : null}
+      ) : g ? <GivenTab h={h} g={g} layout={layout} /> : null}
     </Page>
+  );
+}
+
+function HistoryLayout<T>({ layout, columns, sort, onSort, testID }: {
+  layout: ReturnType<typeof useVehicleLayout>; columns: Col<T>[]; sort?: TableSort;
+  onSort: (sort: TableSort | undefined) => void; testID: string;
+}) {
+  return (
+    <View style={s.tools}>
+      <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
+      {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={onSort} testID={testID} /> : null}
+    </View>
   );
 }
 
@@ -175,7 +202,8 @@ function ListRow({ uri, name, line, tag, tone, amount, onPress, testID }: {
 
 /** Result tag tones on the phone list (prototype): green once accepted, white while open, mist otherwise. */
 const givenTone = (status?: string) => (status === "accepted" ? "green" : !status || status === "active" ? "white" : "dim");
-const givenAt = (s: Given) => dayMonthYear(s.my_cover?.updated_at || s.my_cover?.created_at);
+const givenAt = (s: Given) => dayMonthYear(placedAt(s));
+const givenKey = (car: Given) => car.my_cover?.id ?? car.id;
 
 /**
  * Covers given (cover agents only): every cover this dealer gave, newest first, with what became of it. The list is
@@ -183,11 +211,12 @@ const givenAt = (s: Given) => dayMonthYear(s.my_cover?.updated_at || s.my_cover?
  * that failed, each cover held once, a fresh list per scope. Drawn here as the prototype's table or phone list. The
  * pages are held by the screen (Screen), as the summary counts them too.
  */
-function GivenTab({ h, g }: { h: History; g: GivenPages }) {
-  const desk = useDesk();
+function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: ReturnType<typeof useVehicleLayout> }) {
   const router = useRouter();
+  const compact = useWindowDimensions().width < VEHICLE_PREVIEW_COMPACT_AT;
   const open = (s: Given) => router.push(`/cover/${s.id}` as never);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<TableSort>();
   // The pages come newest first; the timeframe keeps the covers placed in it, and Load more reaches further back.
   const rows = g.rows.filter((r) => h.inTimeframe(placedAt(r)));
   const empty = <Empty text={g.busy && !g.rows.length ? "Loading your covers…" : g.failed && !g.rows.length ? "Couldn't load your covers."
@@ -200,19 +229,42 @@ function GivenTab({ h, g }: { h: History; g: GivenPages }) {
   ) : g.more ? (
     <Btn small label={g.busy ? "Loading…" : "Load more"} onPress={g.loadMore} disabled={g.busy} style={{ alignSelf: "flex-start" }} testID="covers-given-more" />
   ) : null;
-  if (desk) {
-    const COLS: Col<Given>[] = [
-      { key: "photo", label: "", width: 72, render: (r) => <Thumb uri={photo(r)} w={72} h={48} r={8} /> },
-      { key: "car", label: "Vehicle", flex: 1.6, sortValue: r => titleOf(r) || r.reference, render: (r) => carCell(titleOf(r) || r.reference, r.reference ?? "") },
-      { key: "placed", label: "Placed", flex: 1, sortValue: r => sortDate(r.my_cover?.updated_at || r.my_cover?.created_at), render: (r) => givenAt(r) },
-      { key: "amount", label: "Your cover", width: 130, align: "right", sortValue: r => r.my_cover?.price_zar, render: (r) => fig(rand(r.my_cover?.price_zar ?? 0)) },
-      { key: "result", label: "Result", flex: 1, sortValue: r => givenOutcome(r.my_cover?.status), render: (r) => <Tag label={givenOutcome(r.my_cover?.status)} tone="line" /> },
+  if (layout) {
+    const columns: Col<Given>[] = [
+      { key: "car", label: "Vehicle", flex: 2, sortValue: r => titleOf(r) || r.reference, render: r => (
+        <VehicleRowPreview photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} compact={compact} />
+      ) },
+      { key: "placed", label: "Placed", width: 108, sortValue: r => sortDate(placedAt(r)), render: givenAt },
+      { key: "amount", label: "Your cover", width: 112, align: "right", sortValue: r => r.my_cover?.price_zar, render: r => fig(rand(r.my_cover?.price_zar ?? 0)) },
+      { key: "result", label: "Result", width: compact ? 135 : 184, sortValue: r => givenOutcome(r.my_cover?.status),
+        render: r => <Tag large label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} /> },
     ];
+    const matching = rows.filter(r => [titleOf(r), r.reference, r.vin].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    const shown = sortTableRows(matching, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
+    const noRows = query.trim() && rows.length ? <Empty text="No covers match your search." /> : empty;
     return (
       <>
-        <Field value={query} onChangeText={setQuery} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search covers given" autoCorrect={false} />
-        <DTable label="Covers given" columns={COLS} rows={rows.filter(r => [titleOf(r), r.reference, r.vin].join(" ").toLowerCase().includes(query.trim().toLowerCase()))}
-          rowKey={(r) => r.my_cover?.id ?? r.id} onOpen={open} empty={query.trim() && rows.length ? <Empty text="No covers match your search." /> : empty} testID="history-given" />
+        <View style={s.tools}>
+          <View style={s.search}>
+            <Field value={query} onChangeText={setQuery} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search covers given" autoCorrect={false} />
+          </View>
+          <HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-given-sort" />
+        </View>
+        {layout.layout === "grid" ? (
+          <VehicleBlocks label="Covers given" rows={shown} rowKey={givenKey} empty={noRows} testID="history-given-blocks" renderBlock={r => (
+            <VehicleBlock photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} action="Open vehicle"
+              onPress={() => open(r)} testID={`history-given-block-${givenKey(r)}`}>
+              <Tag label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} />
+              <VehicleBlockStats items={[
+                { label: "Your cover", value: rand(r.my_cover?.price_zar ?? 0) },
+                { label: "Placed", value: givenAt(r) },
+              ]} />
+            </VehicleBlock>
+          )} />
+        ) : (
+          <DTable spacious label="Covers given" columns={columns} rows={shown} rowKey={givenKey} onOpen={open} empty={noRows}
+            sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} testID="history-given" />
+        )}
         {foot}
       </>
     );
@@ -269,10 +321,10 @@ export function HistoryRedesign() {
 }
 
 const s = StyleSheet.create({
-  desktopVehicle: { flexDirection: "row", alignItems: "center", gap: 9, width: "100%" },
-  car: { ...heading(600), fontSize: 16, lineHeight: 18, color: C.white },
+  tools: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
+  search: { flex: 1, minWidth: 180 },
   sand: { ...TYPE.textSm, color: C.sand },
-  fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
+  fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },
   h3: { ...heading(600), color: C.white },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
   pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },

@@ -3,9 +3,8 @@
  * a handheld scanner, a photo), Enter it yourself, and Current covers with the live feed column. No R50: billing is
  * removed (#209). The scan link, the lists and the hand-over to Submit are the ones the app already had.
  */
-import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import FileText from "lucide-react-native/icons/file-text";
@@ -18,18 +17,15 @@ import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/scan/discScan";
-import { ago, rand } from "../format";
 import { VIN_RULE, vinProblem } from "@/src/utils/vin";
-import { body, heading, TYPE } from "../fonts";
+import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Page, PageHead } from "../Page";
-import { DTable, sortDate, type Col } from "../Table";
 import { C, radius } from "../tokens";
-import { useNow } from "../useNow";
-import { Btn, Empty, Field, Labelled, Panel, Sec, Tag, TextLink } from "../ui";
+import { Btn, Field, Labelled, Panel } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
-import { stageOf } from "../vehicle/model";
-import { feedLeft, maskPhone, STATUS, vinCheck } from "./model";
+import { CurrentCovers } from "./CurrentCovers";
+import { maskPhone, vinCheck } from "./model";
 import { fullUrl } from "./scanLinkUrl";
 import { draftLabel, loadDrafts } from "./SavedDrafts";
 
@@ -101,17 +97,6 @@ function useScanLink() {
   return { link, send, sending };
 }
 
-/** Current covers and drafts, per user and acting dealership, reloaded on focus (useScopedLoad). */
-function useLists() {
-  const { data, error, loading, reload } = useScopedLoad(async (signal) => {
-    const mine = await apiFetch("/api/submissions/my", { signal });
-    return {
-      cars: (Array.isArray(mine) ? mine : mine?.submissions ?? []).filter((s: any) => !s.retracted && ["await", "decide"].includes(stageOf(s))),
-    };
-  }, { watch: true }); // covers arriving show without a refresh (#332)
-  return { cars: (data?.cars ?? []) as any[], error, loading, reload };
-}
-
 /**
  * A disc read on this computer (handheld scanner or a photo) goes to Submit the way the phone's scan screen hands it
  * over (#240): stashed for this user, taken by Submit when it opens. `busy` keeps it to one read at a time.
@@ -173,10 +158,8 @@ function GetCover() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const sideBySide = width >= 1440;
-  const now = useNow();
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
-  const { cars, error, loading, reload } = useLists();
   const { data: drafts } = useScopedLoad(loadDrafts);
   const latest = drafts?.[0];
   const draftsLabel = drafts ? `Saved drafts (${drafts.length})` : "Saved drafts";
@@ -256,30 +239,6 @@ function GetCover() {
     );
   })();
 
-  const columns: Col<any>[] = [
-    { key: "car", label: "Vehicle", flex: 2.1, sortValue: c => carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name), render: (c) => (
-      <View style={s.car}>
-      {sideBySide ? <View style={s.thumb}>{c.thumbnail || c.front_photo ? <Image source={{ uri: c.thumbnail || c.front_photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}</View> : null}
-      <View style={{ gap: 2 }}>
-        <Text style={[heading(600), { fontSize: 16, lineHeight: 18, color: C.white }]}>{carName(c.year_registered ?? c.year, c.make_name, c.model_name, c.derivative_name)}</Text>
-        <Text style={[TYPE.textSm, { color: C.sand }]}>{[c.license_number, c.reference].filter(Boolean).join(" · ")}</Text>
-      </View>
-      </View>
-    ) },
-    { key: "n", label: "Covers", flex: 0.7, align: "right", sortValue: c => c.open_cover_count ?? c.cover_count ?? 0, render: (c) => String(c.open_cover_count ?? c.cover_count ?? 0) },
-    { key: "hi", label: "Highest cover", flex: 1, align: "right", sortValue: c => c.top_cover_zar ?? (c.open_cover_count == null ? c.highest_cover_zar : null), render: (c) => (
-      <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>
-        {rand(c.top_cover_zar ?? (c.open_cover_count == null ? c.highest_cover_zar : null))}
-      </Text>
-    ) },
-    ...(sideBySide ? [{ key: "last", label: "Last cover", flex: 1, align: "right" as const, sortValue: (c: any) => sortDate(c.last_cover_at), render: (c: any) => (c.last_cover_at ? ago(c.last_cover_at, now) : "—") }] : []),
-    { key: "feed", label: "Live feed", flex: 1, align: "right", sortValue: c => sortDate(c.feed_until), render: (c) => feedLeft(c.feed_until, now) },
-    { key: "st", label: "Status", flex: 1.1, align: "right", sortValue: c => (STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await)[0], render: (c) => { const [l, tone] = STATUS[stageOf(c) as "await" | "decide"] ?? STATUS.await; return <Tag label={l} tone={tone} style={{ alignSelf: "flex-end" }} />; } },
-    { key: "open", label: "Action", width: 72, align: "right", render: (c) => (
-      <Btn small label="Open" onPress={() => router.push(`/vehicle/${c.id}` as never)} />
-    ) },
-  ];
-
   return (
     <Page testID="get-cover">
       <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission."
@@ -344,13 +303,7 @@ function GetCover() {
             style={[s.scanButton, !check.ok && s.continueDisabled]} textStyle={!check.ok ? s.disabledText : undefined} testID="enter-continue" />
         </Panel>
       </View>
-      <View style={s.recent}>
-        <Sec title="Current covers" style={{ marginTop: 8 }} right={<TextLink label="All submissions" onPress={() => router.push("/submissions" as never)} />} />
-        <DTable label="Current covers" columns={columns} rows={cars} rowKey={(c) => c.id} onOpen={(c) => router.push(`/vehicle/${c.id}` as never)}
-          empty={<Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : "No current covers."}>
-            {error ? <Btn small label="Retry" onPress={reload} /> : null}
-          </Empty>} testID="current" />
-      </View>
+      <CurrentCovers />
     </Page>
   );
 }
@@ -387,7 +340,4 @@ const s = StyleSheet.create({
   manualInput: { backgroundColor: C.white, color: C.void, minHeight: 38, borderRadius: 7, paddingHorizontal: 10, fontSize: 14 },
   drop: { minHeight: 122, alignSelf: "stretch", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
     borderStyle: "dashed", borderRadius: 14 },
-  recent: { gap: 8 },
-  car: { flexDirection: "row", alignItems: "center", gap: 10 },
-  thumb: { width: 54, height: 36, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate },
 });
