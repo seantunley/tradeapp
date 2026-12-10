@@ -18,7 +18,6 @@ import { activity, inFilter, month, when } from "./model";
 import type { Home } from "./useHome";
 
 const DAY = 86_400_000;
-const MARK = C.lime;
 const BORDER = "#3C4045";
 const PRIORITY_YELLOW = "#F4CE65";
 const marked = (value: number, partial: boolean) => partial ? `${value}+` : String(value);
@@ -81,7 +80,7 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
         {recent.length ? recent.map(event => (
           <Pressable key={event.id} accessibilityRole="link" accessibilityLabel={event.text} onPress={() => { onNavigate?.(); router.push(event.to as never); }}
             style={({ hovered }) => [s.activity, hovered && s.hover]}>
-            <NavIcon name={event.kind === "cover" ? "giveCover" : event.kind === "outcome" ? "check" : "submissions"} size={16} color={event.kind === "cover" ? MARK : C.paper} />
+            <NavIcon name={event.kind === "cover" ? "giveCover" : event.kind === "outcome" ? "check" : "submissions"} size={16} color={event.kind === "cover" ? C.brandGreen : C.paper} />
             <View style={s.activityLabel}>
               <Text style={s.text}>{event.kind === "cover" ? (event.id.startsWith("received:") ? "Cover received" : "Cover given")
                 : event.kind === "queue" ? "Car added to the queue" : event.text}</Text>
@@ -102,9 +101,9 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
   const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
     && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
   const series = [
-    { key: "decide", label: "Ready to sell", color: MARK },
-    { key: "waiting", label: "Awaiting covers", color: "#9BCC49" },
-    { key: "await", label: "In progress", color: "#648A2B" },
+    { key: "decide", label: "Ready to sell", color: "#73F0B8" },
+    { key: "waiting", label: "Awaiting covers", color: C.brandGreen },
+    { key: "await", label: "In progress", color: "#178259" },
     { key: "none", label: "Check submissions", color: C.amber },
   ] as const;
   const categories = series.map(part => ({ ...part, rows: own.filter(row => statusOf(row.s) === part.key) }));
@@ -121,12 +120,12 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
       <View style={s.pipeline}>
         <View style={s.donut}>
           <Svg width={118} height={118} viewBox="0 0 118 118" aria-hidden>
-            <Circle cx={59} cy={59} r={47} strokeWidth={17} stroke={C.mist} fill="none" />
+            <Circle cx={59} cy={59} r={47} strokeWidth={20} stroke={C.mist} fill="none" />
             {categories.filter(part => part.rows.length > 0).map(part => {
               const length = part.rows.length / own.length * circumference;
               const start = offset;
               offset += length;
-              return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={17} stroke={part.color} fill="none"
+              return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={20} stroke={part.color} fill="none"
                 rotation={-90} originX={59} originY={59} strokeDasharray={[Math.max(length - 1, 0), circumference]} strokeDashoffset={-start} />;
             })}
           </Svg>
@@ -185,9 +184,9 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
         </View>
         <View style={s.spark}>
           <Svg width="100%" height={54} viewBox="0 0 180 52" aria-hidden>
-            <Path d={`M4,48 L${line} L176,48 Z`} fill={MARK} fillOpacity={0.12} />
-            <Polyline points={line} stroke={MARK} strokeWidth={1.7} fill="none" />
-            {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={2.5} fill={MARK} />)}
+            <Path d={`M4,48 L${line} L176,48 Z`} fill={C.brandGreen} fillOpacity={0.2} />
+            <Polyline points={line} stroke={C.brandGreen} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={3} fill={C.brandGreen} />)}
           </Svg>
         </View>
       </View>
@@ -255,7 +254,7 @@ const s = StyleSheet.create({
   panel: { paddingHorizontal: 12, paddingVertical: 9, gap: 6, borderColor: BORDER, borderRadius: 10 },
   panelHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   title: { ...body(700), color: C.white, fontSize: 17, lineHeight: 23 },
-  link: { color: MARK },
+  link: { ...body(600), color: C.brandGreen },
   activity: { flexDirection: "row", alignItems: "center", gap: 9, borderTopWidth: 1, borderColor: C.mist, paddingVertical: 6 },
   activityPanel: { flex: 1, minHeight: 0 },
   embeddedActivity: { height: 220 },

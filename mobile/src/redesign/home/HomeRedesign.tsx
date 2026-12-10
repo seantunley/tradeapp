@@ -234,7 +234,7 @@ function Desktop({ h }: { h: Home }) {
                   { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
                 onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
             </>}>
-              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.lime} />
+              <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.brandGreen} />
             </ListToolbar>
           </PageControls>
           <Panel style={s.worklistPanel} testID="home-todo">
@@ -416,10 +416,10 @@ const s = StyleSheet.create({
   worklistDetails: { flex: 1, minWidth: 0 },
   plateRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6, rowGap: 3 },
   plateMeta: { flexShrink: 1 },
-  link: { color: C.lime },
+  link: { ...body(600), color: C.brandGreen },
   newBanner: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingVertical: 4, paddingHorizontal: 13, gap: 9,
-    borderRadius: 8, borderWidth: 1, borderColor: "#55793A", backgroundColor: "#192514" },
-  newCount: { ...body(700), color: C.lime, fontSize: 27, lineHeight: 30 },
+    borderRadius: 8, borderWidth: 1, borderColor: "#287D60", backgroundColor: "#10291F" },
+  newCount: { ...body(700), color: C.brandGreen, fontSize: 27, lineHeight: 30 },
   newLabel: { ...body(700), color: C.white, fontSize: 16, flex: 1 },
   showMore: { alignSelf: "flex-start" },
   desktopGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
@@ -429,7 +429,7 @@ const s = StyleSheet.create({
   timeBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: C.void },
   timeText: { ...body(700), color: C.amber, fontSize: 12, lineHeight: 16 },
   photoStatus: { ...body(700), color: C.white, fontSize: 11, lineHeight: 15, backgroundColor: C.slate, marginLeft: "auto", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, overflow: "hidden" },
-  readyPhotoStatus: { color: C.void, backgroundColor: C.lime },
+  readyPhotoStatus: { color: C.void, backgroundColor: C.brandGreen },
   placedPhotoStatus: { color: C.void, backgroundColor: C.green },
   givePhotoStatus: { color: C.void, backgroundColor: C.amber },
   desktopCardBody: { flex: 1, minWidth: 0, paddingHorizontal: 9, paddingTop: 4, paddingBottom: 6, gap: 2 },
