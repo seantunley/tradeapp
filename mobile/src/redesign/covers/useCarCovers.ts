@@ -18,12 +18,12 @@ export function useCarCovers(id: string | undefined) {
     flight.current = controller;
     const { signal } = controller;
     const path = `/api/submissions/${encodeURIComponent(id)}`;
-    setError(null);
-    setUnavailable(false);
     void Promise.all([apiFetch(path, { signal }), apiFetch(`${path}/covers`, { signal })])
       .then(([s, c]) => {
         if (signal.aborted) return;
         if (!s?.submission?.id && !s?.id) throw new Error("The vehicle response was empty.");
+        setError(null);
+        setUnavailable(false);
         setSub(s?.submission ?? s);
         setCovers(c?.covers ?? []);
       })
@@ -43,5 +43,10 @@ export function useCarCovers(id: string | undefined) {
     return () => flight.current?.abort();
   }, [reloadCovers]);
 
-  return { sub, setSub, covers, reloadCovers, error, unavailable };
+  const retry = useCallback(() => {
+    setError(null);
+    setUnavailable(false);
+    reloadCovers();
+  }, [reloadCovers]);
+  return { sub, setSub, covers, reloadCovers: retry, error, unavailable };
 }

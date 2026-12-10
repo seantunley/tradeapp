@@ -264,8 +264,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     }
   }, [coverScope, coverSubId, setCoverOffers]);
   useEffect(() => {
-    void loadCoverOffers();
-    return () => coverFlight.current?.abort();
+    let active = true;
+    queueMicrotask(() => { if (active) void loadCoverOffers(); });
+    return () => { active = false; coverFlight.current?.abort(); };
   }, [loadCoverOffers, scope]);
   // Cover-mode: pull my own cover from the cover endpoint.
   const loadCoverMeta = useCallback(async () => {

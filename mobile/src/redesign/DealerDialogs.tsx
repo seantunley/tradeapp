@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -31,7 +31,11 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
   const show = (kind: DealerDialog) => { setHelpVehicle(kind === "help" ? currentVehicle : null); setDialog(kind); };
   const router = useRouter();
   const { logout } = useAuth();
-  useEffect(() => { if (!enabled) setDialog(null); }, [enabled]);
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) {
+    setWasEnabled(enabled);
+    if (!enabled) setDialog(null);
+  }
   const close = () => { setDialog(null); setHelpVehicle(null); };
   const visibleVehicle = helpVehicle?.scope === scope ? helpVehicle : null;
   const signOut = async () => {
