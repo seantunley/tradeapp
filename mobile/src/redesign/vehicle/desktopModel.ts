@@ -1,0 +1,43 @@
+import { parseTime, sastParts } from "@/src/utils/sast";
+import { isOpen, type Cover } from "./model";
+const pad = (n: number) => String(n).padStart(2, "0");
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function detailTime(value?: string | null) {
+  const date = parseTime(value);
+  if (!date || !Number.isFinite(date.getTime())) return "—";
+  const d = sastParts(date);
+  return `${pad(d.day)} ${months[d.month]} ${d.year}, ${pad(d.hours)}:${pad(d.minutes)}`;
+}
+export function coverTime(c: Cover) {
+  const date = parseTime(c.updated_at || c.created_at);
+  if (!date || !Number.isFinite(date.getTime())) return "—";
+  const d = sastParts(date);
+  return `${pad(d.hours)}:${pad(d.minutes)}`;
+}
+export function feedCountdown(until: string | null | undefined, now: number) {
+  const time = parseTime(until)?.getTime();
+  if (time == null || !Number.isFinite(time)) return "Feed time unavailable";
+  if (time <= now) return "Feed ended";
+  const minutes = Math.ceil((time - now) / 60000);
+  const hours = Math.floor(minutes / 60);
+  return `${hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h ${minutes % 60}m`} left in feed`;
+}
+export function coverPosition(covers: Cover[], trade?: number | null) {
+  const prices = covers.filter(isOpen).map(c => c.price_zar).filter(p => Number.isFinite(p) && p > 0);
+  if (!prices.length || trade == null || !Number.isFinite(trade) || trade <= 0) return null;
+  const mean = prices.reduce((a, b) => a + b, 0) / prices.length;
+  return { mean, percent: (mean / trade - 1) * 100 };
+}
+export function submissionTimeline(sub: any, now: number) {
+  const closed = sub?.deal?.done != null;
+  const priced = sub?.status === "priced" || !!sub?.priced_at;
+  const until = parseTime(sub?.feed_until)?.getTime();
+  const ended = until != null && Number.isFinite(until) && until <= now;
+  return [
+    { label: "Submitted", detail: detailTime(sub?.created_at), complete: !!sub?.created_at, current: false },
+    // This is the submission's valuation check, not a claim that optional purchased reports are delivered.
+    { label: "Checks completed", detail: priced ? detailTime(sub?.priced_at) : "Awaiting valuation", complete: priced, current: !priced },
+    { label: ended ? "Feed ended" : "In feed (ready to sell)", detail: sub?.feed_until ? `Until ${detailTime(sub.feed_until)}` : "—", complete: closed || ended, current: priced && !closed && !ended },
+    { label: "Outcome recorded", detail: closed ? detailTime(sub.deal.updated_at) : "—", complete: closed, current: false },
+  ];
+}
