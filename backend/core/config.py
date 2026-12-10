@@ -190,6 +190,10 @@ def rewards_enabled() -> bool:
     return os.environ.get("REWARDS_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
 
+def trading_desk_enabled() -> bool:
+    return os.environ.get("TRADING_DESK_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
 
 REWARD_POINTS_PER_VOUCHER = 50
 REWARD_VOUCHER_VALUE_ZAR = 500

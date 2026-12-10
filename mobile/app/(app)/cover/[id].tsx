@@ -17,18 +17,18 @@ import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 export default function CoverDetail() {
-  const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
+  const { id, tab, from } = useLocalSearchParams<{ id: string; tab?: string; from?: string }>();
   const { user } = useAuth();
   if (!user || !id) return null; // a cold link waits for the account: nothing is read or redirected before it
-  if (user.role !== "admin") return <CoverOpening id={id} reportsTab={tab === "reports"} />;
+  if (user.role !== "admin") return <CoverOpening id={id} reportsTab={tab === "reports"} fromDesk={from === "trading-desk"} />;
   return <AdminRedirect id={id} />;
 }
 
-function CoverOpening({ id, reportsTab }: { id: string; reportsTab: boolean }) {
+function CoverOpening({ id, reportsTab, fromDesk }: { id: string; reportsTab: boolean; fromDesk: boolean }) {
   const scope = useScopeKey();
   const queue = useQueue(scope);
   const opening = `${scope}|${id}`; // a change remounts the page; so does A after B (B's page replaced A's)
-  return <CoverCar key={`${opening}|${reportsTab}`} id={id} opening={opening} queue={queue} openReportsOnLoad={reportsTab} />;
+  return <CoverCar key={`${opening}|${reportsTab}`} id={id} opening={opening} queue={queue} openReportsOnLoad={reportsTab} fromDesk={fromDesk} />;
 }
 
 function AdminRedirect({ id }: { id?: string }) {

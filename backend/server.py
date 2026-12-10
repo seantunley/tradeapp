@@ -207,6 +207,7 @@ from routes.drafts import router as drafts_router
 from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
 from routes.account import router as account_router
 from routes.app_info import router as app_info_router
+from routes.trading_desk import router as trading_desk_router
 from routes.ads import AD_CACHE_CONTROL, AD_IMAGE_PATH, router as ads_router
 from routes.rewards import router as rewards_router
 from routes.cartrust_reports import router as cartrust_reports_router
@@ -246,6 +247,7 @@ api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
 api_router.include_router(account_router)
 api_router.include_router(app_info_router)
+api_router.include_router(trading_desk_router)
 api_router.include_router(ads_router)
 api_router.include_router(rewards_router)
 api_router.include_router(kredo_router)

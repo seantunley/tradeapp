@@ -1,5 +1,5 @@
-/** Covers received, phone (#4c): the car, covers as radio rows, Accept / Record no deal bar, and the confirm sheet. */
-import React, { useState } from "react";
+/** Covers received, phone: cover selection, acceptance and recording no deal. */
+import React, { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,23 +14,25 @@ import { titleOf } from "../vehicle/model";
 import { call, Radio, Thumb } from "./parts";
 import type { CoversScreen } from "./useCoversScreen";
 
-export function CoversMobile({ x }: { x: CoversScreen }) {
+export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () => void }) {
   const t = useTokens();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [confirm, setConfirm] = useState(false);
+  const scroll = useRef<ScrollView>(null);
+  const scrolled = useRef(false);
   const n = x.open.length;
   const tv = carValues(x.sub); // TransUnion's trade, or the estimate, said as one (#704)
   const trade = tv.trade;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>
-        <Pressable onPress={() => router.back()} accessibilityLabel="Back" style={[s.back, { borderColor: t.divider }]}>
+        <Pressable onPress={deskBack ?? (() => router.back())} accessibilityLabel={deskBack ? "Back to Trading desk" : "Back"} style={[s.back, { borderColor: t.divider }]}>
           <NavIcon name="back" size={18} color={t.text} />
         </Pressable>
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: t.text }]}>Get cover</Text>
       </View>
-      <ScrollView contentContainerStyle={s.body}>
+      <ScrollView ref={scroll} contentContainerStyle={s.body}>
         <Pressable onPress={() => router.push(`/vehicle/${x.sub?.id}` as never)} style={[s.car, { borderColor: t.divider }]}>
           <Thumb sub={x.sub} width={72} height={52} />
           <View style={{ minWidth: 0, flex: 1 }}>
@@ -38,6 +40,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
             <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} ${tv.estimate ? "estimated trade" : "trade"}` : x.sub?.reference}</Text>
           </View>
         </Pressable>
+        {x.focusMissing ? <Text role="status" style={[s.text12, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this submission.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
             <Text style={[body(600), s.label, { color: t.muted }]}>{`${n} cover${n > 1 ? "s" : ""} from dealers, highest first`}</Text>
@@ -45,6 +48,13 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
               const on = c.id === x.pick?.id;
               return (
                 <Pressable key={c.id} onPress={() => x.setPick(c.id)} testID={`cover-${c.id}`}
+                  accessibilityState={{ selected: on }}
+                  onLayout={c.id === x.focusedCover ? event => {
+                    if (scrolled.current) return;
+                    scrolled.current = true;
+                    const { y } = event.nativeEvent.layout;
+                    requestAnimationFrame(() => scroll.current?.scrollTo({ y: Math.max(0, y - 12), animated: false }));
+                  } : undefined}
                   style={[s.row, { borderColor: on ? t.text : t.divider, backgroundColor: on ? t.selected : "transparent" }]}>
                   <Radio on={on} />
                   <View style={{ flex: 1, minWidth: 0 }}>

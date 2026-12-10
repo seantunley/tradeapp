@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 
 import { carValues } from "@/src/features/vehicle/tuAnswer";
+import { manualMonitoring } from "@/src/features/operations/economy";
 import { sastLocaleDateString } from "@/src/utils/sast";
 import { body, heading, TYPE } from "../fonts";
 import { plateMatches, rand, signed } from "../format";
@@ -106,10 +107,12 @@ function CoverDetails({ row, onView, wide, height }: { row: DeadlineRow; onView:
   );
 }
 
-function DeadlinesContent({ now, onClose }: { now: number; onClose: () => void }) {
+function DeadlinesContent({ now, onClose, desk }: { now: number; onClose: () => void; desk: boolean }) {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const { data, loading, error, reload } = useScopedLoad(loadFeedDeadlines, { watch: true });
+  const { data, loading, error, reload } = useScopedLoad(signal => loadFeedDeadlines(signal, desk), {
+    watch: !desk || !manualMonitoring(), clearOnDenied: desk,
+  });
   const [filter, setFilter] = useState<typeof filters[number]["key"]>("all");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string>();
@@ -141,6 +144,7 @@ function DeadlinesContent({ now, onClose }: { now: number; onClose: () => void }
         <Metric label="Accepted covers" value={String(accepted.length)} note={`${total(accepted)} across retained history`} />
       </View>
       {data.truncated ? <Text style={s.label}>Standing counts and values cover the available results. Some cover statuses are unavailable.</Text> : null}
+      {data.historyTruncated ? <Text style={s.label}>Only the latest 1 000 historical covers are included.</Text> : null}
       <View style={s.controlRow}>
         <View role="group" accessibilityLabel="Cover status"><Chips>
           {filters.map(item => <Chip key={item.key} label={`${item.label} · ${counts[item.key]}`} on={filter === item.key}
@@ -163,20 +167,21 @@ function DeadlinesContent({ now, onClose }: { now: number; onClose: () => void }
             })}
           </ScrollRegion>
           {selected ? <CoverDetails row={selected} wide={wide} height={panelHeight}
-            onView={() => { onClose(); router.push(`/cover/${selected.car.id}` as never); }} /> : null}
+            onView={() => { onClose(); router.push(desk ? { pathname: "/cover/[id]", params: { id: selected.car.id, from: "trading-desk" } }
+              : `/cover/${selected.car.id}` as never); }} /> : null}
         </View>
       ) : <Empty text={search || filter !== "all" ? "No covers match these filters." : "Your placed covers will appear here."} />}
     </> : loading ? <Text style={s.label}>Loading your covers…</Text> : null}
   </>;
 }
 
-export function FeedDeadlinesSheet({ open, onClose, now }: { open: boolean; onClose: () => void; now: number }) {
+export function FeedDeadlinesSheet({ open, onClose, now, desk = false }: { open: boolean; onClose: () => void; now: number; desk?: boolean }) {
   const date = sastLocaleDateString(now, "en-GB", { day: "numeric", month: "short", year: "numeric" });
   const version = Constants.expoConfig?.version;
   return (
     <Sheet open={open} onClose={onClose} title="Feed deadlines" width={1420} accent={C.amber} icon="clock" testID="feed-deadlines"
       actions={<Text style={s.footer}>{[version && `TradeApp v${version}`, date, "SAST"].filter(Boolean).join(" · ")}</Text>}>
-      {open ? <DeadlinesContent now={now} onClose={onClose} /> : null}
+      {open ? <DeadlinesContent now={now} onClose={onClose} desk={desk} /> : null}
     </Sheet>
   );
 }

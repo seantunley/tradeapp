@@ -18,13 +18,13 @@ function fresh(...replies: unknown[]) {
 
 test("unreachable is off and asked again; an answer is reused until it is old", async () => {
   const { mod, fetchMock } = fresh(new Error("offline"), { features: { rewards: true } }, { min_app_version: "1" });
-  expect(await mod.refreshFeatures()).toEqual({ rewards: false, loaded: true });
-  expect(await mod.refreshFeatures()).toEqual({ rewards: true, loaded: true });
-  expect(await mod.refreshFeatures()).toEqual({ rewards: true, loaded: true });   // reused: not asked again
+  expect(await mod.refreshFeatures()).toEqual({ rewards: false, tradingDesk: false, loaded: true });
+  expect(await mod.refreshFeatures()).toEqual({ rewards: true, tradingDesk: false, loaded: true });
+  expect(await mod.refreshFeatures()).toEqual({ rewards: true, tradingDesk: false, loaded: true });   // reused: not asked again
   expect(fetchMock).toHaveBeenCalledTimes(2);
   const now = Date.now();
   jest.spyOn(Date, "now").mockReturnValue(now + mod.TTL_MS + 1);
-  expect(await mod.refreshFeatures()).toEqual({ rewards: false, loaded: true });  // old: asked; names none: off
+  expect(await mod.refreshFeatures()).toEqual({ rewards: false, tradingDesk: false, loaded: true });  // old: asked; names none: off
   jest.restoreAllMocks();
 });
 
@@ -32,14 +32,14 @@ test("open screens follow the server on and off without a reload", async () => {
   // The shared module (not an isolated copy): its hook must use the same React as renderHook.
   const { fetchMock } = fresh();
   for (const on of [true, false, true]) {
-    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ features: { rewards: on } }) });
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ features: { rewards: on, trading_desk: on } }) });
   }
   const mod = require("@/src/utils/features");
   const hook = await renderHook(() => mod.useFeatures());
   await act(async () => { await mod.refreshFeatures(); });
-  expect(hook.result.current).toEqual({ rewards: true, loaded: true });
+  expect(hook.result.current).toEqual({ rewards: true, tradingDesk: true, loaded: true });
   await act(async () => { await mod.refreshFeatures(true); });                     // as when the app comes back
-  expect(hook.result.current).toEqual({ rewards: false, loaded: true });
+  expect(hook.result.current).toEqual({ rewards: false, tradingDesk: false, loaded: true });
   await act(async () => { await mod.refreshFeatures(true); });
-  expect(hook.result.current).toEqual({ rewards: true, loaded: true });
+  expect(hook.result.current).toEqual({ rewards: true, tradingDesk: true, loaded: true });
 });

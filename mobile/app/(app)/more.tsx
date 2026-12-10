@@ -15,10 +15,12 @@ import { MORE_LIST, shownWith } from "@/src/redesign/nav";
 import { C, useDesk } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
 import { useFeatures } from "@/src/utils/features";
+import { useTradingDeskAccess } from "@/src/redesign/trading-desk/access";
 
 const descriptions: Record<string, string> = {
   "/profile": "Manage your account, sign-in security and dealership details",
   "/get-cover": "Scan a licence disc or start a vehicle submission",
+  "/trading-desk": "Review cover activity and feed deadlines",
   "/vin-reports": "Order reports and view completed results",
   "/rewards": "Check your points and redeem vouchers",
   "/suppliers": "Find and manage recon suppliers",
@@ -42,8 +44,9 @@ export default function MoreScreen() {
   const { logout } = useAuth();
   const router = useRouter();
   const features = useFeatures();
+  const deskAccess = useTradingDeskAccess();
   const desk = useDesk();
-  const items = shownWith(MORE_LIST, features);
+  const items = shownWith(MORE_LIST, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
   const signOut = async () => { await logout(); router.replace("/(auth)/login"); };
   if (desk) {
     type Item = (typeof items)[number];

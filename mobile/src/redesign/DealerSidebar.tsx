@@ -13,6 +13,7 @@ import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
+import Columns2 from "lucide-react-native/icons/columns-2";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
 import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
@@ -21,8 +22,9 @@ import { body } from "./fonts";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
+import { useTradingDeskAccess } from "./trading-desk/access";
 
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, vinReports: CarFront, rewards: Gift, more: Ellipsis };
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, vinReports: CarFront, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
 export const DEALER_SIDEBAR_WIDTH = 248;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -44,13 +46,14 @@ export function DealerSidebar() {
   const { user, logout } = useAuth();
   const showDialog = useDealerDialog();
   const features = useFeatures();
+  const deskAccess = useTradingDeskAccess();
   useRestoreActing(user);
   const acting = useActingDealership();
   const group = user?.dealer_group;
   const name = (acting === "all" ? group?.name || "All dealerships" : group?.dealerships.find(d => d.id === acting)?.name)
     || user?.dealership?.name || user?.company_info?.company_name || user?.name || "My dealership";
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
-  const links = shownWith(MENU, features);
+  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
   const signOut = async () => {
     await logout();
     router.replace("/(auth)/login");

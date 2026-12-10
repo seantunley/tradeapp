@@ -19,6 +19,7 @@ import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { km, rand } from "../format";
 import { useVehicleSupport } from "../dealerDialogContext";
+import { useDeskBack } from "../trading-desk/useDeskBack";
 import { body, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
 import { Sheet } from "../Sheet";
@@ -133,11 +134,12 @@ function Title({ d, now }: { d: CarDetail; now: number }) {
  * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
  * opening started answers into a page that is gone (useCarDetail's writes and this page's PDFs check that).
  */
-export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
-  id: string; opening: string; queue: string[]; openReportsOnLoad?: boolean;
+export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDesk = false }: {
+  id: string; opening: string; queue: string[]; openReportsOnLoad?: boolean; fromDesk?: boolean;
 }) {
   const desk = useDesk();
   const router = useRouter();
+  const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
   const d = useCarDetail(id, `${opening}#car`, true);
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
@@ -177,8 +179,9 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
     return () => { active = false; };
   }, [sub, showTrust, openNativeTrustReport]);
   const at = queue.indexOf(id);
-  const go = (to: string) => router.replace(`/cover/${to}` as never);
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
+  const go = (to: string) => router.replace(fromDesk
+    ? { pathname: "/cover/[id]", params: { id: to, from: "trading-desk" } } : `/cover/${to}` as never);
+  const back = fromDesk ? backToDesk : () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
   const done = (m: string) => { toast.success(m); d.retry(); }; // the page shows where the car stands now
   const declined = (m: string) => { toast.success(m); router.replace("/cover" as never); };
   const navigation = at >= 0 && queue.length > 1 ? {
@@ -189,7 +192,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false }: {
 
   const nav = (
     <View style={s.nav}>
-      <Back label={desk ? "Back to Give cover" : "Back to all cars"} onPress={back} testID="cover-back" />
+      <Back label={fromDesk ? "Back to Trading desk" : desk ? "Back to Give cover" : "Back to all cars"} onPress={back} testID="cover-back" />
       {navigation ? (
         <View style={s.line}>
           <Btn small label="Previous" onPress={navigation.previous} testID="cover-prev" />

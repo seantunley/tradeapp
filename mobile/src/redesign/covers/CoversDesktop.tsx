@@ -15,7 +15,7 @@ import { coverPlace, feedBanner, titleOf, type Cover } from "../vehicle/model";
 import { call, Radio, whatsapp } from "./parts";
 import type { CoversScreen } from "./useCoversScreen";
 
-export function CoversDesktop({ x }: { x: CoversScreen }) {
+export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () => void }) {
   const t = useTokens();
   const router = useRouter();
   const now = useNow();
@@ -46,9 +46,10 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
   return (
     <Page fit style={s.page}>
       <PageControls gap={18}>
-        <Back label="Get cover" onPress={() => router.navigate("/get-cover")} />
+        <Back label={deskBack ? "Back to Trading desk" : "Get cover"} onPress={deskBack ?? (() => router.navigate("/get-cover"))} />
         <PageHead title="Covers received" sub={[titleOf(x.sub), x.sub?.reference].filter(Boolean).join(" · ")}
           right={<Btn small label="Full vehicle" onPress={() => router.push(`/vehicle/${x.sub?.id}` as never)} />} />
+        {x.focusMissing ? <Text role="status" style={[s.text13, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this submission.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
             <Panel title={`${n} open cover${n === 1 ? "" : "s"}`} right={x.canEdit ? (
@@ -101,7 +102,7 @@ export function CoversDesktop({ x }: { x: CoversScreen }) {
       </PageControls>
       {x.state === "open" && n > 0 ? (
         <DTable label="Cover comparison" defaultSort={{ key: "amount", dir: -1 }} columns={columns} rows={x.open} rowKey={c => c.id}
-          onOpen={x.canEdit ? c => x.setPick(c.id) : undefined} testID="covers-received-table" />
+          initialFocusId={x.focusedCover ?? undefined} onOpen={x.canEdit ? c => x.setPick(c.id) : undefined} testID="covers-received-table" />
       ) : null}
       <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
         <Pressable style={s.scrim} onPress={() => setConfirm(false)} />

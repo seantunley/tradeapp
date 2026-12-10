@@ -8,7 +8,7 @@
  * row's key, so it survives filtering and re-ordering, and clears when that row goes. A button inside a row acts on
  * its own: it never opens the row. Phone screens list rows instead.
  */
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 
@@ -73,6 +73,7 @@ type Props<T> = {
   sort?: TableSort;
   onSort?: (key: string) => void;
   defaultSort?: TableSort;
+  initialFocusId?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -115,14 +116,19 @@ export function TableHeading({ label, align, style, textStyle, dir, onSort, test
   );
 }
 
-export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, empty, expand, flat, spacious, sort, onSort, defaultSort, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, empty, expand, flat, spacious, sort, onSort, defaultSort, initialFocusId, style, testID }: Props<T>) {
   const [localSort, setLocalSort] = useState(defaultSort);
   const activeSort = onSort ? sort : localSort;
   const rows = onSort ? incomingRows : sortTableRows(incomingRows, columns.find(c => c.key === activeSort?.key)?.sortValue, activeSort?.dir);
   const keys = rows.map(rowKey);
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(initialFocusId ?? null);
   if (sel != null && !keys.includes(sel)) setSel(null); // the selected row went away: no selection left behind
   const els = useRef(new Map<string, unknown>());
+  useEffect(() => {
+    if (!initialFocusId) return;
+    const frame = requestAnimationFrame(() => (els.current.get(initialFocusId) as { focus?: () => void } | undefined)?.focus?.());
+    return () => cancelAnimationFrame(frame);
+  }, [initialFocusId]);
   const tabStop = sel ?? keys[0];
 
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; preventDefault: () => void }) => {

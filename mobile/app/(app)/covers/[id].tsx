@@ -14,20 +14,23 @@ import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { COLUMN, useTokens } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
 import { useVehicleSupport } from "@/src/redesign/dealerDialogContext";
+import { useDeskBack } from "@/src/redesign/trading-desk/useDeskBack";
 
 export default function CoversReceived() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from, focus } = useLocalSearchParams<{ id: string; from?: string; focus?: string }>();
   const { user } = useAuth();
   const scope = useScopeKey();
   if (!user || !id) return null;
   if (user?.role === "admin") return <Redirect href={`/vehicle/${id}` as never} />;
-  return <Screen key={`${scope}|${id}`} id={id} />;
+  return <Screen key={`${scope}|${id}|${focus ?? ""}`} id={id} fromDesk={from === "trading-desk"} focus={focus} />;
 }
 
-function Screen({ id }: { id: string }) {
-  const x = useCoversScreen(id);
+function Screen({ id, fromDesk, focus }: { id: string; fromDesk: boolean; focus?: string }) {
+  const x = useCoversScreen(id, focus);
   useVehicleSupport(x.sub?.reference, "Covers received");
   const router = useRouter();
+  const backToDesk = useDeskBack(fromDesk);
+  const goBack = fromDesk ? backToDesk : () => router.replace("/submissions");
   const t = useTokens();
   const { width } = useWindowDimensions();
   if (!x.sub) {
@@ -36,13 +39,14 @@ function Screen({ id }: { id: string }) {
         {x.error ? <>
           <Text role="alert" style={{ color: t.text, textAlign: "center" }}>{x.error}</Text>
           {x.unavailable ? null : <Btn kind="primary" label="Retry" onPress={x.reload} testID="covers-retry" />}
-          <Btn label="Back to submissions" onPress={() => router.replace("/submissions")} />
+          <Btn label={fromDesk ? "Back to Trading desk" : "Back to submissions"} onPress={goBack} />
         </> : <TradeAppLoading color={t.text} accessibilityLabel="Loading the vehicle and its covers" />}
       </View>
     );
   }
+  const deskBack = fromDesk ? backToDesk : undefined;
   return <>
-    {Platform.OS === "web" && width >= COLUMN.wideFrom ? <CoversDesktop x={x} /> : <CoversMobile x={x} />}
+    {Platform.OS === "web" && width >= COLUMN.wideFrom ? <CoversDesktop x={x} deskBack={deskBack} /> : <CoversMobile x={x} deskBack={deskBack} />}
     {x.sheet.which === "nodeal" && <OutcomeSheets x={{ outcome: x.outcome, title: titleOf(x.sub) }} which="nodeal" onClose={x.sheet.close} />}
   </>;
 }

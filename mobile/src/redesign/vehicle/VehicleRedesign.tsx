@@ -8,9 +8,9 @@ import { useVehicleScreen } from "./useVehicleScreen";
 import { VehicleDesktop } from "./VehicleDesktop";
 import { VehicleMobile } from "./VehicleMobile";
 
-export function VehicleRedesign({ view }: { view: VehicleDetailView }) {
+export function VehicleRedesign({ view, backToDesk }: { view: VehicleDetailView; backToDesk?: () => void }) {
   const desk = useDesk();
   const screen = useVehicleScreen(view, desk);
   useVehicleSupport(screen.reference, "Submission details");
-  return desk ? <VehicleDesktop s={screen} /> : <VehicleMobile s={screen} />;
+  return desk ? <VehicleDesktop s={screen} backToDesk={backToDesk} /> : <VehicleMobile s={screen} backToDesk={backToDesk} />;
 }

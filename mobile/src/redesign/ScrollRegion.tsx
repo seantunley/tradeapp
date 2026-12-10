@@ -1,8 +1,8 @@
 import React from "react";
-import { Platform, ScrollView, StyleSheet, type ScrollViewProps, type ViewStyle } from "react-native";
+import { Platform, ScrollView, StyleSheet, type ViewStyle } from "react-native";
 
 /** Web scroll stays on its panel when the pointer reaches either end. */
-export function ScrollRegion({ style, ...props }: ScrollViewProps) {
+export function ScrollRegion({ style, ...props }: React.ComponentPropsWithRef<typeof ScrollView>) {
   return <ScrollView {...props} style={[Platform.OS === "web" && contained, style]} />;
 }
 

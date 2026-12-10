@@ -10,6 +10,7 @@ import { Link, usePathname } from "expo-router";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
+import { useTradingDeskAccess } from "./trading-desk/access";
 import { body } from "./fonts";
 import { useDealerDialog, VehicleSupportContext } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith } from "./nav";
@@ -95,12 +96,13 @@ function HoverLink({ href, style, children, ...rest }: {
 export function TopBar() {
   const active = activeKey(usePathname() || "/");
   const features = useFeatures();
+  const deskAccess = useTradingDeskAccess();
   return (
     <View style={s.wrap} testID="web-top-nav">
       <View style={s.bar}>
         <Logo height={26} />
         <View style={s.menu} accessibilityRole="menubar">
-          {shownWith(MENU, features).map((i) => {
+          {shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving }).map((i) => {
             const on = i.key === active;
             return (
               <HoverLink key={i.key} href={i.to} testID={`web-nav-${i.key}`} accessibilityState={{ selected: on }}
