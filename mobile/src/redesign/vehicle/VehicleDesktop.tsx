@@ -81,13 +81,14 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const now = useNow();
   const { width } = useWindowDimensions();
   const stacked = width < 1440;
+  const narrowHeader = width < 1200;
   const stage = x.stage === "decide" ? "Ready to sell" : x.stageLabel;
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <View style={ds.headerBlock} testID="vehicle-header">
         <Pressable onPress={() => router.push("/(app)/submissions" as never)} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>Back to Submissions</Text></Pressable>
-        <View style={ds.header}>
-          <View style={ds.identity}>
+        <View style={[ds.header, narrowHeader && ds.headerStack]}>
+          <View style={[ds.identity, narrowHeader && ds.identityStack]}>
             <Text accessibilityRole="header" style={ds.title}>{x.title}</Text>
             <View style={ds.meta}>
               <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
@@ -97,7 +98,10 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
               </View>
             </View>
           </View>
-          <TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
+          <View style={ds.headerReport}>
+            <TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
+          </View>
+          {narrowHeader ? null : <View style={ds.headerBalance} aria-hidden />}
         </View>
       </View>
       <ScrollRegion style={ds.tableFill} contentContainerStyle={{ gap: 12 }} testID="vehicle-detail-scroll">
