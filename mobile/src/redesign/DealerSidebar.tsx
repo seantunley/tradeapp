@@ -108,8 +108,8 @@ export function DealerSidebar() {
             </Link>
           )}
           <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
-            style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
-            <LogOut size={18} color={C.paper} strokeWidth={1.7} aria-hidden />
+            style={({ hovered }) => [s.iconButton, s.signOutButton, hovered && s.signOutHover]}>
+            <LogOut size={18} color={C.red} strokeWidth={1.7} aria-hidden />
           </Pressable>
         </View>
       </View>
@@ -141,10 +141,12 @@ const s = StyleSheet.create({
   footerTools: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 3 },
   switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
   accountRow: { flexDirection: "row", alignItems: "center", gap: 3, borderTopWidth: 1, borderColor: C.mist, marginTop: 3, paddingTop: 5 },
-  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, padding: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
+  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 4, paddingHorizontal: 2, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
   iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: radius.nav },
-  avatar: { width: 31, height: 31, borderRadius: 16, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
+  signOutButton: { width: 32, flexShrink: 0 },
+  signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
+  avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },
-  dealer: { ...body(700), fontSize: 12, color: C.white, flex: 1, minWidth: 0 },
+  dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
 });
