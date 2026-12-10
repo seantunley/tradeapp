@@ -104,7 +104,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   if (buyInLocked(x.sub?.deal)) {
     return (
       <View style={[s.buyin, !inline && { justifyContent: "space-between" }]} testID="buy-in-locked">
-        <Text style={sand}>My offer</Text>
+        <Text style={sand}>My Offer</Text>
         <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(b.saved)}</Text>
         <Text style={sand}>Locked: the deal is done</Text>
       </View>
@@ -113,7 +113,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const save = <Btn small label={b.flash ? "Saved" : "Save"} onPress={b.save} disabled={!x.canEdit || x.outcome.saving || !b.dirty} testID="save-buy-in" />;
   const field = (
     <Field testID="buy-in" prefix="R" value={b.text.replace(/^R\s*/, "")} onChangeText={(t) => b.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My offer" style={inline ? { fontSize: 14 } : null} />
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer" style={inline ? { fontSize: 14 } : null} />
   );
   if (!inline) {
     return (
@@ -125,7 +125,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   }
   return (
     <View style={s.buyin}>
-      <Text style={sand}>My offer</Text>
+      <Text style={sand}>My Offer</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         onPress={() => setTip((v) => !v)} hitSlop={8} style={{ padding: 6 }}>
@@ -220,8 +220,8 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  buyin: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 5 },
-  tip: { position: "absolute", bottom: 32, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
+  buyin: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, zIndex: 5 },
+  tip: { position: "absolute", bottom: 32, left: -60, width: 240, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },

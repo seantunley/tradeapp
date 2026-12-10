@@ -21,7 +21,7 @@ const SUB: Record<string, string> = {
   kredo_cartrust: "Ownership, finance and microdot",
 };
 
-export function useVehicleScreen(view: VehicleDetailView) {
+export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const v = view as any;
   const sub = v.sub;
   const covers: Cover[] = useMemo(() => liveCovers(v.coverOffers || []), [v.coverOffers]);
@@ -30,7 +30,7 @@ export function useVehicleScreen(view: VehicleDetailView) {
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   const [tab, setTab] = useState<TabKey>("market");
-  const market = useMarket(sub, tab === "market");
+  const market = useMarket(sub, desk || tab === "market");
   const [buyIn, setBuyIn] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const savedBuyIn = sub?.deal?.purchase_price_zar ?? null;

@@ -78,6 +78,11 @@ def main():
     with sync_playwright() as p:
         browser = launch(p)
         data = state()
+        data["sub"].update(
+            vin="WBA00000000000001",
+            reconditioning_items=[{"category": "Tyres", "area": "Front", "amount_zar": 3200}],
+            price_history=[{"action": "offer", "new_price": 420000, "at": "2026-12-02T07:16:00Z"}],
+        )
         context, page, errors = opened(browser, data, 1536, 459)
         expect(page.get_by_test_id("covers-row-ocean")).to_be_visible(timeout=30000)
         page.wait_for_function("Array.from(document.images).every(i => i.complete)")
@@ -90,6 +95,35 @@ def main():
             capture(page, f"rendered-{width}x{height}")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"Overflow at {width}"
         page.set_viewport_size({"width": 1536, "height": 900})
+        header = page.get_by_test_id("vehicle-header")
+        title = header.get_by_role("heading")
+        pdf = header.get_by_role("button", name="Trust Report (PDF)")
+        expect(pdf).to_be_visible()
+        assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
+        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Ready to sell").bounding_box()["y"]
+        expect(page.get_by_role("tablist", name="Car details")).to_have_count(0)
+        facts = page.get_by_test_id("vehicle-facts")
+        expect(facts.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()
+        expect(facts.get_by_text("My Offer", exact=True)).to_be_visible()
+        expect(facts.get_by_test_id("buy-in")).to_have_attribute("aria-label", "My Offer")
+        market, recon, reports, history = [page.get_by_test_id(f"vehicle-{name}") for name in ("market", "recon", "reports", "history")]
+        expect(market.get_by_test_id("market-autotrader")).to_be_visible()
+        expect(recon.get_by_text("R 3 200", exact=True)).to_have_count(2)
+        expect(reports.get_by_test_id("report-kredo_vin_history")).to_be_visible()
+        expect(reports.get_by_test_id("report-pdf")).to_have_count(0)
+        expect(history.get_by_text("Initial offer")).to_be_visible()
+        cover_table = page.get_by_test_id("covers")
+        assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
+        assert len({panel.bounding_box()["y"] for panel in (market, recon, reports, history)}) == 1
+        page.set_viewport_size({"width": 1024, "height": 768})
+        assert market.bounding_box()["y"] == recon.bounding_box()["y"] < reports.bounding_box()["y"] == history.bounding_box()["y"]
+        expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
+        gallery_box = page.get_by_test_id("vehicle-gallery").bounding_box()
+        outcome_box = page.get_by_test_id("vehicle-outcome").bounding_box()
+        covers_box = cover_table.bounding_box()
+        assert 0 <= outcome_box["y"] - gallery_box["y"] - gallery_box["height"] <= 20
+        assert covers_box["y"] + covers_box["height"] < facts.bounding_box()["y"]
+        page.set_viewport_size({"width": 1536, "height": 900})
         page.get_by_test_id("vehicle-thumb-front").click()
         expect(page.get_by_test_id("vehicle-thumb-front")).to_have_attribute("aria-pressed", "true")
         page.get_by_test_id("vehicle-hero").click()
@@ -98,14 +132,10 @@ def main():
         page.get_by_test_id("contact-ocean").click()
         expect(page.get_by_role("button", name="WhatsApp", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
-        for tab in ["recon", "reports", "history", "market"]:
-            page.get_by_test_id(f"tab-{tab}").click()
-            expect(page.get_by_test_id(f"tab-{tab}")).to_have_attribute("aria-selected", "true")
-        page.get_by_test_id("tab-market").focus()
-        page.keyboard.press("ArrowRight")
-        expect(page.get_by_test_id("tab-recon")).to_have_attribute("aria-selected", "true")
-        page.keyboard.press("Home")
-        expect(page.get_by_test_id("tab-market")).to_have_attribute("aria-selected", "true")
+        market.get_by_test_id("market-autotrader").click()
+        expect(page.get_by_test_id("listings-sheet")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
         page.get_by_test_id("record-sale").click()
         expect(page.get_by_test_id("save-outcome")).to_be_disabled()
         page.get_by_test_id("buyer-ocean").click()
@@ -125,7 +155,7 @@ def main():
         assert not errors, errors
         context.close()
         browser.close()
-        print("PASS: desktop screenshots, gallery, contact, tabs, sale/no-deal and PDF", flush=True)
+        print("PASS: desktop screenshots, gallery, contact, cover comparison, detail panels, sale/no-deal and PDF", flush=True)
         browser = launch(p)
         empty = state()
         empty["user"].update(is_manager=False, is_pricing_agent=False)
@@ -133,6 +163,7 @@ def main():
         empty["sub"].update(status="pending", tu_values_trade=None, tu_values_retail=None, feed_until=None, priced_at=None)
         context, page, errors = opened(browser, empty)
         expect(page.get_by_text("No vehicle photos yet")).to_be_visible()
+        expect(page.get_by_test_id("covers").get_by_text("No covers yet.", exact=False)).to_be_visible()
         expect(page.get_by_test_id("record-sale")).to_have_count(0)
         expect(page.get_by_test_id("no-deal")).to_have_count(0)
         capture(page, "empty-readonly")
@@ -142,6 +173,7 @@ def main():
         browser = launch(p)
         context, page, errors = opened(browser, state(), 390, 844)
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
+        expect(page.get_by_role("tablist", name="Car details")).to_be_visible()
         capture(page, "mobile-390x844")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert not errors, errors

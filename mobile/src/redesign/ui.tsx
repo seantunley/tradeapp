@@ -423,19 +423,21 @@ export function Rows({ children, style }: { children: React.ReactNode; style?: S
 }
 
 /** `.rows > li`: a key on the left (sand) and a value on the right, 14 apart; or any children. */
-export function Row({ label, value, children, onPress, testID }: { label?: React.ReactNode; value?: React.ReactNode; children?: React.ReactNode; onPress?: () => void; testID?: string }) {
+export function Row({ label, value, children, onPress, testID, compact }: {
+  label?: React.ReactNode; value?: React.ReactNode; children?: React.ReactNode; onPress?: () => void; testID?: string; compact?: boolean;
+}) {
   const inner = children ?? (
     <>
-      {typeof label === "string" ? <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{label}</Text> : label}
-      {typeof value === "string" || typeof value === "number" ? <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"], flexShrink: 0 }]}>{value}</Text> : value}
+      {typeof label === "string" ? <Text style={[compact ? TYPE.textSm : TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{label}</Text> : label}
+      {typeof value === "string" || typeof value === "number" ? <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"], flexShrink: 0 }, compact && s.rowValueCompact]}>{value}</Text> : value}
     </>
   );
   if (onPress) {
     return (
-      <Pressable onPress={onPress} testID={testID} style={({ hovered }: any) => [s.row, hovered && { opacity: 0.85 }]}>{inner}</Pressable>
+      <Pressable onPress={onPress} testID={testID} style={({ hovered }: any) => [s.row, compact && s.rowCompact, hovered && { opacity: 0.85 }]}>{inner}</Pressable>
     );
   }
-  return <View style={s.row} testID={testID}>{inner}</View>;
+  return <View style={[s.row, compact && s.rowCompact]} testID={testID}>{inner}</View>;
 }
 
 /** `.kv`: key and value pairs in two columns, a 14 sand key over a 16 value; `mono` values in tracked Antonio 18. */
@@ -502,6 +504,8 @@ const s = StyleSheet.create({
   panelHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
   rowLine: { borderBottomWidth: 1, borderBottomColor: C.mist },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 14 },
+  rowCompact: { gap: 8, paddingVertical: 7 },
+  rowValueCompact: { fontSize: 14, lineHeight: 21, flexShrink: 1, textAlign: "right" },
   kv: { flexDirection: "row", flexWrap: "wrap", rowGap: 14, columnGap: 20 },
   kvCell: { width: "47%", flexGrow: 1, minWidth: 0 },
   sec: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 },

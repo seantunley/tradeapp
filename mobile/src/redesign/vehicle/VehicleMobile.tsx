@@ -17,15 +17,16 @@ import { PhoneHead } from "../Page";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
+import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
 import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
-import { PhotosTab, tabsFor } from "./Tabs";
+import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
-import { photoList, STAGE_TONE, TabBody } from "./VehicleDesktop";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
+const STAGE_TONE = { await: "dim", decide: "amber", done: "green", nodeal: "dim" } as const;
 
 
 /** One cover on the phone (`.covers li`, no rank number): dealer, its tag, where and when, what became of it (#462)
@@ -125,7 +126,7 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
               ))}
             </View>
           ) : null}
-          <Panel title="My offer"><BuyIn x={x} /></Panel>
+          <Panel title="My Offer"><BuyIn x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>
