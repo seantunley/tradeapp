@@ -6,7 +6,7 @@ import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { extrasText, panelsText } from "@/src/features/submit/options";
+import { extrasText, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
@@ -16,6 +16,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { Btn, Row, Rows } from "../ui";
+import { BodyPanels } from "./BodyPanels";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -88,8 +89,9 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
   );
 }
 
-export function ReconTab({ items, condition, service, extras, panels, compact }: {
-  items: any[]; condition: string | null; service: string | null; extras: string; panels: string; compact?: boolean;
+export function ReconTab({ items, condition, service, extras, panels, unseen, compact }: {
+  items: any[]; condition: string | null; service: string | null; extras: string;
+  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean;
 }) {
   const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
   const long = (v: string) => <Text style={[s.longValue, compact && s.compactText]}>{v || "—"}</Text>;
@@ -98,7 +100,7 @@ export function ReconTab({ items, condition, service, extras, panels, compact }:
       <Row compact={compact} label="Overall" value={condition || "—"} />
       <Row compact={compact} label="Service history" value={service || "—"} />
       <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" />
-      <Row compact={compact} label="Body panels" value={long(panels)} testID="recon-panels" />
+      <BodyPanels compact={compact} panels={panels} unseen={unseen} />
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
         return (
@@ -164,7 +166,8 @@ export function HistoryTab({ history }: { history: any[] }) {
 
 export function VehicleRecon({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
   return <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
-    service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)} panels={panelsText(x.sub)} />;
+    service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
+    panels={x.sub?.marked_panels} unseen={x.sub?.unseen} />;
 }
 
 /** The phone uses tabs to show the same vehicle information in a smaller space. */

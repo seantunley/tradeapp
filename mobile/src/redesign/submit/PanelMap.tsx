@@ -237,6 +237,35 @@ function CarArtwork({ marks, selected, hovered, focused }: {
 
 const detail = (p: MarkedPanel) => [p.state ?? "", p.microns ? `${p.microns} microns` : ""].filter(Boolean).join(" · ");
 
+export function PanelDiagram({ marks, selected = null, hovered = null, focused = null, centered, children }: {
+  marks: MarkedPanel[]; selected?: string | null; hovered?: string | null; focused?: string | null;
+  centered?: boolean; children?: React.ReactNode;
+}) {
+  return (
+    <View style={[s.diagram, centered && s.carPhone]} role="group" accessibilityLabel="Body panels, seen from above, front at the top">
+      <Text style={s.orientation} aria-hidden>↑ FRONT</Text>
+      <View style={s.car} testID="panel-map-vehicle">
+        <Text style={[s.sideLabel, { left: 0 }]} aria-hidden>L</Text>
+        <Text style={[s.sideLabel, { right: 0 }]} aria-hidden>R</Text>
+        <CarArtwork marks={marks} selected={selected} hovered={hovered} focused={focused} />
+        {children}
+      </View>
+      <Text style={s.orientation} aria-hidden>REAR ↓</Text>
+    </View>
+  );
+}
+
+export function PanelReadings({ marks, empty = "No panels marked yet" }: { marks: MarkedPanel[]; empty?: string }) {
+  return (
+    <Rows>
+      {marks.length ? marks.map(p => (
+        <Row key={p.panel} label={PANELS.find(([id]) => id === p.panel)?.[1] ?? p.panel}
+          value={<Text style={s.reading}>{detail(p)}</Text>} />
+      )) : <Row label={empty} />}
+    </Rows>
+  );
+}
+
 export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -258,29 +287,22 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
       <Sec title="Body panels" style={{ marginTop: 0 }}
         right={<Text style={[TYPE.textSm, { color: C.sand }]}>{tap} a panel to mark damage or a paint-meter reading</Text>} />
       <View style={[s.dmg, !desk && s.dmgPhone]} testID="panel-map">
-        <View style={[s.diagram, !desk && s.carPhone]} role="group" accessibilityLabel="Body panels, seen from above, front at the top">
-          <Text style={s.orientation} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">↑ FRONT</Text>
-          <View style={s.car} testID="panel-map-vehicle">
-            <Text style={[s.sideLabel, { left: 0 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">L</Text>
-            <Text style={[s.sideLabel, { right: 0 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">R</Text>
-            <CarArtwork marks={marks} selected={sel} hovered={hovered} focused={focused} />
-            {PANELS.map(([id, label]) => {
-              const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
-              const mark = of(id);
-              const on = sel === id;
-              return (
-                <Pressable key={id} onPress={() => setSel(id)} testID={`panel-${id}`} accessibilityRole="button"
-                  accessibilityLabel={`${label}${mark?.state ? `: ${mark.state.toLowerCase()}` : ""}`}
-                  accessibilityHint={mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
-                  accessibilityState={{ selected: on }} aria-pressed={on}
-                  onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered((v) => v === id ? null : v)}
-                  onFocus={() => setFocused(id)} onBlur={() => setFocused((v) => v === id ? null : v)}
-                  style={[s.pn, { left: x, top: y, width: w, height: h }]} />
-              );
-            })}
-          </View>
-          <Text style={s.orientation} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">REAR ↓</Text>
-        </View>
+        <PanelDiagram marks={marks} selected={sel} hovered={hovered} focused={focused} centered={!desk}>
+          {PANELS.map(([id, label]) => {
+            const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
+            const mark = of(id);
+            const on = sel === id;
+            return (
+              <Pressable key={id} onPress={() => setSel(id)} testID={`panel-${id}`} accessibilityRole="button"
+                accessibilityLabel={`${label}${mark?.state ? `: ${mark.state.toLowerCase()}` : ""}`}
+                accessibilityHint={mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
+                accessibilityState={{ selected: on }} aria-pressed={on}
+                onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered((v) => v === id ? null : v)}
+                onFocus={() => setFocused(id)} onBlur={() => setFocused((v) => v === id ? null : v)}
+                style={[s.pn, { left: x, top: y, width: w, height: h }]} />
+            );
+          })}
+        </PanelDiagram>
         <View style={s.ed}>
           {sel ? (
             <>
@@ -308,11 +330,7 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
               <View key={x} style={s.key}><View style={[s.swatch, { backgroundColor: FILL[x] }]} /><Text style={[TYPE.textSm, { color: C.sand }]}>{x}</Text></View>
             ))}
           </View>
-          <Rows>
-            {marks.length ? marks.map((p) => <Row key={p.panel} label={PANELS.find(([k]) => k === p.panel)?.[1]}
-              value={<Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{detail(p)}</Text>} />)
-              : <Row label="No panels marked yet" />}
-          </Rows>
+          <PanelReadings marks={marks} />
         </View>
       </View>
     </View>
@@ -329,6 +347,7 @@ const s = StyleSheet.create({
   carPhone: { alignSelf: "center" },
   pn: { position: "absolute", backgroundColor: "transparent" },
   ed: { flex: 1, minWidth: 0, gap: 12 },
+  reading: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
   key: { flexDirection: "row", alignItems: "center", gap: 6 },
   swatch: { width: 12, height: 12, borderRadius: 3 },
