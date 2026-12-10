@@ -1,0 +1,31 @@
+import { describe, expect, it } from "@jest/globals";
+import { coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
+describe("vehicle detail mockup data", () => {
+  it("uses open covers only and the current positive trade value for the gauge", () => {
+    const covers = [{ id: "a", price_zar: 435000 }, { id: "b", price_zar: 425000 }, { id: "c", price_zar: 410000 }, { id: "d", price_zar: 900000, status: "expired" }];
+    expect(coverPosition(covers, 420000)?.percent.toFixed(1)).toBe("0.8");
+    expect(coverPosition(covers, null)).toBeNull();
+    expect(coverPosition(covers, 0)).toBeNull();
+    expect(coverPosition([], 420000)).toBeNull();
+    expect(coverPosition([{ id: "bad", price_zar: NaN }], 420000)).toBeNull();
+  });
+  it("formats stored UTC timestamps in SAST, including timestamps without a zone", () => {
+    expect(detailTime("2026-12-02T07:14:00")).toBe("02 Dec 2026, 09:14");
+    expect(coverTime({ id: "a", price_zar: 1, updated_at: "2026-12-02T07:27:00Z" })).toBe("09:27");
+    expect(detailTime("invalid")).toBe("—");
+  });
+  it("never shows a negative timer or invents an expiry", () => {
+    const now = Date.parse("2026-12-02T07:14:00Z");
+    expect(feedCountdown("2026-12-02T13:38:00", now)).toBe("6h 24m left in feed");
+    expect(feedCountdown("2026-12-02T07:14:00Z", now)).toBe("Feed ended");
+    expect(feedCountdown(undefined, now)).toBe("Feed time unavailable");
+  });
+  it("keeps pending steps incomplete and records an actual outcome", () => {
+    const pending = submissionTimeline({ status: "pending", priced_at: "2026-12-01T07:14:00Z" }, Date.now());
+    expect(pending[1].complete).toBe(false);
+    expect(pending[2].current).toBe(false);
+    expect(pending[3].complete).toBe(false);
+    const closed = submissionTimeline({ status: "priced", deal: { done: false, updated_at: "2026-12-02T07:30:00Z" } }, Date.now());
+    expect(closed[3]).toMatchObject({ complete: true, detail: "02 Dec 2026, 09:30" });
+  });
+});

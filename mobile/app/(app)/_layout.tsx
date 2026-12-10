@@ -8,20 +8,20 @@ import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/D
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
-import { TopBar } from "@/src/redesign/TopBar";
+import { DealerSidebar } from "@/src/redesign/DealerSidebar";
 import { TabBar } from "@/src/redesign/TabBar";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
 
 export default function AppLayout() {
   const colors = useThemeColors();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
   const { width } = useWindowDimensions();
   const isDealer = user?.role === "dealer";
   const isAdmin = user?.role === "admin";
 
-  // Dealers always get the Car Feed (#476; the only dealer UI since #622): the top bar and full window on the desktop
+  // Dealers always get the Car Feed (#476; the only dealer UI since #622): the left sidebar and full window on the desktop
   // (from 960 wide; no centred column), the five-tab bar on the phone. Admin screens are unchanged.
   const redesign = isDealer;
   const isWebDealerWide =
@@ -51,7 +51,8 @@ export default function AppLayout() {
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       <DealershipSwitcher />
       {redesign ? <SkipLink /> : null}
-      {redesign && isWebDealerWide ? <TopBar /> : null}
+      <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+      {redesign && isWebDealerWide ? <DealerSidebar /> : null}
       <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
@@ -154,14 +155,15 @@ export default function AppLayout() {
         <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>
       </Area>
+      </View>
     </View>
   );
 }
 
 /**
- * Redesign: every dealer page sits in the top bar's 1600 column (each page sets its own side padding); the
+ * Redesign: every dealer page sits beside the desktop sidebar (each page sets its own side padding); the
  * background still fills the window.
  */
 const layoutStyles = StyleSheet.create({
-  column: { width: "100%" },
+  column: { minWidth: 0 },
 });

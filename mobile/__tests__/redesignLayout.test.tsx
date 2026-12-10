@@ -1,7 +1,7 @@
 /**
  * The real app layout (app/(app)/_layout.tsx) (#476 review, #622): a dealer always gets the Car Feed (the
  * only dealer UI). On the web that puts Skip to content first, makes the content area `main` and
- * focusable from a script (the skip link's target), shows the Car Feed top bar and gives the toasts its look. An admin on
+ * focusable from a script (the skip link's target), shows the dealer sidebar and gives the toasts its look. An admin on
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
@@ -64,7 +64,7 @@ describe("app layout", () => {
     expect(main.props.nativeID).toBe("main");
     expect(main.props.role).toBe("main");
     expect(main.props.tabIndex).toBe(-1);
-    expect(screen.getByTestId("web-top-nav")).toBeTruthy(); // the Car Feed top bar
+    expect(screen.getByTestId("dealer-sidebar")).toBeTruthy(); // the dealer sidebar
     await act(async () => { toast.success("Cover placed"); });
     expect(screen.getByTestId("toast-pills")).toBeTruthy(); // the redesign's look
   });
@@ -76,7 +76,7 @@ describe("app layout", () => {
     await render(<><ToastHost /><Layout /></>);
     expect(screen.queryByTestId("skip-to-content")).toBeNull();
     expect(screen.queryByTestId("main-content")).toBeNull();
-    expect(screen.queryByTestId("web-top-nav")).toBeNull();
+    expect(screen.queryByTestId("dealer-sidebar")).toBeNull();
     await act(async () => { toast.success("Saved"); });
     expect(screen.queryByTestId("toast-pills")).toBeNull();
     expect(screen.getByText("Saved")).toBeTruthy();
