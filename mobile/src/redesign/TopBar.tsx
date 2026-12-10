@@ -11,6 +11,7 @@ import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
+import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { C, LAYOUT, useDesk } from "./tokens";
@@ -43,6 +44,7 @@ const initials = (u: User | null) => {
 export function HeaderActions({ activity }: { activity?: boolean } = {}) {
   const desk = useDesk();
   const { user } = useAuth();
+  const showDialog = useDealerDialog();
   const h = activity || desk ? 36 : 44;
   return (
     <View style={s.actions}>
@@ -50,6 +52,11 @@ export function HeaderActions({ activity }: { activity?: boolean } = {}) {
         <HoverLink href="/since" accessibilityLabel="Recent activity" style={(hover) => [s.activity, hover && { backgroundColor: C.wash }]}>
           {() => <NavIcon name="bell" size={22} color={C.white} />}
         </HoverLink>
+      ) : showDialog ? (
+        <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help and FAQs" onPress={() => showDialog("help")}
+          style={({ hovered }) => [s.pill, { height: h, paddingHorizontal: 12 }, hovered && { borderColor: C.sand }]}>
+          <NavIcon name="help" size={22} color={C.white} /><Text style={[body(600), s.small]}>Help</Text>
+        </Pressable>
       ) : <HoverLink href="/support" accessibilityLabel="Help and FAQs"
         style={(hover) => [s.pill, { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
         {() => (
@@ -59,9 +66,16 @@ export function HeaderActions({ activity }: { activity?: boolean } = {}) {
           </>
         )}
       </HoverLink>}
-      <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, activity && s.activityProfile, hover && { borderColor: C.sand }]}>
-        {() => <Text style={[body(600), s.small]}>{initials(user)}</Text>}
-      </HoverLink>
+      {showDialog ? (
+        <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Profile" onPress={() => showDialog("profile")}
+          style={({ hovered }) => [s.round, { width: h, height: h }, activity && s.activityProfile, hovered && { borderColor: C.sand }]}>
+          <Text style={[body(600), s.small]}>{initials(user)}</Text>
+        </Pressable>
+      ) : (
+        <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, activity && s.activityProfile, hover && { borderColor: C.sand }]}>
+          {() => <Text style={[body(600), s.small]}>{initials(user)}</Text>}
+        </HoverLink>
+      )}
     </View>
   );
 }

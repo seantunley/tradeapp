@@ -5,7 +5,8 @@
 // P3 modularization pass — Round C (Aug 2026).
 // -----------------------------------------------------------------------------
 import React from "react";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
@@ -45,7 +46,7 @@ export function TyreEstimateCard({
       disabled={estimating}
     >
       {estimating ? (
-        <ActivityIndicator color={colors.primary} size="small" />
+        <TradeAppLoading color={colors.primary} size="small" />
       ) : (
         <>
           <Ionicons name="disc-outline" size={14} color={colors.primary} />

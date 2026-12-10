@@ -25,6 +25,8 @@ type Props = {
   hi: number;
   /** The TransUnion trade value: a white tick. */
   val?: number;
+  /** The retail value: an amber tick. */
+  retail?: number;
   /** Covers: a sand dot each. */
   dots?: number[];
   /** Where the needle points. */
@@ -42,21 +44,26 @@ const cx = 130, cy = 132, r = 100;
 const SWEEP_MS = 1100;
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 4); // close to the prototype's cubic-bezier(.16,1,.3,1)
 
-export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption, compact, width = 320, coverComparison }: Props) {
+export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title, caption, compact, width = 320, coverComparison }: Props) {
   const t = (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min || 1)));
   const pt = (v: number, rad: number) => { const a = Math.PI * t(v); return [cx - rad * Math.cos(a), cy - rad * Math.sin(a)] as const; };
   const arc = (v1: number, v2: number, rad: number) => { const [x1, y1] = pt(v1, rad), [x2, y2] = pt(v2, rad); return `M${x1} ${y1} A${rad} ${rad} 0 0 1 ${x2} ${y2}`; };
   const seg = (v: number, r1: number, r2: number) => { const [x1, y1] = pt(v, r1), [x2, y2] = pt(v, r2); return `M${x1} ${y1} L${x2} ${y2}`; };
   const target = -90 + 180 * t(amount);
+  const atReference = coverComparison?.hasAmount === false;
 
   // The needle's angle: from -90 (pointing left) to the amount, once, then to each new amount.
   // With reduced motion it simply points at the amount.
   const reduce = useReduceMotion();
-  const [swept, setDeg] = useState(-90);
-  const from = useRef(-90);
+  const [swept, setDeg] = useState(atReference ? target : -90);
+  const from = useRef(swept);
   const gradient = useId().replace(/[^\w-]/g, "");
   useEffect(() => {
-    if (reduce || typeof requestAnimationFrame === "undefined") { from.current = target; return; }
+    if (reduce || atReference || typeof requestAnimationFrame === "undefined") {
+      from.current = target;
+      setDeg(target);
+      return;
+    }
     let raf = 0;
     const start = from.current, t0 = Date.now();
     const step = () => {
@@ -68,8 +75,8 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, reduce]);
-  const deg = reduce || typeof requestAnimationFrame === "undefined" ? target : swept;
+  }, [target, reduce, atReference]);
+  const deg = reduce || atReference || typeof requestAnimationFrame === "undefined" ? target : swept;
   const zones = [
     { from: min, to: lo, color: C.red },
     { from: lo, to: hi, color: `url(#${gradient})` },
@@ -92,7 +99,7 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
     const known = coverComparison.hasReference !== false;
     const color = !hasAmount ? C.sand : amount < lo ? C.red : amount > hi ? C.amber : C.green;
     return (
-      <View style={{ width: "100%", maxWidth: width, alignItems: "center" }}>
+      <View style={{ width: "100%", maxWidth: width, alignItems: "center" }} testID="cover-comparison-gauge">
         <Svg viewBox="11 14 238 130" width="100%" style={{ aspectRatio: 238 / 130 }} aria-hidden>
           {mint}
           <Path d={arc(min, max, r - 14)} fill={C.ink} stroke={C.mist} strokeWidth={2} />
@@ -100,14 +107,12 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
           {known ? band(23) : null}
           {known ? <Path d={arc(min, max, r + 8)} fill="none" stroke={C.white} strokeOpacity={0.28} strokeWidth={2} /> : null}
           {known && val != null ? <Path d={seg(val, r - 11, r + 12)} stroke={C.white} strokeWidth={3} /> : null}
-          {hasAmount ? (
-            <>
-              <G transform={`rotate(${deg} ${cx} ${cy})`}>
-                <Path d={`M${cx - 6} ${cy + 2} L${cx} ${cy - r + 14} L${cx + 6} ${cy + 2} Z`} fill={C.white} stroke={C.void} strokeWidth={2} />
-              </G>
-              <Circle cx={cx} cy={cy} r={8} fill={C.ink} stroke={C.white} strokeWidth={3} />
-            </>
-          ) : null}
+          {known && retail != null ? <Path d={seg(retail, r - 12, r + 12)} stroke={C.void} strokeWidth={6} /> : null}
+          {known && retail != null ? <Path d={seg(retail, r - 12, r + 12)} stroke={C.amber} strokeWidth={3} /> : null}
+          <G transform={`rotate(${deg} ${cx} ${cy})`}>
+            <Path d={`M${cx - 6} ${cy + 2} L${cx} ${cy - r + 14} L${cx + 6} ${cy + 2} Z`} fill={C.white} stroke={C.void} strokeWidth={2} />
+          </G>
+          <Circle cx={cx} cy={cy} r={8} fill={C.ink} stroke={C.white} strokeWidth={3} />
         </Svg>
         <Text style={[body(700), { color, fontSize: 19, lineHeight: 23, fontVariant: ["tabular-nums"] }]}>{caption}</Text>
         <Text style={[body(400), { color: C.paper, fontSize: 11, lineHeight: 15 }]}>
@@ -143,6 +148,7 @@ export function Gauge({ min, max, lo, hi, val, dots = [], amount, title, caption
         {lbl(lo, r + 30)}{lbl(hi, r + 30)}
         {dots.map((v, i) => { const [x, y] = pt(v, r - 20); return <Circle key={`d${i}`} cx={x} cy={y} r={3.5} fill={C.sand} />; })}
         {val ? <Path d={`M${pt(val, r - 12).join(" ")} L${pt(val, r + 9).join(" ")}`} stroke={C.white} strokeWidth={2.5} strokeLinecap="round" /> : null}
+        {retail != null ? <Path d={seg(retail, r - 12, r + 9)} stroke={C.amber} strokeWidth={2.5} /> : null}
         {end(cx - r, min)}{end(cx + r, max)}
         <G transform={`rotate(${deg} ${cx} ${cy})`}>
           <Path d={`M${cx - 4.5} ${cy} L${cx - 1} ${cy - r + 16} L${cx + 1} ${cy - r + 16} L${cx + 4.5} ${cy} L${cx + 2.5} ${cy + 7} L${cx - 2.5} ${cy + 7} Z`} fill={C.white} />

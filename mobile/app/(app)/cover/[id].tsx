@@ -7,7 +7,8 @@
  * opening. Previous / Next's queue lives here, so it still loads once per user and dealership, not per car.
  */
 import React, { useEffect } from "react";
-import { View, ActivityIndicator, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
@@ -39,7 +40,7 @@ function AdminRedirect({ id }: { id?: string }) {
   }, [id, router]);
   return (
     <View style={[styles.center, { backgroundColor: colors.bg }]}>
-      <ActivityIndicator color={colors.primary} />
+      <TradeAppLoading color={colors.primary} />
     </View>
   );
 }

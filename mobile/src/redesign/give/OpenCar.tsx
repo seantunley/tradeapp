@@ -46,11 +46,11 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
   });
 
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
-export function Gallery({ sub, photos, title, height, aspectRatio = 2, thumbs = true, flat, preview }: {
-  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; thumbs?: boolean; flat?: boolean;
+export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview }: {
+  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; fill?: boolean; thumbs?: boolean; flat?: boolean;
   preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
-  const box = [s.photo, height == null ? { aspectRatio } : { height }, flat && { borderRadius: 0 }];
+  const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
   const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
@@ -72,12 +72,12 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, thumbs = 
           s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
           index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
         ]}>
-        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
       </Pressable>
     );
   });
   return (
-    <View style={{ gap: preview ? 6 : 8 }}>
+    <View style={[{ gap: preview ? 6 : 8 }, fill && s.grow]}>
       <View style={box}>
         <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "contain" : "cover"}
           accessibilityLabel={`${title}, ${cur.label}`} />
@@ -311,6 +311,7 @@ const s = StyleSheet.create({
   fillPanel: { flex: 1 },
   panel: { borderWidth: 1, borderColor: C.mist, borderRadius: 9, backgroundColor: C.ink, padding: 9 },
   galleryPanel: { padding: 5 },
+  grow: { flexGrow: 1 },
   coverPanel: { gap: 8 },
   panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
@@ -318,16 +319,16 @@ const s = StyleSheet.create({
     borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
   roundDark: { backgroundColor: C.overPhoto },
   count: { ...TYPE.textXs, position: "absolute", top: 10, left: 10, color: C.white, backgroundColor: "rgba(10,10,10,0.65)", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, overflow: "hidden" },
-  thumb: { width: 72, height: 46, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate, opacity: 0.55, borderWidth: 2, borderColor: "transparent" },
+  thumb: { width: 76, aspectRatio: 16 / 9, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate, opacity: 0.75, borderWidth: 1, borderColor: "transparent" },
   thumbOn: { opacity: 1, borderColor: C.white },
   thumbs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   filmstrip: { flexDirection: "row", alignItems: "center", gap: 4 },
   detailFilmstrip: { justifyContent: "center", gap: 7 },
-  previewThumb: { flex: 1, minWidth: 0, height: 36, opacity: 0.75, borderWidth: 1 },
-  detailThumb: { maxWidth: 110, height: 45 },
+  previewThumb: { flexShrink: 1, minWidth: 0 },
+  detailThumb: { width: 92 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
-  arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34 },
+  arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34, flexShrink: 0 },
   largePhoto: { position: "relative", minHeight: 200, maxHeight: 500, aspectRatio: 1.7, backgroundColor: C.void },
   lightboxNav: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 6 },
   fact: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },

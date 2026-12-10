@@ -1,6 +1,7 @@
 /** Covers received and accept (redesign #211, screen 04). Dealers always get it (#621); admins the vehicle screen. */
 import React from "react";
-import { ActivityIndicator, Platform, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Text, useWindowDimensions, View } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Redirect, useLocalSearchParams } from "expo-router";
 
 import { CoversDesktop } from "@/src/redesign/covers/CoversDesktop";
@@ -23,7 +24,7 @@ function Screen({ id }: { id: string }) {
   if (!x.sub) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}>
-        {x.error ? <Text style={{ color: t.text }}>{x.error}</Text> : <ActivityIndicator color={t.text} />}
+        {x.error ? <Text style={{ color: t.text }}>{x.error}</Text> : <TradeAppLoading color={t.text} />}
       </View>
     );
   }

@@ -43,17 +43,18 @@ const modes = [
   { key: "grid", label: "Blocks", Icon: LayoutGrid },
 ] as const;
 
-export function VehicleLayoutSwitch({ layout, onChange }: { layout: Layout; onChange: (next: Layout) => void }) {
+export function VehicleLayoutSwitch({ layout, onChange, accent }: { layout: Layout; onChange: (next: Layout) => void; accent?: string }) {
   return (
     <View role="group" accessibilityLabel="Vehicle layout" style={s.switch}>
-      {modes.map(({ key, label, Icon }) => {
+      {(accent ? [...modes].reverse() : modes).map(({ key, label, Icon }) => {
         const active = layout === key;
         const color = active ? C.void : C.paper;
         return (
           <Pressable key={key} accessibilityRole="button" aria-pressed={active} testID={`vehicle-layout-${key}`}
-            onPress={() => onChange(key)} style={({ hovered }) => [s.choice, hovered && s.choiceHover, active && s.choiceActive]}>
+            onPress={() => onChange(key)} style={({ hovered }) => [s.choice, accent && s.iconChoice, hovered && s.choiceHover,
+              active && (accent ? { backgroundColor: accent } : s.choiceActive)]} accessibilityLabel={label}>
             <Icon size={16} color={color} aria-hidden />
-            <Text style={[TYPE.textXs, { color }]}>{label}</Text>
+            {accent ? null : <Text style={[TYPE.textXs, { color }]}>{label}</Text>}
           </Pressable>
         );
       })}
@@ -153,6 +154,7 @@ const s = StyleSheet.create({
   choice: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 11, minHeight: 31, borderRadius: 5 },
   choiceHover: { backgroundColor: C.slate },
   choiceActive: { backgroundColor: C.white },
+  iconChoice: { minWidth: 36, justifyContent: "center", paddingHorizontal: 7 },
   scroll: { flex: 1, minHeight: 0 },
   scrollContent: { paddingBottom: 16 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },

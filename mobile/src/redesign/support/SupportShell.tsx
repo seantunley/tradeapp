@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealerSidebar } from "../DealerSidebar";
+import { DealerDialogs } from "../DealerDialogs";
 import { MainArea, SkipLink } from "../SkipLink";
 import { C, useDesk } from "../tokens";
 import { PublicBar } from "./PublicBar";
@@ -12,11 +13,13 @@ export function SupportShell({ children }: { children: React.ReactNode }) {
   const desk = useDesk();
   if (desk && user?.role === "dealer") {
     return (
-      <View style={s.workspace}>
-        <SkipLink />
-        <DealerSidebar />
-        <MainArea style={s.content}>{children}</MainArea>
-      </View>
+      <DealerDialogs>
+        <View style={s.workspace}>
+          <SkipLink />
+          <DealerSidebar />
+          <MainArea style={s.content}>{children}</MainArea>
+        </View>
+      </DealerDialogs>
     );
   }
   return (

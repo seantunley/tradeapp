@@ -21,7 +21,7 @@ import { feedCountdown } from "../vehicle/desktopModel";
 import { conditionLabel } from "../vehicle/model";
 import type { SiteSummary } from "../vehicle/useMarket";
 import { ConditionService, Listings, Recalls, Recon, Section } from "./DetailSections";
-import { BAND_LABELS, bandOf, fuelOf, transOf, yearOf } from "./filters";
+import { BAND_LABELS, fuelOf, mileageScale, transOf, yearOf } from "./filters";
 import { Gallery } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
 
@@ -63,7 +63,36 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
 
 type VehicleFact = { Icon: typeof CarFront; label: string; value: string | number | null | undefined; code?: boolean };
 
-function VehicleDetails({ sub }: { sub: CarDetail["sub"] }) {
+const mileageColors = [C.green, "#A9D97D", C.sand, C.amber, C.red];
+
+function MileageHeatmap({ sub, now }: { sub: CarDetail["sub"]; now: number }) {
+  const scale = mileageScale(sub, new Date(now));
+  return (
+    <View style={[s.specColumn, s.specDivider, s.mileage]} testID="cover-mileage-heatmap">
+      <View style={s.mileageTitle}>
+        <Gauge size={17} color={C.paper} aria-hidden />
+        <Text style={s.mileageLabel}>Mileage</Text>
+      </View>
+      <Text style={s.mileageValue}>{km(sub.mileage)}</Text>
+      {scale ? (
+        <>
+          <View style={s.heatScale} aria-hidden>
+            {mileageColors.map((color, i) => (
+              <View key={color} style={[s.heatCell, { backgroundColor: color }, scale.band !== i && s.heatDim]} />
+            ))}
+            <View style={[s.heatMarker, { left: `${Math.max(2, Math.min(98, scale.position * 100))}%` }]} />
+          </View>
+          <View style={s.heatLabels} aria-hidden>
+            <Text style={s.scaleLabel}>Low</Text><Text style={s.scaleLabel}>Average</Text><Text style={s.scaleLabel}>High</Text>
+          </View>
+          <Text style={[s.mileageBand, { color: mileageColors[scale.band] }]}>{BAND_LABELS[scale.band]} for its age</Text>
+        </>
+      ) : <Text style={s.label}>{sub.mileage == null ? "Mileage unavailable" : "Model year unavailable"}</Text>}
+    </View>
+  );
+}
+
+function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: number; stretch: boolean }) {
   const identities: VehicleFact[] = [
     { Icon: CarFront, label: "Make / Model", value: [sub.make_name || sub.make, sub.model_name || sub.model, sub.derivative_name || sub.derivative].filter(Boolean).join(" ") },
     { Icon: CalendarDays, label: "Year", value: yearOf(sub) },
@@ -78,27 +107,24 @@ function VehicleDetails({ sub }: { sub: CarDetail["sub"] }) {
     { Icon: CarFront, label: "Body type", value: sub.body_type },
   ];
   return (
-    <Section compact title="Vehicle details" testID="cover-vehicle-details">
-      <View style={s.specs}>
-        {[identities, specs].map((rows, i) => (
-          <View key={i} style={[s.specColumn, i === 1 && s.specDivider]}>
-            {rows.map(({ Icon, label, value, code }) => (
-              <View key={label} style={s.fact}>
-                <Icon size={15} color={C.paper} aria-hidden />
-                <Text style={s.factLabel}>{label}</Text>
-                <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
-              </View>
-            ))}
-          </View>
-        ))}
-      </View>
-      <View style={s.mileage}>
-        <Gauge size={20} color={C.paper} aria-hidden />
-        <Text style={s.mileageLabel}>Mileage</Text>
-        <Text style={s.value}>{km(sub.mileage)}</Text>
-        {sub.mileage != null && yearOf(sub) ? <Tag label={BAND_LABELS[bandOf(sub)]} tone="dim" /> : null}
-      </View>
-    </Section>
+    <View style={stretch && s.fill}>
+      <Section compact title="Vehicle details" testID="cover-vehicle-details">
+        <View style={s.specs}>
+          {[identities, specs].map((rows, i) => (
+            <View key={i} style={[s.specColumn, i === 1 && s.specDivider]}>
+              {rows.map(({ Icon, label, value, code }) => (
+                <View key={label} style={s.fact}>
+                  <Icon size={13} color={C.paper} aria-hidden />
+                  <Text style={s.factLabel}>{label}</Text>
+                  <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
+                </View>
+              ))}
+            </View>
+          ))}
+          <MileageHeatmap sub={sub} now={now} />
+        </View>
+      </Section>
+    </View>
   );
 }
 
@@ -144,8 +170,9 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, queu
       </View>
       <View style={[s.columns, stacked && s.stacked]}>
         <View style={[s.column, !stacked && s.galleryColumn]}>
-          <View style={s.gallery} testID="cover-vehicle-gallery">
-            <Gallery sub={sub} title={title} aspectRatio={16 / 9} preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
+          <View style={[s.gallery, !stacked && s.grow]} testID="cover-vehicle-gallery">
+            <Gallery sub={sub} title={title} aspectRatio={2.25} fill={!stacked}
+              preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
           </View>
           <ValuationStrip d={d} onReports={onReports} />
         </View>
@@ -162,7 +189,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, queu
               <Listings sites={market} compact />
             </View>
           </View>
-          <VehicleDetails sub={sub} />
+          <VehicleDetails sub={sub} now={now} stretch={!stacked} />
         </View>
       </View>
       <View style={[s.columns, stacked && s.stacked]} testID="cover-condition-panels">
@@ -193,6 +220,8 @@ const s = StyleSheet.create({
   listingsWidth: { flex: 1, minWidth: 170 },
   coverWidth: { flex: 1.8, minWidth: 0 },
   equalColumn: { flex: 1, minWidth: 0 },
+  fill: { flex: 1 },
+  grow: { flexGrow: 1 },
   gallery: { borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, backgroundColor: C.ink, padding: 5 },
   strip: { paddingHorizontal: 14, paddingVertical: 8, gap: 5 },
   stripRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 9 },
@@ -206,12 +235,22 @@ const s = StyleSheet.create({
   coverHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   coverTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
   specs: { flexDirection: "row", alignItems: "stretch", gap: 10 },
-  specColumn: { flex: 1, minWidth: 0, gap: 7 },
+  specColumn: { flex: 1, minWidth: 0, gap: 5 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
   fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
-  factLabel: { ...body(400), color: C.paper, fontSize: 13, lineHeight: 18, flex: 0.8, minWidth: 0 },
-  factValue: { ...body(500), color: C.white, fontSize: 13, lineHeight: 18, flex: 1, minWidth: 0, textAlign: "right" },
+  factLabel: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 17, flex: 0.75, minWidth: 0 },
+  factValue: { ...body(500), color: C.white, fontSize: 12, lineHeight: 17, flex: 1, minWidth: 0, textAlign: "right" },
   code: { ...mono, letterSpacing: 0.3 },
-  mileage: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 9, marginTop: 3 },
-  mileageLabel: { ...TYPE.textSm, ...body(700), color: C.white, flex: 1 },
+  mileage: { flex: 1.45, alignItems: "flex-start", paddingLeft: 15, gap: 4 },
+  mileageTitle: { flexDirection: "row", alignItems: "center", gap: 6 },
+  mileageLabel: { ...body(700), color: C.white, fontSize: 15, lineHeight: 20 },
+  mileageValue: { ...body(700), color: C.white, fontSize: 31, lineHeight: 36, fontVariant: ["tabular-nums"] },
+  mileageBand: { ...body(700), fontSize: 13, lineHeight: 19 },
+  heatScale: { width: "100%", flexDirection: "row", alignItems: "center", gap: 3, paddingVertical: 4 },
+  heatCell: { flex: 1, height: 14, borderRadius: 4 },
+  heatMarker: { position: "absolute", top: 0, width: 4, height: 22, backgroundColor: C.white,
+    borderRadius: 2, transform: [{ translateX: -2 }] },
+  heatDim: { opacity: 0.64 },
+  heatLabels: { width: "100%", flexDirection: "row", justifyContent: "space-between" },
+  scaleLabel: { ...TYPE.textXs, color: C.sand },
 });

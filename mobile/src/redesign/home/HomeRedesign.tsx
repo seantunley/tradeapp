@@ -2,12 +2,13 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { body, heading, TYPE } from "../fonts";
+import { body, TYPE } from "../fonts";
 import { km, rand } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
-import { Page, PageHead } from "../Page";
+import { Page } from "../Page";
+import { Sheet } from "../Sheet";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Rows, Sec, Tag, TextLink } from "../ui";
@@ -17,7 +18,7 @@ import { useNow } from "../useNow";
 import { statusOf } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
-import { HomeOverview, HomeStats } from "./HomeOverview";
+import { HomeOverview, HomePerformance, HomeStats } from "./HomeOverview";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
@@ -65,17 +66,14 @@ function NewBanner({ h }: { h: Home }) {
   const n = groups.reduce((a, g) => a + g.fresh.length, 0);
   if (!n) return h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null;
   return (
-    <Callout tone="ok" testID="home-new">
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-        <Text style={[heading(700), { fontSize: 40, lineHeight: 40, color: C.green }]}>{n}</Text>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.green }]}>{`New cover${n > 1 ? "s" : ""} since your last visit`}</Text>
-          <Text style={sand}>{`On ${groups.length} of your car${groups.length > 1 ? "s" : ""}. Any cover can be chosen.`}</Text>
-          {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
-        </View>
-        <Btn kind="primary" small label="See what's new" onPress={() => router.push("/since" as never)} testID="home-since" />
+    <>
+      <View style={s.newBanner} testID="home-new">
+        <Text style={s.newCount}>{n}</Text>
+        <Text style={s.newLabel}>{`new cover${n > 1 ? "s" : ""} on ${groups.length} car${groups.length > 1 ? "s" : ""}`}</Text>
+        <TextLink label="Review covers →" onPress={() => router.push("/since" as never)} testID="home-since" size={14} style={s.link} />
       </View>
-    </Callout>
+      {h.unreadLine ? <Text style={sand} testID="home-unread">{h.unreadLine}</Text> : null}
+    </>
   );
 }
 
@@ -119,21 +117,26 @@ function HomeAction({ row, onPress }: { row: Todo; onPress: () => void }) {
 function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: number; width: number; onPress: () => void }) {
   const uri = photo(row.s);
   const state = feedState(row, now);
-  const note = row.k === "call" ? coverRange(row.s, h.data?.covers[row.id])
-    : row.k === "give" ? row.s.dealership_province : coversLine(row.s);
+  const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
+  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id])}</>
+    : row.k === "mine" ? coversLine(row.s) : null;
+  const badge = row.k === "call" ? (row.isNew ? "New covers" : "Ready to sell") : row.k === "give" && row.declined == null ? "Cover needed" : homeStatus(row);
   return (
     <View style={[s.desktopCard, { width }]} testID={`home-card-${row.id}`}>
       <View style={s.desktopPhoto} testID={`home-photo-${row.id}`}>
-        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
+        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
         <View style={s.photoTags}>
-          {state === "in" || state === "out" ? <Tag label={state === "in" ? `${left(row.at, now)} left` : "Feed ended"} tone="amber" /> : null}
-          <Tag label={row.k === "call" && row.isNew ? "New covers" : homeStatus(row)} tone={homeTone(row)} style={s.photoStatus} />
+          {state === "in" || state === "out" ? (
+            <View style={s.timeBadge}><NavIcon name="clock" size={13} color={C.amber} />
+              <Text style={s.timeText}>{state === "in" ? left(row.at, now) : "Feed ended"}</Text></View>
+          ) : null}
+          <Text style={[s.photoStatus, row.k === "call" && s.readyPhotoStatus, row.k === "give" && s.givePhotoStatus]}>{badge}</Text>
         </View>
       </View>
       <View style={s.desktopCardBody}>
         <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
-        <Text style={sand}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage) : null].filter(Boolean).join(" · ")}</Text>
-        {note ? <Text style={sand}>{note}</Text> : null}
+        <Text style={s.cardMeta}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage) : null, row.k === "give" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
+        {note ? <Text style={s.cardMeta}>{note}</Text> : null}
         <View style={s.desktopCardFooter}><HomeAction row={row} onPress={onPress} /></View>
       </View>
     </View>
@@ -148,11 +151,13 @@ function Desktop({ h }: { h: Home }) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(CARD_PAGE);
   const [gridWidth, setGridWidth] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [sort, setSort] = useState<TableSort>({ key: "priority", dir: 1 });
   const layout = useVehicleLayout("home", "grid");
   const chooseFilter = (next: HomeFilter) => { setFilter(next); setLimit(CARD_PAGE); };
   const open = (row: Todo) => router.push((row.k === "give" ? `/cover/${row.id}` : `/vehicle/${row.id}`) as never);
   const beside = width >= 1200;
+  const overviewWidth = Math.min(428, Math.max(298, Math.round((width - DEALER_SIDEBAR_WIDTH - 50) * 0.32)));
   const q = query.trim().toLowerCase();
   const matching = h.items.filter(row => matches(filter, row, now)
     && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q)));
@@ -171,43 +176,55 @@ function Desktop({ h }: { h: Home }) {
   // The default order keeps covers the owner declined at the top of the feed.
   const shown = sort.key === "priority" ? matching : sortTableRows(matching,
     sort.key === "newest" ? row => sortDate(row.s.created_at) : columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
-  const available = gridWidth || width - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk - (beside ? 320 : 0) - 26;
+  const available = gridWidth || width - DEALER_SIDEBAR_WIDTH - 50 - (beside ? overviewWidth + 12 : 0) - 24;
   const perRow = available >= 645 ? 3 : available >= 420 ? 2 : 1;
   const cardWidth = Math.floor((available - 10 * (perRow - 1)) / perRow);
+  const filters = HOME_FILTERS.filter(item => item.id !== "give" || h.agent).map(item => ({
+    ...item, count: h.items.filter(row => matches(item.id, row, now)).length,
+  }));
   const empty = <Empty text={h.items.length ? "No vehicles match these filters." : h.data ? "No open cars right now." : h.error ? "Couldn't load your cars." : "Checking for vehicles…"}>
     {h.items.length ? <TextLink label="Clear filters" size={14} onPress={() => { setQuery(""); chooseFilter("all"); }} /> : null}
   </Empty>;
 
   return (
-    <Page testID="home-page">
-      <PageHead title={h.dealership || "Home"} sub={<SubLine h={h} />}
-        right={<Btn kind="primary" icon="getCover" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" />} />
+    <Page testID="home-page" style={s.desktopPage}>
+      <View style={s.homeHeading}>
+        <View style={s.homeHeadingCopy}>
+          <Text accessibilityRole="header" style={s.homeTitle}>{h.dealership || "Home"}</Text>
+          <SubLine h={h} />
+        </View>
+        <Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" style={s.headerButton} />
+      </View>
       <LoadError h={h} />
       <HomeStats h={h} />
-      <NewBanner h={h} />
       <View style={[s.dashboard, beside && s.dashboardBeside]}>
         <View style={s.worklist}>
+          <NewBanner h={h} />
           <View style={s.desktopTools} role="group" accessibilityLabel="Find an open vehicle">
             <View style={s.search}>
+              <View pointerEvents="none" aria-hidden style={s.searchIcon}><NavIcon name="search" size={18} color={C.fog} /></View>
               <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, reference or VIN"
-                accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="home-search" />
+                accessibilityLabel="Search vehicle, reference or VIN" autoCorrect={false} testID="home-search" style={s.searchField} placeholderTextColor={C.fog} />
             </View>
+            <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
             {layout.layout === "grid" ? <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
-              options={[{ value: "priority", label: "Priority" }, { value: "feed", label: "Soonest first" }, { value: "latest", label: "Latest expiry first" },
+              options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Feed expiry" }] : []), { value: "latest", label: "Latest expiry first" },
                 { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
               onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
-            <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
+            <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.lime} />
           </View>
           <Panel style={s.worklistPanel} testID="home-todo">
             <View style={s.worklistHead}>
-              <Text accessibilityRole="header" style={s.worklistTitle}>Vehicle worklist</Text>
-              <TextLink label="View submissions" size={13} style={s.link} onPress={() => router.push("/submissions")} />
+              <View style={s.worklistHeadingLeft}>
+                <Text accessibilityRole="header" style={s.worklistTitle}>Vehicle worklist</Text>
+                {h.data ? <Text style={s.cardMeta}>{shown.length} vehicle{shown.length === 1 ? "" : "s"}</Text> : null}
+              </View>
+              <TextLink label="View submissions →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
             </View>
             <Chips>
-              {HOME_FILTERS.map(item => {
-                const count = h.items.filter(row => matches(item.id, row, now)).length;
-                if (item.id === "give" && !h.agent || (item.id === "check" || item.id === "expiring") && !count && filter !== item.id) return null;
-                return <Chip key={item.id} label={h.data ? `${item.label} · ${count}` : item.label} on={filter === item.id} onPress={() => chooseFilter(item.id)}
+              {filters.map(item => {
+                if ((item.id === "check" || item.id === "expiring" || item.id === "waiting") && !item.count && filter !== item.id) return null;
+                return <Chip key={item.id} label={h.data ? `${item.label} · ${item.count}` : item.label} on={filter === item.id} onPress={() => chooseFilter(item.id)}
                   testID={`home-f-${item.id === "ready" ? "call" : item.id}`} />;
               })}
             </Chips>
@@ -223,11 +240,18 @@ function Desktop({ h }: { h: Home }) {
             {shown.length > limit ? <Btn small label={`Show more · ${limit} of ${shown.length} vehicles`} onPress={() => setLimit(count => count + CARD_PAGE)}
               style={s.showMore} /> : null}
           </Panel>
+          <HomePerformance h={h} now={now} />
         </View>
-        <View style={[s.overview, beside && s.overviewBeside]}>
+        <View style={[s.overview, beside && { width: overviewWidth }]}>
           <HomeOverview h={h} now={now} onReady={() => chooseFilter("ready")} onExpiring={() => chooseFilter("expiring")} onCheck={() => chooseFilter("check")} />
         </View>
       </View>
+      <Sheet open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filter vehicles" width={480} testID="home-filter-dialog">
+        <View style={s.filterOptions}>
+          {filters.map(item => <Btn key={item.id} kind={item.id === filter ? "primary" : "ghost"} label={`${item.label} · ${item.count}`}
+            onPress={() => { chooseFilter(item.id); setFiltersOpen(false); }} />)}
+        </View>
+      </Sheet>
     </Page>
   );
 }
@@ -333,29 +357,48 @@ export function HomeRedesign() {
 
 const s = StyleSheet.create({
   act: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  desktopPage: { paddingHorizontal: 25, paddingTop: 9, gap: 13 },
+  homeHeading: { justifyContent: "space-between", alignItems: "center", flexDirection: "row", gap: 15 },
+  homeHeadingCopy: { flex: 1, minWidth: 0, gap: 3 },
+  homeTitle: { ...body(700), color: C.white, fontSize: 36, lineHeight: 41 },
+  headerButton: { minHeight: 38, borderRadius: 9, paddingHorizontal: 13 },
   dashboard: { gap: 12 },
   dashboardBeside: { flexDirection: "row", alignItems: "flex-start" },
   worklist: { flex: 1, gap: 10, minWidth: 0 },
   overview: { gap: 10 },
-  overviewBeside: { width: 300 },
   desktopTools: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   search: { flex: 1, minWidth: 170 },
-  worklistPanel: { paddingHorizontal: 10, paddingVertical: 10, gap: 10 },
+  searchIcon: { position: "absolute", left: 12, top: 9, zIndex: 1 },
+  searchField: { minHeight: 36, borderRadius: 8, backgroundColor: C.white, color: C.void, paddingLeft: 38, paddingVertical: 5 },
+  toolButton: { minHeight: 36, borderRadius: 8, borderColor: C.fog },
+  filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  worklistPanel: { paddingHorizontal: 10, paddingVertical: 8, gap: 8, borderRadius: 10, borderColor: "#3C4045" },
   worklistHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   worklistTitle: { ...body(700), color: C.white, fontSize: 17, lineHeight: 24 },
+  worklistHeadingLeft: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 },
   worklistRow: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   worklistDetails: { flex: 1, minWidth: 0 },
-  link: { color: C.green },
+  link: { color: C.lime },
+  newBanner: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingVertical: 4, paddingHorizontal: 13, gap: 9,
+    borderRadius: 8, borderWidth: 1, borderColor: "#55793A", backgroundColor: "#192514" },
+  newCount: { ...body(700), color: C.lime, fontSize: 27, lineHeight: 30 },
+  newLabel: { ...body(700), color: C.white, fontSize: 16, flex: 1 },
   showMore: { alignSelf: "flex-start" },
   desktopGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  desktopCard: { backgroundColor: C.void, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
-  desktopPhoto: { aspectRatio: 16 / 9, backgroundColor: C.slate, overflow: "hidden" },
-  photoTags: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 4, padding: 6 },
-  photoStatus: { marginLeft: "auto" },
-  desktopCardBody: { flex: 1, minWidth: 0, padding: 9, gap: 3 },
-  desktopCardFooter: { marginTop: "auto", paddingTop: 5 },
-  desktopCardButton: { alignSelf: "stretch", minHeight: 34, borderRadius: 7 },
-  desktopCar: { ...body(700), color: C.white, fontSize: 15, lineHeight: 20 },
+  desktopCard: { backgroundColor: "#101113", borderWidth: 1, borderColor: "#3C4045", borderRadius: 10, overflow: "hidden" },
+  desktopPhoto: { aspectRatio: 2.52, backgroundColor: C.void, overflow: "hidden" },
+  photoTags: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 4, padding: 5 },
+  timeBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: C.void },
+  timeText: { ...body(700), color: C.amber, fontSize: 12, lineHeight: 16 },
+  photoStatus: { ...body(700), color: C.white, fontSize: 11, lineHeight: 15, backgroundColor: C.slate, marginLeft: "auto", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, overflow: "hidden" },
+  readyPhotoStatus: { color: C.void, backgroundColor: C.lime },
+  givePhotoStatus: { color: C.void, backgroundColor: C.amber },
+  desktopCardBody: { flex: 1, minWidth: 0, paddingHorizontal: 9, paddingTop: 4, paddingBottom: 6, gap: 2 },
+  desktopCardFooter: { marginTop: "auto", paddingTop: 4 },
+  desktopCardButton: { alignSelf: "stretch", minHeight: 29, borderRadius: 6, paddingVertical: 3 },
+  desktopCar: { ...body(700), color: C.white, fontSize: 16, lineHeight: 21 },
+  coverCount: { ...body(700), color: C.white },
+  cardMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 16 },
   scanbig: { flexDirection: "row", alignItems: "center", minHeight: 92, paddingHorizontal: 22, borderRadius: radius.tile, backgroundColor: C.white, marginTop: 22 },
   queue: { flexDirection: "row", alignItems: "center", gap: 16, padding: 18, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.tile },
   stk: { borderWidth: 2, borderColor: C.void, borderRadius: 10 },

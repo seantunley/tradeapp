@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Modal } from "react-native";
+import { View, Text, Modal } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -110,7 +111,7 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
                 testID="reset-prompt-save-draft"
               >
                 {savingDraft ? (
-                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                  <TradeAppLoading size="small" color={colors.onPrimary} />
                 ) : (
                   <Ionicons name="bookmark-outline" size={14} color={colors.onPrimary} />
                 )}

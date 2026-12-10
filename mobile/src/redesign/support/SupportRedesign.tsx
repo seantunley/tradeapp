@@ -52,9 +52,9 @@ function Question({ q, a, open, onPress, wide, i }: { q: string; a: string; open
   );
 }
 
-function Support() {
+export function SupportContent({ embedded = false, onNavigate }: { embedded?: boolean; onNavigate?: () => void } = {}) {
   const router = useRouter();
-  const wide = useWide();
+  const wide = useWide() || embedded;
   const { user } = useAuth();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<number | null>(0);
@@ -62,7 +62,7 @@ function Support() {
   const shown = FAQ.map((item, i) => [item, i] as const).filter(([item]) => matchesFaq(q, item));
   const faq = (
     <View style={wide ? { flex: 1.5, minWidth: 0 } : null}>
-      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{wide ? "Help & support" : "Support"}</Text>
+      {embedded ? null : <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{wide ? "Help & support" : "Support"}</Text>}
       <Field value={q} onChangeText={setQ} placeholder="Search help" accessibilityLabel="Search help" style={{ marginVertical: 14 }} testID="faq-search" />
       <View style={wide ? s.faqBlock : null}>
         {shown.length ? shown.map(([[question, answer], i], n) => (
@@ -100,11 +100,12 @@ function Support() {
         </Panel>
       ) : null}
       <View style={{ gap: 20, alignItems: "flex-start", marginTop: 8 }}>
-        <TextLink label="Privacy policy" onPress={() => router.push("/privacy" as never)} />
-        <TextLink label="Why TradeAPP" onPress={() => router.push("/why" as never)} />
+        <TextLink label="Privacy policy" onPress={() => { onNavigate?.(); router.push("/privacy" as never); }} />
+        <TextLink label="Why TradeAPP" onPress={() => { onNavigate?.(); router.push("/why" as never); }} />
       </View>
     </View>
   );
+  if (embedded) return <View style={s.embedded}>{faq}{side}</View>;
   return (
     <SupportShell>
       <ScrollView contentContainerStyle={wide ? s.row : s.phone} keyboardShouldPersistTaps="handled">
@@ -115,11 +116,12 @@ function Support() {
 }
 
 export function SupportRedesign() {
-  return <FontGate><Support /></FontGate>;
+  return <FontGate><SupportContent /></FontGate>;
 }
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 48 },
+  embedded: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 20, paddingBottom: 32, gap: 28 },
   faqBlock: { backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingHorizontal: 22 },
   acc: { borderBottomWidth: 1, borderBottomColor: C.mist },

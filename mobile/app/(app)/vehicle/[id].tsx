@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Platform, UIManager } from "react-native";
+import { View, Text, Platform, UIManager } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -181,7 +182,7 @@ function VehicleDetailScreen() {
     }
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.primary} />
+        <TradeAppLoading color={colors.primary} />
       </View>
     );
   }

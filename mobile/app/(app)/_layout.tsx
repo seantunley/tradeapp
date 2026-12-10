@@ -9,9 +9,11 @@ import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { DealerSidebar } from "@/src/redesign/DealerSidebar";
+import { DealerDialogs } from "@/src/redesign/DealerDialogs";
 import { TabBar } from "@/src/redesign/TabBar";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 
 export default function AppLayout() {
   const colors = useThemeColors();
@@ -42,13 +44,14 @@ export default function AppLayout() {
 
   // Mount the navigator after we know its shell. Switching from the classic wrapper to the dealer
   // wrapper during session bootstrap remounts the tabs and can drop the incoming deep link.
-  if (loading || (redesign && !fontsReady)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (loading || (redesign && !fontsReady)) return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,
   // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
+    <DealerDialogs enabled={isWebDealerWide}>
     <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
       {isWebDealerWide ? null : <DealershipSwitcher />}
       {redesign ? <SkipLink /> : null}
@@ -159,6 +162,7 @@ export default function AppLayout() {
       </Area>
       </View>
     </View>
+    </DealerDialogs>
   );
 }
 
@@ -168,4 +172,5 @@ export default function AppLayout() {
  */
 const layoutStyles = StyleSheet.create({
   column: { minWidth: 0 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

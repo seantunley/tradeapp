@@ -12,7 +12,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator } from "react-native";
+  View, Text, StyleSheet, Modal, ScrollView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -123,7 +124,7 @@ export default function AssignSuppliersModal({
 
           {loading ? (
             <View style={styles.loadingBox}>
-              <ActivityIndicator color={colors.textSecondary} size="small" />
+              <TradeAppLoading color={colors.textSecondary} size="small" />
             </View>
           ) : reconItems.length === 0 ? (
             <View style={styles.emptyBox}>
@@ -174,7 +175,7 @@ export default function AssignSuppliersModal({
                           style={styles.clearBtn}
                         >
                           {saving === item.index ? (
-                            <ActivityIndicator size="small" color={colors.textSecondary} />
+                            <TradeAppLoading size="small" color={colors.textSecondary} />
                           ) : (
                             <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
                           )}

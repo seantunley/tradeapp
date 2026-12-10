@@ -59,13 +59,16 @@ const PROFILE_TABS = [
   { key: "security", label: "Security" },
 ];
 
-function Desktop({ v }: { v: V }) {
+function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
   const [tab, setTab] = useState("personal");
   const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
-  return (
-    <Page testID="profile-desktop">
-      <PageHead title="Profile" sub={[fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ")}
+  const identity = [fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ");
+  const contents = (
+    <>
+      {embedded ? <Text style={[TYPE.textMd, { color: C.sand }]}>{identity}</Text> : (
+        <PageHead title="Profile" sub={identity}
         right={<Btn small label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />} />
+      )}
       <TabsBar tabs={PROFILE_TABS} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
       {tab === "personal" ? <View style={s.grid}><View style={s.cell}>{contact}</View><View style={s.cell}>{referral}</View></View> : null}
       {tab === "dealership" ? (
@@ -75,8 +78,9 @@ function Desktop({ v }: { v: V }) {
       ) : null}
       {tab === "preferences" ? <View style={s.single}>{notifications}</View> : null}
       {tab === "security" ? <View style={s.single}>{security}<Danger v={v} /></View> : null}
-    </Page>
+    </>
   );
+  return embedded ? <View style={s.modal} testID="profile-desktop">{contents}</View> : <Page testID="profile-desktop">{contents}</Page>;
 }
 
 function Phone({ v }: { v: V }) {
@@ -91,19 +95,19 @@ function Phone({ v }: { v: V }) {
 }
 
 /** Remounted per user and acting dealership (review of #228): a switch closes the editor and loads afresh. */
-export function ProfileRedesign() {
+export function ProfileRedesign({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
-  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} />;
+  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} embedded={embedded} />;
 }
 
-function Screen({ acting }: { acting: string | null }) {
+function Screen({ acting, embedded }: { acting: string | null; embedded: boolean }) {
   const v: V = { ...useProfile({ details: false }), ...useDetails(acting) };
   const desk = useDesk();
   if (!v.user) return null;
   return (
     <>
-      {desk ? <Desktop v={v} /> : <Phone v={v} />}
+      {desk || embedded ? <Desktop v={v} embedded={embedded} /> : <Phone v={v} />}
       <ProfileModals view={v} />
     </>
   );
@@ -111,6 +115,7 @@ function Screen({ acting }: { acting: string | null }) {
 
 const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 14 },
+  modal: { gap: 12 },
   cell: { flexGrow: 1, flexBasis: 300, minWidth: 0 },
   single: { maxWidth: 820, gap: 14 },
   refer: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 8 },

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Linking, ScrollView, Text, View } from "react-native";
 import Info from "lucide-react-native/icons/info";
 import { Gauge } from "../Gauge";
+import { coverGauge } from "../give/view";
 import { Sheet } from "../Sheet";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn } from "../ui";
@@ -15,10 +16,12 @@ import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
 export function CompactCoverGauge({ x }: { x: VehicleScreen }) {
   const value = coverPosition(x.committed ? [] : x.covers, x.tu.trade);
+  const scale = coverGauge(x.tu.trade, x.tu.retail, value?.mean) ?? { min: -10, max: 10, lo: -5, hi: 5 };
   const caption = value ? `${value.percent >= 0 ? "+" : ""}${value.percent.toFixed(1)}%` : "—";
   return <View style={ds.gauge} testID="cover-gauge" accessibilityLabel={value ? `Average open cover ${rand(value.mean)}, ${value.percent.toFixed(1)} percent versus ${x.tu.estimate ? "estimated " : ""}trade value` : "No open covers or current trade value"}>
     <Text style={[ds.text, { fontSize: 12, lineHeight: 18, fontWeight: "600" }]}>Where covers sit</Text>
-    <Gauge width={126} min={-10} max={10} lo={-5} hi={5} val={0} amount={value?.percent ?? 0} title="Where covers sit" caption={caption}
+    <Gauge width={126} {...scale} val={x.tu.trade ?? undefined} retail={x.tu.retail ?? undefined}
+      amount={value?.mean ?? x.tu.trade ?? 0} title="Where covers sit" caption={caption}
       coverComparison={{ estimated: x.tu.estimate, hasAmount: !!value, hasReference: x.tu.trade != null && x.tu.trade > 0 }} />
   </View>;
 }

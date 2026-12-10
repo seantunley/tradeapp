@@ -32,14 +32,26 @@ export const fuelOf = (c: GiveCar) => {
 };
 export const transOf = (c: GiveCar) => (/auto|cvt|dct|dsg/i.test(c.transmission || "") ? "Automatic" : /manual/i.test(c.transmission || "") ? "Manual" : c.transmission || "");
 
+const MILEAGE_THRESHOLDS = [10_000, 15_000, 20_000, 25_000];
+
 /** Mileage for its age: km against 10k / 15k / 20k / 25k per year of age (the prototype's bands). */
 export function bandOf(c: GiveCar, now = new Date()) {
   const y = yearOf(c);
   if (y == null || c.mileage == null) return 2;
   const age = Math.max(0.5, now.getFullYear() + now.getMonth() / 12 - y);
-  const per = [10000, 15000, 20000, 25000];
-  const i = per.findIndex((p) => c.mileage! < p * age);
+  const i = MILEAGE_THRESHOLDS.findIndex((p) => c.mileage! < p * age);
   return i < 0 ? 4 : i;
+}
+
+export function mileageScale(c: GiveCar, now: Date) {
+  const year = yearOf(c);
+  if (year == null || c.mileage == null) return null;
+  const age = Math.max(0.5, now.getFullYear() + now.getMonth() / 12 - year);
+  const band = bandOf(c, now);
+  const lower = (MILEAGE_THRESHOLDS[band - 1] ?? 0) * age;
+  const upper = (MILEAGE_THRESHOLDS[band] ?? 30_000) * age;
+  const withinBand = Math.max(0, Math.min(1, (c.mileage - lower) / (upper - lower)));
+  return { band, position: (band + withinBand) / 5 };
 }
 
 export const isNew = (c: GiveCar, lastVisit: string | null | undefined) =>

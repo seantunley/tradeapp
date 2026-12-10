@@ -1,5 +1,5 @@
 import React from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
@@ -9,13 +9,15 @@ import Clock from "lucide-react-native/icons/clock";
 import CarFront from "lucide-react-native/icons/car-front";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
+import Settings from "lucide-react-native/icons/settings";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
 import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
+import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
 
@@ -38,6 +40,7 @@ export function DealerSidebar() {
   const path = usePathname() || "/";
   const active = activeKey(path);
   const { user } = useAuth();
+  const showDialog = useDealerDialog();
   const features = useFeatures();
   useRestoreActing(user);
   const acting = useActingDealership();
@@ -59,8 +62,19 @@ export function DealerSidebar() {
         ))}
       </ScrollView>
       <View style={s.footer}>
-        <SidebarLink href="/more" label="More" icon={Ellipsis} active={(active === "more" && path !== "/profile") || path === "/privacy"} testID="web-nav-more" />
-        <SidebarLink href="/support" label="Help" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
+        {showDialog ? (
+          <View style={s.footerTools}>
+            <Pressable role="button" aria-haspopup="dialog" style={({ hovered }) => [s.link, s.helpLink, hovered && s.hover]}
+              onPress={() => showDialog("help")} testID="web-nav-help">
+              <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+              <Text style={s.label}>Help</Text>
+            </Pressable>
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
+              onPress={() => showDialog("settings")} style={({ hovered }) => [s.settings, hovered && s.hover]}>
+              <Settings size={18} color={C.paper} strokeWidth={1.7} aria-hidden />
+            </Pressable>
+          </View>
+        ) : <SidebarLink href="/support" label="Help" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />}
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
             <Text style={s.caption}>Working in</Text>
@@ -72,17 +86,31 @@ export function DealerSidebar() {
             </select>
           </View>
         ) : null}
-        <Link href="/profile" accessibilityLabel={`Profile: ${name}`} aria-current={path === "/profile" ? "page" : undefined}
-          testID="web-nav-profile" style={[s.profile, path === "/profile" && s.selected]}>
-          <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
-          <View style={s.profileText}>
-            <Text numberOfLines={1} style={s.dealer}>{name}</Text>
-            <Text style={s.caption}>Profile</Text>
-          </View>
-          <ChevronRight size={15} color={C.sand} aria-hidden />
-        </Link>
+        <View style={s.accountRow}>
+          {showDialog ? (
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${name}`} testID="web-nav-profile"
+              onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
+              <Account name={name} initials={initials} />
+            </Pressable>
+          ) : (
+            <Link href="/profile" accessibilityLabel={`Profile: ${name}`} aria-current={path === "/profile" ? "page" : undefined}
+              testID="web-nav-profile" style={[s.profile, path === "/profile" && s.selected]}>
+              <Account name={name} initials={initials} />
+            </Link>
+          )}
+        </View>
       </View>
     </View>
+  );
+}
+
+function Account({ name, initials }: { name: string; initials: string }) {
+  return (
+    <>
+      <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
+      <Text numberOfLines={1} style={s.dealer}>{name}</Text>
+      <ChevronDown size={13} color={C.sand} aria-hidden />
+    </>
   );
 }
 
@@ -92,16 +120,20 @@ const s = StyleSheet.create({
   menu: { flex: 1, minHeight: 0 },
   items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
   link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
-  selected: { backgroundColor: C.slate },
+  selected: { backgroundColor: "#303236" },
+  hover: { backgroundColor: C.slate },
   indicator: { position: "absolute", left: 2, top: 9, bottom: 9, width: 2, borderRadius: 2, backgroundColor: C.paper },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
   footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
+  footerTools: { flexDirection: "row", alignItems: "center", gap: 3 },
+  helpLink: { flex: 1 },
   switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
-  profile: { display: "flex", flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, padding: 6, minHeight: 48, borderRadius: radius.nav, textDecorationLine: "none" },
-  profileText: { flex: 1, minWidth: 0 },
+  accountRow: { flexDirection: "row", alignItems: "center", gap: 3, borderTopWidth: 1, borderColor: C.mist, marginTop: 3, paddingTop: 5 },
+  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, padding: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
+  settings: { alignItems: "center", justifyContent: "center", width: 32, height: 36, borderRadius: radius.nav },
   avatar: { width: 31, height: 31, borderRadius: 16, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   initials: { ...body(700), fontSize: 12, color: C.void },
-  dealer: { ...body(700), fontSize: 12, color: C.white },
+  dealer: { ...body(700), fontSize: 12, color: C.white, flex: 1, minWidth: 0 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
 });

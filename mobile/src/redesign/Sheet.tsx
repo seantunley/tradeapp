@@ -22,6 +22,7 @@ import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { body, heading } from "./fonts";
 import { Layer } from "./Layer";
 import { NavIcon } from "./NavIcon";
+import { SheetFocusContext } from "./sheetFocusContext";
 import { C, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
@@ -69,6 +70,11 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
   const boxEl = useRef<HTMLElement | null>(null);
   const headEl = useRef<HTMLElement | null>(null);
   const returnTo = useRef<HTMLElement | null>(null);
+  const popups = useRef(0);
+  const yieldFocus = useCallback(() => {
+    popups.current += 1;
+    return () => { popups.current -= 1; };
+  }, []);
   const closeRef = useRef(onClose);
   useEffect(() => { closeRef.current = onClose; });
   const attachHead = useCallback((el: unknown) => {
@@ -89,7 +95,7 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
   const attachBox = useCallback((el: unknown) => { boxEl.current = el as HTMLElement | null; }, []);
   const onKeyDown = (e: { key: string; shiftKey: boolean; target: unknown; preventDefault: () => void }) => {
     const box = boxEl.current, head = headEl.current;
-    if (e.key !== "Tab" || !box || !head || !isTop(id) || !box.contains(e.target as Node)) return;
+    if (e.key !== "Tab" || !box || !head || popups.current || !isTop(id) || !box.contains(e.target as Node)) return;
     const items = tabbables(box), at = document.activeElement;
     if (!items.length) { e.preventDefault(); head.focus(); return; }
     const first = items[0], last = items[items.length - 1];
@@ -108,10 +114,10 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
     if (Platform.OS !== "web" || !shown || typeof document === "undefined") return;
     const keepIn = () => {
       const box = boxEl.current, head = headEl.current;
-      if (box && head && isTop(id) && !box.contains(document.activeElement)) head.focus();
+      if (box && head && !popups.current && isTop(id) && !box.contains(document.activeElement)) head.focus();
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || !isTop(id)) return;
+      if (e.key !== "Escape" || e.defaultPrevented || popups.current || !isTop(id)) return;
       e.preventDefault();
       closeRef.current();
     };
@@ -148,7 +154,9 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
                 </Pressable>
               </View>
               <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: desk ? 12 : 0, paddingTop: desk ? 12 : 8 }}>
-                {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
+                <SheetFocusContext.Provider value={yieldFocus}>
+                  {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
+                </SheetFocusContext.Provider>
               </ScrollView>
               {actions ? <View style={[desk ? s.actionsDesk : s.actionsPhone, s.foot]} testID={testID ? `${testID}-actions` : undefined}>{actions}</View> : null}
             </View>

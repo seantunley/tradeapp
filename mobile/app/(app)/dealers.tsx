@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, SectionList, RefreshControl, ActivityIndicator, Modal, ScrollView, TextInput, Switch, Platform, KeyboardAvoidingView } from "react-native";
+import { View, Text, SectionList, RefreshControl, Modal, ScrollView, TextInput, Switch, Platform, KeyboardAvoidingView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { Ionicons } from "@expo/vector-icons";

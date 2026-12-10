@@ -4,7 +4,8 @@
  * label and its accessible name are both "Authenticator or recovery code".
  */
 import React from "react";
-import { ActivityIndicator, Linking, Platform, Text, View } from "react-native";
+import { Linking, Platform, Text, View } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import * as Clipboard from "expo-clipboard";
 import { SvgXml } from "react-native-svg";
 
@@ -67,7 +68,7 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
         </View>
         {error ? <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]} testID="mfa-error">{error}</Text> : null}
         <Btn kind="primary" block onPress={savedCodes} disabled={busy} testID="recovery-codes-done"
-          accessibilityLabel="I've saved them" label={busy ? <ActivityIndicator color={C.void} /> : "I've saved them"} />
+          accessibilityLabel="I've saved them" label={busy ? <TradeAppLoading color={C.void} /> : "I've saved them"} />
       </View>
     );
   }
@@ -77,7 +78,7 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
       {step.method === "enrol" ? (
         <>
           <Text style={text}>Your account needs a second sign-in step. Set up an authenticator app to continue.</Text>
-          {setup ? <SetupBlock setup={setup} /> : !error ? <ActivityIndicator color={C.white} style={{ alignSelf: "flex-start" }} /> : null}
+          {setup ? <SetupBlock setup={setup} /> : !error ? <TradeAppLoading color={C.white} style={{ alignSelf: "flex-start" }} /> : null}
           <Text style={sub}>Then enter the 6-digit code it shows.</Text>
         </>
       ) : (
@@ -91,7 +92,7 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
       </Labelled>
       {error ? <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]} testID="mfa-error">{error}</Text> : null}
       <Btn kind="primary" block onPress={submit} disabled={busy} testID="mfa-submit"
-        accessibilityLabel="Verify" label={busy ? <ActivityIndicator color={C.void} /> : "Verify"} />
+        accessibilityLabel="Verify" label={busy ? <TradeAppLoading color={C.void} /> : "Verify"} />
       <View style={{ alignItems: "flex-start" }}>
         <TextLink label="Back to sign in" onPress={cancel} testID="mfa-back" />
       </View>

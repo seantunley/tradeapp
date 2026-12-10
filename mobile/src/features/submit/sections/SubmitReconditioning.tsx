@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, TextInput, Image, ActivityIndicator } from "react-native";
+import { View, Text, TextInput, Image } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { formatMoneyInput } from "@/src/utils/format";
 import { PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
@@ -212,7 +213,7 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <TouchableOpacity style={[styles.submitBtn, submitting && styles.submitBtnDisabled]} onPress={handleSubmit} disabled={submitting} testID="submit-button">
-            {submitting ? <ActivityIndicator color={colors.onPrimary} /> : (<><Ionicons name="paper-plane" size={18} color={colors.onPrimary} /><Text style={styles.submitBtnText}>Submit for Pricing</Text></>)}
+            {submitting ? <TradeAppLoading color={colors.onPrimary} /> : (<><Ionicons name="paper-plane" size={18} color={colors.onPrimary} /><Text style={styles.submitBtnText}>Submit for Pricing</Text></>)}
           </TouchableOpacity>
     </>
   );
