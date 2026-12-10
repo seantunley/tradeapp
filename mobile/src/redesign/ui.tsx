@@ -31,9 +31,9 @@ type BtnProps = {
   onPress?: () => void;
   /**
    * `.btn.primary` white fill; `.btn.ghost` white outline; `.btn.danger` red outline; `link` the underlined text link
-   * (`.link`). `secondary` is the old name for ghost.
+   * (`.link`). `graphite` is for raised secondary actions. `secondary` is the old name for ghost.
    */
-  kind?: "primary" | "ghost" | "danger" | "link" | "secondary";
+  kind?: "primary" | "ghost" | "danger" | "link" | "secondary" | "graphite";
   /** `.btn.sm`: 40 high on the phone, 32 on desktop. */
   small?: boolean;
   /** `.btn.block`: full width. */
@@ -56,6 +56,7 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
   const desk = useDesk();
   const link = kind === "link";
   const filled = kind === "primary" || on;
+  const graphite = kind === "graphite" && !filled;
   const ink = filled ? C.void : kind === "danger" ? C.red : C.white;
   const size = small || desk ? 14 : 16;
   const pieces = typeof label === "string" || Array.isArray(label) ? (Array.isArray(label) ? label : [label]) : null;
@@ -67,7 +68,7 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
       accessibilityRole="button" // an action, even when it looks like a link: Enter and Space press it
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled, selected: on }}
-      style={({ hovered, pressed }: any) => [
+      style={({ hovered, pressed, focused }: any) => [
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
@@ -75,6 +76,11 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
           backgroundColor: filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent",
           transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
         }],
+        graphite && [s.graphite, webOnly({
+          backgroundImage: `linear-gradient(180deg, ${hovered && !disabled ? C.washGlyph : C.wash}, ${C.ink})`,
+          boxShadow: pressed ? `inset 0 1px 3px ${C.void}` : `inset 0 1px 0 ${C.washGlyph}, 0 2px 0 ${C.void}`,
+          outline: focused ? `1px solid ${C.green}` : "none", outlineOffset: 2,
+        })],
         block && { alignSelf: "stretch" },
         { opacity: disabled ? 0.4 : 1 },
         webOnly({ cursor: disabled ? "not-allowed" : "pointer" }),
@@ -117,9 +123,9 @@ export function TextLink({ label, onPress, size: asked = 16, testID, style }: { 
 }
 
 /** `.back`: a sand "‹ Label" link above a page title; white on hover. */
-export function Back({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+export function Back({ label, onPress, testID, compact }: { label: string; onPress: () => void; testID?: string; compact?: boolean }) {
   return (
-    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" style={s.back}>
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" style={[s.back, compact && s.backCompact]} hitSlop={compact ? 6 : undefined}>
       {({ hovered }: any) => (
         <>
           <NavIcon name="back" size={16} color={hovered ? C.white : C.sand} />
@@ -488,9 +494,11 @@ export function Empty({ text, children, testID }: { text: string; children?: Rea
 
 const s = StyleSheet.create({
   btn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderWidth: 1.5, borderRadius: radius.pill },
+  graphite: { backgroundColor: C.slate, borderWidth: 1, borderColor: C.fog, borderRadius: radius.nav },
   link: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, alignSelf: "flex-start" },
   linkText: { textDecorationLine: "underline", ...({ textUnderlineOffset: 4 } as object) },
   back: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, alignSelf: "flex-start" },
+  backCompact: { paddingVertical: 1 },
   chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.pill },
   chipOn: { backgroundColor: C.white, borderColor: C.white },
   chips: { flexDirection: "row", gap: 8 },

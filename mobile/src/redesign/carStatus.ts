@@ -1,6 +1,5 @@
 /**
- * A dealer's own car as the Car Feed screens name it (Home, Submissions): its status tag (prototype app.js `ST`, plus
- * No valuation) and where it stands in the live feed (`feedLine`).
+ * A dealer's own car status and its time in the live feed.
  */
 import { dayMonthYear } from "./format";
 import { stageOf, type Stage } from "./vehicle/model";
@@ -36,10 +35,10 @@ export const statusOf = (s: Record<string, any>): CarStatus => {
 };
 
 /** The status tag: amber while it's your call, mist while it waits, white once sold, outlined for no deal or no value. */
-export const STATUS: Record<CarStatus, { label: string; tone: "amber" | "dim" | "white" | "line" }> = {
+export const STATUS = {
   decide: { label: "Ready to sell", tone: "amber" },
-  await: { label: "Awaiting valuation", tone: "dim" },
+  await: { label: "In progress", tone: "dim" },
   done: { label: "Deal done", tone: "white" },
   nodeal: { label: "No deal", tone: "line" },
-  none: { label: "No valuation", tone: "line" },
-};
+  none: { label: "Check submission", tone: "line" },
+} as const satisfies Record<CarStatus, { label: string; tone: "amber" | "dim" | "white" | "line" }>;

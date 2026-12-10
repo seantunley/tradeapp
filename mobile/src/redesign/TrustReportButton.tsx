@@ -48,7 +48,7 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
         <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={face} x1="0%" y1="0%" x2="75%" y2="100%">
-              <Stop offset="0" stopColor={C.wash} />
+              <Stop offset="0" stopColor={C.green} stopOpacity="0.14" />
               <Stop offset="0.65" stopColor={C.void} stopOpacity="0" />
               <Stop offset="1" stopColor={C.void} stopOpacity="0.8" />
             </LinearGradient>
@@ -68,12 +68,12 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
 
 const s = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0, minHeight: 58, maxWidth: "100%", overflow: "hidden",
-    paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderTopColor: C.fog, borderColor: C.mist,
-    borderBottomColor: C.void, borderRadius: radius.block, backgroundColor: C.ink },
+    paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: C.green, borderRadius: radius.block,
+    backgroundColor: C.ink, outlineWidth: 0 },
   block: { alignSelf: "stretch" },
-  hover: { borderColor: C.sand, backgroundColor: C.slate },
+  hover: { backgroundColor: C.slate },
   pressed: { backgroundColor: C.mist },
-  focused: { borderColor: C.white },
+  focused: { outlineColor: C.green, outlineStyle: "solid", outlineWidth: 2, outlineOffset: 2 },
   disabled: { opacity: 0.6 },
   mark: { width: 39, height: 39, alignItems: "center", justifyContent: "center", borderRadius: radius.nav,
     backgroundColor: C.void, borderWidth: 1, borderColor: C.mist },

@@ -141,7 +141,7 @@ export function Sheet({ open, onClose, title, children, actions, width = 600, te
         </Animated.View>
         <View style={[StyleSheet.absoluteFill, desk ? s.center : s.bottom, { pointerEvents: "box-none" }]} accessibilityViewIsModal>
           <Animated.View style={box} role="dialog" accessibilityLabel={title} testID={testID} {...web({ "aria-modal": true, "aria-labelledby": titleId })}>
-            <View ref={attachBox as never} style={s.inner} {...({ onKeyDown } as object)}>
+            <View ref={attachBox as never} style={s.inner} {...web({ onKeyDown, dataSet: { sheetFocusScope: "true" } })}>
               {desk ? null : <View style={s.grab} />}
               {/* The title and a Close mark stay in view; only the content scrolls; the buttons are pinned below it (owner,
                   9 Dec 2026: a long dialog hid its Close at the very end of the scroll). */}

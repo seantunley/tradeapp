@@ -52,7 +52,7 @@ export function TrustReportSheet({ path, filename, onClose }: { path: string; fi
   return (
     <Sheet open onClose={onClose} title="Trust Report" width={1120} testID="trust-report-sheet"
       actions={url ? <>
-        <Btn small icon="eye" label="Open to print" testID="trust-report-print" onPress={() => window.open(url, "_blank", "noopener,noreferrer")} />
+        <Btn small kind="graphite" icon="eye" label="Open to print" testID="trust-report-print" onPress={() => window.open(url, "_blank", "noopener,noreferrer")} />
         <Btn small kind="primary" icon="download" label="Download PDF" onPress={download} testID="trust-report-download" />
       </> : undefined}>
       {url ? (

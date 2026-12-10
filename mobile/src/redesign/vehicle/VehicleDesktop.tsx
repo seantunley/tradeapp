@@ -12,6 +12,7 @@ import Svg, { Path } from "react-native-svg";
 import { DesktopValuation } from "../DesktopValuation";
 import { km } from "../format";
 import { TrustReportButton } from "../TrustReportButton";
+import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
 import { BuyIn, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
@@ -81,29 +82,21 @@ export function VehicleDesktop({ s: x }: { s: VehicleScreen }) {
   const now = useNow();
   const { width } = useWindowDimensions();
   const stacked = width < 1440;
-  const narrowHeader = width < 1200;
   const stage = x.stage === "decide" ? "Ready to sell" : x.stageLabel;
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
-      <View style={ds.headerBlock} testID="vehicle-header">
-        <Pressable onPress={() => router.push("/(app)/submissions" as never)} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>Back to Submissions</Text></Pressable>
-        <View style={[ds.header, narrowHeader && ds.headerStack]}>
-          <View style={[ds.identity, narrowHeader && ds.identityStack]}>
-            <Text accessibilityRole="header" style={ds.title}>{x.title}</Text>
-            <View style={ds.meta}>
-              <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
-              <View style={ds.pills}>
-                <View style={[ds.badge, x.stage !== "decide" && x.stage !== "done" && ds.badgeDim]}><Text style={[ds.badgeText, x.stage !== "decide" && x.stage !== "done" && ds.badgeTextDim]}>{stage}</Text></View>
-                {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feedCountdown(x.sub?.feed_until, now)}</Text></View> : null}
-              </View>
-            </View>
+      <VehicleDetailHeader testID="vehicle-header"
+        back={<Pressable onPress={() => router.push("/(app)/submissions" as never)} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>Back to Submissions</Text></Pressable>}
+        report={<TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />}>
+        <Text accessibilityRole="header" style={ds.title}>{x.title}</Text>
+        <View style={ds.meta}>
+          <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
+          <View style={ds.pills}>
+            <View style={[ds.badge, x.stage !== "decide" && x.stage !== "done" && ds.badgeDim]}><Text style={[ds.badgeText, x.stage !== "decide" && x.stage !== "done" && ds.badgeTextDim]}>{stage}</Text></View>
+            {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feedCountdown(x.sub?.feed_until, now)}</Text></View> : null}
           </View>
-          <View style={ds.headerReport}>
-            <TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
-          </View>
-          {narrowHeader ? null : <View style={ds.headerBalance} aria-hidden />}
         </View>
-      </View>
+      </VehicleDetailHeader>
       <ScrollRegion style={ds.tableFill} contentContainerStyle={{ gap: 12 }} testID="vehicle-detail-scroll">
         <View style={[ds.columns, stacked && ds.columnsStack]}>
           <View style={[ds.left, !stacked && ds.leftWide]}>

@@ -39,7 +39,7 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
         {open.length ? <Text style={ds.price} testID="open-cover-range">{low === high ? rand(low) : `${rand(low)} – ${rand(high)}`}</Text> : <Text style={ds.small}>Covers will appear as dealers respond.</Text>}
         {x.canEdit ? <View style={[ds.row, { marginTop: 4 }]}>
           <Btn small kind="primary" label="Deal done" onPress={x.sheet.record} disabled={x.outcome.saving} testID="record-sale" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
-          <Btn small label="No deal" onPress={x.sheet.noDeal} disabled={x.outcome.saving} testID="no-deal" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
+          <Btn small kind="graphite" label="No deal" onPress={x.sheet.noDeal} disabled={x.outcome.saving} testID="no-deal" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
         </View> : <Text style={ds.small}>A manager at your dealership records the outcome.</Text>}
         <View style={[ds.row, { gap: 7, marginTop: 3 }]}><Info size={15} color={D.muted} /><Text style={[ds.small, { flex: 1 }]}>{feedEnded ? "No longer in the live feed. Covers stay open until an outcome is recorded." : "Covers stay open until an outcome is recorded."}</Text></View>
       </>}
@@ -82,7 +82,7 @@ export function DesktopCoverTable({ x, fill }: { x: VehicleScreen; fill: boolean
                 <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
                 <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
-                <View role="cell" style={[ds.cell, ds.action]}><Btn small icon="phone" label="Contact" disabled={!c.agent_phone} onPress={() => setContact(c)} testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={[ds.button, { minHeight: 25, paddingHorizontal: 7, borderRadius: 6 }]} textStyle={{ fontFamily: "System", fontSize: 12 }} /></View>
+                <View role="cell" style={[ds.cell, ds.action]}><Btn small kind="graphite" icon="phone" label="Contact" disabled={!c.agent_phone} onPress={() => setContact(c)} testID={`contact-${c.id}`} accessibilityLabel={`Contact ${name(c)}`} style={[ds.button, { minHeight: 25, paddingHorizontal: 7, borderRadius: 6 }]} textStyle={{ fontFamily: "System", fontSize: 12 }} /></View>
               </View>;
             })}
             {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}

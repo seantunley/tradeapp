@@ -1,14 +1,13 @@
 /**
  * History (#481, prototype app.js `vHistory`): the timeframes, the status each car shows, the summary line and the
- * CSV, worked out from /api/history. Statuses: Awaiting valuation (a legacy car not
- * yet valued), Ready to sell (valued, no outcome yet), No valuation (declined), and once an outcome is recorded Deal
- * done / No deal.
+ * CSV, worked out from /api/history.
  */
 import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
+import { STATUS } from "../carStatus";
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Status = "Ready to sell" | "Awaiting valuation" | "Deal done" | "No deal" | "No valuation";
+export type Status = (typeof STATUS)[keyof typeof STATUS]["label"];
 export type Timeframe = "this" | "last" | "3m" | "year" | "all";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
@@ -16,12 +15,12 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: "year", label: "This year" }, { key: "all", label: "All time" },
 ];
 
-export const CHIPS = ["All", "Ready to sell", "Awaiting valuation", "Deal done", "No deal", "No valuation"] as const;
+export const CHIPS = ["All", STATUS.decide.label, STATUS.await.label, STATUS.done.label, STATUS.nodeal.label, STATUS.none.label] as const;
 export type Chip = (typeof CHIPS)[number];
 
 /** The status tag's colour (prototype `histTable`): green once sold, amber while it's your call, mist while it waits. */
 export const TONE: Record<Status, "green" | "amber" | "dim" | "line"> = {
-  "Deal done": "green", "Ready to sell": "amber", "Awaiting valuation": "dim", "No deal": "line", "No valuation": "line",
+  "Deal done": "green", "Ready to sell": "amber", "In progress": "dim", "No deal": "line", "Check submission": "line",
 };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -29,7 +28,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export function statusOf(s: Row): Status {
   if (s?.deal?.done === true) return "Deal done";
   if (s?.deal?.done === false) return "No deal";
-  return s?.status === "priced" ? "Ready to sell" : s?.status === "declined" ? "No valuation" : "Awaiting valuation";
+  return s?.status === "priced" ? STATUS.decide.label : s?.status === "declined" ? STATUS.none.label : STATUS.await.label;
 }
 
 const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;

@@ -85,7 +85,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
         </View>
         {d.val != null && v.retail != null && d.val > v.retail ? <Text style={[s.inlineText, { color: C.amber }]}>{d.hint}</Text> : null}
         <View style={s.inlineActions}>
-          <Btn small label="Decline this car" onPress={onDecline} disabled={d.busy} style={[s.action, detail && s.detailAction]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-decline" />
+          <Btn small kind="graphite" label="Decline this car" onPress={onDecline} disabled={d.busy} style={[s.action, detail && s.detailAction]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-decline" />
           <Btn small kind="primary" label={label} onPress={onGive} disabled={!d.val || d.busy} style={[s.action, detail && s.detailPrimary]} textStyle={detail ? s.detailActionText : s.actionText} testID="cover-give" />
         </View>
       </View>

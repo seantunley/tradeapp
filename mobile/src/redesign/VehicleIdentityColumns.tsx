@@ -6,9 +6,11 @@ import { Plate } from "./ui";
 
 type VehicleIdentity = { reference?: string | null; license_number?: string | null; mileage?: number | null };
 
-export function vehicleIdentityColumns<T>(vehicle: (row: T) => VehicleIdentity, mileageWidth = 94): Col<T>[] {
+export function vehicleIdentityColumns<T>(vehicle: (row: T) => VehicleIdentity, { mileageWidth = 94, referenceWidth }: {
+  mileageWidth?: number; referenceWidth?: number;
+} = {}): Col<T>[] {
   return [
-    { key: "ref", label: "TA number", minWidth: 123, flex: 0.85, sortValue: row => vehicle(row).reference?.trim(),
+    { key: "ref", label: "TA number", ...(referenceWidth ? { width: referenceWidth } : { minWidth: 123, flex: 0.85 }), sortValue: row => vehicle(row).reference?.trim(),
       render: row => vehicle(row).reference?.trim() || "—" },
     { key: "plate", label: "Plate", width: 118, sortValue: row => plateSortValue(vehicle(row).license_number), render: row => {
       const plate = vehicle(row).license_number?.trim();

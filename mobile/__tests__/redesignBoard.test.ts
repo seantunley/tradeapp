@@ -1,7 +1,7 @@
 /** Submissions (#480): rows, where each car stands in the live feed (#454), the chips and the search. */
 import { describe, expect, it } from "@jest/globals";
 import { feedLine, feedUntil } from "@/src/redesign/carStatus";
-import { card, counts, pick, SHORT_STAGE } from "@/src/redesign/submissions/board";
+import { card, counts, feedStatus, pick, SHORT_STAGE } from "@/src/redesign/submissions/board";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-07T10:00:00Z");
@@ -10,19 +10,19 @@ const car = { id: "s1", status: "priced", reference: "TA-1", year_registered: 20
 
 describe("submissions rows", () => {
   it("shows an open car's top open cover, a decided car's highest", () => {
-    expect(card(car, NOW).top).toBe("R 320 000");
+    expect(card(car).top).toBe("R 320 000");
     const sold = { ...car, deal: { done: true, sold: true, sale_price_zar: 318000, sold_at: "2026-12-05T09:00:00Z" } };
-    expect([card(sold, NOW).top, card(sold, NOW).amount]).toEqual(["R 330 000", "R 318 000"]);
-    expect(card({ ...car, top_cover_zar: null }, NOW).top).toBe("—");
+    expect([card(sold).top, card(sold).amount]).toEqual(["R 330 000", "R 318 000"]);
+    expect(card({ ...car, top_cover_zar: null }).top).toBe("—");
   });
 
-  it("says where each car stands", () => {
-    expect(card(car, NOW).standing).toBe("In the live feed until 15 Dec 2026");
-    expect(card({ ...car, created_at: new Date(NOW - 15 * DAY).toISOString() }, NOW).standing).toBe("No longer in the live feed");
-    expect(card({ ...car, status: "pending", created_at: new Date(NOW - 2 * 3_600_000).toISOString() }, NOW).standing).toBe("Submitted 2h ago");
-    expect(card({ ...car, deal: { done: true, sale_price_zar: 318000, sold_at: "2026-12-05T09:00:00Z" } }, NOW).standing).toBe("Sold 5 Dec 2026 · R 318 000");
-    expect(card({ ...car, deal: { done: true, buyer: { kind: "stock" } } }, NOW).standing).toBe("Kept for stock");
-    expect(card({ ...car, deal: { done: false } }, NOW).standing).toBe("Closed without a trade");
+  it("counts down to the feed deadline and falls back to the date for a submitted car without one", () => {
+    expect(feedStatus(card(car), NOW)).toBe("8d 0h left");
+    expect(feedStatus(card(car), NOW + 8 * DAY)).toBe("Feed ended");
+    expect(feedStatus(card({ ...car, status: "pending", feed_until: "2026-12-07T13:30:00Z" }), NOW)).toBe("3h 30m left");
+    expect(feedStatus(card({ ...car, status: "pending", feed_until: null }), NOW)).toBe("Submitted 1 Dec 2026");
+    expect(feedStatus(card({ ...car, deal: { done: true } }), NOW)).toBe("Off feed");
+    expect(feedStatus(card({ ...car, deal: { done: false } }), NOW)).toBe("Off feed");
   });
 
   it("takes the server's feed_until when it sends one", () => {
@@ -32,20 +32,20 @@ describe("submissions rows", () => {
   });
 
   it("believes the server that a car takes no covers, and never calls an unvalued car ready to sell", () => {
-    expect(card({ ...car, can_place_cover: false }, NOW).standing).toBe("No longer in the live feed");
-    const none = card({ ...car, status: "declined" }, NOW);
-    expect([none.stage, none.standing]).toEqual(["none", "TransUnion couldn't value it"]);
+    expect(feedStatus(card({ ...car, can_place_cover: false }), NOW)).toBe("Off feed");
+    const none = card({ ...car, status: "declined" });
+    expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", "Off feed"]);
     expect(counts([none]).none).toBe(1);
     expect(pick([none], "decide", "")).toEqual([]);
     expect(SHORT_STAGE.decide).toBe("Your call"); // Get cover's list still reads it
   });
 
   it("uses the list's thumbnail", () => {
-    expect(card({ ...car, front_photo: "data:image/jpeg;base64,x" }, NOW).thumbnail).toBe("data:image/jpeg;base64,x");
+    expect(card({ ...car, front_photo: "data:image/jpeg;base64,x" }).thumbnail).toBe("data:image/jpeg;base64,x");
   });
 
   it("counts each chip and filters by chip and search", () => {
-    const cards = [car, { ...car, id: "s2", status: "pending", make_name: "BMW" }, { ...car, id: "s3", deal: { done: false } }].map((c) => card(c, NOW));
+    const cards = [car, { ...car, id: "s2", status: "pending", make_name: "BMW" }, { ...car, id: "s3", deal: { done: false } }].map(card);
     expect(counts(cards)).toEqual({ all: 3, decide: 1, await: 1, done: 0, nodeal: 1, none: 0 });
     expect(pick(cards, "await", "").map((c) => c.id)).toEqual(["s2"]);
     expect(pick(cards, "all", "bmw").map((c) => c.id)).toEqual(["s2"]);

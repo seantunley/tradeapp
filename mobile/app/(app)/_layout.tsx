@@ -9,6 +9,7 @@ import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
 import { DealerSidebar } from "@/src/redesign/DealerSidebar";
+import { DealerContextMenu } from "@/src/redesign/DealerContextMenu";
 import { DealerDialogs } from "@/src/redesign/DealerDialogs";
 import { TabBar } from "@/src/redesign/TabBar";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
@@ -53,6 +54,7 @@ export default function AppLayout() {
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
     <DealerDialogs enabled={isWebDealerWide}>
+    {redesign && Platform.OS === "web" ? <DealerContextMenu /> : null}
     <View style={[{ flex: 1 }, redesign && { backgroundColor: t.bg }, isWebDealerWide && desktopViewport.frame]}>
       {isWebDealerWide ? null : <DealershipSwitcher />}
       {redesign ? <SkipLink /> : null}
@@ -61,6 +63,7 @@ export default function AppLayout() {
       <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && desktopViewport.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
+        backBehavior={redesign && Platform.OS === "web" ? "history" : undefined}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
         screenOptions={{
           headerShown: false,

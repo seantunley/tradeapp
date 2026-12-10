@@ -25,7 +25,7 @@ export type Col<T> = {
   flex?: number;
   /** Minimum content width for a flexible column. */
   minWidth?: number;
-  align?: "left" | "right";
+  align?: "left" | "center" | "right";
   sortValue?: (row: T) => SortValue;
   render: (row: T) => React.ReactNode;
 };
@@ -104,7 +104,7 @@ export function TableHeading({ label, align, style, textStyle, dir, onSort, test
       {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
       {onSort ? (
         <Pressable role="button" onPress={onSort} testID={buttonID}
-          style={[s.sortBtn, align === "right" && s.sortRight]}>
+          style={[s.sortBtn, align === "right" && s.sortRight, align === "center" && s.sortCenter]}>
           <Text style={[textStyle, s.sortLabel, dir && s.sortActive]}>{label}</Text>
           <View style={s.sortIcon} aria-hidden>
             {dir ? <NavIcon name={dir === 1 ? "up" : "downArrow"} size={12} color={C.white} /> : <ChevronsUpDown size={12} color={C.sand} />}
@@ -154,7 +154,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
     return {
       ...(c.width ? { width: c.width + horizontal } : { flex: c.flex ?? 1, minWidth: c.minWidth ? c.minWidth + horizontal : 0 }),
       ...padding,
-      alignItems: c.align === "right" ? "flex-end" : "flex-start",
+      alignItems: c.align === "center" ? "center" : c.align === "right" ? "flex-end" : "flex-start",
     };
   };
 
@@ -234,6 +234,7 @@ const s = StyleSheet.create({
   thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   sortRight: { justifyContent: "flex-end" },
+  sortCenter: { justifyContent: "center" },
   sortLabel: { flexShrink: 1 },
   sortIcon: { flexShrink: 0 },
   sortActive: { color: C.white },

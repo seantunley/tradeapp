@@ -1,5 +1,5 @@
 /** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
-import { carValues } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { km, plateMatches, plateSortValue } from "../format";
 import { sortTableRows } from "../Table";
 import { conditionLabel } from "../vehicle/model";
@@ -91,7 +91,7 @@ export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | u
 }
 
 /** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending. */
-export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "covers" | "left";
+export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "source" | "covers" | "left";
 export type GiveSort = { key: GiveSortKey; dir: 1 | -1 };
 /** The prototype's first sort: the car leaving the live feed soonest at the top. */
 export const FIRST_SORT: GiveSort = { key: "left", dir: 1 };
@@ -108,6 +108,7 @@ const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string):
     case "km": return c.mileage ?? null;
     case "trade": return carValues(c).trade; // TransUnion's, or the estimate when it stands in (#704)
     case "retail": return carValues(c).retail;
+    case "source": return valueSource(carValues(c));
     case "covers": return c.open_cover_count ?? null;
     case "left": { const t = c.open_until ? Date.parse(c.open_until) : NaN; return Number.isNaN(t) ? null : t; }
   }

@@ -11,6 +11,7 @@ import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
@@ -43,15 +44,12 @@ const fig = (v: string) => <Text style={s.fig}>{v}</Text>;
 const description = (car: Record<string, any>) => [car.reference, car.mileage != null ? km(car.mileage) : null].filter(Boolean).join(" · ");
 const valuation = (car: Mine) => car.raw.status === "priced" ? car.raw.price : null;
 
-function Timeframe({ h, actions }: { h: History; actions?: React.ReactElement }) {
+function Timeframe({ h }: { h: History }) {
   return (
-    <View style={actions && s.filterLine}>
-      <View role="group" accessibilityLabel="Timeframe" style={actions && s.filterChips}>
-        <Chips scroll={!actions}>
-          {TIMEFRAMES.map((o) => <Chip key={o.key} label={o.label} on={h.tf === o.key} onPress={() => h.setTf(o.key)} testID={`history-tf-${o.key}`} />)}
-        </Chips>
-      </View>
-      {actions}
+    <View role="group" accessibilityLabel="Timeframe">
+      <Chips scroll>
+        {TIMEFRAMES.map((o) => <Chip key={o.key} label={o.label} on={h.tf === o.key} onPress={() => h.setTf(o.key)} testID={`history-tf-${o.key}`} />)}
+      </Chips>
     </View>
   );
 }
@@ -71,12 +69,12 @@ export function givenSummary(g: Pick<GivenPages, "rows" | "more" | "busy" | "fai
 }
 
 /** Above the tables: the timeframe, the summary, a refresh failure, and the tabs for a cover agent. */
-function Top({ h, g, timeframeActions }: { h: History; g: GivenPages | null; timeframeActions?: React.ReactElement }) {
+function Top({ h, g }: { h: History; g: GivenPages | null }) {
   const desk = useDesk();
   const given = g ? givenSummary(g, h.inTimeframe) : null;
   return (
     <>
-      <Timeframe h={h} actions={timeframeActions} />
+      <Timeframe h={h} />
       <Text accessibilityRole="header" style={[s.h3, { fontSize: desk ? 18 : 24, lineHeight: desk ? 21 : 26 }]} testID="history-summary">
         {given ? `${h.summary} · ${given}` : h.summary}
       </Text>
@@ -102,34 +100,26 @@ function MineSearch({ h }: { h: History }) {
     autoCorrect={false} testID="history-search" />;
 }
 
-function MineFilters({ h, tools }: { h: History; tools?: React.ReactElement }) {
+function MineFilters({ h, scroll }: { h: History; scroll?: boolean }) {
   return (
-    <View style={tools && s.filterLine}>
-      <View role="group" accessibilityLabel="Status" style={tools && s.filterChips}>
-        <Chips scroll={!tools}>
-          {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
-        </Chips>
-      </View>
-      {tools}
+    <View role="group" accessibilityLabel="Status" style={s.filters}>
+      <Chips scroll={scroll}>
+        {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
+      </Chips>
     </View>
   );
 }
 
-function HistoryControls({ h, g, search, timeframeActions, children }: {
-  h: History; g: GivenPages | null; search: React.ReactElement; timeframeActions?: React.ReactElement; children?: React.ReactNode;
+function HistoryControls({ h, g, children }: {
+  h: History; g: GivenPages | null; children: React.ReactNode;
 }) {
   const mine = h.tab === "mine";
   return (
     <PageControls gap={14}>
       <PageHead title={mine ? "History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
-        right={
-          <View style={s.tools}>
-            <View style={s.headingSearch}>{search}</View>
-            {mine ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null}
-          </View>
-        } />
+        right={mine ? <Btn small icon="download" label="Export CSV" onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
       {mine ? <DealOutcomesLink /> : null}
-      <Top h={h} g={g} timeframeActions={timeframeActions} />
+      <Top h={h} g={g} />
       {children}
     </PageControls>
   );
@@ -160,7 +150,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
     ) },
     ...vehicleIdentityColumns<Mine>(row => row.raw),
     { key: "submitted", label: "Submitted", width: 104, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
-    { key: "val", label: "Valuation", width: 104, align: "right", sortValue: valuation, render: r => fig(rand(valuation(r))) },
+    { key: "val", label: "Recorded value", width: 104, align: "right", sortValue: valuation, render: r => fig(rand(valuation(r))) },
     { key: "top", label: "Top cover", width: 108, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => fig(rand(raw.highest_cover_zar || null)) },
     { key: "status", label: "Status", width: compact ? 116 : 140, sortValue: ({ status }) => status, render: ({ status }) => <Tag large label={status} tone={TONE[status]} /> },
   ];
@@ -170,8 +160,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
     <Page fit testID="history-page">
       {h.tab === "mine" ? (
         <>
-          <HistoryControls h={h} g={g} search={<MineSearch h={h} />}>
-            <MineFilters h={h} tools={<HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-block-sort" />} />
+          <HistoryControls h={h} g={g}>
+            <HistoryToolbar layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-block-sort"
+              search={<ListSearch value={h.q} onChangeText={h.setQ} placeholder="Search reference, make or model" accessibilityLabel="Search history" testID="history-search" />}
+              filters={<MineFilters h={h} />} />
           </HistoryControls>
           {layout.layout === "grid" ? (
             <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
@@ -180,7 +172,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
                 <Tag label={r.status} tone={TONE[r.status]} />
                 <VehicleBlockStats items={[
                   { label: "Top cover", value: rand(r.raw.highest_cover_zar || null) },
-                  { label: "Valuation", value: rand(valuation(r)) },
+                  { label: "Recorded value", value: rand(valuation(r)) },
                   { label: "Submitted", value: dayMonthYear(r.raw.created_at) },
                 ]} />
               </VehicleBlock>
@@ -195,15 +187,17 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   );
 }
 
-function HistoryLayout<T>({ layout, columns, sort, onSort, testID }: {
+function HistoryToolbar<T>({ layout, columns, sort, onSort, testID, search, filters }: {
   layout: ReturnType<typeof useVehicleLayout>; columns: Col<T>[]; sort?: TableSort;
-  onSort: (sort: TableSort | undefined) => void; testID: string;
+  onSort: (sort: TableSort | undefined) => void; testID: string; search: React.ReactNode; filters?: React.ReactNode;
 }) {
   return (
-    <View style={s.tools}>
+    <ListToolbar search={search} filters={<>
+      {filters}
       {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={onSort} testID={testID} /> : null}
+    </>}>
       <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
-    </View>
+    </ListToolbar>
   );
 }
 
@@ -271,9 +265,10 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
     const noRows = query.trim() && rows.length ? <Empty text="No covers match your search." /> : empty;
     return (
       <>
-        <HistoryControls h={h} g={g}
-          search={<Field value={query} onChangeText={setQuery} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search covers given" autoCorrect={false} />}
-          timeframeActions={<HistoryLayout layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-given-sort" />} />
+        <HistoryControls h={h} g={g}>
+          <HistoryToolbar layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-given-sort"
+            search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search vehicle, reference or VIN" accessibilityLabel="Search covers given" testID="history-given-search" />} />
+        </HistoryControls>
         {layout.layout === "grid" ? (
           <VehicleBlocks label="Covers given" rows={shown} rowKey={givenKey} empty={noRows} testID="history-given-blocks" renderBlock={r => (
             <VehicleBlock photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
@@ -317,7 +312,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
       {h.tab === "mine" ? (
         <>
           <MineSearch h={h} />
-          <MineFilters h={h} />
+          <MineFilters h={h} scroll />
           <View>
             {h.shown.map(({ raw: r, status }) => (
               <ListRow key={r.id} uri={photo(r)} name={titleOf(r)} line={[r.reference, r.mileage != null ? km(r.mileage) : null].filter(Boolean).join(" · ")}
@@ -346,10 +341,7 @@ export function HistoryRedesign() {
 }
 
 const s = StyleSheet.create({
-  tools: { flexDirection: "row", alignItems: "center", gap: 10 },
-  headingSearch: { width: 300 },
-  filterLine: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  filterChips: { flex: 1, minWidth: 0 },
+  filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },
   h3: { ...heading(600), color: C.white },

@@ -11,15 +11,18 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import House from "lucide-react-native/icons/house";
 import Star from "lucide-react-native/icons/star";
 
-import { carValues } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { TransUnionWordmark } from "../DesktopValuation";
 import { km, rand } from "../format";
 import { body, heading, TYPE } from "../fonts";
+import { EstimateBadge } from "../InfoTip";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
-import { Page, PageControls } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
 import { DTable, type Col } from "../Table";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Callout, Empty, Field, Tag, TabsBar, Toggle } from "../ui";
+import { Btn, Callout, Empty, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
@@ -43,8 +46,8 @@ export function tableFit(window: number, sidebar = 0) {
   const compact = window < VEHICLE_PREVIEW_COMPACT_AT;
   return {
     compact, province: !narrow,
-    km: compact ? 76 : narrow ? 90 : 96, money: compact ? 82 : narrow ? 100 : 112,
-    covers: compact ? 46 : narrow ? 54 : 64, left: compact ? 92 : narrow ? 106 : 126,
+    km: compact ? 76 : narrow ? 90 : 92, money: compact ? 82 : narrow ? 100 : 104,
+    covers: compact ? 46 : 52, left: compact ? 92 : narrow ? 106 : 112,
   };
 }
 
@@ -67,7 +70,6 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const now = useNow();
   const fit = tableFit(useWindowDimensions().width, DEALER_SIDEBAR_WIDTH);
   const [searches, setSearches] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
   const rows = sortGive(g.res, g.sort, carTitle);
   const changeLayout = (layout: typeof vehicleLayout.layout) => {
@@ -96,7 +98,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const band = g.f.mil.length === 1 ? String(g.f.mil[0]) : null;
   const all = !g.f.newOnly && !g.savedOnly;
   const columns: Col<GiveCar>[] = [
-    { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 265, render: (c) => {
+    { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 308, render: (c) => {
       const tag = rowTag(c, g.tab);
       return (
         <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
@@ -106,11 +108,11 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         </VehicleRowPreview>
       );
     } },
-    ...vehicleIdentityColumns<GiveCar>(car => car, fit.km),
-    { key: "prov", label: "Province", flex: 1, minWidth: 95, render: (c) => c.dealership_province || "—" },
-    // an estimate (no TransUnion value, #704) is marked "est." in the cell
+    ...vehicleIdentityColumns<GiveCar>(car => car, { mileageWidth: fit.km, referenceWidth: 112 }),
+    { key: "prov", label: "Province", width: 118, render: (c) => c.dealership_province || "—" },
     { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" /> },
     { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="retail" /> },
+    { key: "source", label: "Source", width: 96, align: "center", render: c => valuationSource(carValues(c)) },
     { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
         <Text style={s.figure}>{c.open_cover_count ?? "—"}</Text>
@@ -134,20 +136,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   return (
     <Page fit style={s.page}>
       <PageControls gap={8} testID="give-controls">
-        <View style={s.header}>
-          <View style={s.headerCopy}>
-            <Text accessibilityRole="header" style={s.title}>{searches ? "Saved searches" : "Give cover"}</Text>
-            <Text style={s.subtitle}>{searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}</Text>
-          </View>
-          {!searches ? (
-            <View style={s.search}>
-              <View pointerEvents="none" style={s.searchIcon}><NavIcon name="search" size={15} color={C.sand} /></View>
-              <Field value={g.f.q} onChangeText={q => g.set({ q })} placeholder="Search vehicle, plate or reference"
-                accessibilityLabel="Search vehicle, plate or reference" testID="give-search"
-                onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} style={[s.searchField, searchFocused && s.searchFocus]} />
-            </View>
-          ) : null}
-        </View>
+        <PageHead title={searches ? "Saved searches" : "Give cover"}
+          sub={searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."} />
         {searches ? (
             <View style={s.tools}>
               <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
@@ -167,8 +157,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
                 onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
             </View>
-            <View style={s.filterLine}>
-              <View style={[s.tools, s.filterFields]}>
+            <ListToolbar search={<ListSearch value={g.f.q} onChangeText={q => g.set({ q })} placeholder="Search vehicle, plate or reference" testID="give-search" />}
+              filters={<>
                 <SelectBox label="All provinces" value={g.f.prov} options={g.provinces.map(p => ({ value: p, label: p }))} onChange={prov => g.set({ prov })} testID="give-prov" />
                 <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(b => ({ value: b, label: b }))} onChange={body => g.set({ body })} testID="give-body" />
                 <SelectBox label="Any mileage for its age" value={band} options={BAND_LABELS.map((b, i) => ({ value: String(i), label: b }))}
@@ -184,9 +174,9 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                       onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
                   </View>
                 ) : null}
-              </View>
+              </>}>
               <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={changeLayout} />
-            </View>
+            </ListToolbar>
             {flash ? (
               <Callout tone="ok" testID="give-flash">
                 <View style={s.flash}><Text style={[TYPE.textSm, { color: C.white, flex: 1 }]}>{flash}</Text><Btn kind="link" label="Dismiss" onPress={onFlashX} /></View>
@@ -215,6 +205,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                     <VehicleBlockStats items={[
                       { label: "Trade value", value: <Money v={values} what="trade" /> },
                       { label: "Retail value", value: <Money v={values} what="retail" /> },
+                      { label: "Value source", value: valuationSource(values) },
                       { label: c.my_cover && c.my_cover.status !== "declined" ? "Covers · incl. yours" : "Covers", value: c.open_cover_count ?? "—" },
                       { label: "Leaves feed in", value: timeLeft(c, now).replace(/ left$/, "") || "Out of the feed" },
                     ]} />
@@ -231,26 +222,26 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   );
 }
 
-/** A trade or retail cell: TransUnion's figure, or the estimate marked "est." in amber (#704). */
+function valuationSource(values: ReturnType<typeof carValues>) {
+  const source = valueSource(values);
+  if (source === "TransUnion") return <TransUnionWordmark small />;
+  if (source === "Estimate") return <EstimateBadge compact />;
+  return "—";
+}
+
 function Money({ v, what }: { v: ReturnType<typeof carValues>; what: "trade" | "retail" }) {
   const n = v[what];
   return (
     <Text style={s.figure} accessibilityLabel={v.estimate && n != null ? `Estimated ${what} ${rand(n)}` : undefined}>
-      {rand(n)}{v.estimate && n != null ? <Text style={[TYPE.textXs, { color: C.amber }]}> est.</Text> : null}
+      {rand(n)}
     </Text>
   );
 }
 
 const s = StyleSheet.create({
   page: { gap: 10 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 4 },
-  headerCopy: { flex: 1, minWidth: 0 },
-  title: { ...body(700), color: C.white, fontSize: 28, lineHeight: 32, letterSpacing: -0.7 },
-  subtitle: { ...TYPE.textSm, color: C.paper },
   tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  filterLine: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  filterFields: { flex: 1, minWidth: 0 },
   filter: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, minHeight: 31, borderWidth: 1, borderColor: C.fog, borderRadius: 8, backgroundColor: C.ink },
   filterHover: { backgroundColor: C.slate },
   filterOn: { borderColor: C.green, backgroundColor: C.greenTint },
@@ -258,10 +249,6 @@ const s = StyleSheet.create({
   controlText: { ...body(600), color: C.paper, fontSize: 12, lineHeight: 16 },
   button: { borderRadius: 7 },
   linkText: { fontSize: 12, color: C.paper },
-  search: { width: 324, justifyContent: "center" },
-  searchIcon: { position: "absolute", zIndex: 1, left: 10 },
-  searchField: { borderRadius: 10, minHeight: 36, paddingVertical: 4, paddingLeft: 32, fontSize: 14 },
-  searchFocus: { outlineStyle: "solid", outlineColor: C.green, outlineWidth: 2, outlineOffset: 1 },
   figure: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   flash: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

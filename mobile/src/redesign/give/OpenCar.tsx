@@ -31,6 +31,7 @@ import { C, LAYOUT } from "../tokens";
 import { Btn, Callout, Plate } from "../ui";
 import { serviceLabel } from "../vehicle/model";
 import { CoverBox, CoverField } from "./CoverBox";
+import { CoverConfirmation } from "./CoverConfirmation";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 import type { Tab } from "./useGiveCover";
@@ -170,14 +171,8 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   return (
     <>
       {action}
-      <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Give cover of ${rand(d.val)}?`}
-        actions={<>
-          <Btn kind="primary" label="Confirm cover" onPress={give} disabled={!canGive} style={{ minWidth: 140 }} testID="confirm-cover" />
-          <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minWidth: 140 }} />
-        </>}>
-        {open ? `${title}. The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
-          : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
-      </Sheet>
+      <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
+        amount={d.val} onClose={() => setConfirm(false)} onConfirm={give} />
     </>
   );
 }
@@ -236,14 +231,14 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
         ))}
       </View>
       <View style={s.links}>
-        <Btn small icon="submissions" label="Details" testID="open-details" style={[s.button, s.link]} textStyle={s.buttonText}
+        <Btn small kind="graphite" icon="submissions" label="Details" testID="open-details" style={[s.button, s.link]} textStyle={s.buttonText}
           onPress={() => router.push(`/cover/${car.id}` as never)} />
-        <Btn small icon="vinReports" label="Reports" testID="give-open-reports" style={[s.button, s.link]} textStyle={s.buttonText}
+        <Btn small kind="graphite" icon="vinReports" label="Reports" testID="give-open-reports" style={[s.button, s.link]} textStyle={s.buttonText}
           onPress={() => router.push({ pathname: "/cover/[id]", params: { id: car.id, tab: "reports" } })} />
-        <Btn small icon="gallery" label={photos.length ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
+        <Btn small kind="graphite" icon="gallery" label={photos.length ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
           style={[s.button, s.link]} textStyle={s.buttonText} disabled={!photos.length} onPress={() => setPhotosOpen(true)} />
       </View>
-      {saved ? <Btn small icon="bookmark" label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
+      {saved ? <Btn small kind="graphite" icon="bookmark" label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
         style={s.button} textStyle={s.buttonText} onPress={() => void saved.toggle(car.id)} /> : null}
     </View>
   );
@@ -347,6 +342,6 @@ const s = StyleSheet.create({
   emptyFact: { color: C.dusk },
   links: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 6 },
   link: { flexGrow: 1 },
-  button: { minHeight: 32, borderRadius: 7, paddingHorizontal: 5, gap: 4, borderColor: C.fog },
+  button: { minHeight: 36, paddingHorizontal: 6, gap: 6 },
   buttonText: { fontSize: 13, lineHeight: 18 },
 });

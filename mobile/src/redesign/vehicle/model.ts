@@ -16,13 +16,13 @@ export type Cover = {
 };
 
 export type Stage = "await" | "decide" | "done" | "nodeal";
-export const STAGE_LABEL: Record<Stage, string> = { await: "Awaiting valuation", decide: "Your call", done: "Deal done", nodeal: "No deal" };
+export const STAGE_LABEL: Record<Stage, string> = { await: "In progress", decide: "Your call", done: "Deal done", nodeal: "No deal" };
 
 export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other"];
 
 /**
  * Stages as the prototype draws them. A car is valued at its TransUnion trade value when it is submitted (#331), so
- * it starts at your call; only a legacy pending car shows Awaiting valuation (even with a cover in, #1e). Then the outcome.
+ * it starts at your call; a legacy pending submission is still in progress. Then the outcome.
  */
 export function stageOf(sub: any, _coverCount?: number): Stage {
   if (sub?.deal?.done === true) return "done";
@@ -92,8 +92,8 @@ export function marketLine(sub: any) {
 }
 
 export function validLine(sub: any, now = Date.now()) {
-  if (sub?.status === "declined") return "No valuation for this vehicle";
-  if (sub?.status !== "priced") return "Awaiting valuation";
+  if (sub?.status === "declined") return "Trade value unavailable";
+  if (sub?.status !== "priced") return "In progress";
   const n = daysLeft(sub?.valuation_valid_until, now);
   if (n == null) return "";
   return n > 0 ? `Valuation valid ${n} more day${n === 1 ? "" : "s"}` : "Valuation has expired";
@@ -102,7 +102,7 @@ export function validLine(sub: any, now = Date.now()) {
 export function steps(sub: any, covers: Cover[], stage: Stage) {
   return [
     { label: "Submitted", sub: dayMonth(sub?.created_at), on: true },
-    { label: "Valued", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "No valuation" : "In progress",
+    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check submission" : "In progress",
       on: sub?.status === "priced" || sub?.status === "declined" },
     { label: "Covers", sub: `${covers.length} received`, on: covers.length > 0 },
     { label: "Outcome", sub: STAGE_LABEL[stage], on: stage === "done" || stage === "nodeal" },

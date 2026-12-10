@@ -3,8 +3,10 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
+import { STATUS, statusOf } from "../carStatus";
 import { heading } from "../fonts";
-import { ago, km, rand } from "../format";
+import { ago, km, plateMatches, rand } from "../format";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
 import { Btn, Empty, Tag, TextLink } from "../ui";
@@ -14,7 +16,7 @@ import { stageOf, titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
-import { feedLeft, STATUS } from "./model";
+import { feedLeft } from "./model";
 
 type Submission = {
   id: string;
@@ -40,11 +42,10 @@ const description = (car: Submission) => [
 ].filter(Boolean).join(" · ");
 const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
-const coverStatus = (car: Submission) => stageOf(car) === "await" ? STATUS.await : STATUS.decide;
+const coverStatus = (car: Submission) => STATUS[statusOf(car)];
 
 function Status({ car }: { car: Submission }) {
-  const [label, tone] = coverStatus(car);
-  return <Tag large label={label} tone={tone} />;
+  return <Tag large {...coverStatus(car)} />;
 }
 
 export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode }) {
@@ -56,6 +57,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   const metric = (minWidth: number, flex: number) => wide ? { minWidth, flex } : { width: minWidth };
   const layout = useVehicleLayout("get-cover");
   const [sort, setSort] = useState<TableSort>();
+  const [query, setQuery] = useState("");
   const { data, error, loading, reload } = useScopedLoad(async signal => {
     const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my", { signal });
     const submissions = Array.isArray(mine) ? mine : mine?.submissions ?? [];
@@ -78,27 +80,31 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
       render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
     { key: "last", label: "Last cover", ...metric(90, 1), align: "right", sortValue: car => sortDate(car.last_cover_at), render: lastCover },
     { key: "feed", label: "Live feed", ...metric(compact ? 94 : 104, 1.1), align: "right", sortValue: car => sortDate(car.feed_until), render: feed },
-    { key: "st", label: "Status", ...metric(132, 1.2), align: "right", sortValue: car => coverStatus(car)[0], render: car => <Status car={car} /> },
+    { key: "st", label: "Status", ...metric(132, 1.2), align: "right", sortValue: car => coverStatus(car).label, render: car => <Status car={car} /> },
     { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
       <Btn label="Open" onPress={() => open(car)} accessibilityLabel={`Open ${titleOf(car)}`} textStyle={s.openText} />
     ) },
   ];
-  const rows = sortTableRows(data ?? [], columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
+  const term = query.trim().toLowerCase();
+  const matches = (data ?? []).filter(car => !term || [titleOf(car), car.reference].join(" ").toLowerCase().includes(term) || plateMatches(car.license_number, term));
+  const rows = sortTableRows(matches, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
   const listColumns = columns.filter(column => (wide || column.key !== "last") && (!compact || column.key !== "st"));
-  const empty = <Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : "No current covers."}>
+  const empty = <Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : term ? "No current covers match your search." : "No current covers."}>
     {error ? <Btn small label="Retry" onPress={reload} /> : null}
   </Empty>;
 
   return (
     <View style={s.section}>
       <View style={s.heading}>
-        <Text accessibilityRole="header" style={s.title}>Current covers</Text>
-        <View style={s.tools}>
+        <ListToolbar search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search vehicle, plate or reference" testID="current-search" />}
+          filters={<>
+          <Text accessibilityRole="header" style={s.title}>Current covers</Text>
           {draftActions}
           {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
+        </>}>
           <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
           <TextLink label="All submissions" size={14} onPress={() => router.push("/submissions")} />
-        </View>
+        </ListToolbar>
       </View>
       {layout.layout === "grid" ? (
         <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => (
@@ -123,9 +129,8 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
 
 const s = StyleSheet.create({
   section: { flex: 1, minHeight: 0, gap: 10 },
-  heading: { marginTop: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  heading: { marginTop: 8 },
   title: { ...heading(700), fontSize: 24, lineHeight: 28, color: C.white },
-  tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, minWidth: 0 },
   figure: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, textAlign: "right", fontVariant: ["tabular-nums"] },
   openText: { fontSize: 15 },
 });

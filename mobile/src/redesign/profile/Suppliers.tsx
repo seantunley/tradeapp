@@ -18,6 +18,7 @@ import { useAuth, type User } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { body, TYPE } from "../fonts";
 import { Page, PageControls, PageHead } from "../Page";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { DTable, type Col } from "../Table";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
@@ -184,12 +185,13 @@ function Screen() {
         <>
           <PageControls>
             {header}
-            <Field value={query} onChangeText={setQuery} placeholder="Search supplier, service or contact"
-              accessibilityLabel="Search suppliers" style={{ maxWidth: 620 }} />
-            <Chips scroll>
-              <Chip label="All services" on={category == null} onPress={() => setCategory(null)} />
-              {categories.map(name => <Chip key={name} label={name} on={category === name} onPress={() => setCategory(name)} />)}
-            </Chips>
+            <ListToolbar search={<ListSearch value={query} onChangeText={setQuery} placeholder="Search supplier, service or contact"
+              accessibilityLabel="Search suppliers" testID="suppliers-search" />} filters={
+              <Chips>
+                <Chip label="All services" on={category == null} onPress={() => setCategory(null)} />
+                {categories.map(name => <Chip key={name} label={name} on={category === name} onPress={() => setCategory(name)} />)}
+              </Chips>
+            } />
           </PageControls>
           <DTable label="Recon suppliers" testID="suppliers-list" columns={columns} rows={shown} rowKey={supplier => supplier.id}
             empty={list?.length ? <Empty text="No suppliers match these filters." /> : content} />

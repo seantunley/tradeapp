@@ -17,6 +17,7 @@ import { Page } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, radius } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
+import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { Back, Btn, Panel, Plate, Tag } from "../ui";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { conditionLabel } from "../vehicle/model";
@@ -36,8 +37,11 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
   const updated = sub.tu_values_fetched_at ? `Updated ${dayMonth(sub.tu_values_fetched_at)}` : "";
   return (
     <Panel style={s.strip} testID="tu-strip">
-      <DesktopValuation {...v} />
-      <View style={s.stripFooter}>
+      <DesktopValuation {...v} actions={
+        <Btn small kind="graphite" icon="vinReports" label={`VIN reports (${d.reports.length})`} accessibilityLabel={`VIN-linked reports (${d.reports.length})`}
+          onPress={onReports} style={[s.button, s.reportsButton]} textStyle={s.reportsLabel} testID="open-reports" />
+      } />
+      {sub.tu_values_list_price != null || updated ? (
         <View style={s.stripNote}>
           {sub.tu_values_list_price != null ? (
             <View style={s.inline}>
@@ -47,8 +51,7 @@ function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void 
           ) : null}
           {updated ? <Text style={s.label}>{updated}</Text> : null}
         </View>
-        <Btn small icon="vinReports" label={`VIN-linked reports (${d.reports.length})`} onPress={onReports} style={s.button} testID="open-reports" />
-      </View>
+      ) : null}
     </Panel>
   );
 }
@@ -143,32 +146,28 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
   const metadata = [sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join("  ·  ");
   return (
     <Page fit testID="cover-car" style={s.page}>
-      <View style={s.header}>
-        <View style={s.headerLine}>
-          <Back label="Back to Give cover" onPress={onBack} testID="cover-back" />
-          <TrustReportButton preview testID="open-trust-report" onPress={onTrustReport} />
-        </View>
-        <Text accessibilityRole="header" style={s.title}>{title}</Text>
-        <View style={s.headerLine}>
-          <View style={s.metadata}>
-            {metadata ? <Text style={s.metaText}>{metadata}</Text> : null}
-            {condition ? <Tag label={condition} tone={condition === "Excellent" || condition === "Very good" ? "green" : "dim"} /> : null}
-            {d.canPlace && d.feedUntil ? (
-              <View style={s.feed}>
-                <NavIcon name="clock" size={14} color={C.amber} />
-                <Text style={s.feedText}>{feedCountdown(d.feedUntil, now)}</Text>
-              </View>
-            ) : null}
+      <VehicleDetailHeader testID="cover-vehicle-header"
+        back={<Back compact label="Back to Give cover" onPress={onBack} testID="cover-back" />}
+        report={<TrustReportButton preview testID="open-trust-report" onPress={onTrustReport} />}
+        actions={queue ? (
+          <View style={s.metadata} accessibilityLabel="Give cover queue">
+            <Btn small kind="graphite" icon="back" label="Previous" onPress={queue.previous} style={s.button} testID="cover-prev" />
+            <Text style={s.label}>{queue.position}</Text>
+            <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={s.button} testID="cover-next" />
           </View>
-          {queue ? (
-            <View style={s.metadata} accessibilityLabel="Give cover queue">
-              <Btn small icon="back" label="Previous" onPress={queue.previous} style={s.button} testID="cover-prev" />
-              <Text style={s.label}>{queue.position}</Text>
-              <Btn small icon="chevron" label="Next" onPress={queue.next} style={s.button} testID="cover-next" />
+        ) : null}>
+        <Text accessibilityRole="header" style={s.title}>{title}</Text>
+        <View style={s.metadata}>
+          {metadata ? <Text style={s.metaText}>{metadata}</Text> : null}
+          {condition ? <Tag label={condition} tone={condition === "Excellent" || condition === "Very good" ? "green" : "dim"} /> : null}
+          {d.canPlace && d.feedUntil ? (
+            <View style={s.feed}>
+              <NavIcon name="clock" size={14} color={C.amber} />
+              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now)}</Text>
             </View>
           ) : null}
         </View>
-      </View>
+      </VehicleDetailHeader>
       <ScrollRegion style={s.fill} contentContainerStyle={s.detailContent} testID="cover-detail-scroll">
         <View style={[s.columns, stacked && s.stacked]}>
           <View style={[s.column, !stacked && s.galleryColumn]}>
@@ -207,9 +206,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
 }
 
 const s = StyleSheet.create({
-  page: { paddingTop: 14, gap: 14 },
-  header: { gap: 6 },
-  headerLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  page: { paddingTop: 12, gap: 12 },
   metadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   title: { ...body(700), color: C.white, fontSize: 29, lineHeight: 36 },
   metaText: { ...TYPE.textSm, color: C.paper },
@@ -229,8 +226,9 @@ const s = StyleSheet.create({
   grow: { flexGrow: 1 },
   gallery: { borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, backgroundColor: C.ink, padding: 5 },
   strip: { paddingHorizontal: 14, paddingVertical: 8, gap: 5, overflow: "visible" },
-  stripFooter: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 6 },
-  stripNote: { flex: 1, minWidth: 90, paddingHorizontal: 4 },
+  stripNote: { gap: 4, paddingHorizontal: 4 },
+  reportsButton: { paddingHorizontal: 8, gap: 6 },
+  reportsLabel: { fontSize: 13 },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   button: { borderRadius: 7 },
   coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 6, backgroundColor: C.slate },

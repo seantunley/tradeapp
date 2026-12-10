@@ -91,7 +91,7 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
     return <Callout tone="ok" lead={`${x.committed.sub}${price ? ` for ${rand(price)}` : ""}`}>{when ? dayMonthYear(when) : undefined}</Callout>;
   }
   if (x.stage === "await") {
-    return <Callout tone="dim" lead="Awaiting valuation">Waiting for the TransUnion trade value. Covers show here as dealers place them, and we notify you.</Callout>;
+    return <Callout tone="dim" lead="Submission in progress">Covers show here as dealers place them. We’ll notify you when you receive one.</Callout>;
   }
   return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }

@@ -17,7 +17,7 @@ const ROWS = [
 
 describe("history", () => {
   it("maps statuses onto the design's", () => {
-    expect(ROWS.map(statusOf)).toEqual(["Awaiting valuation", "Ready to sell", "Deal done", "No valuation", "No deal", "Ready to sell"]);
+    expect(ROWS.map(statusOf)).toEqual(["In progress", "Ready to sell", "Deal done", "Check submission", "No deal", "Ready to sell"]);
   });
   it("names the timeframes as their chips do (prototype vHistory, #622)", () => {
     expect(range("this", NOW).label).toBe("This month");
@@ -34,7 +34,7 @@ describe("history", () => {
   });
   it("chips, counts and search over all time", () => {
     const v = view(ROWS, "all", "Deal done", "", NOW);
-    expect(v.counts).toEqual({ All: 5, "Ready to sell": 1, "Awaiting valuation": 1, "Deal done": 1, "No deal": 1, "No valuation": 1 });
+    expect(v.counts).toEqual({ All: 5, "Ready to sell": 1, "In progress": 1, "Deal done": 1, "No deal": 1, "Check submission": 1 });
     expect(v.shown.map((r) => r.raw.id)).toEqual(["c"]);
     expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
     expect(view(ROWS, "all", "All", "bmw", NOW).shown.map((r) => r.raw.id)).toEqual(["b"]);

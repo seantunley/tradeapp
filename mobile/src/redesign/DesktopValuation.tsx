@@ -5,41 +5,57 @@ import { valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "./InfoTip";
 import { body, TYPE } from "./fonts";
 import { rand } from "./format";
-import { C } from "./tokens";
+import { C, radius } from "./tokens";
 
 const TRANSUNION_WORDMARK = require("@/assets/transunion-logo.png");
 
-export function DesktopValuation({ trade, retail, estimate, answered }: {
-  trade: number | null; retail: number | null; estimate: boolean; answered: boolean;
+export function TransUnionWordmark({ small = false }: { small?: boolean }) {
+  const mark = <Image source={TRANSUNION_WORDMARK} style={small ? s.wordmarkSmall : s.wordmark} resizeMode="contain" accessibilityLabel="TransUnion" />;
+  return small ? <View style={s.wordmarkPill}>{mark}</View> : mark;
+}
+
+export function DesktopValuation({ trade, retail, estimate, answered, actions }: {
+  trade: number | null; retail: number | null; estimate: boolean; answered: boolean; actions?: React.ReactNode;
 }) {
+  const amountSize = actions ? { fontSize: Math.max(trade ?? 0, retail ?? 0) >= 1_000_000 ? 16 : 18 } : null;
   return (
     <View style={s.strip} testID="desktop-valuation">
-      <View style={s.source} testID={estimate ? "spec-estimate" : undefined}>
-        {estimate ? <EstimateTag answered={answered} wrap /> : (
-          <Image source={TRANSUNION_WORDMARK} style={s.wordmark} resizeMode="contain" accessibilityLabel="TransUnion" />
-        )}
-      </View>
-      <View style={s.values}>
-        <View style={s.value} testID="valuation-trade">
-          <Text style={s.label}>{valueLabel("trade", estimate)}</Text>
-          <Text style={s.amount}>{rand(trade)}</Text>
+      <View style={[s.figures, !!actions && s.withActions]}>
+        <View style={s.source} testID={estimate ? "spec-estimate" : undefined}>
+          {estimate ? <EstimateTag answered={answered} wrap /> : (
+            <TransUnionWordmark />
+          )}
         </View>
-        <View style={s.value} testID="valuation-retail">
-          <Text style={s.label}>{valueLabel("retail", estimate)}</Text>
-          <Text style={s.amount}>{rand(retail)}</Text>
+        <View style={s.values}>
+          <View style={s.value} testID="valuation-trade">
+            <Text style={[s.label, !!actions && s.compactLabel]}>{valueLabel("trade", estimate)}</Text>
+            <Text style={[s.amount, amountSize]}>{rand(trade).replace(/ /g, "\u00a0")}</Text>
+          </View>
+          <View style={s.value} testID="valuation-retail">
+            <Text style={[s.label, !!actions && s.compactLabel]}>{valueLabel("retail", estimate)}</Text>
+            <Text style={[s.amount, amountSize]}>{rand(retail).replace(/ /g, "\u00a0")}</Text>
+          </View>
         </View>
       </View>
+      {actions ? <View style={s.actions}>{actions}</View> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  strip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 8 },
-  source: { width: 174, minHeight: 44, justifyContent: "center" },
+  strip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 8 },
+  figures: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 8, flexGrow: 1, minWidth: 0 },
+  withActions: { flexBasis: 376 },
+  actions: { marginLeft: "auto" },
+  source: { width: 170, minHeight: 46, justifyContent: "center" },
   wordmark: { width: 120, height: 32 },
-  values: { flexDirection: "row", alignItems: "flex-start", flexGrow: 1, minWidth: 212, maxWidth: 290, gap: 12,
-    borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 14 },
+  wordmarkPill: { width: 94, height: 28, alignItems: "center", justifyContent: "center", backgroundColor: C.slate,
+    borderWidth: 1, borderColor: C.fog, borderRadius: radius.pill },
+  wordmarkSmall: { width: 82, height: 23, transform: [{ translateY: -1 }] },
+  values: { flexDirection: "row", alignItems: "flex-start", flexGrow: 1, flexBasis: 198, minWidth: 198, maxWidth: 290, gap: 8,
+    borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 8 },
   value: { flex: 1, minWidth: 0 },
   label: { ...TYPE.textXs, color: C.paper },
+  compactLabel: { fontSize: 11 },
   amount: { ...body(700), color: C.white, fontSize: 19, lineHeight: 24, fontVariant: ["tabular-nums"] },
 });

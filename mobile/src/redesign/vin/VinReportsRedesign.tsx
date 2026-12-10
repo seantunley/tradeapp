@@ -11,6 +11,7 @@ import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Page, PageControls, PageHead } from "../Page";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
 import { C, radius, useDesk } from "../tokens";
@@ -293,10 +294,7 @@ function Screen({ orderPage }: { orderPage: boolean }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [ordering, setOrdering] = useState(orderPage && !v.openId);
-  const search = (
-    <Field value={q} onChangeText={setQ} placeholder="Search car, VIN or report" accessibilityLabel="Search car, VIN or report"
-      autoCorrect={false} testID="vin-search" style={desk ? { maxWidth: 620 } : null} />
-  );
+  const searchLabel = "Search car, VIN or report";
   if (desk) {
     const report = v.reports.find(item => item.id === v.pick);
     const header = <PageHead title={ordering ? "Order a VIN report" : "VIN reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
@@ -322,8 +320,8 @@ function Screen({ orderPage }: { orderPage: boolean }) {
           <>
             <PageControls>
               {header}
-              {search}
-              <Chips>{filters.map(([value, label]) => <Chip key={value} label={label} on={status === value} onPress={() => setStatus(value)} />)}</Chips>
+              <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={searchLabel} testID="vin-search" />}
+                filters={<Chips>{filters.map(([value, label]) => <Chip key={value} label={label} on={status === value} onPress={() => setStatus(value)} />)}</Chips>} />
             </PageControls>
             <Reports v={v} q={q} desk status={status} />
           </>
@@ -335,7 +333,7 @@ function Screen({ orderPage }: { orderPage: boolean }) {
   return (
     <Page>
       <PageHead title="VIN reports" sub={SUB} />
-      {search}
+      <Field value={q} onChangeText={setQ} placeholder={searchLabel} accessibilityLabel={searchLabel} autoCorrect={false} testID="vin-search" />
       <Reports v={v} q={q} desk={false} />
       <Form v={v} desk={false} />
       <ReportSheet id={v.openId} v={v} />

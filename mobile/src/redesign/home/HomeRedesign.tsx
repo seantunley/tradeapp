@@ -7,12 +7,13 @@ import { km, plateMatches, rand } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Field, Panel, Plate, Rows, Sec, Tag, TextLink } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
@@ -221,19 +222,16 @@ function Desktop({ h }: { h: Home }) {
         <View style={s.worklist}>
           <PageControls gap={10} fraction={0.27} testID="home-worklist-controls">
             <NewBanner h={h} />
-            <View style={s.desktopTools} role="group" accessibilityLabel="Find an open vehicle">
-              <View style={s.search}>
-                <View pointerEvents="none" aria-hidden style={s.searchIcon}><NavIcon name="search" size={18} color={C.fog} /></View>
-                <Field value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }} placeholder="Search vehicle, plate, reference or VIN"
-                  accessibilityLabel="Search vehicle, plate, reference or VIN" autoCorrect={false} testID="home-search" style={s.searchField} placeholderTextColor={C.fog} />
-              </View>
+            <ListToolbar search={<ListSearch value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }}
+              placeholder="Search vehicle, plate, reference or VIN" testID="home-search" />} filters={<>
               <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
               {layout.layout === "grid" ? <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
                 options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Feed expiry" }] : []), { value: "latest", label: "Latest expiry first" },
                   { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
                 onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
+            </>}>
               <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.lime} />
-            </View>
+            </ListToolbar>
           </PageControls>
           <Panel style={s.worklistPanel} testID="home-todo">
             <PageControls gap={8} fraction={0.25}>
@@ -401,10 +399,6 @@ const s = StyleSheet.create({
   dashboardBeside: { flexDirection: "row", alignItems: "stretch" },
   worklist: { flex: 1, gap: 10, minWidth: 0, minHeight: 0 },
   overview: { gap: 10, minHeight: 0 },
-  desktopTools: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  search: { flex: 1, minWidth: 170 },
-  searchIcon: { position: "absolute", left: 12, top: 9, zIndex: 1 },
-  searchField: { minHeight: 36, borderRadius: 8, backgroundColor: C.white, color: C.void, paddingLeft: 38, paddingVertical: 5 },
   toolButton: { minHeight: 36, borderRadius: 8, borderColor: C.fog },
   filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   worklistPanel: { flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8, gap: 8, borderRadius: 10, borderColor: "#3C4045" },
