@@ -80,9 +80,9 @@ describe("Give cover car detail", () => {
     await answer("/api/cover/submissions/b", detail("b"));
     expect(viewed()).toHaveLength(0);
     mockFocused = true;
-    await rerender();
+    await rerender(undefined);
     expect(viewed()).toEqual([["/api/cover/views/b", expect.objectContaining({ method: "PUT" })]]);
-    await rerender();
+    await rerender(undefined);
     expect(viewed()).toHaveLength(1);
   });
 
