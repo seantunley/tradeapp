@@ -190,7 +190,7 @@ export function OpenCar({ car, tab, session, onProcessed, saved }: {
   const [measured, setMeasured] = useState(0);
   const [photosOpen, setPhotosOpen] = useState(false);
   const layout = layoutFor(measured || Math.min(win, 1600) - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk - 16);
-  const d = useCarDetail(car.id, session);
+  const d = useCarDetail(car.id, session, true);
   const title = carTitle(car);
   const sub = d.sub;
   const spec: GiveCar = { ...car, ...sub };

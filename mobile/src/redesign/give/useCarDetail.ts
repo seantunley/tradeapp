@@ -1,8 +1,11 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
 import { useEffect, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 
 /** Where a cover sits against the TransUnion values (the prototype's hint, with one trade value). */
@@ -23,9 +26,11 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  * A write needs this session's detail loaded. One write at a time, guarded by a ref so a second tap in the same
  * frame (before `busy` renders) is refused; Previous / Next ask `pending()` too.
  */
-export function useCarDetail(id: string | null, session = "") {
+export function useCarDetail(id: string | null, session = "", recordView = false) {
   const key = id ? `${session}#${id}` : null;
-  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const focused = useIsFocused();
+  const acting = useActingDealership();
+  const [data, setData] = useState<{ key: string; generation: number; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [val, setVal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
@@ -40,10 +45,11 @@ export function useCarDetail(id: string | null, session = "") {
   useEffect(() => {
     if (!id || !key) return;
     let live = true;
+    const generation = authGeneration();
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
-        if (!live) return;
-        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
+        if (!live || generation !== authGeneration()) return;
+        setData({ key, generation, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         setVal(r?.my_cover?.price_zar ?? null);
       })
@@ -55,6 +61,16 @@ export function useCarDetail(id: string | null, session = "") {
   const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
+  const recorded = useRef<typeof current>(null);
+  useEffect(() => {
+    if (!recordView || !focused || acting === "all" || !id || !current || current.sub?.id !== id
+        || current.generation !== authGeneration() || recorded.current === current) return;
+    recorded.current = current;
+    // Only opened detail screens opt in. Placing a cover, a prefetch or a late result from a switched account
+    // must never be registered as a view. A failed view request doesn't block opening the car.
+    void apiFetch(`/api/cover/views/${encodeURIComponent(id)}`, { method: "PUT", generation: current.generation })
+      .catch(() => {});
+  }, [acting, current, focused, id, recordView]);
   const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */

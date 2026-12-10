@@ -9,10 +9,12 @@ import { useCarDetail } from "@/src/redesign/give/useCarDetail";
 type Pending = { path: string; method: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
 const mockApiFetch = jest.fn((path: string, init?: { method?: string }) =>
-  new Promise((resolve, reject) => { mockPending.push({ path, method: init?.method ?? "GET", resolve, reject }); }));
+  path.startsWith("/api/cover/views/") ? Promise.resolve({ viewed: true })
+    : new Promise((resolve, reject) => { mockPending.push({ path, method: init?.method ?? "GET", resolve, reject }); }));
 const car = (id: string) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}` });
 let mockG: { res: ReturnType<typeof car>[]; tab: string; reload: jest.Mock; flash: jest.Mock };
 let mockActing: string | null = null;
+let mockFocused = true;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { method?: string }) => mockApiFetch(path, init) }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
@@ -34,6 +36,7 @@ jest.mock("expo-router", () => {
   return {
     Link: ({ children }: { children?: React.ReactNode }) => children ?? null,
     usePathname: () => "/cover",
+    useIsFocused: () => mockFocused,
     useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn() }),
     useFocusEffect: (fn: () => void | (() => void)) => React.useEffect(fn, [fn]),
   };
@@ -65,10 +68,33 @@ beforeEach(() => {
   mockPending = [];
   mockApiFetch.mockClear();
   mockActing = null;
+  mockFocused = true;
   mockG = { res: ["a", "b", "c", "d"].map(car), tab: "waiting", reload: jest.fn(), flash: jest.fn() };
 });
 
 describe("Give cover car detail", () => {
+  it("records a view only after the opened detail loads and is focused", async () => {
+    mockFocused = false;
+    const { rerender } = await renderHook(() => useCarDetail("b", "s1", true));
+    const viewed = () => mockApiFetch.mock.calls.filter(([path]) => path === "/api/cover/views/b");
+    await answer("/api/cover/submissions/b", detail("b"));
+    expect(viewed()).toHaveLength(0);
+    mockFocused = true;
+    await rerender();
+    expect(viewed()).toEqual([["/api/cover/views/b", expect.objectContaining({ method: "PUT" })]]);
+    await rerender();
+    expect(viewed()).toHaveLength(1);
+  });
+
+  it("does not record a background detail read or an opening that closed before the load finished", async () => {
+    const passive = await renderHook(() => useCarDetail("a", "s1"));
+    await answer("/api/cover/submissions/a", detail("a"));
+    await passive.unmount();
+    const opened = await renderHook(() => useCarDetail("b", "s1", true));
+    await opened.unmount();
+    await answer("/api/cover/submissions/b", detail("b"));
+    expect(mockApiFetch.mock.calls.some(([path]) => path.startsWith("/api/cover/views/"))).toBe(false);
+  });
   it("shows a failed load with Retry instead of loading forever", async () => {
     await render(<GiveRedesign />);
     await fireEvent.press(screen.getByTestId("open-b"));

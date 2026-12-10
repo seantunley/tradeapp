@@ -123,7 +123,7 @@ async function answer(mine: number, queue: number, cut = false) {
   await act(async () => {
     batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
-      : p.path === "/api/cover/submissions" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
+      : p.path === "/api/cover/submissions?worklist=1" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path === "/api/cover/mine" ? { submissions: [] } : { covers: [] }));
   });
   if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
@@ -152,12 +152,16 @@ describe("Home screen", () => {
     await act(async () => {
       batch.forEach(p => p.resolve(p.path === "/api/cover/mine"
         ? { submissions: [{ id: "covered", make_name: "Ford", model_name: "Ranger", my_cover: cover("given", 280000, 2), can_place_cover: false }] }
-        : p.path === "/api/cover/submissions" ? { submissions: [{ id: "waiting", make_name: "Volkswagen", model_name: "Polo" }] }
+        : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [
+          { id: "waiting", make_name: "Volkswagen", model_name: "Polo", viewed_before: false },
+          { id: "viewed", make_name: "Ford", model_name: "Fiesta", viewed_before: true },
+        ] }
           : { submissions: [] }));
     });
     expect(screen.getByText("Cover placed")).toBeTruthy();
     expect(screen.getByText("Cover needed")).toBeTruthy();
-    expect(screen.getByText("1 car waiting")).toBeTruthy();
+    expect(screen.getByText("Viewed before")).toBeTruthy();
+    expect(screen.getByText("2 cars waiting")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("home-pf-give"));
     expect(screen.queryByTestId("home-row-covered")).toBeNull();
     expect(screen.getByTestId("home-row-waiting")).toBeTruthy();
@@ -174,7 +178,7 @@ describe("Home screen", () => {
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
           { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, feed_until: at(10) },
           { id: "sold", status: "priced", make_name: "BMW", model_name: "X3", deal: { done: true }, feed_until: at(100) }] }
-        : p.path === "/api/cover/submissions" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
+        : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
           : { submissions: [], has_more: false }));
     });
     const covers = mockPending.splice(0);
