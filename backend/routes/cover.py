@@ -30,6 +30,7 @@ import json
 from core.car_name import car_name
 import uuid
 from collections import Counter
+from contextlib import nullcontext
 
 from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
@@ -46,7 +47,7 @@ from core.config import logger
 from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
-from core import business_events, cover_view, live_changes
+from core import business_events, cover_activity, cover_view, live_changes
 import docstore
 from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
 from core.dealerships import ALL_REFUSED
@@ -506,7 +507,7 @@ async def record_cover_view(sub_id: str, current: dict = Depends(require_pricing
 COVER_MIN_ZAR = 1_000          # below this is a typing slip, not an offer on a car
 COVER_MAX_ZAR = 100_000_000    # above this is one too
 COVER_NOTE_MAX = 1_000
-COVER_HISTORY_CAP = 50         # earlier versions kept on a cover (#443 review)
+COVER_HISTORY_CAP = cover_activity.COVER_HISTORY_CAP  # earlier versions kept on a cover (#443 review)
 
 # What placing and declining a cover read of the car: access, its deal state and its name for the push (#555).
 _CAR_CHECK = car_fields(*DEAL, *TITLE)
@@ -554,8 +555,6 @@ async def place_cover_offer(
     from core.deals import open_for_cover
     if not open_for_cover(sub):
         raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
-    now = datetime.now(timezone.utc)
-    now_iso = now.isoformat()
     note = (payload.note or "").strip() or None
     # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
     # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
@@ -569,6 +568,8 @@ async def place_cover_offer(
             if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
                 raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
+            # Stamp the version in the locked write order, even when requests waited for the lock.
+            now_iso = now_utc()
             if existing:
                 if existing.get("status") in ("accepted", "closed"):
                     raise HTTPException(409, "This car's outcome has been recorded, so your cover can't change.")
@@ -818,8 +819,9 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
 
 
 @router.get("/submissions/{sub_id}/covers")
-async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_current_user)):
-    """List covers on a submission. Visible to (a) the submission owner's
+async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_current_user), activity: bool = False):
+    """List covers on a submission. Owners and admins can request activity=1 for submission-wide offer times.
+    Visible to (a) the submission owner's
     dealership, (b) admins, (c) the pricing agent who placed each cover.
     Not visible to other pricing agents to prevent price scanning.
     """
@@ -837,16 +839,11 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             )
             return {"covers": [own] if own else []}
         raise HTTPException(403, "Not authorised.")
-    # Open covers first (active: the ones the owner can act on; covers have no timer, #454), then the rest, highest
-    # first within each, at most 100 in all: declined or closed covers never crowd an open one out of the list.
-    # `counts` says how many are open and how many there are in all (#443 review).
-    open_ = await db.cover_offers.find({"submission_id": sub_id, "status": "active"}, {"_id": 0}).sort(
-        "price_zar", -1).to_list(1000)  # one cover per dealer on a car
-    shown = {c["id"] for c in open_[:100]}
-    rest = [c for c in await db.cover_offers.find({"submission_id": sub_id}, {"_id": 0}).sort("price_zar", -1)
-            .to_list(100 + len(shown)) if c["id"] not in shown]
-    covers = open_[:100] + rest[:max(0, 100 - len(shown))]
-    counts = {"open": len(open_), "all": await db.cover_offers.count_documents({"submission_id": sub_id})}
+    # The desk gets its rows and times from the same snapshot. Other callers keep the ordinary covers read.
+    if activity:
+        await docstore.prepare(db, ["cover_offers"])
+    async with docstore.transaction(db, isolation="repeatable_read") if activity else nullcontext():
+        covers, counts, activity_summary = await _cover_book(sub_id, activity)
     # Enrich with agent name + WhatsApp phone from the user record.
     agent_ids = list({c["agent_user_id"] for c in covers})
     agents = {}
@@ -904,7 +901,38 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     pics = {uid: (await user_photos.links(uid, sub_id, sign, ("profile_pic",))).get("profile_pic") for uid in agent_ids}
     for c in covers:
         c["agent_profile_pic"] = c["agent_profile_pic"] or pics.get(c["agent_user_id"])
-    return {"covers": covers, "counts": counts}
+    return {"covers": covers, "counts": counts, **({"activity": activity_summary} if activity else {})}
+
+
+async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
+    """At most 100 covers, open first and highest within each group."""
+    query = {"submission_id": sub_id}
+    active = {**query, "status": "active"}
+    covers = await db.cover_offers.find(active, {"_id": 0}).sort("price_zar", -1).to_list(100)
+    open_count = len(covers) if len(covers) < 100 else await db.cover_offers.count_documents(active)
+    if len(covers) < 100:
+        # A cover may have closed between reads in the ordinary (non-snapshot) list.
+        covers += await db.cover_offers.find({**query, "status": {"$ne": "active"},
+                                             "id": {"$nin": [c["id"] for c in covers]}}, {"_id": 0}).sort(
+            "price_zar", -1).to_list(100 - len(covers))
+    counts = {"open": open_count, "all": await db.cover_offers.count_documents(query)}
+    if not activity:
+        return covers, counts, None
+
+    summary = cover_activity.ActivitySummary()
+    for cover in covers:
+        revision, uncertain = cover_activity.latest_revision(cover)
+        cover["price_revision"] = revision
+        cover["price_history_incomplete"] = uncertain
+        summary.add(cover, revision, uncertain)
+    truncated = counts["all"] > len(covers)
+    if truncated:
+        async for cover in db.cover_offers.find(
+            {**query, "id": {"$nin": [c["id"] for c in covers]}}, cover_activity.PROJECTION,
+        ):
+            revision, uncertain = cover_activity.latest_revision(cover)
+            summary.add(cover, revision, uncertain)
+    return covers, counts, summary.result(truncated)
 
 
 

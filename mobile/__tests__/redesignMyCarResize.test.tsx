@@ -5,10 +5,11 @@
  * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 let mockDesk = true;
+let mockChanges: (() => void) | undefined;
 type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
 let mockPending: Pending[] = [];
 
@@ -26,6 +27,9 @@ jest.mock("@/src/redesign/Sheet", () => {
 jest.mock("@/src/components/feedback/dialog", () => ({ dialog: { confirm: jest.fn(async () => true) } }));
 jest.mock("@/src/components/vehicle/VinLinkedReportsCard", () => ({ availableReportTypes: () => [] }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({
+  useChangeWatch: (onChange: () => void, enabled: boolean) => { mockChanges = enabled ? onChange : undefined; },
+}));
 jest.mock("@/src/redesign/vehicle/Overlays", () => ({ Overlays: () => null }));
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
 jest.mock("react-native-safe-area-context", () => {
@@ -58,7 +62,46 @@ function view(over: { deal?: object; feed_until?: string; canEdit?: boolean; cov
 }
 const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
-beforeEach(() => { mockDesk = true; mockPending = []; });
+beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; });
+
+it("refreshes the open trading desk and invalidates a manager's review of the old cover", async () => {
+  const placedAt = "2026-12-01T09:10:00Z";
+  const revisedAt = "2026-12-01T12:20:00Z";
+  const v = {
+    ...view({ covers: [{ ...covers[0], created_at: placedAt, updated_at: placedAt }] }),
+    loadCoverOffers: jest.fn(async (_activity?: boolean) => true),
+    loadSub: jest.fn(async () => true),
+    coverActivity: {
+      latest_placed_at: placedAt, latest_revision_at: null as string | null,
+      placement_incomplete: false, revision_incomplete: false, truncated: false,
+    },
+  };
+  const { rerender } = await render(<VehicleRedesign view={v} />);
+  await fireEvent.press(screen.getByTestId("open-cover-trading-desk"));
+  expect(v.loadCoverOffers).toHaveBeenCalledWith(true);
+  expect(within(screen.getByTestId("desk-event-a-placed")).getByText("01 Dec 2026, 11:10")).toBeTruthy();
+  expect(screen.getByText("Last new cover")).toBeTruthy();
+  expect(screen.getByText("Last price change")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("desk-review-sale"));
+  expect(screen.getByTestId("save-outcome")).toBeEnabled();
+
+  await act(async () => { mockChanges?.(); });
+  expect(v.loadCoverOffers).toHaveBeenCalledTimes(2);
+  await rerender(<VehicleRedesign view={{
+    ...v,
+    coverActivity: { ...v.coverActivity, latest_revision_at: revisedAt },
+    coverOffers: [{ ...covers[0], created_at: placedAt, updated_at: revisedAt, price_zar: 315000,
+      price_revision: { at: revisedAt, from_zar: 310000, to_zar: 315000 } }],
+  }} />);
+  const revision = within(screen.getByTestId("desk-event-a-raised"));
+  expect(revision.getByText("01 Dec 2026, 14:20")).toBeTruthy();
+  expect(revision.getByText("R 310 000")).toBeTruthy();
+  expect(revision.getByText("R 315 000")).toBeTruthy();
+  expect(screen.getAllByText(/\+R 5 000 at /).length).toBeGreaterThan(0);
+  expect(screen.getByTestId("buyer-stale")).toBeTruthy();
+  expect(screen.getByTestId("save-outcome")).toBeDisabled();
+  expect(patches()).toHaveLength(0);
+});
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
   it("Deal done, a buyer chosen, a changed price, then a resize both ways: the dialog, buyer and price are kept", async () => {

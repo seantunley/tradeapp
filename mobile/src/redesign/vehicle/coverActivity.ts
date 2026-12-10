@@ -10,7 +10,7 @@ export type CoverEvent = {
   kind: "placed" | "raised" | "reduced";
 };
 
-const epoch = (date?: string | null) => parseTime(date)?.getTime();
+const epoch = (date?: string | null) => typeof date === "string" && date.trim().length > 10 ? parseTime(date)?.getTime() : undefined;
 
 export function offerAge(at: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
@@ -27,29 +27,32 @@ export function coverEvents(covers: Cover[]): CoverEvent[] {
     const placed = epoch(cover.created_at);
     const updated = epoch(cover.updated_at);
     const history = Array.isArray(cover.history) ? cover.history : [];
-    const prices = history.flatMap(item => {
-      const at = epoch(item?.at);
-      const amount = item?.price_zar;
-      return at !== undefined && typeof amount === "number" && Number.isFinite(amount) ? [{ at, amount }] : [];
-    }).sort((a, b) => a.at - b.at);
+    // Keep gaps in their stored position. A change can only be proved between adjacent versions.
+    const prices = [...history, { at: cover.updated_at, price_zar: cover.price_zar }].map(item => {
+      const at = epoch(item?.at), amount = item?.price_zar;
+      return at !== undefined && typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? { at, amount } : null;
+    });
 
     if (placed !== undefined) {
-      const original = prices.find(version => version.at === placed)?.amount;
+      const original = prices[0]?.at === placed ? prices[0].amount : null;
       // An older cover can lack its first price, including when retained history was capped.
-      const unchanged = !history.length && (updated === undefined || updated === placed);
-      events.push({ key: `${cover.id}:placed`, cover, at: placed, amount: original ?? (unchanged ? cover.price_zar : null),
+      events.push({ key: `${cover.id}:placed`, cover, at: placed, amount: original,
         previous: null, kind: "placed" });
-    }
-    if (updated !== undefined && Number.isFinite(cover.price_zar)) {
-      prices.push({ at: updated, amount: cover.price_zar });
     }
     for (let i = 1; i < prices.length; i += 1) {
       const previous = prices[i - 1], current = prices[i];
-      if (previous.amount === current.amount || current.at < previous.at) continue;
+      if (!previous || !current || previous.amount === current.amount || current.at <= previous.at
+          || (placed !== undefined && previous.at < placed) || (updated !== undefined && current.at > updated)) continue;
       events.push({
         key: `${cover.id}:${current.at}:${i}`, cover, at: current.at, amount: current.amount, previous: previous.amount,
         kind: current.amount > previous.amount ? "raised" : "reduced",
       });
+    }
+    const revision = cover.price_revision;
+    const revisedAt = epoch(revision?.at);
+    if (revision && revisedAt !== undefined && !events.some(event => event.cover === cover && event.at === revisedAt && event.kind !== "placed")) {
+      events.push({ key: `${cover.id}:revision:${revisedAt}`, cover, at: revisedAt, amount: revision.to_zar,
+        previous: revision.from_zar, kind: revision.to_zar > revision.from_zar ? "raised" : "reduced" });
     }
   }
   return events.sort((a, b) => b.at - a.at);

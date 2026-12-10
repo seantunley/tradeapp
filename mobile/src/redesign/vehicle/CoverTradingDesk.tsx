@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Constants from "expo-constants";
 
-import { sastLocaleDateString } from "@/src/utils/sast";
+import { parseTime, sastLocaleDateString } from "@/src/utils/sast";
 import { body, heading, TYPE } from "../fonts";
 import { rand, signed } from "../format";
 import { ScrollRegion } from "../ScrollRegion";
@@ -50,7 +50,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     setSync(previous => ({ ...previous, busy: true }));
-    const [covers, vehicle] = await Promise.allSettled([loadCoverOffers(), loadSub()]);
+    const [covers, vehicle] = await Promise.allSettled([loadCoverOffers(true), loadSub()]);
     const coversCurrent = covers.status === "fulfilled" && covers.value === true;
     const vehicleCurrent = vehicle.status === "fulfilled" && vehicle.value === true;
     const message = coversCurrent && vehicleCurrent ? null : coversCurrent ? "Covers updated · vehicle refresh failed"
@@ -77,15 +77,18 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
   const feed = feedCountdown(x.sub?.feed_until, now);
   const updating = sync.busy || x.outcome.saving;
   const status = (c: Cover) => c.status === "expired" ? "Expired" : coverStatus(c, x.sub?.deal).text;
-  const lastPlaced = activity.find(event => event.kind === "placed");
-  const lastChange = activity.find(event => event.kind !== "placed");
+  const summary = x.coverActivity;
   const selectedChange = selected && activity.find(event => event.cover.id === selected.id && event.kind !== "placed");
   const selectedPlacement = selected && activity.find(event => event.cover.id === selected.id && event.kind === "placed");
-  const incomplete = typeof totalCoverOffers === "number" && totalCoverOffers > x.covers.length;
+  const incomplete = summary?.truncated || (typeof totalCoverOffers === "number" && totalCoverOffers > x.covers.length);
   const workspaceHeight = Math.min(440, Math.max(300, height * 0.45));
   const version = Constants.expoConfig?.version;
   const date = sastLocaleDateString(now, "en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const lastDetail = (event: CoverEvent) => `${detailTime(eventTime(event))} · ${coverDealerName(event.cover)}`;
+  function timing(date: string | null | undefined, uncertain: boolean | undefined) {
+    const at = parseTime(date)?.getTime();
+    return at == null ? { value: uncertain ? "Unknown" : summary ? "None yet" : "—" }
+      : { value: offerAge(at, now), detail: `${detailTime(date)} SAST` };
+  }
 
   return (
     <Sheet open={open} onClose={onClose} title="Cover trading desk" width={1360} accent={C.green} icon="giveCover" testID="cover-trading-desk"
@@ -117,11 +120,11 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
 
       <View style={s.metrics}>
         <Metric label="Highest open cover" value={lead ? rand(lead.price_zar) : "—"} tone={C.green}
-          detail={`${offers.length} open cover${offers.length === 1 ? "" : "s"}`} />
-        <Metric label="Last new cover" value={lastPlaced ? offerAge(lastPlaced.at, now) : "—"}
-          detail={lastPlaced && lastDetail(lastPlaced)} />
-        <Metric label="Last price change" value={lastChange ? offerAge(lastChange.at, now) : "—"}
-          detail={lastChange && lastDetail(lastChange)} />
+          detail={`${offers.length} open cover${offers.length === 1 ? "" : "s"}${incomplete ? " shown" : ""}`} />
+        <Metric label={summary?.placement_incomplete ? "Latest known new cover" : "Last new cover"}
+          {...timing(summary?.latest_placed_at, summary?.placement_incomplete)} />
+        <Metric label={summary?.revision_incomplete ? "Latest known price change" : "Last price change"}
+          {...timing(summary?.latest_revision_at, summary?.revision_incomplete)} />
         <Metric label={tradeLabel} value={trade == null ? "—" : rand(trade)} tone={x.tu.estimate ? C.amber : C.white} />
       </View>
 
@@ -131,7 +134,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
             <Text style={s.heading}>Offer timeline</Text>
             <Text style={s.label}>Newest first · SAST</Text>
           </View>
-          {incomplete ? <Text style={s.label}>Activity and summary from {x.covers.length} of {totalCoverOffers} covers.</Text> : null}
+          {incomplete ? <Text style={s.label}>Timeline for {x.covers.length} of {totalCoverOffers} covers. Timing figures include all covers.</Text> : null}
           {activity.length ? (
             <ScrollRegion style={split ? s.scrollingPanel : { maxHeight: workspaceHeight }} testID="desk-timeline-scroll">
               {activity.slice(0, activityLimit).map(event => (
@@ -178,6 +181,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
                     {signed(selectedChange.amount - selectedChange.previous)} at {detailTime(eventTime(selectedChange))}
                   </Text>
                 ) : null}
+                {selected.price_history_incomplete ? <Text style={s.label}>Price history incomplete</Text> : null}
                 {selected.agent_phone?.trim() ? null : <Text style={s.label}>No phone on file</Text>}
               </> : <Text style={s.empty}>Select a cover to see the dealer and offer details.</Text>}
             </View>
