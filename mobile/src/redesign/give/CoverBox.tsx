@@ -47,11 +47,11 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
     const values = (
       <View style={[s.values, detail && s.detailValues]}>
         <View style={s.value}>
-          <Text style={s.inlineText}>{!detail && v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
+          <Text style={[s.inlineText, detail && s.detailValueLabel]}>{!detail && v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
           <Text style={[s.amount, detail && s.detailAmount]}>{rand(v.trade)}</Text>
         </View>
         <View style={[s.value, s.retail]}>
-          <Text style={s.inlineText}>{!detail && v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
+          <Text style={[s.inlineText, detail && s.detailValueLabel]}>{!detail && v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
           <Text style={[s.amount, detail && s.detailAmount]}>{rand(v.retail)}</Text>
         </View>
       </View>
@@ -71,7 +71,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
             <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, detail && s.detailAdjust]} textStyle={s.stepSymbol} />
           </View>
         </View>
-        <View style={s.insight}>
+        <View style={[s.insight, detail && s.detailInsight]}>
           {g ? <View style={detail ? s.detailDial : s.dial}>
             <Gauge width={detail ? 174 : 164} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} retail={v.retail ?? undefined} amount={d.val ?? v.trade ?? 0}
               title="Your cover" caption={change} coverComparison={{ estimated: v.estimate, hasAmount: difference != null }} />
@@ -130,12 +130,13 @@ const s = StyleSheet.create({
   detail: { gap: 8 },
   detailPrivacy: { ...TYPE.textXs, color: C.paper },
   values: { flexDirection: "row" },
-  detailValues: { flex: 1, minWidth: 0, borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 6 },
+  detailValues: { flex: 1, minWidth: 218, borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 6 },
   value: { flex: 1, gap: 1, paddingHorizontal: 6 },
   retail: { borderLeftWidth: 1, borderLeftColor: C.mist, paddingLeft: 12 },
   inlineText: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 15 },
+  detailValueLabel: { fontSize: 13, lineHeight: 17 },
   amount: { ...body(700), ...tabular, color: C.white, fontSize: 18, lineHeight: 21 },
-  detailAmount: { fontSize: 16, lineHeight: 20 },
+  detailAmount: { lineHeight: 23 },
   stepper: { flexDirection: "row", alignItems: "center", gap: 7 },
   inlineField: { flex: 1, minWidth: 0, justifyContent: "center" },
   currency: { position: "absolute", left: 10, zIndex: 1 },
@@ -146,6 +147,7 @@ const s = StyleSheet.create({
   detailAdjust: { minHeight: 34, width: 34 },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },
+  detailInsight: { flexWrap: "wrap", justifyContent: "center" },
   dial: { flex: 0.95, minWidth: 126, alignItems: "center" },
   detailDial: { flex: 0.9, minWidth: 132, alignItems: "center" },
   privacy: { flex: 1, flexDirection: "row", gap: 5, paddingVertical: 5 },
