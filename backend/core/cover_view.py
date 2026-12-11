@@ -421,7 +421,11 @@ def ownership_report_view(report: Any) -> Optional[dict]:
     history is stored sealed (#466) and opened here."""
     if not isinstance(report, dict):
         return None
+    from services.cartrust_ownership import history_arriving
     from services.cartrust_store import open_summary
+    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+        # Still arriving (#838): in progress, without the part that has come so far.
+        return _OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")})
     return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})
 
 
@@ -535,6 +539,11 @@ def vin_order_view(row: Any) -> Any:
     failed = failed_message(row)
     out = _VIN_ORDER(row) or {}
     out["result_data"] = view(row.get("result_data")) if view else None
+    from services.cartrust_ownership import history_arriving
+    if row.get("report_type") == "kredo_cartrust" and history_arriving(
+            row.get("status"), row.get("ordered_at"),
+            (row.get("result_data") or {}).get("ownership_status")):
+        out.update(status="pending", result_data=None)  # still arriving (#838)
     if failed:
         out["error"] = failed
     return out
