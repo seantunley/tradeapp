@@ -26,9 +26,9 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
     { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.due_date)}</Text> },
     { key: "late", label: "Late", flex: 0.8, align: "right", sortValue: (r) => r.days_overdue, render: (r) => <Text style={s.td} numberOfLines={1}>{`${r.days_overdue} d`}</Text> },
     { key: "owing", label: "Still due", flex: 1.2, align: "right", sortValue: (r) => dueOf(r), render: (r) => <Text style={s.td}>{formatCents(dueOf(r))}</Text> },
-    { key: "hold", label: "Hold", flex: 1.3, sortValue: (r) => r.hold_on || "", render: (r) => r.on_hold
+    { key: "hold", label: "Hold from", flex: 1.3, sortValue: (r) => r.hold_on || "", render: (r) => r.on_hold
       ? <Badge label="On hold" tone="danger" />
-      : <Text style={{ color: c.textSecondary, fontSize: 13 }} numberOfLines={1}>From {day(r.hold_on)}</Text> },
+      : <Text style={{ color: c.textSecondary, fontSize: 13 }} numberOfLines={1}>{day(r.hold_on)}</Text> },
     { key: "action", label: "", flex: 1, align: "right", render: (r) => held.has(r.payer) ? null : (
       <Button testID={`billing-suspend-${r.id}`} size="small" variant="danger" label="Suspend" onPress={() => setAsk({ payer: r.payer, action: "suspend" })} />) },
   ];
