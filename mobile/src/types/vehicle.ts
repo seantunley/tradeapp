@@ -206,7 +206,9 @@ export type Submission = {
   extras_fitted?: string[];
   extras_other?: string | null;
   marked_panels?: { panel: string; state: string | null; microns: number | null }[];
+  panel_photo_ids?: string[];
   reconditioning_items?: ReconItem[];
+  condition_revision?: number;
   reconditioning_total_zar?: number;
   colour: string;
   vin?: string;
