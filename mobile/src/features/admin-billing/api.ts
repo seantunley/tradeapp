@@ -1,0 +1,63 @@
+/** The billing admin API's shapes (backend/billing/routes.py and api.py) and one read hook for the tabs. */
+import { useCallback, useState } from "react";
+import { apiFetch } from "@/src/api";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+
+export type Item = { code: string; name: string; enabled: boolean; price_cents: number };
+export type Items = {
+  subscription_cents: number; items: Item[]; currency?: string; vat_percent?: number;
+  lago_synced_at?: string | null; lago_pending?: boolean;
+};
+export type Client = {
+  id: string; kind: "group" | "dealership"; name?: string | null; dealerships: { id: string; name?: string | null }[];
+  payer_mode: "group" | "dealership"; billing_email?: string | null; vat_no?: string | null;
+  overrides: Record<string, number>; active: boolean; started_at?: string | null; stopped_at?: string | null;
+  payers: string[]; lago_error?: string | null;
+};
+export type InvoiceState = "open" | "paid" | "void";
+export type Invoice = {
+  id: string; number?: string; payer: string; issuing_date?: string; due_date?: string | null;
+  period_from?: string | null; period_to?: string | null; subtotal_cents: number; vat_cents: number; total_cents: number;
+  paid_cents?: number; state: InvoiceState; currency?: string; paid_at?: string | null;
+};
+export type InvoiceLine = { name: string; units: number; amount_cents: number; vat_cents: number };
+export type Payment = { id: string; amount_cents: number; paid_on: string; reference: string; by?: string | null; at?: string | null };
+export type Hold = { id: string; active: boolean; reason?: string; invoice_id?: string | null; since?: string | null; by?: string | null };
+export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; payments: Payment[]; hold: Hold | null };
+export type OverdueRow = Invoice & { days_overdue: number; hold_on?: string | null; on_hold: boolean };
+export type Overdue = { invoices: OverdueRow[]; holds: Hold[] };
+export type SyncStatus = {
+  enabled: boolean; last_pass_at?: string | null; last_pass_ok?: boolean | null; circuit?: string; last_error?: string | null;
+  sent?: number; duplicates?: number; rejected?: number; reconciled?: number; pending?: number; rejected_now?: number;
+  last_reconciled_at?: string | null;
+};
+
+export const BASE = "/api/admin/billing";
+
+export const dueOf = (inv: Pick<Invoice, "total_cents" | "paid_cents">) => inv.total_cents - (inv.paid_cents || 0);
+
+/** The routes exist only while billing is switched on: a 404 means it is off on this server. */
+export const billingOff = (e: any) => e?.status === 404;
+
+export function send(path: string, method: "PUT" | "PATCH" | "POST", body?: object) {
+  return apiFetch(`${BASE}${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+}
+
+export type BillingRead<T> = {
+  data: T | null; error: { message: string; off: boolean } | null; loading: boolean; reload: () => Promise<void>;
+};
+
+/** One GET, made when the tab opens and again when `path` changes; `reload` reads it again. */
+export function useBillingRead<T>(path: string | null): BillingRead<T> {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<{ message: string; off: boolean } | null>(null);
+  const request = useCallback(
+    () => (path ? (apiFetch(`${BASE}${path}`) as Promise<T>) : Promise.resolve(null as T)),
+    [path],
+  );
+  const apply = useCallback((d: T) => { setData(d); setError(null); }, []);
+  const fail = useCallback((e: any) => setError({ message: e?.message || "Couldn't load billing.", off: billingOff(e) }), []);
+  const loading = useLoadOnOpen(request, { apply, fail });
+  const reload = useCallback(() => request().then(apply, fail), [request, apply, fail]);
+  return { data, error, loading, reload };
+}

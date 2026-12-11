@@ -1,0 +1,189 @@
+/**
+ * Cockpit > Billing (#886): money shown as "R 1 234.56" from cents and typed rands sent as cents; prices sent only when
+ * changed; a client's payer, email and own prices; invoices with a validated manual payment; suspending only after a
+ * confirmation; "Sync now" re-reading only the small status until the sync has run; and billing switched off. Backend
+ * mocked.
+ */
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { formatCents, paymentProblem, randsToCents, todaySast } from "@/src/features/admin-billing/money";
+import { invoicesPath } from "@/src/features/admin-billing/InvoicesTab";
+import AdminBillingScreen from "@/src/features/admin-billing/AdminBillingScreen";
+
+const ITEMS = () => ({
+  subscription_cents: 99900, currency: "ZAR", vat_percent: 15, lago_synced_at: "2026-12-10T08:00:00Z", lago_pending: false,
+  items: [
+    { code: "vin_report", name: "VIN report", enabled: true, price_cents: 5000 },
+    { code: "trust_report", name: "TradeAPP Trust Report", enabled: false, price_cents: 0 },
+  ],
+});
+const CLIENTS = () => ({
+  clients: [
+    { id: "grp-g1", kind: "group", name: "North Motors", dealerships: [{ id: "d1", name: "North Pretoria" }], payer_mode: "group",
+      billing_email: null, vat_no: null, overrides: {}, active: false, payers: [], lago_error: null },
+  ],
+});
+const INVOICE = { id: "inv1", number: "TA-001", payer: "grp-g1", issuing_date: "2026-12-01", due_date: "2026-12-08",
+  subtotal_cents: 100000, vat_cents: 15000, total_cents: 115000, paid_cents: 15000, state: "open" };
+
+let mockStatus: any;
+let mockStatusOff = false;
+const mockCalls: { path: string; method: string; body?: any }[] = [];
+
+jest.mock("@/src/api", () => ({
+  apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {
+    const method = opts.method || "GET";
+    const body = opts.body ? JSON.parse(opts.body) : undefined;
+    mockCalls.push({ path, method, body });
+    const p = path.replace("/api/admin/billing", "");
+    if (p === "/status") {
+      if (mockStatusOff) throw Object.assign(new Error("Not Found"), { status: 404 });
+      return mockStatus;
+    }
+    if (method !== "GET") return { ok: true };
+    if (p === "/items") return ITEMS();
+    if (p === "/clients") return CLIENTS();
+    if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
+    if (p === "/invoices/inv1") {
+      return { invoice: { ...INVOICE, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
+        payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
+    }
+    if (p === "/overdue") {
+      return { invoices: [{ ...INVOICE, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }], holds: [] };
+    }
+    throw Object.assign(new Error(`unexpected ${method} ${path}`), { status: 500 });
+  }),
+}));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+jest.mock("@/src/features/profile/StepUpPrompt", () => () => null);
+
+const calls = (method: string, part: string) => mockCalls.filter((c) => c.method === method && c.path.includes(part));
+
+async function open() {
+  await render(<AdminBillingScreen />);
+  await screen.findByTestId("billing-sync");
+}
+
+describe("billing money and filters", () => {
+  test("cents show as rands with spaces and a decimal point, and typed rands become cents", () => {
+    expect(formatCents(123456)).toBe("R 1 234.56");
+    expect(formatCents(5)).toBe("R 0.05");
+    expect(formatCents(100000000)).toBe("R 1 000 000.00");
+    expect(formatCents(null)).toBe("—");
+    expect(randsToCents("1 234.56")).toBe(123456);
+    expect(randsToCents("1234,5")).toBe(123450);
+    expect(randsToCents("R 50")).toBe(5000);
+    expect(randsToCents("12.345")).toBeNull();
+    expect(randsToCents("abc")).toBeNull();
+  });
+
+  test("a manual payment is checked before it is sent", () => {
+    expect(paymentProblem("", "2026-12-01", "EFT", 1000)).toMatch(/amount/);
+    expect(paymentProblem("0", "2026-12-01", "EFT", 1000)).toMatch(/amount/);
+    expect(paymentProblem("10.01", "2026-12-01", "EFT", 1000)).toMatch(/still due/);
+    expect(paymentProblem("10", "2026-02-30", "EFT", 1000)).toMatch(/YYYY-MM-DD/);
+    expect(paymentProblem("10", "2999-01-01", "EFT", 1000)).toMatch(/future/);
+    expect(paymentProblem("10", "2026-12-01", "  ", 1000)).toMatch(/reference/);
+    expect(paymentProblem("10", todaySast(), "EFT", 1000)).toBeNull();
+  });
+
+  test("the invoice list asks only for the filters that are set, a page at a time", () => {
+    expect(invoicesPath({ payer: null, state: "all", from: "", to: "2026-1", limit: 50 })).toBe("/invoices?limit=50");
+    expect(invoicesPath({ payer: "grp-g1", state: "open", from: "2026-12-01", to: "", limit: 100 }))
+      .toBe("/invoices?payer=grp-g1&state=open&issued_from=2026-12-01&limit=100");
+  });
+});
+
+describe("cockpit Billing", () => {
+  beforeEach(() => {
+    mockStatus = { enabled: true, last_pass_at: "2026-12-11T08:00:00Z", last_pass_ok: true, circuit: "closed", pending: 2, sent: 10,
+      rejected_now: 0, last_reconciled_at: null };
+    mockStatusOff = false;
+    mockCalls.length = 0;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test("says so when billing is switched off on the server", async () => {
+    mockStatusOff = true;
+    await render(<AdminBillingScreen />);
+    expect(await screen.findByText("Billing is switched off on this server")).toBeTruthy();
+  });
+
+  test("prices: only what changed is sent, in cents; a bad amount can't be saved", async () => {
+    await open();
+    await screen.findByTestId("billing-item-vin_report");
+    expect(calls("GET", "/clients")).toHaveLength(0); // not read until a tab needs payer names
+    await fireEvent.changeText(screen.getByTestId("billing-item-price-vin_report"), "abc");
+    expect(screen.getByTestId("billing-prices-problem")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("billing-item-price-vin_report"), "75,50");
+    await fireEvent(screen.getByTestId("billing-item-on-trust_report"), "valueChange", true);
+    await fireEvent.press(screen.getByTestId("billing-prices-save"));
+    await waitFor(() => expect(calls("PUT", "/items")).toHaveLength(1));
+    expect(calls("PUT", "/items")[0].body).toEqual({
+      items: [{ code: "vin_report", price_cents: 7550 }, { code: "trust_report", enabled: true }],
+    });
+  });
+
+  test("clients: who pays, the billing email and an own price are saved; starting billing is confirmed", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    await fireEvent.press(screen.getByTestId("billing-client-mode-dealership"));
+    await fireEvent.changeText(screen.getByTestId("billing-client-email"), " accounts@north.example ");
+    await fireEvent.changeText(screen.getByTestId("billing-client-override-vin_report"), "40");
+    await fireEvent.press(screen.getByTestId("billing-client-save"));
+    await waitFor(() => expect(calls("PATCH", "/clients/grp-g1")).toHaveLength(1));
+    expect(calls("PATCH", "/clients/grp-g1")[0].body).toEqual({
+      payer_mode: "dealership", billing_email: "accounts@north.example", overrides: { vin_report: 4000 },
+    });
+    await fireEvent.press(screen.getByTestId("billing-client-start"));
+    expect(calls("POST", "/start")).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("billing-client-confirm"));
+    await waitFor(() => expect(calls("POST", "/clients/grp-g1/start")).toHaveLength(1));
+  });
+
+  test("invoices: the detail shows lines, VAT and part payments, and a payment is sent in cents", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
+    await screen.findByTestId("billing-invoice-panel");
+    expect(screen.getAllByText("R 1 150.00").length).toBeGreaterThan(0); // total
+    expect(screen.getAllByText("R 1 000.00").length).toBeGreaterThan(0); // still due
+    expect(screen.getByTestId("billing-payment-pay1")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-payment-add"));
+    await fireEvent.changeText(screen.getByTestId("billing-payment-amount"), "2000");
+    expect(screen.getByTestId("billing-payment-problem")).toBeTruthy(); // more than is due
+    await fireEvent.changeText(screen.getByTestId("billing-payment-amount"), "500,25");
+    await fireEvent.changeText(screen.getByTestId("billing-payment-reference"), " EFT 2 ");
+    await fireEvent.press(screen.getByTestId("billing-payment-confirm"));
+    await waitFor(() => expect(calls("POST", "/invoices/inv1/payments")).toHaveLength(1));
+    expect(calls("POST", "/invoices/inv1/payments")[0].body).toEqual({ amount_cents: 50025, paid_on: todaySast(), reference: "EFT 2" });
+  });
+
+  test("overdue: suspending a payer is confirmed first", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-overdue"));
+    await fireEvent.press(await screen.findByTestId("billing-suspend-inv1"));
+    expect(screen.getByTestId("billing-hold-confirm-dialog")).toBeTruthy();
+    expect(calls("POST", "/suspend")).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("billing-hold-confirm"));
+    await waitFor(() => expect(calls("POST", "/payers/grp-g1/suspend")).toHaveLength(1));
+  });
+
+  test("Sync now re-reads only the status, and stops once the sync has run", async () => {
+    await open();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId("billing-sync-now"));
+    await waitFor(() => expect(calls("POST", "/sync")).toHaveLength(1));
+    const statusReads = () => calls("GET", "/status").length;
+    const first = statusReads();
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    await waitFor(() => expect(statusReads()).toBe(first + 1)); // not run yet: asks again
+    mockStatus = { ...mockStatus, last_pass_at: "2026-12-11T08:05:00Z" };
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    await waitFor(() => expect(statusReads()).toBe(first + 2));
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(statusReads()).toBe(first + 2); // stopped
+    expect(mockCalls.every((c) => c.method !== "GET" || c.path.endsWith("/status") || c.path.endsWith("/items"))).toBe(true);
+  });
+});
