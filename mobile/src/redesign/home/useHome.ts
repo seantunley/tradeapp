@@ -12,6 +12,7 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
+import { readMyVehicles } from "../submissions/readMyVehicles";
 import { measurePhase } from "@/src/utils/performancePhases";
 import { readyCars, todo, type Row } from "./model";
 
@@ -103,12 +104,12 @@ export function useHome() {
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
-  const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, _auto, publishInitial) => {
+  const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
     const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
       (error: unknown) => ({ value: null, error })) : null;
     const [mineR, queueR, standingR] = await Promise.all([
-      apiFetch("/api/submissions/my", { signal }),
+      readMyVehicles(signal, auto),
       agent ? apiFetch("/api/cover/submissions?worklist=1", { signal }) : null,
       agent ? apiFetch("/api/cover/mine", { signal }) : null,
     ]);

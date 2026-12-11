@@ -1,0 +1,56 @@
+import { apiFetch, committedWriteVersion } from "@/src/api";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import type { Row } from "./board";
+
+type VehicleList = { submissions: Row[]; truncated: boolean };
+type Flight = { generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
+let current: Flight | null = null;
+
+function cancelled() {
+  return Object.assign(new Error("Vehicle list read cancelled"), { name: "AbortError" });
+}
+
+/** Share only an in-flight read. The next visit or an explicit refresh can always read fresh rows. */
+export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
+  if (signal.aborted) return Promise.reject(cancelled());
+  const generation = authGeneration();
+  if (!current || current.generation !== generation || current.writeVersion !== committedWriteVersion || !automatic) {
+    const controller = new AbortController();
+    const unsubscribe = subscribeAuthGeneration(() => controller.abort());
+    const result = apiFetch("/api/submissions/my", { signal: controller.signal, generation })
+      .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
+        truncated: !!response?.truncated }))
+      .finally(() => {
+        unsubscribe();
+        if (current === flight) current = null;
+      });
+    const flight: Flight = { generation, writeVersion: committedWriteVersion, controller, readers: 0, result };
+    current = flight;
+  }
+  const flight = current;
+  flight.readers++;
+  return new Promise<VehicleList>((resolve, reject) => {
+    let pending = true;
+    function release() {
+      if (!pending) return false;
+      pending = false;
+      signal.removeEventListener("abort", abort);
+      flight.readers--;
+      return true;
+    }
+    function abort() {
+      if (!release()) return;
+      if (!flight.readers) {
+        if (current === flight) current = null;
+        flight.controller.abort();
+      }
+      reject(cancelled());
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    flight.result.then(value => {
+      if (!release()) return;
+      if (generation !== authGeneration() || flight.controller.signal.aborted) reject(cancelled());
+      else resolve(value);
+    }, error => { if (release()) reject(error); });
+  });
+}

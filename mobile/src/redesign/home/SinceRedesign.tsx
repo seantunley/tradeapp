@@ -63,7 +63,8 @@ export function SinceRedesign() {
   const at = h.since != null ? dayMonthTime(new Date(h.since).toISOString()) : null;
   const sub = !h.data ? (h.error ? "Couldn't load your covers." : "Checking…")
     : h.data.detailsPending ? "Checking cover activity…" : at == null ? "New covers show here from your next visit."
-      : n ? `${n} new cover${n > 1 ? "s" : ""} on ${groups.length} of your car${groups.length > 1 ? "s" : ""} since ${at}` : `No new covers since ${at}.`;
+      : n ? `${n} new cover${n > 1 ? "s" : ""} on ${groups.length} of your car${groups.length > 1 ? "s" : ""} since ${at}`
+        : h.data.unread ? "Some received covers are unavailable." : `No new covers since ${at}.`;
   return (
     <Page testID="since-page">
       <PageHead title="Recent activity" sub={sub}

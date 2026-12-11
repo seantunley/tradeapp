@@ -8,6 +8,8 @@ import { apiTarget, clock, configureClientPerformance, PERF_ENABLED, recordPerf 
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
+/** A read started before a successful write cannot be shared with a later reader. */
+export let committedWriteVersion = 0;
 
 /**
  * SEC-11 (#71): in the browser with EXPO_PUBLIC_WEB_SESSION_COOKIE=true the session lives in an HttpOnly cookie the
@@ -174,6 +176,7 @@ export async function apiFetch(path: string, { generation, ...options }: Request
     if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
     throw err;
   }
+  if (writing) committedWriteVersion++;
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   return data;
 }
