@@ -7,7 +7,7 @@ from typing import Literal, Optional
 
 import docstore
 import trash
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from core import business_events
@@ -183,53 +183,70 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
     return {"bimmer_spec": spec, "cached": False}
 
 
+ADMIN_QUEUE_CAP = 4000
+
+
+async def _admin_bucket_snapshot(fields):
+    """Classify the bounded queue in page order. Counts-only callers request just the date fields."""
+    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
+    rows = await db.submissions.find({}, fields).sort(
+        [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_list(ADMIN_QUEUE_CAP + 1)
+    truncated = len(rows) > ADMIN_QUEUE_CAP
+    rows = rows[:ADMIN_QUEUE_CAP]
+    for sub in rows:
+        sub["bucket"] = compute_bucket(sub)
+        counts[sub["bucket"]] += 1
+    return counts, rows, truncated
+
+
 @router.get("/admin/submissions")
 async def admin_list_submissions(
     bucket: Optional[Literal["incoming", "priced", "archived", "all"]] = "all",
     current: dict = Depends(require_admin),
+    limit: Optional[int] = Query(None, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=10000),
 ):
-    """List all submissions with a `bucket` field and counts per bucket.
-
-    Query param `bucket` (default 'all'): filter the returned list to a single
-    silo. Counts always cover the full dataset so the UI can render badges.
-    """
-    # List fields only (#470): photos, embedded PDFs, supplier payloads and AI write-ups are left out, as for the
-    # dealers' lists (_LIST_FIELDS); the cockpit reads one car's full record from the detail endpoint.
+    """Page through the admin queue. Bucket counts cover the newest 4,000 submissions."""
     from core.cover_view import without_vendor_report
-    from routes.submissions import _LIST_FIELDS
-    subs = await db.submissions.find({}, _LIST_FIELDS).sort("created_at", -1).to_list(4000)
-    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
-    for s in subs:
-        without_vendor_report(s)  # the ownership report's state only: no link or supplier acknowledgement (#470)
-        b = compute_bucket(s)
-        s["bucket"] = b
-        s["front_photo"] = s.pop("thumbnail", None)
-        counts[b] = counts.get(b, 0) + 1
+    from routes.submissions import _BUCKET_FIELDS, _LIST_FIELDS
+    page_size = limit if limit is not None else ADMIN_QUEUE_CAP
+    is_filtered = bucket is not None and bucket != "all"
+    use_full_snapshot = limit is None and (offset == 0 or is_filtered)
+    counts, rows, counts_truncated = await _admin_bucket_snapshot(_LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
+    if is_filtered:
+        rows = [row for row in rows if row["bucket"] == bucket and row.get("id")]
+    if use_full_snapshot:
+        subs = rows[offset:offset + page_size]
+        truncated = counts_truncated and not is_filtered
+    elif is_filtered:
+        page_ids = [row["id"] for row in rows[offset:offset + page_size]]
+        records = await db.submissions.find({"id": {"$in": page_ids}}, _LIST_FIELDS).limit(page_size).to_list(page_size) if page_ids else []
+        by_id = {row["id"]: row for row in records}
+        subs = [by_id[sid] for sid in page_ids if sid in by_id]
+        truncated = len(rows) > offset + page_size
+    else:
+        subs = await db.submissions.find({}, _LIST_FIELDS).sort([("created_at", -1), ("id", 1)]).skip(offset).limit(
+            page_size + 1).to_list(page_size + 1)
+        truncated = len(subs) > page_size
+        subs = subs[:page_size]
+    for sub in subs:
+        without_vendor_report(sub)
+        sub["bucket"] = compute_bucket(sub)
+        sub["front_photo"] = sub.pop("thumbnail", None)
     if bucket and bucket != "all":
-        subs = [s for s in subs if s["bucket"] == bucket]
-    # Enrich with the highest cover offer + total count so the admin
-    # cockpit's grid/list can show the three-offer summary at a glance.
+        subs = [sub for sub in subs if sub["bucket"] == bucket]
     await _enrich_submissions_with_covers(subs)
-    return {"submissions": subs, "counts": counts, "archive_after_days": ARCHIVE_AFTER_DAYS}
+    return {"submissions": subs, "counts": counts, "counts_truncated": counts_truncated, "archive_after_days": ARCHIVE_AFTER_DAYS,
+            "truncated": truncated, "limit": page_size, "offset": offset,
+            "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
 @router.get("/admin/submissions/counts")
 async def admin_submission_counts(current: dict = Depends(require_admin)):
-    """Lightweight counts-only endpoint for the admin cockpit home tile.
-
-    Returns just the per-bucket counts (incoming / priced / archived)
-    without shipping every submission over the wire. Used by the home
-    screen's "Submissions" tile to render the "N incoming" badge on
-    every focus without re-loading the entire dataset.
-    """
-    subs = await db.submissions.find(
-        {}, {"_id": 0, "status": 1, "priced_at": 1, "archived_at": 1, "retracted": 1}
-    ).to_list(4000)
-    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
-    for s in subs:
-        b = compute_bucket(s)
-        counts[b] = counts.get(b, 0) + 1
-    return {"counts": counts}
+    """Count the admin queue using the same bounded window as the list."""
+    from routes.submissions import _BUCKET_FIELDS
+    counts, _, truncated = await _admin_bucket_snapshot(_BUCKET_FIELDS)
+    return {"counts": counts, "counts_truncated": truncated}
 
 
 # No TradeAPP pricing (#331): a car is valued at its TransUnion trade value when it is submitted
