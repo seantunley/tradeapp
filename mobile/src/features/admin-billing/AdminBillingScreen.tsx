@@ -46,7 +46,10 @@ function SyncCard({ status }: { status: SyncStatus }) {
         <Stat label="Last run" value={when(status.last_pass_at)} />
         <Stat label="Result" value={<Badge testID="billing-sync-result" label={ok == null ? "Not run yet" : ok ? "OK" : "Failed"}
           tone={ok == null ? "neutral" : ok ? "ok" : "danger"} />} />
-        <Stat label="Connection" value={status.circuit || "—"} />
+        {/* "closed" is the circuit breaker's healthy state: say what it means, not the engineering term */}
+        <Stat label="Connection to Lago" value={<Badge testID="billing-sync-connection"
+          label={status.circuit === "open" ? "Paused: Lago not answering" : status.circuit === "closed" ? "Normal" : "—"}
+          tone={status.circuit === "open" ? "danger" : status.circuit === "closed" ? "ok" : "neutral"} />} />
         <Stat label="Waiting to send" value={status.pending ?? 0} />
         <Stat label="Sent" value={status.sent ?? 0} />
         <Stat label="Rejected" value={status.rejected_now ?? 0} />

@@ -136,7 +136,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
           </View>
           {payments.length ? payments.map((p) => (
             <View key={p.id} testID={`billing-payment-${p.id}`} style={[s.tr, { minHeight: 40, paddingHorizontal: 0 }]}>
-              <Text style={[s.td, { flex: 1 }]}>{day(p.paid_on)}</Text>
+              <Text style={[s.td, { flex: 1.2 }]} numberOfLines={1}>{day(p.paid_on)}</Text>
               <Text style={[s.td, { flex: 2 }]} numberOfLines={1}>{p.reference}</Text>
               <Text style={[s.td, { flex: 1.4, textAlign: "right" }]}>{formatCents(p.amount_cents)}</Text>
               <Text style={{ flex: 1.6, color: c.textSecondary, fontSize: 12, textAlign: "right" }}>Recorded {when(p.at)}</Text>
@@ -162,11 +162,11 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
   const rows = list.data?.invoices ?? [];
 
   const columns: Column<Invoice>[] = [
-    { key: "number", label: "Invoice", flex: 1.2, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }}>{r.number || r.id}</Text> },
-    { key: "payer", label: "Payer", flex: 1.8, sortValue: (r) => (names[r.payer] || r.payer).toLowerCase(), render: (r) => (
+    { key: "number", label: "Invoice", flex: 1.2, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
+    { key: "payer", label: "Payer", flex: 1.3, sortValue: (r) => (names[r.payer] || r.payer).toLowerCase(), render: (r) => (
       <Text style={{ color: c.text }} numberOfLines={1}>{names[r.payer] || r.payer}</Text>) },
-    { key: "issued", label: "Issued", flex: 1, sortValue: (r) => r.issuing_date || "", render: (r) => <Text style={s.td}>{day(r.issuing_date)}</Text> },
-    { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td}>{day(r.due_date)}</Text> },
+    { key: "issued", label: "Issued", flex: 1, sortValue: (r) => r.issuing_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.issuing_date)}</Text> },
+    { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.due_date)}</Text> },
     { key: "total", label: "Total", flex: 1.2, align: "right", sortValue: (r) => r.total_cents, render: (r) => <Text style={s.td}>{formatCents(r.total_cents)}</Text> },
     { key: "owing", label: "Still due", flex: 1.2, align: "right", sortValue: (r) => (r.state === "open" ? dueOf(r) : 0),
       render: (r) => <Text style={s.td}>{formatCents(r.state === "open" ? dueOf(r) : 0)}</Text> },
@@ -201,7 +201,7 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
         {badDate(from) || badDate(to) ? <Text style={{ color: c.danger, fontSize: 13 }}>Enter dates as YYYY-MM-DD.</Text> : null}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-        <Card flush style={{ flex: 3, minWidth: 520 }}>
+        <Card flush style={{ flex: 3, minWidth: 720 }}>
           {!list.data ? (
             <EmptyState icon={FileText} title={list.error ? "Couldn't load the invoices" : "Loading invoices…"} detail={list.error?.message} />
           ) : rows.length ? (
