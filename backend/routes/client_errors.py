@@ -33,7 +33,7 @@ PER_SERVER_A_MINUTE = 200
 MAX_ADDRESSES = 5000
 _by_address: OrderedDict = OrderedDict()  # address -> [minute, count]
 _server = [0, 0]  # [minute, count]
-_dropped = {"count": 0, "said_at": 0.0}
+_dropped = {"count": 0, "said_at": float("-inf")}
 logger = logging.getLogger("client")
 
 

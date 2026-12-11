@@ -16,6 +16,7 @@ import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
 import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
 import { useFeatures } from "@/src/utils/features";
+import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { body } from "./fonts";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith, type NavKey } from "./nav";
@@ -30,7 +31,8 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
   href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
 }) {
   return (
-    <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined} style={[s.link, active && s.selected]}>
+    <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
+      onPress={() => { if (!active && typeof href === "string") beginNavigation(href); }} style={[s.link, active && s.selected]}>
       <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[s.label, active && s.labelActive]}>{label}</Text>
     </Link>
