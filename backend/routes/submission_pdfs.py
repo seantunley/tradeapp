@@ -82,14 +82,12 @@ async def download_profit_analysis_pdf(
     )
 
 
-def _saved_offer(sub: dict) -> tuple[int, str | None]:
+def _saved_offer(sub: dict) -> tuple[int | None, str | None]:
     deal = sub.get("deal") or {}
-    # My Offer used the buy-in field in the redesigned desk. Prefer the separately recorded quote whenever it exists.
-    legacy_offer = sub.get("dealer_offer_zar")
-    amount = deal.get("dealer_offer_zar", legacy_offer if legacy_offer is not None else deal.get("purchase_price_zar"))
+    amount = deal.get("dealer_offer_zar", sub.get("dealer_offer_zar"))
     if type(amount) is not int or amount <= 0:
-        raise HTTPException(409, "Save My Offer before preparing this report.")
-    return amount, (deal.get("dealer_offer_at") or sub.get("dealer_offer_at"))
+        return None, None
+    return amount, deal.get("dealer_offer_at", sub.get("dealer_offer_at"))
 
 
 async def _dealer_file_covers(sub_id: str) -> list[dict]:
@@ -117,13 +115,15 @@ async def _dealer_file_covers(sub_id: str) -> list[dict]:
     } for row, dealership_id in zip(rows, dealership_ids)]
 
 
-async def _valuation(sub_id: str, user: dict, *, edition: str | None = None) -> tuple:
+async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, include_offer: bool = True) -> tuple:
     # Note: keep the `photos` field — the new PDF renderer embeds all 5 main
     # photos in the document, matching the on-screen valuation.
     sub = await _readable(sub_id, user)
     extras = {"customer_copy": edition != "dealer-file"}
     if edition:
-        amount, recorded_at = _saved_offer(sub)
+        amount, recorded_at = _saved_offer(sub) if include_offer else (None, None)
+        if edition == "customer-offer" and amount is None:
+            raise HTTPException(409, "Record My Offer or continue with the standard Trust Report.")
         extras.update(offer_zar=amount, offer_at=recorded_at, dealer_file=edition == "dealer-file")
     # Aug 2026 business rule: the owning dealer can download a
     # snapshot PDF at any time, regardless of whether TradeAPP has
@@ -241,9 +241,10 @@ async def download_valuation_with_offer(sub_id: str, current: dict = Depends(get
 
 
 @router.get("/submissions/{sub_id}/valuation-dealer-file.pdf")
-async def download_valuation_dealer_file(sub_id: str, current: dict = Depends(get_user_flexible)):
-    """The owning dealership's internal copy with its saved purchase offer and all received covers."""
-    return await _valuation_response(sub_id, current, partial(_valuation, edition="dealer-file"), edition="dealer-file")
+async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True, current: dict = Depends(get_user_flexible)):
+    """The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer."""
+    prepare = partial(_valuation, edition="dealer-file", include_offer=include_offer)
+    return await _valuation_response(sub_id, current, prepare, edition="dealer-file")
 
 
 @router.get("/cover/submissions/{sub_id}/trust-report.pdf")

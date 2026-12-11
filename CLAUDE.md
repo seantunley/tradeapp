@@ -166,7 +166,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ### TradeAPP Trust Report (7 Dec 2026, #489, #491, PR #492)
 - The valuation PDF is the "TradeAPP Trust Report" everywhere: the document, its filename and the app's buttons.
-- It never prints "My offer", cover offers or summaries of them. Photos stay.
+- The standard Trust Report and the Give Cover copy contain vehicle information and photos. The submitting dealership can also choose **Trust Report + Offer** for the customer or **Dealer File** for internal use (11 Dec 2026, #817). Both can include the recorded My Offer, which is separate from the actual buy-in. If the dealer skips the offer, its section is omitted. The cover schedule appears only in the Dealer File, which is marked internal on every page.
 - Every report is digitally sealed when built (`core/pdf_seal.py`). Production needs a CA-issued document-signing certificate; development uses a self-signed one from `backend/scripts/make_pdf_seal.py`.
 - It fails closed: a configured but unusable certificate stops the report; the commercial service never builds an unsealed one; a hosted non-commercial server needs a certificate or `PDF_SEAL_ALLOW_UNSIGNED=true`.
 - Supplier data is printed only through the cleaner in `services/cartrust_ownership` (`_json_sections`, `cell`, `person_text`), never straight into a Paragraph. Add sentinel tests (`test_trust_report_privacy.py`) for any new path. Known side effect: engine numbers are hidden in ownership tables (#498).

@@ -97,48 +97,59 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
   return <Callout lead={x.statusBadge.label}>{[`Covers stay open until you record the outcome. Choose ${SUBMISSION_STATUS.done.label} or ${SUBMISSION_STATUS.nodeal.label} to record what happened.`, feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
-/** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal
- *  locks a recorded buy-in until Change outcome (#463, buyInLocked); an empty one can still be added. */
-export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
+/** The quoted offer and the actual buy-in have independent saves. A done deal locks the recorded buy-in (#463). */
+export function DealerPrices({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
+  return (
+    <View style={{ gap: 8, minWidth: 0, flexShrink: 1 }}>
+      <DealerPrice x={x} inline={inline} kind="offer" />
+      <DealerPrice x={x} inline={inline} kind="buyIn" />
+    </View>
+  );
+}
+
+function DealerPrice({ x, inline, kind }: { x: VehicleScreen; inline?: boolean; kind: "offer" | "buyIn" }) {
   const [tip, setTip] = useState(false);
-  const b = x.buyIn;
-  if (buyInLocked(x.sub?.deal)) {
+  const offer = kind === "offer";
+  const label = offer ? "My Offer" : "Buy-in";
+  const hint = offer ? "Your purchase offer to the customer. You can include it in the Trust Report." : "What you actually paid for the vehicle.";
+  const testID = offer ? "my-offer" : "buy-in";
+  const price = x[kind];
+  if (!offer && buyInLocked(x.sub?.deal)) {
     return (
       <View style={[s.buyin, !inline && { justifyContent: "space-between" }]} testID="buy-in-locked">
-        <Text style={sand}>My Offer</Text>
-        <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(b.saved)}</Text>
+        <Text style={[sand, inline && s.priceLabel]}>{label}</Text>
+        <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(price.saved)}</Text>
         <Text style={sand}>Locked: the deal is done</Text>
       </View>
     );
   }
-  const save = <Btn small label={b.flash ? "Saved" : "Save"} onPress={b.save} disabled={!x.canEdit || x.outcome.saving || !b.dirty} testID="save-buy-in" />;
+  const save = <Btn small label={price.flash ? "Saved" : "Save"} onPress={price.save} disabled={!x.canEdit || x.outcome.saving || !price.dirty} testID={`save-${testID}`} accessibilityLabel={`Save ${label}`} />;
   const field = (
-    <Field testID="buy-in" prefix="R" value={b.text.replace(/^R\s*/, "")} onChangeText={(t) => b.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer" style={inline ? { fontSize: 14 } : null} />
+    <Field testID={testID} prefix="R" value={price.text.replace(/^R\s*/, "")} onChangeText={(t) => price.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel={label} style={inline ? { fontSize: 14 } : null} />
   );
   if (!inline) {
     return (
       <View style={{ gap: 10 }}>
-        <Text style={sand}>Your purchase offer to the customer.</Text>
+        <Text style={sand}>{label} · {hint}</Text>
         <View style={{ flexDirection: "row", gap: 10 }}><View style={{ flex: 1 }}>{field}</View>{save}</View>
       </View>
     );
   }
   return (
     <View style={s.buyin}>
-      <Text style={sand}>My Offer</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
+      <Text style={[sand, s.priceLabel]}>{label}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`About ${label}`} accessibilityHint={hint} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         onPress={() => setTip((v) => !v)} hitSlop={8} style={{ padding: 6 }}>
         <InfoIcon active={tip} />
-        {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{TIP}</Text> : null}
+        {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{hint}</Text> : null}
       </Pressable>
       <View style={{ width: 150 }}>{field}</View>
       {save}
     </View>
   );
 }
-const TIP = "Your purchase offer to the customer. Include it when you choose the offer or dealer-file copy of the Trust Report.";
 
 /** "Where the covers sit": the gauge against the TransUnion trade value, with its band and the retail value. */
 export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
@@ -222,6 +233,7 @@ const s = StyleSheet.create({
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
   buyin: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, zIndex: 5 },
+  priceLabel: { minWidth: 60 },
   tip: { position: "absolute", bottom: 32, left: -60, width: 240, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },

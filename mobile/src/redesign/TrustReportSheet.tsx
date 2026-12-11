@@ -1,4 +1,4 @@
-import React, { useEffect, useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
@@ -10,10 +10,11 @@ import { Sheet } from "./Sheet";
 import { C, useDesk } from "./tokens";
 import { Btn, Callout } from "./ui";
 
-type Report = { path: string } & ({ url: string } | { error: string });
+type RequestKey = { path: string | null; attempt: number };
+type Report = { request: RequestKey } & ({ url: string } | { error: string });
 
 export function TrustReportSheet({ path, filename, onClose, controls, editionLabel = "Trust Report" }: {
-  path: string; filename: string; onClose: () => void; controls?: ReactNode; editionLabel?: string;
+  path: string | null; filename: string; onClose: () => void; controls?: ReactNode; editionLabel?: string;
 }) {
   const { height } = useWindowDimensions();
   const desk = useDesk();
@@ -21,9 +22,10 @@ export function TrustReportSheet({ path, filename, onClose, controls, editionLab
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
   const web = Platform.OS === "web";
+  // A changed edition, including switching back to an earlier one, must wait for its own PDF.
+  const request = useMemo(() => ({ path, attempt }), [path, attempt]);
   useEffect(() => {
-    if (!web) return;
-    setReport(null);
+    if (!web || !request.path) return;
     const controller = new AbortController();
     let url: string | null = null;
     const stop = () => {
@@ -33,24 +35,24 @@ export function TrustReportSheet({ path, filename, onClose, controls, editionLab
     };
     const unsubscribe = subscribeAuthGeneration(() => {
       stop();
-      setReport({ path, error: "Your session changed. Reopen the Trust Report to continue." });
+      setReport({ request, error: "Your session changed. Reopen the Trust Report to continue." });
     });
-    void fetchAuthedPdf(path, { signal: controller.signal, isCurrent: () => !controller.signal.aborted })
+    void fetchAuthedPdf(request.path, { signal: controller.signal, isCurrent: () => !controller.signal.aborted })
       .then(blob => {
         if (!blob || controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setReport({ path, url });
+        setReport({ request, url });
       })
       .catch(error => {
-        if (!controller.signal.aborted) setReport({ path, error: error instanceof Error ? error.message : "The report couldn't be opened." });
+        if (!controller.signal.aborted) setReport({ request, error: error instanceof Error ? error.message : "The report couldn't be opened." });
       });
     return () => { unsubscribe(); stop(); };
-  }, [web, path, attempt]);
+  }, [web, request]);
 
   const nativeRequest = React.useRef<AbortController | null>(null);
   useEffect(() => () => nativeRequest.current?.abort(), [path]);
   const openNative = async (mode: "view" | "download") => {
-    if (nativeRequest.current) return;
+    if (!path || nativeRequest.current) return;
     const request = new AbortController();
     nativeRequest.current = request;
     setBusy(true);
@@ -64,7 +66,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, editionLab
     }
   };
 
-  const shown = report?.path === path ? report : null;
+  const shown = report?.request === request ? report : null;
   const url = shown && "url" in shown ? shown.url : null;
   const download = () => {
     if (!url) return;
@@ -77,7 +79,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, editionLab
   };
   return (
     <Sheet open onClose={onClose} title="Trust Report" width={1120} testID="trust-report-sheet" accent={C.reportGold} icon="vinReports"
-      actions={url || !web ? <>
+      actions={path && (url || !web) ? <>
         <Btn small kind="graphite" icon="eye" label={web ? "Open to print" : "Preview PDF"} testID="trust-report-print" disabled={busy}
           onPress={() => { if (url) window.open(url, "_blank", "noopener,noreferrer"); else void openNative("view"); }} />
         <Btn small kind="report" icon="download" label="Download PDF" disabled={busy} testID="trust-report-download"
@@ -91,9 +93,9 @@ export function TrustReportSheet({ path, filename, onClose, controls, editionLab
       ) : shown && "error" in shown ? (
         <Callout lead="Couldn't open the Trust Report">
           {shown.error}
-          <Btn small label="Retry" onPress={() => { setReport(null); setAttempt(value => value + 1); }} testID="trust-report-retry" />
+          <Btn small label="Retry" onPress={() => setAttempt(value => value + 1)} testID="trust-report-retry" />
         </Callout>
-      ) : web || busy ? (
+      ) : path && (web || busy) ? (
         <View style={{ paddingVertical: 42, alignItems: "center" }}>
           <TradeAppLoading accessibilityLabel="Preparing the Trust Report" />
         </View>

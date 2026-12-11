@@ -22,6 +22,24 @@ const SUB: Record<string, string> = {
   kredo_cartrust: "Ownership, finance and microdot",
 };
 
+function usePriceDraft(saved: number | null, persist: (amount: number | null) => Promise<boolean>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [flash, setFlash] = useState(false);
+  return {
+    text: draft ?? (saved != null ? rand(saved) : ""),
+    onChange: setDraft,
+    dirty: draft != null && parseRand(draft) !== saved,
+    flash,
+    save: async () => {
+      if (draft == null || !await persist(parseRand(draft))) return;
+      setDraft(null);
+      setFlash(true);
+      setTimeout(() => setFlash(false), 1400);
+    },
+    saved,
+  };
+}
+
 export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const v = view as any;
   const sub = v.sub;
@@ -32,11 +50,11 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   const [tab, setTab] = useState<TabKey>("market");
   const market = useMarket(sub, desk || tab === "market");
-  const [buyIn, setBuyIn] = useState<string | null>(null);
-  const [flash, setFlash] = useState(false);
   const [trustReportOpen, setTrustReportOpen] = useState(false);
   const deal = sub?.deal ?? {};
-  const savedBuyIn: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? deal.purchase_price_zar ?? null;
+  const savedOffer: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? null;
+  const offer = usePriceDraft(savedOffer, outcome.saveOffer);
+  const buyIn = usePriceDraft(deal.purchase_price_zar ?? null, outcome.saveBuyIn);
   const openTrustReport = () => setTrustReportOpen(true);
 
   const reportRows: ReportRow[] = useMemo(() => {
@@ -94,22 +112,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       { k: "Service history", v: serviceLabel(sub) || "—" },
       { k: "Province", v: sub?.dealership_province || "—" },
     ],
-    buyIn: {
-      text: buyIn ?? (savedBuyIn != null ? rand(savedBuyIn) : ""),
-      onChange: (s: string) => setBuyIn(s),
-      dirty: buyIn != null && parseRand(buyIn) !== savedBuyIn,
-      // As in the prototype: Save reads "Saved" for a moment after saving.
-      flash,
-      save: async () => {
-        if (buyIn == null) return;
-        if (await outcome.saveBuyIn(parseRand(buyIn))) {
-          setBuyIn(null);
-          setFlash(true);
-          setTimeout(() => setFlash(false), 1400);
-        }
-      },
-      saved: savedBuyIn,
-    },
+    buyIn, offer,
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
     openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
   };

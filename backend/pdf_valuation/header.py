@@ -1,5 +1,4 @@
-"""Page-one opening: the report card (vehicle, reference, who asked) and the expired / unseen banners. The report
-carries no offer, cover or summary figures: the valuation comes first and drives the covers (owner, 7 December 2026)."""
+"""Page-one opening: the report card (vehicle, reference, who asked) and the expired / unseen banners."""
 from __future__ import annotations
 
 from core.car_name import car_name

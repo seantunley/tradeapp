@@ -16,6 +16,7 @@ export function VehicleRedesign({ view, backToDesk }: { view: VehicleDetailView;
   return <>
     {desk ? <VehicleDesktop s={screen} backToDesk={backToDesk} /> : <VehicleMobile s={screen} backToDesk={backToDesk} />}
     {screen.trustReportOpen && screen.sub?.id ? <OwnerTrustReport id={screen.sub.id} reference={screen.reference}
-      offer={screen.buyIn.saved} onClose={screen.closeTrustReport} /> : null}
+      offer={screen.offer.saved} canRecordOffer={screen.canEdit} savingOffer={screen.outcome.saving}
+      onRecordOffer={screen.outcome.saveOffer} onClose={screen.closeTrustReport} /> : null}
   </>;
 }

@@ -266,11 +266,12 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
 
     async def scenario(api, tokens, db):
         owner, other = auth(tokens["b"]), auth(tokens["a"])
-        initial = await api.get(offer, headers=owner)
-        assert initial.status_code == 409 and "Save My Offer" in initial.json()["detail"]
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {
-            "deal": {"dealer_offer_zar": 249123, "dealer_offer_at": "2026-12-09T10:00:00Z", "purchase_price_zar": 255321},
+            "deal": {"done": True, "purchase_price_zar": 255321},
         }})
+        initial = await api.get(offer, headers=owner)
+        assert initial.status_code == 409 and "standard Trust Report" in initial.json()["detail"]
         await db.users.update_one({"id": "ua"}, {"$set": {
             "dealer_info": {"first_name": "Lesedi", "last_name": "Moloi", "phone": "0821234567"}, "is_cover_agent": True,
         }})
@@ -283,9 +284,19 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         assert (await api.get(dealer_file, headers=other)).status_code == 403
         assert (await api.get(offer, headers=other)).status_code == 403
 
-        # Tags and printable copies can be prepared directly without first generating the standard report.
+        # A recorded buy-in never supplies an offer, including for an older completed deal.
         internal = await api.get(dealer_file, headers=owner)
+        assert internal.status_code == 200 and await pdf_seal.check(internal.content) is True
+        text_without_offer = _text(internal.content)
+        assert "COVERS RECEIVED" in text_without_offer and "278,058" in text_without_offer
+        assert "OFFER TO PURCHASE" not in text_without_offer and "255,321" not in text_without_offer
+        # The availability badge works even when the dealer starts with the internal copy.
         assert await stored_documents.submissions_with_trust_report(["sub-b"]) == {"sub-b"}
+
+        saved = await api.patch("/api/submissions/sub-b/deal", headers=owner, json={"dealer_offer_zar": 249123})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["deal"]["purchase_price_zar"] == 255321
+        internal = await api.get(dealer_file, headers=owner)
         customer_offer = await api.get(offer, headers=owner)
         standard = await api.get(VAL, headers=owner)
         for response in (standard, customer_offer, internal):
@@ -296,7 +307,7 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         assert "_Customer_Offer.pdf" in customer_offer.headers["content-disposition"]
         for path in (offer, dealer_file):
             assert (await api.get(path, headers=owner)).content == (customer_offer.content if path == offer else internal.content)
-        assert (await db.stored_documents.count_documents({"audience": "owner"})) == 3
+        assert (await db.stored_documents.count_documents({"audience": "owner"})) == 4
 
         text = [_text(response.content) for response in (standard, customer_offer, internal)]
         for copy in text:
@@ -314,6 +325,13 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         assert changed.status_code == 200 and "280,777" in _text(changed.content)
         assert await pdf_seal.check(changed.content) is True
         assert (await api.get(offer, headers=owner)).content == customer_offer.content
+
+        # A skip is honoured even if a different manager records an offer before the PDF request runs.
+        skipped = await api.get(dealer_file, params={"include_offer": "false"}, headers=owner)
+        assert skipped.status_code == 200 and await pdf_seal.check(skipped.content) is True
+        skipped_text = _text(skipped.content)
+        assert "COVERS RECEIVED" in skipped_text and "280,777" in skipped_text
+        assert "OFFER TO PURCHASE" not in skipped_text and "249,123" not in skipped_text
 
     run(monkeypatch, scenario)
 

@@ -16,7 +16,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
 import { Tag } from "../ui";
-import { BuyIn, OutcomeSheets } from "./parts";
+import { DealerPrices, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
 import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
 import { stripItems } from "./model";
@@ -48,7 +48,7 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
       <View style={ds.specs}>
         {details.map(sp => <View key={sp.k}><Text style={ds.small}>{sp.k}</Text><Text style={ds.text}>{sp.v}</Text></View>)}
       </View>
-      <BuyIn x={x} inline />
+      <DealerPrices x={x} inline />
     </View>
   </View>;
 }

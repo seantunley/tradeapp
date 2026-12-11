@@ -93,8 +93,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     },
     save: () => (resolved.canSave ? patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)) : Promise.resolve(false)),
     reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
-    // Keep the quote separately from the purchase price a completed deal may record later.
-    saveBuyIn: (n: number | null) => patch({ dealer_offer_zar: n, purchase_price_zar: n }),
+    saveOffer: (n: number | null) => patch({ dealer_offer_zar: n }),
+    saveBuyIn: (n: number | null) => patch({ purchase_price_zar: n }),
   };
 }
 
