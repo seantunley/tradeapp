@@ -4,7 +4,7 @@
  */
 import { parseTime, sastMonth } from "@/src/utils/sast";
 import { carName } from "@/src/utils/carName";
-import { feedUntil, STATUS, statusOf } from "../carStatus";
+import { feedUntil, statusOf, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { ago, rand } from "../format";
 import { titleOf, type Cover } from "../vehicle/model";
 
@@ -41,13 +41,12 @@ export type Todo =
 
 /** A car of yours still open: no outcome yet (not a deal done, not no deal). Owner, 8 December 2026: Home lists every
  *  one of them, covers or not. */
-export const isOpenCar = (s: Row) => { const st = statusOf(s); return st !== "done" && st !== "nodeal"; };
+export const isOpenCar = (s: Row) => submissionStatusOf(s) === "progress";
 
-/** Home describes an open submission by what the dealer can do next. */
-export const mineLabel = (s: Row) => STATUS[statusOf(s)].label;
+export const mineLabel = (s: Row) => SUBMISSION_STATUS[submissionStatusOf(s)].label;
 
 export function worklistStatus(row: Todo): { label: string; tone: "green" | "amber" | "dim" | "white" | "line" } {
-  if (row.k === "call" || row.k === "mine") return STATUS[statusOf(row.s)];
+  if (row.k === "call" || row.k === "mine") return SUBMISSION_STATUS[submissionStatusOf(row.s)];
   if (row.k === "given") return { label: "Cover placed", tone: "green" };
   if (row.declined != null) return { label: "Cover declined", tone: "amber" };
   const count = openCount(row.s);
@@ -103,7 +102,7 @@ export function todo(mine: Row[], queue: Row[], covers: Record<string, Cover[]>,
 
 export type TodoFilter = "all" | "call" | "give" | "today";
 export const TODO_FILTERS: { key: TodoFilter; label: string; agent?: boolean }[] = [
-  { key: "all", label: "All" }, { key: "call", label: "Ready to sell" },
+  { key: "all", label: "All" }, { key: "call", label: "Review covers" },
   { key: "give", label: "Give cover", agent: true }, { key: "today", label: "Leaving the feed within 24h" },
 ];
 /** "today": any car on the list, yours or one you can cover, still in the live feed and leaving it within 24 hours
@@ -136,7 +135,7 @@ export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record
       at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
     ...mine.filter(s => typeof s.deal?.done === "boolean").map(s => ({ id: `outcome:${s.id}`, kind: "outcome" as const, vehicle: s,
       at: Date.parse(s.deal.sold_at ?? s.deal.purchased_at ?? s.deal.updated_at ?? ""),
-      text: s.deal.done ? "Deal done" : "No deal", value: s.deal.done ? rand(s.deal.sale_price_zar) : "", to: `/vehicle/${s.id}` })),
+      text: mineLabel(s), value: s.deal.done ? rand(s.deal.sale_price_zar) : "", to: `/vehicle/${s.id}` })),
   ];
   return items.filter((x) => !Number.isNaN(x.at) && x.at <= now).sort((a, b) => b.at - a.at).slice(0, limit);
 }

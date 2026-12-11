@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { Linking, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Info from "lucide-react-native/icons/info";
 import { Gauge } from "../Gauge";
@@ -43,8 +44,8 @@ export function DesktopOutcome({ x }: { x: VehicleScreen }) {
         <Text style={ds.heading}>{open.length ? `${open.length} open cover${open.length === 1 ? "" : "s"}` : "No open covers yet"}</Text>
         {open.length ? <Text style={ds.price} testID="open-cover-range">{low === high ? rand(low) : `${rand(low)} – ${rand(high)}`}</Text> : <Text style={ds.small}>Covers will appear as dealers respond.</Text>}
         {x.canEdit ? <View style={[ds.row, { marginTop: 4 }]}>
-          <Btn small kind="primary" label="Deal done" onPress={x.sheet.record} disabled={x.outcome.saving} testID="record-sale" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
-          <Btn small kind="graphite" label="No deal" onPress={x.sheet.noDeal} disabled={x.outcome.saving} testID="no-deal" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
+          <Btn small kind="primary" label={SUBMISSION_STATUS.done.label} onPress={x.sheet.record} disabled={x.outcome.saving} testID="record-sale" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
+          <Btn small kind="graphite" label={SUBMISSION_STATUS.nodeal.label} onPress={x.sheet.noDeal} disabled={x.outcome.saving} testID="no-deal" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
         </View> : <Text style={ds.small}>A manager at your dealership records the outcome.</Text>}
         <View style={[ds.row, { gap: 7, marginTop: 3 }]}><Info size={15} color={D.muted} /><Text style={[ds.small, { flex: 1 }]}>{feedEnded ? "No longer in the live feed. Covers stay open until an outcome is recorded." : "Covers stay open until an outcome is recorded."}</Text></View>
       </>}

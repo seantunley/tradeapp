@@ -12,7 +12,6 @@ export const ds = StyleSheet.create({
   heading: { ...body(700), fontSize: 16, lineHeight: 21, color: D.text },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   back: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start" },
-  title: { ...heading(700), fontSize: 31, lineHeight: 38, color: D.text },
   meta: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 14, rowGap: 7 },
   headerMeta: { ...body(500), fontSize: 14, lineHeight: 20, color: C.paper },
   pills: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },

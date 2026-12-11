@@ -146,7 +146,8 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
   const metadata = [sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join("  ·  ");
   return (
     <Page fit testID="cover-car" style={s.page}>
-      <VehicleDetailHeader testID="cover-vehicle-header"
+      <VehicleDetailHeader testID="cover-vehicle-header" year={yearOf(sub)}
+        make={sub.make_name} model={sub.model_name} derivative={sub.derivative_name}
         back={<Back compact label="Back to Give cover" onPress={onBack} testID="cover-back" />}
         report={<TrustReportButton preview testID="open-trust-report" onPress={onTrustReport} />}
         actions={queue ? (
@@ -156,14 +157,13 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
             <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={s.button} testID="cover-next" />
           </View>
         ) : null}>
-        <Text accessibilityRole="header" style={s.title}>{title}</Text>
         <View style={s.metadata}>
           {metadata ? <Text style={s.metaText}>{metadata}</Text> : null}
           {condition ? <Tag label={condition} tone={condition === "Excellent" || condition === "Very good" ? "green" : "dim"} /> : null}
           {d.canPlace && d.feedUntil ? (
             <View style={s.feed}>
               <NavIcon name="clock" size={14} color={C.amber} />
-              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now)}</Text>
+              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now, "open-for-cover")}</Text>
             </View>
           ) : null}
         </View>
@@ -208,7 +208,6 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
 const s = StyleSheet.create({
   page: { paddingTop: 12, gap: 12 },
   metadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  title: { ...body(700), color: C.white, fontSize: 29, lineHeight: 36 },
   metaText: { ...TYPE.textSm, color: C.paper },
   label: { ...TYPE.textXs, color: C.paper },
   feed: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.amber, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
