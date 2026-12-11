@@ -91,7 +91,7 @@ async def describe(rec: dict) -> list[dict]:
 def _payer(pid: str, name: str, address, vat, email) -> dict:
     return {"id": pid, "customer": {
         "external_id": pid, "name": str(name)[:200], "legal_name": str(name)[:200], "currency": config.CURRENCY,
-        "country": "ZA", "timezone": config.TIMEZONE,
+        "country": "ZA", "timezone": config.TIMEZONE, "net_payment_term": config.NET_PAYMENT_TERM_DAYS,
         **({"address_line1": str(address)[:255]} if address else {}),
         **({"tax_identification_number": str(vat)[:50]} if vat else {}),
         **({"email": str(email).strip()} if email and EMAIL.match(str(email).strip()) else {})}}

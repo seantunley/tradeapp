@@ -11,6 +11,38 @@ TAX_CODE = "vat_za"
 VAT_PERCENT = "15"  # South Africa's rate (owner, 11 December 2026); Lago adds it on the invoice
 CURRENCY = "ZAR"
 TIMEZONE = "Africa/Johannesburg"  # Lago's calendar months, and so the pro-rata days, are SAST ones
+# Terms (owner, 11 December 2026): issued on the 1st, due on the 7th. Lago's due date is the issuing date plus the
+# customer's net_payment_term (Invoices::CreateGeneratingService#payment_due_date), so 6 days.
+NET_PAYMENT_TERM_DAYS = 6
+REMIND_AFTER_DUE_DAYS = 7  # a second reminder on the 14th
+SUSPEND_AFTER_DUE_DAYS = 14  # suspended on the 21st
+WEBHOOK_PATH = "/api/billing/lago/webhook"
+HOLD_MESSAGE = "Your account is on hold for an unpaid invoice. You can still view your vehicles and invoices."
+
+
+def webhook_key() -> str:
+    """The HMAC key Lago signs its webhooks with (the organisation's hmac_key, shown in Lago's developer settings). Kept
+    in the host's variables only. Unset: every delivery is refused."""
+    return os.environ.get("LAGO_WEBHOOK_HMAC_KEY", "").strip()
+
+
+def webhook_url() -> str:
+    """The public https address Lago posts to: the web app's own domain (the Cloudflare front passes /api through
+    to the API server unchanged and uncached), ending in WEBHOOK_PATH. Unset or malformed: no endpoint is registered."""
+    raw = os.environ.get("BILLING_WEBHOOK_URL", "").strip()
+    u = urlsplit(raw)
+    ok = u.scheme == "https" and u.hostname and "@" not in u.netloc and u.path == WEBHOOK_PATH and not u.query
+    return raw if ok else ""
+
+
+def admin_email() -> str:
+    """The owner's billing address: payments received, overdue and suspended accounts, the daily summary."""
+    return os.environ.get("BILLING_ADMIN_EMAIL", "").strip()
+
+
+def payment_details() -> str:
+    """How to pay, shown to a client on hold and in its notices (bank details: not a secret)."""
+    return os.environ.get("BILLING_PAYMENT_DETAILS", "").strip()[:500]
 
 
 def enabled() -> bool:

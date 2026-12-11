@@ -1,0 +1,535 @@
+"""Billing invoices, payments, reminders and holds (#872, part of #862): Lago's signed webhook (good, bad, replayed), the
+invoice kept small, the month-end check, manual payments, the reminders on the 7th and the 14th once each, the hold on
+the 21st for group and dealership payers, what a held dealership can and can't do, billing off, admin-only routes and
+dealer tenancy. Lago is faked at the HTTP layer; nothing leaves the machine."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from billing import api as _api, capture, clients, config, dunning, install, invoices, items, notices, suspension, webhooks  # noqa: F401
+from billing import client as lago_client
+from test_api_core import RECENT, URL, auth, run
+from test_billing_core import FakeLago, bill
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+KEY = "whk-test-key"
+PORSCHE = {"make": "Porsche", "vin": "WP0ZZZ99ZTS392124", "report_type": "porsche_vin"}
+
+
+def _on(monkeypatch):
+    # The app is loaded first as the process has it (billing off): server.py installs billing at import while it is on.
+    for k, v in (("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only"), ("DB_NAME", "unused")):
+        os.environ.setdefault(k, v)
+    import server  # noqa: F401
+    for k, v in {"BILLING_ENABLED": "true", "LAGO_API_URL": "https://lago.test", "LAGO_API_KEY": "test-api-key",
+                 "LAGO_WEBHOOK_HMAC_KEY": KEY, "BILLING_ADMIN_EMAIL": "owner@tradeapp.example",
+                 "BILLING_PAYMENT_DETAILS": "EFT to TradeAPP, reference your invoice number"}.items():
+        monkeypatch.setenv(k, v)
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    items.forget()
+    clients.forget()
+    suspension.forget()
+    monkeypatch.setattr(lago_client, "BACKOFF_S", 0)
+    yield
+    suspension.forget()
+
+
+class Lago(FakeLago):
+    """FakeLago plus webhook endpoints and invoice payment-status updates."""
+
+    def __init__(self):
+        super().__init__()
+        self.endpoints, self.marked = [], []
+
+    def handler(self, request):
+        path = request.url.path.removeprefix("/api/v1")
+        body = json.loads(request.content or b"{}")
+        if path.startswith("/webhook_endpoints"):
+            self.calls.append((request.method, path, body))
+            if request.method == "GET":
+                return httpx.Response(200, json={"webhook_endpoints": self.endpoints})
+            e = {**body["webhook_endpoint"], "lago_id": f"we-{len(self.endpoints)}"}
+            if request.method == "POST":
+                if any(x["webhook_url"] == e["webhook_url"] for x in self.endpoints):
+                    return httpx.Response(422, json={"error_details": {"webhook_url": ["value_already_exist"]}})
+                self.endpoints.append(e)
+            else:
+                self.endpoints = [e if x["lago_id"] == path.rsplit("/", 1)[1] else x for x in self.endpoints]
+            return httpx.Response(200, json={"webhook_endpoint": e})
+        if path.startswith("/invoices/") and request.method == "PUT":
+            self.calls.append((request.method, path, body))
+            self.marked.append((path.rsplit("/", 1)[1], body["invoice"]["payment_status"]))
+            return httpx.Response(200, json={"invoice": {}})
+        return super().handler(request)
+
+
+def lago_invoice(lago_id="inv-1", payer="dlr-DA", *, issuing="2026-12-01", units=None, payment_status="pending",
+                 status="finalized", updated="2026-12-01T00:05:00Z", total=11500, vat=1500, number="TRA-0001"):
+    """Lago v1.57's invoice as its webhooks send it (V1::InvoiceSerializer with customer, billing periods and fees)."""
+    fees = [{"lago_id": "f-sub", "item": {"type": "subscription", "code": config.PLAN_CODE, "name": "TradeAPP monthly",
+                                          "invoice_display_name": config.SUBSCRIPTION_NAME},
+             "units": "1.0", "amount_cents": 10000, "taxes_amount_cents": 1500, "precise_unit_amount": "100.0",
+             "events_count": None, "from_date": "2026-11-01T00:00:00+02:00", "to_date": "2026-11-30T23:59:59+02:00"}]
+    for code, n in (units or {}).items():
+        fees.append({"lago_id": f"f-{code}", "item": {"type": "charge", "code": code, "name": code,
+                                                       "invoice_display_name": items.ITEMS[code]},
+                     "units": f"{n}.0", "amount_cents": 0, "taxes_amount_cents": 0, "events_count": n})
+    return {"lago_id": lago_id, "billing_entity_code": "tradeapp", "sequential_id": 1, "number": number,
+            "issuing_date": issuing, "payment_due_date": issuing, "net_payment_term": 0, "invoice_type": "subscription",
+            "status": status, "payment_status": payment_status, "payment_overdue": False, "currency": "ZAR",
+            "fees_amount_cents": total - vat, "taxes_amount_cents": vat, "total_amount_cents": total,
+            "total_due_amount_cents": total, "file_url": "https://lago.test/files/inv-1.pdf", "created_at": updated,
+            "updated_at": updated, "customer": {"lago_id": "c-1", "external_id": payer, "name": "A Motors",
+                                                "email": "secret-billing@a.example", "tax_identification_number": "4123"},
+            "subscriptions": [{"external_id": f"sub-{payer}", "plan": {"charges": []}}],
+            "billing_periods": [{"external_subscription_id": f"sub-{payer}", "subscription_from_datetime": "2026-10-31T22:00:00Z",
+                                 "subscription_to_datetime": "2026-11-30T21:59:59Z", "charges_from_datetime": "2026-10-31T22:00:00Z",
+                                 "charges_to_datetime": "2026-11-30T21:59:59Z", "invoicing_reason": "subscription_periodic"}],
+            "fees": fees, "credits": [], "applied_taxes": [{"tax_code": "vat_za", "amount_cents": vat}]}
+
+
+def delivery(kind, inv):
+    return json.dumps({"webhook_type": kind, "object_type": "invoice", "organization_id": "org-1", "invoice": inv}).encode()
+
+
+def sign(body: bytes, key: str = KEY) -> dict:
+    sig = base64.b64encode(hmac.new(key.encode(), body, hashlib.sha256).digest()).decode()
+    return {"X-Lago-Signature": sig, "X-Lago-Signature-Algorithm": "hmac", "X-Lago-Unique-Key": "d-1",
+            "Content-Type": "application/json"}
+
+
+def with_app(monkeypatch, scenario):
+    """`scenario(api, tokens, db)` against an app with the billing routes installed (as server.py does while it is on)."""
+    _on(monkeypatch)
+
+    async def go(_api, tokens, db):
+        app = FastAPI()
+        assert install(app, set())
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
+        try:
+            return await scenario(client, tokens, db)
+        finally:
+            await client.aclose()
+    return run(monkeypatch, go)
+
+
+async def post(api, kind, inv, headers=None):
+    body = delivery(kind, inv)
+    return await api.post(config.WEBHOOK_PATH, content=body, headers=headers if headers is not None else sign(body))
+
+
+async def outbox(db, prefix="billing:"):
+    rows = await db.notify_outbox.find({}, {"_id": 0, "id": 1, "to": 1, "payload": 1}).to_list(None)
+    return [r for r in rows if r["id"].startswith(prefix)]
+
+
+async def open_invoice(db, lago_id="inv-1", payer="dlr-DA", due="2026-12-07", total=11500, **extra):
+    await db.billing_invoices.insert_one({"id": lago_id, "number": f"TRA-{lago_id}", "payer": payer, "type": "subscription",
+                                          "issuing_date": "2026-12-01", "due_date": due, "total_cents": total, "vat_cents": 1500,
+                                          "subtotal_cents": total - 1500, "paid_cents": 0, "state": "open", "lines": [],
+                                          "check": "done", **extra})
+
+
+def sast(day: str, hour: int = 9) -> datetime:
+    return datetime.fromisoformat(f"{day}T{hour:02d}:00:00+02:00").astimezone(timezone.utc)
+
+
+# ---------------------------------------------------------------- the webhook
+
+def test_the_webhook_takes_a_signed_delivery_once_and_refuses_bad_or_unsigned_ones(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        inv = lago_invoice(units={"vin_report": 2})
+        body = delivery("invoice.created", inv)
+        out = {"good": await api.post(config.WEBHOOK_PATH, content=body, headers=sign(body))}
+        out["replayed"] = await api.post(config.WEBHOOK_PATH, content=body, headers={**sign(body), "X-Lago-Unique-Key": "other"})
+        out["bad"] = await api.post(config.WEBHOOK_PATH, content=body, headers=sign(body, "wrong-key"))
+        tampered = body.replace(b"11500", b"115")
+        out["tampered"] = await api.post(config.WEBHOOK_PATH, content=tampered, headers=sign(body))
+        out["unsigned"] = await api.post(config.WEBHOOK_PATH, content=body, headers={"Content-Type": "application/json"})
+        out["jwt"] = await api.post(config.WEBHOOK_PATH, content=body, headers={**sign(body), "X-Lago-Signature-Algorithm": "jwt"})
+        big = b'{"pad":"' + b"x" * (webhooks.MAX_BYTES + 1) + b'"}'
+        out["too big"] = await api.post(config.WEBHOOK_PATH, content=big, headers=sign(big))
+        out["not json"] = await api.post(config.WEBHOOK_PATH, content=b"nope", headers=sign(b"nope"))
+        out["rows"] = await db.billing_invoices.count_documents({})
+        out["deliveries"] = await db.billing_webhook_deliveries.count_documents({})
+        monkeypatch.delenv("LAGO_WEBHOOK_HMAC_KEY")
+        out["no key"] = await api.post(config.WEBHOOK_PATH, content=body, headers=sign(body))
+        return out
+
+    out = with_app(monkeypatch, scenario)
+    assert out["good"].status_code == 200 and out["good"].json() == {"ok": True}
+    assert out["replayed"].status_code == 200 and out["replayed"].json()["duplicate"] is True
+    assert [out[k].status_code for k in ("bad", "tampered", "unsigned", "jwt")] == [401] * 4
+    assert out["too big"].status_code == 413 and out["not json"].status_code == 400 and out["no key"].status_code == 503
+    assert out["rows"] == 1 and out["deliveries"] == 1
+    assert out["good"].headers["cache-control"] == "no-store" and "11500" not in out["good"].text
+
+
+def test_an_invoice_is_kept_trimmed_with_its_due_date_on_the_7th(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db)
+        r = await post(api, "invoice.created", lago_invoice(units={"vin_report": 2, "trust_report": 1}))
+        return r.status_code, await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0})
+
+    code, row = with_app(monkeypatch, scenario)
+    assert code == 200
+    issued_at = row.pop("issued_at")
+    assert issued_at and row == {
+        "id": "inv-1", "number": "TRA-0001", "payer": "dlr-DA", "type": "subscription", "currency": "ZAR",
+        "period_from": "2026-10-31T22:00:00Z", "period_to": "2026-11-30T21:59:59Z", "issuing_date": "2026-12-01",
+        "due_date": "2026-12-07", "subtotal_cents": 10000, "vat_cents": 1500, "total_cents": 11500,
+        "lines": [{"type": "subscription", "code": config.PLAN_CODE, "name": config.SUBSCRIPTION_NAME, "units": 1.0,
+                   "amount_cents": 10000, "vat_cents": 1500},
+                  {"type": "charge", "code": "vin_report", "name": "VIN report", "units": 2.0, "amount_cents": 0, "vat_cents": 0},
+                  {"type": "charge", "code": "trust_report", "name": "TradeAPP Trust Report", "units": 1.0, "amount_cents": 0,
+                   "vat_cents": 0}],
+        "lago_status": "finalized", "lago_payment_status": "pending", "lago_updated_at": "2026-12-01T00:05:00Z",
+        "state": "open", "paid_cents": 0, "check": "pending"}
+    assert "secret-billing" not in json.dumps(row) and "file_url" not in json.dumps(row)  # no PDF, no customer copy
+
+
+def test_lago_marking_an_invoice_paid_reinstates_and_an_older_copy_never_overwrites(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await post(api, "invoice.created", lago_invoice())
+        await db.billing_holds.insert_one({"id": "dlr-DA", "active": True, "reason": "unpaid", "invoice_id": "inv-1",
+                                           "since": "2026-12-21T07:00:00+00:00"})
+        paid = lago_invoice(payment_status="succeeded", updated="2026-12-22T10:00:00Z")
+        await post(api, "invoice.payment_status_updated", paid)
+        older = lago_invoice(payment_status="pending", updated="2026-12-02T10:00:00Z")
+        await post(api, "invoice.payment_overdue", older)
+        row = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "paid_at": 1})
+        return row, await db.billing_holds.find_one({"id": "dlr-DA"}, {"_id": 0, "active": 1}), await outbox(db)
+
+    row, hold, sent = with_app(monkeypatch, scenario)
+    assert row["state"] == "paid" and row["paid_at"] and hold == {"active": False}
+    kinds = sorted({r["id"].split(":")[1] if not r["id"].startswith("billing:owner") else "owner-" + r["id"].split(":")[2]
+                    for r in sent})
+    assert kinds == ["owner-paid", "paid", "reinstated"]
+
+
+# ---------------------------------------------------------------- month-end
+
+def test_charges_an_invoice_missed_are_billed_on_the_next_one_and_the_owner_told(monkeypatch):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        nov = "2026-11-30T21:5{}:00.250000+00:00"
+        for i in range(3):  # three VIN reports in November, Lago billed two (the last arrived after the invoice)
+            await db.billing_charges.insert_one({"_id": f"report:v{i}", "id": f"report:v{i}", "item": "vin_report", "payer": "dlr-DA",
+                                                 "dealership_id": "DA", "at": nov.format(i), "status": "sent"})
+        await db.billing_charges.insert_one({"_id": "trust:s1", "id": "trust:s1", "item": "trust_report", "payer": "dlr-DA",
+                                             "dealership_id": "DA", "at": nov.format(5), "status": "pending"})  # never sent in time
+        await db.billing_charges.insert_one({"_id": "report:dec", "id": "report:dec", "item": "vin_report", "payer": "dlr-DA",
+                                             "dealership_id": "DA", "at": "2026-12-01T08:00:00+00:00", "status": "sent"})
+        await db.billing_charges.insert_one({"_id": "report:bad", "id": "report:bad", "item": "vin_report", "payer": "dlr-DA",
+                                             "dealership_id": "DA", "at": nov.format(1), "status": "rejected"})
+        await post(api, "invoice.created", lago_invoice(units={"vin_report": 2}))
+        async with fake.lago() as lago:
+            await dunning.run_checks()
+            await dunning.send_late(lago)
+            await dunning.send_late(lago)  # nothing left: no second send
+        rows = {r["id"]: r for r in await db.billing_charges.find({}, {"_id": 0}).to_list(None)}
+        inv = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "check": 1, "missed": 1})
+        # December's invoice carries them: the check counts them in December, so it finds nothing missing.
+        dec_inv = lago_invoice("inv-2", issuing="2027-01-01", units={"vin_report": 2, "trust_report": 1})
+        dec_inv["billing_periods"][0].update(charges_from_datetime="2026-11-30T22:00:00Z", charges_to_datetime="2099-12-31T21:59:59Z")
+        await post(api, "invoice.created", dec_inv)
+        await dunning.run_checks()
+        later = await db.billing_invoices.find_one({"id": "inv-2"}, {"_id": 0, "missed": 1, "check": 1})
+        return rows, inv, later, await outbox(db, "billing:owner:missed")
+
+    rows, inv, later, owner = with_app(monkeypatch, scenario)
+    assert inv == {"check": "done", "missed": {"vin_report": 1, "trust_report": 1}}
+    late = {k: r["late"] for k, r in rows.items() if r.get("late")}
+    assert sorted(late) == ["report:v2", "trust:s1"]                        # the newest VIN report, and the one never sent
+    assert {v["state"] for v in late.values()} == {"sent"} and all(v["from_invoice"] == "inv-1" for v in late.values())
+    assert sorted(fake.events) == ["report:v2:late", "trust:s1:late"] and fake.paths("POST").count("/events/batch") == 1
+    e = fake.events["trust:s1:late"]
+    assert (e["code"], e["external_subscription_id"]) == ("trust_report", "sub-dlr-DA") and e["timestamp"] > 1_790_000_000
+    assert "late" not in rows["report:dec"] and "late" not in rows["report:bad"]  # December's own and a refused one: untouched
+    assert len(owner) == 1 and "VIN report" in owner[0]["payload"]["html"] and owner[0]["to"] == "owner@tradeapp.example"
+    assert later == {"missed": None, "check": "done"}
+
+
+def test_a_charge_that_cant_be_carried_is_kept_and_the_owner_told(monkeypatch):
+    fake = Lago()
+    fake.reject = {"report:v0:late"}
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await db.billing_charges.insert_one({"_id": "report:v0", "id": "report:v0", "item": "vin_report", "payer": "dlr-DA",
+                                             "at": "2026-11-30T21:00:00+00:00", "status": "sent"})
+        await post(api, "invoice.created", lago_invoice())
+        async with fake.lago() as lago:
+            await dunning.run_checks()
+            await dunning.send_late(lago)
+        return (await db.billing_charges.find_one({"_id": "report:v0"}, {"_id": 0, "late": 1}))["late"], \
+            await outbox(db, "billing:owner:late-refused")
+
+    late, owner = with_app(monkeypatch, scenario)
+    assert late["state"] == "refused" and late["reason"] and len(owner) == 1
+
+
+# ---------------------------------------------------------------- payments
+
+def test_a_manual_payment_marks_the_invoice_paid_reinstates_and_tells_lago(monkeypatch):
+    fake = Lago()
+
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await db.billing_holds.insert_one({"id": "dlr-DA", "active": True, "reason": "unpaid", "invoice_id": "inv-1",
+                                           "since": "2026-12-21T07:00:00+00:00"})
+        a = auth(tokens["admin"])
+        pay = lambda body: api.post("/api/admin/billing/invoices/inv-1/payments", headers=a, json=body)  # noqa: E731
+        out = {"too much": (await pay({"amount_cents": 20000, "paid_on": "2026-12-10", "reference": "EFT 1"})).status_code,
+               "future": (await pay({"amount_cents": 100, "paid_on": "2099-01-01", "reference": "EFT 1"})).status_code,
+               "bad": (await pay({"amount_cents": 0, "paid_on": "2026-12-10", "reference": "EFT 1"})).status_code,
+               "part": (await pay({"amount_cents": 5000, "paid_on": "2026-12-10", "reference": "EFT 1"})).json()}
+        out["again"] = (await pay({"amount_cents": 5000, "paid_on": "2026-12-10", "reference": "eft 1"})).status_code
+        out["held after part"] = await suspension.on_hold("DA")
+        out["rest"] = (await pay({"amount_cents": 6500, "paid_on": "2026-12-11", "reference": "EFT 2"})).json()
+        out["after"] = (await pay({"amount_cents": 1, "paid_on": "2026-12-11", "reference": "EFT 3"})).status_code
+        out["held after full"] = await suspension.on_hold("DA")
+        out["invoice"] = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "paid_cents": 1, "lago_mark": 1})
+        out["payments"] = await db.billing_payments.count_documents({"invoice_id": "inv-1"})
+        out["detail"] = (await api.get("/api/admin/billing/invoices/inv-1", headers=a)).json()
+        async with fake.lago() as lago:
+            await dunning.mark_paid(lago)
+            await dunning.mark_paid(lago)
+        out["marked"] = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "lago_mark": 1}))["lago_mark"]
+        out["mail"] = await outbox(db)
+        return out
+
+    out = with_app(monkeypatch, scenario)
+    assert (out["too much"], out["future"], out["bad"], out["again"], out["after"]) == (400, 400, 422, 409, 409)
+    assert out["part"]["invoice"] == {"id": "inv-1", "state": "open", "paid_cents": 5000, "total_cents": 11500}
+    assert out["held after part"] is True and out["held after full"] is False
+    assert out["rest"]["invoice"]["state"] == "paid" and out["payments"] == 2
+    assert out["invoice"] == {"state": "paid", "paid_cents": 11500, "lago_mark": "pending"}
+    assert [p["reference"] for p in out["detail"]["payments"]] == ["EFT 1", "EFT 2"] and out["detail"]["hold"] is None
+    assert fake.marked == [("inv-1", "succeeded")] and out["marked"] == "done"      # told once, the unlicensed way
+    subjects = sorted(r["payload"]["subject"] for r in out["mail"] if r["to"] == "pay@a.example")
+    assert subjects == ["Payment received for TradeAPP invoice TRA-inv-1", "Payment received for TradeAPP invoice TRA-inv-1",
+                        "Your TradeAPP account is active again"]
+    html = " ".join(r["payload"]["html"] for r in out["mail"])
+    assert "R50.00" in html and "R115.00 (including VAT of R15.00)" in html and "Lago" not in html
+
+
+# ---------------------------------------------------------------- reminders and holds
+
+def test_reminders_go_on_the_7th_and_the_14th_once_each(monkeypatch):
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await db.users.insert_one({"id": "um", "email": "Boss@A.example", "role": "dealer", "dealership_id": "DA",
+                                   "is_manager": True, "active": True})
+        await db.users.insert_one({"id": "ux", "email": "gone@a.example", "role": "dealer", "dealership_id": "DA",
+                                   "is_manager": True, "active": False})
+        await open_invoice(db)
+        seen = {}
+        for label, when in (("6th", sast("2026-12-06")), ("7th early", sast("2026-12-07", 7)), ("7th", sast("2026-12-07")),
+                            ("7th again", sast("2026-12-07", 15)), ("10th", sast("2026-12-10")), ("14th", sast("2026-12-14")),
+                            ("15th", sast("2026-12-15"))):
+            await dunning.daily(when)
+            seen[label] = sorted((r["to"], r["payload"]["subject"]) for r in await outbox(db) if ":summary:" not in r["id"])
+        return seen
+
+    seen = with_app(monkeypatch, scenario)
+    due = "Your TradeAPP invoice TRA-inv-1 is due today"
+    overdue = "Your TradeAPP invoice TRA-inv-1 is overdue"
+    assert seen["6th"] == seen["7th early"] == []
+    assert seen["7th"] == [("boss@a.example", due), ("pay@a.example", due)] == seen["7th again"] == seen["10th"]
+    assert seen["14th"] == sorted([("boss@a.example", due), ("pay@a.example", due), ("boss@a.example", overdue),
+                                   ("pay@a.example", overdue),
+                                   ("owner@tradeapp.example", "Invoice TRA-inv-1 is overdue (dlr-DA)")]) == seen["15th"]
+
+
+def test_a_payer_is_put_on_hold_14_days_after_the_due_date_group_or_dealership(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA", "DB"]})
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        await bill(db, "grp-G1", mode="group", billing_email="pay@group.example")
+        await bill(db, "dlr-DC")
+        await open_invoice(db, "inv-g", "grp-G1")
+        await open_invoice(db, "inv-c", "dlr-DC", due="2026-12-08")
+        out = {}
+        await dunning.daily(sast("2026-12-20"))
+        out["20th"] = [await suspension.on_hold(d) for d in ("DA", "DB", "DC")]
+        await dunning.daily(sast("2026-12-21"))
+        suspension.forget()
+        out["21st"] = [await suspension.on_hold(d) for d in ("DA", "DB", "DC")]
+        await dunning.daily(sast("2026-12-22"))
+        suspension.forget()
+        out["22nd"] = [await suspension.on_hold(d) for d in ("DA", "DB", "DC")]
+        # An admin lifts the group's hold: the next day's pass doesn't put it back for the same invoice.
+        r = await api.post("/api/admin/billing/payers/grp-G1/reinstate", headers=auth(tokens["admin"]))
+        out["lift"] = r.status_code
+        await dunning.daily(sast("2026-12-23"))
+        out["after lift"] = [await suspension.on_hold(d) for d in ("DA", "DB", "DC")]
+        out["mail"] = sorted({r["payload"]["subject"] for r in await outbox(db) if "suspended" in r["id"] or "reinstated" in r["id"]})
+        return out
+
+    out = with_app(monkeypatch, scenario)
+    assert out["20th"] == [False, False, False]
+    assert out["21st"] == [True, True, False]                 # the group's invoice: both its dealerships
+    assert out["22nd"] == [True, True, True]                  # the lone dealership's, due a day later
+    assert out["lift"] == 200 and out["after lift"] == [False, False, True]
+    assert out["mail"] == ["Account on hold: dlr-DC", "Account on hold: grp-G1", "Your TradeAPP account is active again",
+                           "Your TradeAPP account is on hold"]
+
+
+def test_an_admin_can_put_on_hold_and_lift_by_hand(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["admin"])
+        out = [(await api.post("/api/admin/billing/payers/dlr-DA/suspend", headers=a)).status_code,
+               (await api.post("/api/admin/billing/payers/dlr-DA/suspend", headers=a)).status_code,
+               await suspension.on_hold("DA"),
+               (await api.post("/api/admin/billing/payers/dlr-nobody/suspend", headers=a)).status_code,
+               (await api.post("/api/admin/billing/payers/bogus/suspend", headers=a)).status_code,
+               (await api.post("/api/admin/billing/payers/dlr-DA/reinstate", headers=a)).status_code,
+               await suspension.on_hold("DA"),
+               (await api.post("/api/admin/billing/payers/dlr-DA/reinstate", headers=a)).status_code]
+        return out
+
+    assert with_app(monkeypatch, scenario) == [200, 409, True, 404, 400, 200, False, 409]
+
+
+# ---------------------------------------------------------------- what a held dealership can do
+
+def test_a_held_dealership_can_view_but_not_submit_order_cover_or_download(monkeypatch):
+    _on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "sub-a", "reference": "TA-1", "dealership_id": "DA", "dealer_id": "ua",
+                                         "status": "pending", "vin": "WVWZZZ1KZAW000001", "created_at": RECENT})
+        await db.billing_holds.insert_one({"id": "dlr-DA", "active": True, "reason": "unpaid", "since": RECENT})
+        h = auth(tokens["a"])
+        out = {
+            "submit": await api.post("/api/submissions", headers=h, json={}),
+            "resubmit": await api.post("/api/submissions/sub-a/resubmit", headers=h, json={}),
+            "report order": await api.post("/api/submissions/sub-a/reports", headers=h, json={"type": "porsche_vin"}),
+            "vin order": await api.post("/api/vin-reports/order", headers=h, json=PORSCHE),
+            "history lookup": await api.post("/api/kredo/vin-history", headers=h, json={"vin": "WVWZZZ1KZAW000001"}),
+            "give cover": await api.post("/api/submissions/sub-b/covers", headers=h, json={"price_zar": 100000}),
+            "decline cover": await api.post("/api/cover/submissions/sub-b/decline", headers=h, json={}),
+            "trust report": await api.get("/api/submissions/sub-a/valuation.pdf", headers=h),
+            "report pdf": await api.get("/api/submissions/sub-a/reports/porsche_vin.pdf", headers=h),
+            "vin pdf": await api.get("/api/vin-reports/o-1/pdf", headers=h),
+            "view car": await api.get("/api/submissions/sub-a", headers=h),
+            "list cars": await api.get("/api/submissions/my", headers=h),
+            "own invoice details": await api.get("/api/my-dealership/invoice-details.pdf", headers=h),
+            "other dealer orders": await api.post("/api/vin-reports/order", headers=auth(tokens["b"]), json=PORSCHE),
+        }
+        return {k: (r.status_code, r.json().get("detail") if r.headers.get("content-type", "").startswith("application/json") else None)
+                for k, r in out.items()}
+
+    out = run(monkeypatch, scenario)
+    blocked = ("submit", "resubmit", "report order", "vin order", "history lookup", "give cover", "decline cover",
+               "trust report", "report pdf", "vin pdf")
+    assert {k: out[k] for k in blocked} == {k: (402, config.HOLD_MESSAGE) for k in blocked}
+    assert out["view car"][0] == 200 and out["list cars"][0] == 200
+    assert out["own invoice details"][0] != 402 and out["other dealer orders"][0] == 200
+    assert "Lago" not in config.HOLD_MESSAGE
+
+
+def test_billing_off_changes_nothing(monkeypatch):
+    for k in ("BILLING_ENABLED", "LAGO_API_URL", "LAGO_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    import server
+    assert not [p for p in server.app.openapi()["paths"] if "/billing" in p]
+
+    async def scenario(api, tokens, db):
+        await db.billing_holds.insert_one({"id": "dlr-DA", "active": True, "reason": "unpaid", "since": RECENT})
+        h = auth(tokens["a"])
+        return ((await api.post("/api/vin-reports/order", headers=h, json=PORSCHE)).status_code,
+                (await api.get("/api/billing/invoices", headers=h)).status_code,
+                (await api.post(config.WEBHOOK_PATH, content=b"{}")).status_code,
+                await suspension.on_hold("DA"))
+
+    order, invoices_route, webhook, held = run(monkeypatch, scenario)
+    assert order == 200 and invoices_route == 404 and webhook in (404, 405) and held is False
+
+
+# ---------------------------------------------------------------- access
+
+ADMIN_ROUTES = [("get", "/api/admin/billing/invoices", None), ("get", "/api/admin/billing/invoices/inv-1", None),
+                ("post", "/api/admin/billing/invoices/inv-1/payments", {"amount_cents": 1, "paid_on": "2026-12-01", "reference": "x"}),
+                ("get", "/api/admin/billing/overdue", None), ("post", "/api/admin/billing/payers/dlr-DA/suspend", None),
+                ("post", "/api/admin/billing/payers/dlr-DA/reinstate", None)]
+
+
+def test_invoice_payment_and_hold_routes_are_for_admins_only(monkeypatch):
+    async def scenario(api, tokens, db):
+        await open_invoice(db)
+        out = {(who, m, p): (await api.request(m, p, headers=auth(tokens[who]), json=b)).status_code
+               for who in ("a", "b") for m, p, b in ADMIN_ROUTES}
+        out["anonymous"] = [(await api.request(m, p, json=b)).status_code for m, p, b in ADMIN_ROUTES]
+        out["admin"] = [(await api.request(m, p, headers=auth(tokens["admin"]), json=b)).status_code for m, p, b in ADMIN_ROUTES]
+        out["payments"] = await db.billing_payments.count_documents({})
+        return out
+
+    out = with_app(monkeypatch, scenario)
+    assert {v for k, v in out.items() if isinstance(k, tuple)} == {403} and set(out["anonymous"]) <= {401, 403}
+    assert out["admin"] == [200, 200, 200, 200, 200, 200] and out["payments"] == 1  # the admin's only
+
+
+def test_dealers_see_only_their_own_invoices_and_hold(monkeypatch):
+    async def scenario(api, tokens, db):
+        await open_invoice(db, "inv-a", "dlr-DA")
+        await open_invoice(db, "inv-b", "dlr-DB")
+        await open_invoice(db, "inv-g", "grp-G1")
+        await open_invoice(db, "inv-v", "dlr-DA", state="void")
+        await db.billing_invoices.update_one({"id": "inv-a"}, {"$set": {"lines": [
+            {"type": "charge", "code": "vin_report", "name": "VIN report", "units": 1.0, "amount_cents": 2500, "vat_cents": 375}]}})
+        await db.billing_holds.insert_one({"id": "dlr-DB", "active": True, "reason": "unpaid", "since": RECENT})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        return {"a list": [i["id"] for i in (await api.get("/api/billing/invoices", headers=a)).json()["invoices"]],
+                "a own": (await api.get("/api/billing/invoices/inv-a", headers=a)).json()["invoice"],
+                "a other": (await api.get("/api/billing/invoices/inv-b", headers=a)).status_code,
+                "a group": (await api.get("/api/billing/invoices/inv-g", headers=a)).status_code,
+                "a void": (await api.get("/api/billing/invoices/inv-v", headers=a)).status_code,
+                "a account": (await api.get("/api/billing/account", headers=a)).json(),
+                "b account": (await api.get("/api/billing/account", headers=b)).json(),
+                "admin": (await api.get("/api/billing/invoices", headers=auth(tokens["admin"]))).status_code,
+                "anonymous": (await api.get("/api/billing/invoices")).status_code}
+
+    out = with_app(monkeypatch, scenario)
+    assert out["a list"] == ["inv-a"] and out["a other"] == out["a group"] == out["a void"] == 404
+    assert out["a own"]["lines"] == [{"name": "VIN report", "units": 1.0, "amount_cents": 2500, "vat_cents": 375}]
+    assert "payer" not in out["a own"] and "lago_status" not in out["a own"]
+    assert out["a account"]["on_hold"] is False and out["a account"]["outstanding"][0]["due_cents"] == 11500
+    assert out["b account"]["on_hold"] is True and out["b account"]["message"] == config.HOLD_MESSAGE
+    assert out["b account"]["how_to_pay"].startswith("EFT") and out["admin"] == 403 and out["anonymous"] in (401, 403)
+
+
+# ---------------------------------------------------------------- the webhook endpoint in Lago
+
+def test_the_webhook_endpoint_is_registered_once(monkeypatch):
+    fake = Lago()
+    monkeypatch.setenv("BILLING_WEBHOOK_URL", "https://dev.tradeapp.example/api/billing/lago/webhook")
+
+    async def scenario(api, tokens, db):
+        async with fake.lago() as lago:
+            await dunning.register_webhook(lago)
+            await dunning.register_webhook(lago)  # the same address: Lago isn't asked again
+        return [m for m, p, _ in fake.calls if p.startswith("/webhook_endpoints")], fake.endpoints
+
+    calls, endpoints = with_app(monkeypatch, scenario)
+    assert calls == ["GET", "POST"] and len(endpoints) == 1
+    assert endpoints[0]["event_types"] == list(webhooks.INVOICE_EVENTS)
+    for bad in ("http://x.example/api/billing/lago/webhook", "https://x.example/other", "https://u:p@x.example/api/billing/lago/webhook"):
+        monkeypatch.setenv("BILLING_WEBHOOK_URL", bad)
+        assert config.webhook_url() == ""
