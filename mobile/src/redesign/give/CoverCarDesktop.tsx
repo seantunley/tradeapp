@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Barcode from "lucide-react-native/icons/barcode";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
+import Car from "lucide-react-native/icons/car";
 import CarFront from "lucide-react-native/icons/car-front";
 import Fuel from "lucide-react-native/icons/fuel";
 import Gauge from "lucide-react-native/icons/gauge";
@@ -93,7 +94,9 @@ function MileageHeatmap({ sub, now }: { sub: CarDetail["sub"]; now: number }) {
 
 function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: number; stretch: boolean }) {
   const identities: VehicleFact[] = [
-    { Icon: CarFront, label: "Make / Model", value: [sub.make_name || sub.make, sub.model_name || sub.model, sub.derivative_name || sub.derivative].filter(Boolean).join(" ") },
+    { Icon: CarFront, label: "Make", value: sub.make_name || sub.make },
+    { Icon: Car, label: "Model", value: sub.model_name || sub.model },
+    { Icon: Settings2, label: "Derivative", value: sub.derivative_name || sub.derivative },
     { Icon: CalendarDays, label: "Year", value: yearOf(sub) },
     { Icon: CarFront, label: "Plate", value: sub.license_number, plate: true },
     { Icon: Settings2, label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code, code: true },
@@ -111,7 +114,7 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
       <Section compact title="Vehicle details" testID="cover-vehicle-details">
         <View style={s.specs}>
           {[identities, specs].map((rows, i) => (
-            <View key={i} style={[s.specColumn, i === 1 && s.specDivider]}>
+            <View key={i} style={[s.specColumn, i === 0 ? s.identityColumn : [s.specDivider, s.equipmentColumn]]}>
               {rows.map(({ Icon, label, value, code, plate }) => (
                 <View key={label} style={[s.fact, plate && s.plateFact]}>
                   <Icon size={13} color={C.paper} aria-hidden />
@@ -235,6 +238,8 @@ const s = StyleSheet.create({
   coverTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
   specs: { flexDirection: "row", alignItems: "stretch", gap: 10 },
   specColumn: { flex: 1, minWidth: 0, gap: 5 },
+  identityColumn: { flex: 1.13 },
+  equipmentColumn: { flex: 0.87 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
   fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   plateFact: { alignItems: "center" },
