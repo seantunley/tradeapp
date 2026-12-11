@@ -284,11 +284,11 @@ def test_a_stamped_report_is_polled_without_reading_or_opening_its_pdf(monkeypat
     first, derived_first, derived_all, dealer, dealer_reads, admin, whole = run(monkeypatch, scenario)
     assert derived_first == 1 and derived_all == 1                     # stamped: never opened again
     assert whole["ownership_derivation"]["v"] == co.OWNERSHIP_DERIVATION_VERSION
-    assert dealer == first == {"status": "completed", "report": ownership_report_view(whole)}
+    assert dealer == first == {"status": "completed", "report": ownership_report_view(whole), "arriving": False}
     assert dealer["report"]["ownership_summary"]["count"] == 9
     for big in (whole["pdf_b64"], whole["callback_payload"]["sealed"], "fe1:CERTIFICATE", "PHOTO" * 1000):
         assert not any(big in raw for raw in dealer_reads)             # left in Postgres
-    assert admin == {"status": "completed", "report": whole}           # as before #550
+    assert admin == {"status": "completed", "report": whole, "arriving": False}  # as before #550; arriving: #838
 
 
 @NEEDS_DB

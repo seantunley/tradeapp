@@ -432,6 +432,26 @@ async def undo_decline_cover_submission(
     return {"status": "restored"}
 
 
+@router.get("/cover/submissions/{sub_id}/history-arriving")
+async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
+    Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
+    from services.cartrust_ownership import history_arriving
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
+        "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
+        "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.ownership_status": 1})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if await in_scope(current, sub):
+        raise HTTPException(403, "You cannot cover your own stock.")
+    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+            {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"))}
+
+
 @router.get("/cover/submissions/{sub_id}")
 async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
@@ -465,10 +485,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
     from core.deals import feed_until
+    from services.cartrust_ownership import history_arriving
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
+        # The Trust Report waits while the vehicle history is still arriving (#838); only the flag, no report data.
+        "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status")),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),

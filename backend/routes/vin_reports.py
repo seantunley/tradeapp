@@ -564,6 +564,11 @@ async def get_order_pdf(
         admin = current.get("role") == "admin"
         if certificate and not admin:  # the supplier's certificate is for admins (#471)
             raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
+        # Held for dealers while the owner details are still arriving, as the order's JSON view is (#838, #839 review).
+        from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
+        if not admin and history_arriving(row.get("status"), row.get("ordered_at"),
+                                          (row.get("result_data") or {}).get("ownership_status")):
+            raise HTTPException(409, HISTORY_IN_PROGRESS, headers=NO_STORE)
         if certificate:
             pdf_bytes = await certificate_pdf(row.get("result_data") or {})
         else:
