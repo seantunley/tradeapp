@@ -59,13 +59,21 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   useEffect(() => {
     if (!heldKey || !id || !focused) return;
     const generation = authGeneration();
+    // Bounded (#839 re-review): stop on a terminal answer (403/404: not ours to see, or off the feed), after 5
+    // failures in a row, or after 190 checks (~95 minutes, past the server's 90-minute release).
+    let checks = 0;
+    let failures = 0;
     const timer = setInterval(() => {
+      if (++checks > 190) return clearInterval(timer);
       apiFetch(`/api/cover/submissions/${id}/history-arriving`)
         .then((r: any) => {
+          failures = 0;
           if (r?.history_arriving !== false || generation !== authGeneration()) return;
           setData((d) => (d && d.key === heldKey ? { ...d, historyArriving: false } : d));
         })
-        .catch(() => {});
+        .catch((e: any) => {
+          if (e?.status === 403 || e?.status === 404 || ++failures >= 5) clearInterval(timer);
+        });
     }, 30_000);
     return () => clearInterval(timer);
   }, [heldKey, id, focused]);

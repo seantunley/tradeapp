@@ -203,6 +203,37 @@ describe("the covering dealer's car page (#621)", () => {
     }
   });
 
+  it("stops checking when the held car leaves the feed, and after repeated failures (#839 re-review)", async () => {
+    jest.useFakeTimers();
+    const checks = () => gets().filter((p) => p === "/api/cover/submissions/c1/history-arriving");
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      await failWith("/api/cover/submissions/c1/history-arriving", "This vehicle is no longer in the live feed.", 404);
+      await act(async () => { jest.advanceTimersByTime(120_000); });
+      expect(checks()).toEqual([]); // off the feed: no more checks
+      expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("gives up after five failures in a row (#839 re-review)", async () => {
+    jest.useFakeTimers();
+    const checks = () => gets().filter((p) => p === "/api/cover/submissions/c1/history-arriving");
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      for (let i = 0; i < 5; i++) {
+        await act(async () => { jest.advanceTimersByTime(30_000); });
+        await failWith("/api/cover/submissions/c1/history-arriving", "Network error", 0);
+      }
+      await act(async () => { jest.advanceTimersByTime(120_000); });
+      expect(checks()).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {
     await open();
     await giveCover("251 000");
