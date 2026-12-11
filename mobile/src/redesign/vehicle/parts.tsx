@@ -105,7 +105,8 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
     testID="save-my-offer" accessibilityLabel="Save My Offer" />;
   const field = (
     <Field testID="my-offer" prefix="R" value={offer.text.replace(/^R\s*/, "")} onChangeText={(t) => offer.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer" style={inline ? { fontSize: 14 } : null} />
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer"
+      style={inline ? { fontSize: 14, minWidth: 0 } : null} />
   );
   if (!inline) {
     return (
