@@ -207,7 +207,7 @@ async def run_pass(lago: Lago) -> None:
         STATUS.update(last_pass_ok=True, circuit="closed", last_error=None)
     except LeaseLost:
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server took over this pass)")
-    except Exception as e:  # noqa: BLE001 - never into the app; a LagoError opens the circuit until the next pass
+    except Exception as e:  # noqa: BLE001 - never into the app; a LagoError opens the circuit until the next pass  # silent-ok: logged at most every LOG_EVERY_S below; the error stays in STATUS for the cockpit
         # A LagoError's message is a status or an exception class (client.py), never a body or the key.
         error, circuit = (f"LagoError: {e}", "open") if isinstance(e, LagoError) else (type(e).__name__, STATUS["circuit"])
         STATUS.update(last_pass_ok=False, last_error=error, circuit=circuit)
@@ -233,6 +233,7 @@ async def loop() -> None:
                     await run_pass(lago)
         except Exception as e:  # noqa: BLE001 - run_pass never raises; this keeps the loop alive whatever happens
             STATUS.update(last_pass_ok=False, last_error=type(e).__name__)
+            logger.warning("billing: loop error (%s); tried again later", type(e).__name__)
         streak = 0 if STATUS["last_pass_ok"] else min(streak + 1, 6)
         wait = economy.interval(min(INTERVAL_S * 2 ** streak, MAX_WAIT_S))
         ops_jobs.finish(JOB, wait, error=None if STATUS["last_pass_ok"] else STATUS["last_error"])
