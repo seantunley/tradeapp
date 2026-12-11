@@ -430,8 +430,9 @@ def test_the_weekly_check_is_bounded_by_reports_looked_at_and_time_however_many_
             runs.append(await cr.verify_stored_reports(now=1_000_000.0))
             opened.append([k for k, r in {**unstamped, "car-9": stamped}.items()
                            if any(r["pdf_b64"] in raw for raw in seen)])
-            where += [f"run {len(runs)}, {k}:\n{seen.holding(r['pdf_b64'])}" for k, r in unstamped.items()
-                      if k in opened[-1]]
+            where += [f"run {len(runs)}, {k}:\n{seen.holding(r['pdf_b64'])}"
+                      for k, r in {**unstamped, "car-9": stamped}.items()
+                      if k in opened[-1] and not (k == "car-9" and len(runs) == 3)]  # car-9 is expected in run 3 only
         return out_of_time, runs, opened, where
 
     out_of_time, runs, opened, where = run(monkeypatch, scenario)
