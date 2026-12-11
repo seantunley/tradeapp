@@ -1,0 +1,126 @@
+"""The anti-bot check (Cloudflare Turnstile), shared by every public form: the public valuation, sign-in, request
+access and forgot password (#895, part of #436).
+
+`verify` is the canonical server-side check, moved here from routes/public_valuation.py unchanged. One call to
+Cloudflare per form submit, made only when the form is sent (never on page load), and never retried.
+
+`require_for_web` guards the sign-in forms. The phone app has no Turnstile SDK, so it can't send a token. The server
+has no strong way to tell the phone app from the web app, so a request counts as the web app's when it carries a
+header only a browser sends (Origin, Sec-Fetch-Site) or the web app's own X-Session-Transport. A script can leave
+those off and pass as the phone app: this stops browsers and lazy bots, not a determined one, until app attestation
+(#898) gives the phone app a real proof. Nothing here claims more than that.
+"""
+from __future__ import annotations
+
+import hmac
+import logging
+import os
+from typing import Optional
+
+import httpx
+from fastapi import HTTPException, Request
+
+from core.config import IS_PRODUCTION
+
+logger = logging.getLogger("turnstile")
+
+TURNSTILE_SECRET = os.getenv("TURNSTILE_SECRET", "").strip()
+TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+TURNSTILE_EXPECTED_HOSTNAMES = {
+    h.strip().lower()
+    for h in (os.getenv("TURNSTILE_HOSTNAMES") or "").split(",")
+    if h.strip()
+}
+# One action name per form: a token minted for one form is refused on another.
+ACTION_PUBLIC_VALUATION = "public_valuation"
+ACTION_LOGIN = "login"
+ACTION_ACCESS_REQUEST = "access_request"
+ACTION_FORGOT_PASSWORD = "forgot_password"
+
+TOKEN_HEADER = "x-turnstile-token"
+# Headers only a browser sends on a request it makes: the web app is a browser, the phone app is not.
+_BROWSER_HEADERS = ("origin", "sec-fetch-site", "x-session-transport")
+
+
+async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PUBLIC_VALUATION) -> None:
+    """Canonical Cloudflare siteverify.
+
+    - Fail closed in production (secret set): requires success, matching
+      action, and hostname on the allowlist.
+    - Dev shortcut: if TURNSTILE_SECRET is unset, verification is skipped
+      with a warning log so local dev is unblocked.
+    """
+    if not TURNSTILE_SECRET:
+        if IS_PRODUCTION:  # fail closed: an unconfigured check must not wave everyone through
+            logger.error("TURNSTILE_SECRET is not set in production: public form refused")
+            raise HTTPException(503, "This form is temporarily unavailable. Please try again later.")
+        logger.warning("Turnstile secret is not set — allowing (development only)")
+        return
+    # Test bypass — only takes effect when the operator explicitly sets
+    # TURNSTILE_TEST_BYPASS_TOKEN. Lets CI/integration tests drive the
+    # happy path without solving a real browser challenge.
+    bypass = os.getenv("TURNSTILE_TEST_BYPASS_TOKEN", "").strip()
+    if bypass and token and not IS_PRODUCTION and hmac.compare_digest(token, bypass):
+        logger.info("Turnstile bypass token accepted (CI/test only)")
+        return
+    if not token or not isinstance(token, str) or len(token) == 0 or len(token) > 2048:
+        raise HTTPException(400, "Turnstile challenge missing or invalid")
+    if not TURNSTILE_EXPECTED_HOSTNAMES:
+        # Refuse to run without an allowlist in production — prevents
+        # tokens from arbitrary domains from being accepted.
+        logger.error("TURNSTILE_HOSTNAMES is empty — refusing to verify")
+        raise HTTPException(500, "Anti-abuse configuration missing")
+    async with httpx.AsyncClient(timeout=10.0) as cli:
+        try:
+            r = await cli.post(
+                TURNSTILE_VERIFY_URL,
+                data={
+                    "secret": TURNSTILE_SECRET,
+                    "response": token,
+                    "remoteip": ip,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            if r.status_code != 200:
+                raise RuntimeError(f"siteverify http {r.status_code}")
+            data = r.json()
+        except Exception as e:
+            logger.warning("Turnstile verify network error: %s", e)
+            raise HTTPException(502, "Anti-abuse verification unavailable")
+    if not data.get("success"):
+        logger.info("Turnstile rejected: %s", data)
+        raise HTTPException(403, "Anti-abuse check failed. Please refresh and retry.")
+    # Enforce action — a token minted for a different surface must not be
+    # accepted here.
+    if data.get("action") and data.get("action") != expected_action:
+        logger.info("Turnstile action mismatch: got=%s want=%s", data.get("action"), expected_action)
+        raise HTTPException(403, "Anti-abuse token action mismatch")
+    # Enforce hostname allowlist.
+    host = (data.get("hostname") or "").lower()
+    if host and host not in TURNSTILE_EXPECTED_HOSTNAMES:
+        logger.info("Turnstile hostname mismatch: %s not in allowlist", host)
+        raise HTTPException(403, "Anti-abuse token from unexpected host")
+
+
+def is_web_request(request: Request) -> bool:
+    """Whether the request says it came from a browser (the web app). See the module note: a claim, not a proof."""
+    return any(request.headers.get(h) for h in _BROWSER_HEADERS)
+
+
+# What a dealer sees when the check stops a sign-in form: plain words, whatever the cause.
+_UNAVAILABLE = "This form is temporarily unavailable. Please try again later."
+_FRIENDLY = {502: "The security check is unavailable right now. Please try again in a moment.",
+             503: _UNAVAILABLE, 500: _UNAVAILABLE}
+_CHECK_FAILED = "The security check didn't pass. Please try again."
+
+
+async def require_for_web(request: Request, action: str) -> None:
+    """The sign-in forms' check: a browser request needs a valid token for `action` (header X-Turnstile-Token); the
+    phone app, which can't make one, is let through. Call it before any work on the form."""
+    if not is_web_request(request):
+        return
+    import governance
+    try:
+        await verify(request.headers.get(TOKEN_HEADER), governance.request_ip(request) or "unknown", action)
+    except HTTPException as e:
+        raise HTTPException(e.status_code, _FRIENDLY.get(e.status_code, _CHECK_FAILED)) from None

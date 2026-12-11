@@ -39,7 +39,7 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 import docstore
 from core import business_events
-from core import login_guard, mfa
+from core import login_guard, mfa, turnstile
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
@@ -88,8 +88,9 @@ WRONG_DETAILS = "That email and password don't match. Check both, or reset your 
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request):
     import governance
+    await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
     email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
-    attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
+    attempt =await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
     user = await db.users.find_one({"email": email})
     try:
         async with login_guard.hashing():
@@ -362,6 +363,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Kick off a password-reset flow. Always returns the same generic
     payload so callers can't enumerate which emails are registered."""
     import governance
+    await turnstile.require_for_web(request, turnstile.ACTION_FORGOT_PASSWORD)
     generic = {
         "status": "ok",
         "message": "If that email is registered, a reset link has been sent.",
