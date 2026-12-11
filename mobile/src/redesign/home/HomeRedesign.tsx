@@ -22,6 +22,7 @@ import { CHECK_SUBMISSION, needsSubmissionCheck } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
+import { VehicleListName } from "../VehicleListName";
 import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
@@ -175,11 +176,11 @@ function Desktop({ h }: { h: Home }) {
     && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q) || plateMatches(row.s.license_number, q)));
   const sortBy = (key: string) => { setSort(previous => nextTableSort(previous, key)); setLimit(CARD_PAGE); };
   const columns: Col<Todo>[] = [
-    { key: "car", label: "Vehicle", flex: 1.6, minWidth: 162, sortValue: row => titleOf(row.s), render: row => (
+    { key: "car", label: "Vehicle", flex: 1.6, minWidth: 215, sortValue: row => titleOf(row.s), render: row => (
       <View style={s.worklistRow}>
         <Thumb uri={photo(row.s)} w={72} h={44} r={7} contain />
         <View style={s.worklistDetails}>
-          <Text style={s.desktopCar}>{titleOf(row.s)}</Text>
+          <VehicleListName vehicle={row.s} small />
           {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
         </View>
       </View>
@@ -369,7 +370,7 @@ function PhoneCars({ h }: { h: Home }) {
               accessibilityRole="link" testID={`home-row-${t.id}`} style={s.act}>
               <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={[TYPE.textMd, { color: C.white }]} numberOfLines={1}>{titleOf(t.s)}</Text>
+                <VehicleListName vehicle={t.s} small />
                 <View style={s.plateRow}>
                   <Text style={[sand, s.plateMeta]} numberOfLines={1}>{[t.s.reference, sub(t)].filter(Boolean).join(" · ")}</Text>
                   {t.s.license_number ? <Plate small text={t.s.license_number} /> : null}

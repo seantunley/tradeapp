@@ -1,7 +1,7 @@
 /**
  * Review on #506: the outcome dialog, its draft and a save in flight survive a resize that swaps the desktop and phone
  * layouts (the dialog state lives in useVehicleScreen, above the switch). Also rechecks #465 in both layouts: a done
- * deal locks a recorded buy-in, a closed deal offers no Sell to or Decline, a dealer who can't edit sees no outcome
+ * deal shows My Offer, a closed deal offers no Sell to or Decline, a dealer who can't edit sees no outcome
  * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
@@ -205,22 +205,20 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
   });
 
-  it("a done deal: a recorded buy-in is locked, and no cover can be sold to or declined", async () => {
+  it("a done deal shows only My Offer, and no cover can be sold to or declined", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, dealer_offer_zar: 270000, purchase_price_zar: 280000, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } } })} />);
-    expect(screen.getByTestId("buy-in-locked")).toBeTruthy();
-    expect(within(screen.getByTestId("buy-in-locked")).getByText("R 280 000")).toBeTruthy();
     expect(screen.getByTestId("my-offer").props.value).toBe("270 000");
-    expect(screen.getByText("Locked: the deal is done")).toBeTruthy();
-    expect(screen.queryByTestId("buy-in")).toBeNull();
+    expect(screen.queryByText("Buy-in")).toBeNull();
+    expect(screen.queryByLabelText("Buy-in")).toBeNull();
     expect(screen.queryByTestId("sell-to-b")).toBeNull();
     expect(screen.queryByTestId("decline-cover-b")).toBeNull();
     expect(screen.getByTestId("cover-result-a").props.children).toBe("Bought for R 310 000");
   });
 
-  it("a done deal with no buy-in yet: it can still be added", async () => {
-    await render(<VehicleRedesign view={view({ deal: { done: true, buyer: { kind: "stock", cover_id: null } } })} />);
-    expect(screen.queryByTestId("buy-in-locked")).toBeNull();
-    expect(screen.getByTestId("buy-in")).toBeTruthy();
+  it("leaves My Offer empty when only the purchase price is recorded", async () => {
+    await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
+    expect(screen.getByTestId("my-offer").props.value).toBe("");
+    expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
 
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
@@ -230,12 +228,12 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
   });
 
-  it("a dealer who can't record outcomes sees no outcome actions and can't change the buy-in", async () => {
+  it("a dealer who can't record outcomes sees no outcome actions and can't change My Offer", async () => {
     await render(<VehicleRedesign view={view({ canEdit: false })} />);
     expect(screen.queryByTestId("sell-to-a")).toBeNull();
     expect(screen.queryByTestId("decline-cover-a")).toBeNull();
     expect(screen.queryByTestId("record-sale")).toBeNull();
-    expect(screen.getByTestId("buy-in").props.editable).toBe(false);
+    expect(screen.getByTestId("my-offer").props.editable).toBe(false);
   });
 });
 
@@ -256,7 +254,7 @@ describe("Trust Report purchase offer", () => {
     expect(patches()).toHaveLength(0);
   });
 
-  it("saves only the purchase offer from the prompt while keeping a recorded buy-in locked", async () => {
+  it("saves only the purchase offer from the prompt when a buy-in is already recorded", async () => {
     const deal = { done: true, purchase_price_zar: 280000 };
     const v = view({ deal });
     const r = await render(<VehicleRedesign view={v} />);
@@ -272,7 +270,7 @@ describe("Trust Report purchase offer", () => {
     await act(async () => { patch.resolve({ deal: saved }); });
     await r.rerender(<VehicleRedesign view={view({ deal: saved })} />);
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation-dealer-file.pdf");
-    expect(within(screen.getByTestId("buy-in-locked")).getByText("R 280 000")).toBeTruthy();
+    expect(screen.queryByLabelText("Buy-in")).toBeNull();
     expect(screen.getByTestId("my-offer").props.value).toBe("262 500");
   });
 });

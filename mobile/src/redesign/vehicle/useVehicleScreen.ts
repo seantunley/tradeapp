@@ -55,7 +55,6 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const deal = sub?.deal ?? {};
   const savedOffer: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? null;
   const offer = usePriceDraft(savedOffer, outcome.saveOffer);
-  const buyIn = usePriceDraft(deal.purchase_price_zar ?? null, outcome.saveBuyIn);
   const openTrustReport = () => setTrustReportOpen(true);
 
   const reportRows: ReportRow[] = useMemo(() => {
@@ -114,7 +113,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       { k: "Service history", v: serviceLabel(sub) || "—" },
       { k: "Province", v: sub?.dealership_province || "—" },
     ],
-    buyIn, offer,
+    offer,
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
     openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
   };

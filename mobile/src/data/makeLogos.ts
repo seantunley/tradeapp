@@ -1,20 +1,21 @@
 import type { ImageSourcePropType } from "react-native";
 
-// Prefer the verified light emblems for the dark header. The colour pack covers additional makes.
+// Pick each badge against the dark vehicle tile. Use the colour pack where the emblem
+// reads clearly at list size, and the light emblems for marks with dark lettering.
 const LOGOS: Record<string, ImageSourcePropType> = {
-  "abarth": require("@/assets/make-icons/abarth.png"),
+  "abarth": require("@/assets/make-logos/abarth.png"),
   "ac": require("@/assets/make-logos/ac.png"),
-  "alfa-romeo": require("@/assets/make-icons/alfa-romeo.png"),
+  "alfa-romeo": require("@/assets/make-logos/alfa-romeo.png"),
   "aston-martin": require("@/assets/make-icons/aston-martin.png"),
   "audi": require("@/assets/make-icons/audi.png"),
   "baic": require("@/assets/make-icons/baic.png"),
   "baw": require("@/assets/make-icons/baw.png"),
   "bentley": require("@/assets/make-icons/bentley.png"),
-  "bmw": require("@/assets/make-icons/bmw.png"),
+  "bmw": require("@/assets/make-logos/bmw.png"),
   "byd": require("@/assets/make-icons/byd.png"),
   "changan": require("@/assets/make-icons/changan.png"),
   "chery": require("@/assets/make-icons/chery.png"),
-  "chevrolet": require("@/assets/make-icons/chevrolet.png"),
+  "chevrolet": require("@/assets/make-logos/chevrolet.png"),
   "chrysler": require("@/assets/make-icons/chrysler.png"),
   "citroen": require("@/assets/make-icons/citroen.png"),
   "datsun": require("@/assets/make-logos/datsun.png"),
@@ -22,10 +23,10 @@ const LOGOS: Record<string, ImageSourcePropType> = {
   "dfsk": require("@/assets/make-icons/dfsk.png"),
   "dodge": require("@/assets/make-icons/dodge.png"),
   "dongfeng": require("@/assets/make-icons/dongfeng.png"),
-  "faw": require("@/assets/make-icons/faw.png"),
-  "ferrari": require("@/assets/make-icons/ferrari.png"),
-  "fiat": require("@/assets/make-icons/fiat.png"),
-  "ford": require("@/assets/make-icons/ford.png"),
+  "faw": require("@/assets/make-logos/faw.png"),
+  "ferrari": require("@/assets/make-logos/ferrari.png"),
+  "fiat": require("@/assets/make-logos/fiat.png"),
+  "ford": require("@/assets/make-logos/ford.png"),
   "foton": require("@/assets/make-icons/foton.png"),
   "gac-motor": require("@/assets/make-logos/gac-motor.png"),
   "geely": require("@/assets/make-icons/geely.png"),
@@ -47,13 +48,13 @@ const LOGOS: Record<string, ImageSourcePropType> = {
   "jetour": require("@/assets/make-icons/jetour.png"),
   "jmc": require("@/assets/make-logos/jmc.png"),
   "kia": require("@/assets/make-icons/kia.png"),
-  "kinglong": require("@/assets/make-logos/kinglong.png"),
+  "kinglong": require("@/assets/make-icons/kinglong.png"),
   "ktm": require("@/assets/make-icons/ktm.png"),
-  "lamborghini": require("@/assets/make-icons/lamborghini.png"),
-  "land-rover": require("@/assets/make-icons/land-rover.png"),
-  "leapmotor": require("@/assets/make-logos/leapmotor.png"),
+  "lamborghini": require("@/assets/make-logos/lamborghini.png"),
+  "land-rover": require("@/assets/make-logos/land-rover.png"),
+  "leapmotor": require("@/assets/make-icons/leapmotor.png"),
   "lexus": require("@/assets/make-icons/lexus.png"),
-  "lotus": require("@/assets/make-icons/lotus.png"),
+  "lotus": require("@/assets/make-logos/lotus.png"),
   "mahindra": require("@/assets/make-icons/mahindra.png"),
   "maserati": require("@/assets/make-icons/maserati.png"),
   "mazda": require("@/assets/make-icons/mazda.png"),
@@ -62,9 +63,9 @@ const LOGOS: Record<string, ImageSourcePropType> = {
   "mg": require("@/assets/make-icons/mg.png"),
   "mini": require("@/assets/make-icons/mini.png"),
   "mitsubishi": require("@/assets/make-icons/mitsubishi.png"),
-  "morgan": require("@/assets/make-logos/morgan.png"),
+  "morgan": require("@/assets/make-icons/morgan.png"),
   "nissan": require("@/assets/make-icons/nissan.png"),
-  "omoda": require("@/assets/make-logos/omoda.png"),
+  "omoda": require("@/assets/make-icons/omoda.png"),
   "opel": require("@/assets/make-icons/opel.png"),
   "peugeot": require("@/assets/make-icons/peugeot.png"),
   "porsche": require("@/assets/make-icons/porsche.png"),
@@ -84,7 +85,8 @@ const LOGOS: Record<string, ImageSourcePropType> = {
 };
 
 export function makeLogo(make?: string | null): ImageSourcePropType | undefined {
-  const slug = make?.trim().toLowerCase().replace(/[\s_-]+/g, "-").replace(/^-|-$/g, "");
-  const key = slug === "vw" ? "volkswagen" : slug;
+  const slug = make?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()
+    .replace(/[\s_-]+/g, "-").replace(/^-|-$/g, "");
+  const key = slug === "vw" ? "volkswagen" : slug === "mercedes" ? "mercedes-benz" : slug;
   return key && Object.prototype.hasOwnProperty.call(LOGOS, key) ? LOGOS[key] : undefined;
 }

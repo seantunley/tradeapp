@@ -155,14 +155,14 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - The 30-day archive (`ARCHIVE_AFTER_DAYS`) is unchanged. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 
-### Buy-in lock (7 Dec 2026, #463, PR #465)
-- On a done deal, a buy-in that was never entered can still be added once.
-- A recorded buy-in is locked: the server refuses changes (409) and screens show it read-only ("Locked: the deal is done"). "Change outcome" unlocks it.
+### Dealer buy-in (11 Dec 2026, PR #819)
+- Dealers record My Offer on the vehicle page. Dealers no longer record a buy-in.
+- The API keeps historical buy-in values and their existing lock for compatibility. The remaining dealer profit displays and PDF are being retired under #833.
 
 ### Outcome storage (3 Dec 2026, #211)
 - Deal done = `done: true`, `sold: true`, `sale_price_zar` (agreed), `deal.buyer` {kind cover | outside | stock, `cover_id`}.
 - No deal = `done: false` + `deal.no_deal_reason`.
-- My buy-in = `purchase_price_zar`, kept whatever the outcome. Admin stats unchanged.
+- My Offer = `deal.dealer_offer_zar`. Historical buy-in = `deal.purchase_price_zar`, retained on existing deals. Dealers do not enter it when recording an outcome.
 
 ### TradeAPP Trust Report (7 Dec 2026, #489, #491, PR #492)
 - The valuation PDF is the "TradeAPP Trust Report" everywhere: the document, its filename and the app's buttons.

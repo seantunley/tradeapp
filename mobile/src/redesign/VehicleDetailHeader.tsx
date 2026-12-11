@@ -57,7 +57,7 @@ const s = StyleSheet.create({
   derivative: { ...body(700), color: C.paper, fontSize: 22, lineHeight: 26, textTransform: "uppercase" },
   makeSlot: { width: 74, height: 74, flexShrink: 0, alignItems: "center", justifyContent: "center",
     backgroundColor: C.slate, borderWidth: 1, borderColor: C.fog, borderRadius: radius.thumbLg },
-  makeLogo: { width: 54, height: 54, filter: "drop-shadow(0 0 1px rgba(233,228,220,0.45))" },
+  makeLogo: { width: 62, height: 62 },
   report: { alignSelf: "center", maxWidth: "100%" },
   actions: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "flex-end", alignItems: "flex-end" },
 });
