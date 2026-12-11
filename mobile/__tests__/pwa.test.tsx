@@ -121,6 +121,8 @@ describe("installable", () => {
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+    // Safari applies object-src to a PDF shown in a frame: the Trust Report preview needs blob: (#879).
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/object-src blob:;/);
   });
 });
 
