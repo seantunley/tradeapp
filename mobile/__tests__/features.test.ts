@@ -43,3 +43,26 @@ test("open screens follow the server on and off without a reload", async () => {
   await act(async () => { await mod.refreshFeatures(true); });
   expect(hook.result.current).toEqual({ rewards: true, tradingDesk: true, loaded: true });
 });
+
+
+test("startup config and feature readers join one request, then a later check reads again", async () => {
+  const fetchMock = jest.fn<any>();
+  let release: (value: unknown) => void = () => {};
+  fetchMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ features: { rewards: false } }) });
+  (globalThis as any).fetch = fetchMock;
+  let mod: any, config: any;
+  jest.isolateModules(() => {
+    mod = require("@/src/utils/features");
+    config = require("@/src/utils/appConfig");
+  });
+  const flags = mod.refreshFeatures();
+  const update = config.readAppConfig();
+  await Promise.resolve();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  release({ ok: true, json: async () => ({ features: { rewards: true, trading_desk: true }, min_app_version: "1.2.3" }) });
+  expect(await flags).toEqual({ rewards: true, tradingDesk: true, loaded: true });
+  expect((await update).min_app_version).toBe("1.2.3");
+  await config.readAppConfig();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
