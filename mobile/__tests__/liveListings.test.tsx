@@ -297,6 +297,28 @@ describe("exact model, filters and figures (#377)", () => {
     expect(screen.getByTestId("live-listings-wider-note")).toBeTruthy();
   });
 
+  test("similar adverts open below the exact ones, outside the figures (#869)", async () => {
+    // the GL is a similar trim (same engine, fuel and gearbox); the GA is not; the unconfirmed GLX is the same trim
+    const L = LISTINGS.map((l) => (l.trim === "1.5 GL" ? { ...l, similar: true } : l));
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: L });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    await screen.findByTestId("live-listings-summary");
+    expect(rows()).toHaveLength(1);                                              // the one exact 2021 advert
+    const below = screen.getAllByTestId("live-listings-similar-row");
+    expect(below).toHaveLength(2);                                               // unconfirmed GLX and the similar GL, 2021 only
+    expect(screen.getAllByText(formatZAR(300000)).length).toBeGreaterThan(0);   // figures stay the exact advert's
+    expect(screen.queryAllByText(formatZAR(260000))).toHaveLength(1);           // the GL's price only on its own card
+    await fireEvent.press(screen.getByTestId("live-listings-match-wider"));     // a chosen filter: no separate section
+    expect(screen.queryByTestId("live-listings-similar")).toBeNull();
+  });
+
+  test("with no exact advert, similar ones are still listed below (#869)", async () => {
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: LISTINGS.filter((l) => l.match !== "exact") });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    expect(await screen.findByText(/Similar adverts are listed below/)).toBeTruthy();
+    expect(screen.getAllByTestId("live-listings-similar-row")).toHaveLength(1);  // the unconfirmed GLX
+  });
+
   test("a car whose own year has no exact advert opens on the exact adverts of other years, labelled (#718)", async () => {
     // the car is a 2021; the exact adverts read are 2016 and 2026 only (WeBuyCars had 2022-2024 for a 2025 BMW X1)
     const others = LISTINGS.filter((l) => l.match === "exact" && l.year !== 2021);
