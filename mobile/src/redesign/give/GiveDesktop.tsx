@@ -27,7 +27,7 @@ import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, Vehic
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, BODY_TYPES, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
+import { BAND_LABELS, BODY_TYPES, giveVehicleIdentity, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
 import { FeedDeadlinesSheet } from "./FeedDeadlinesSheet";
 import { ListStatus } from "./ListStatus";
@@ -100,7 +100,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 308, render: (c) => {
       const tag = rowTag(c, g.tab);
       return (
-        <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
+        <VehicleRowPreview photo={c.thumbnail} vehicle={giveVehicleIdentity(c)} compact={fit.compact}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
           {fit.summary ? <View style={s.compactIdentity}>
             {c.reference || c.mileage != null ? <Text style={s.controlText}>{[c.reference, c.mileage != null ? km(c.mileage) : null].filter(Boolean).join(" · ")}</Text> : null}

@@ -70,6 +70,39 @@ const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
 beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; });
 
+it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("opens only the ownership history from the $layout report list", async ({ desk }) => {
+  mockDesk = desk;
+  const base = view();
+  const openCartrust = jest.fn();
+  const model = {
+    ...base, sub: { ...base.sub, vin: "WVWZZZ1KZAW000001" }, canOrderReports: true, openCartrust,
+    cartrust: { status: "completed", ownership_status: "populated", ownership_summary: { count: 3, complete: false,
+      timeline: [
+        { kind: "current", name: "N. Dlamini", date_iso: "2025-09-11", email: "private@example.test" },
+        { kind: "previous", name: "T. Jacobs", date_iso: "2023-04-05" },
+        { kind: "previous", date_iso: "2022-03-01" },
+      ] }, finance: "Private finance details", pdf_url: "https://example.test/report.pdf" },
+  };
+  const rendered = await render(<VehicleRedesign view={model} />);
+  if (!desk) await fireEvent.press(screen.getByTestId("tab-reports"));
+  await fireEvent.press(screen.getByLabelText("View: Ownership report"));
+  const history = within(screen.getByTestId("ownership-history-sheet"));
+  expect(history.getByText("Ownership history")).toBeTruthy();
+  expect(history.getByText("At least 3")).toBeTruthy();
+  expect(history.getByText("Current owner")).toBeTruthy();
+  expect(history.getByText("N. Dlamini · 11 Sep 2025")).toBeTruthy();
+  expect(history.getByText("T. Jacobs · 5 Apr 2023")).toBeTruthy();
+  expect(history.getByText("1 Mar 2022")).toBeTruthy();
+  expect(history.queryByText(/PDF|finance|private@example/)).toBeNull();
+  expect(openCartrust).not.toHaveBeenCalled();
+
+  await rendered.rerender(<VehicleRedesign view={{ ...model, cartrust: { status: "completed", ownership_status: "no_record" } }} />);
+  expect(screen.getByText("No ownership record returned.")).toBeTruthy();
+  expect(screen.queryByText(/N\. Dlamini/)).toBeNull();
+  await fireEvent.press(screen.getByTestId("close-ownership-history"));
+  expect(screen.queryByTestId("ownership-history-sheet")).toBeNull();
+});
+
 it("refreshes the open trading desk and invalidates a manager's review of the old cover", async () => {
   const placedAt = "2026-12-01T09:10:00Z";
   const revisedAt = "2026-12-01T12:20:00Z";

@@ -8,7 +8,7 @@ shapes with no runtime logic, so moving them is safe as long as
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 
 class DealerInfo(BaseModel):
@@ -51,9 +51,8 @@ class AdminInviteUserRequest(BaseModel):
     password: str
     dealer_info: DealerInfo
     active: bool = True
-    # South African ID Number — required for every new dealer account so
-    # we have a verifiable identity for compliance / billing purposes.
-    sa_id_number: str
+    # South African ID Number: optional (owner, 11 Dec 2026, #834). Checked and stored sealed when given.
+    sa_id_number: Optional[str] = None
     # Optional referral code — if the new dealer applied via another
     # dealer's referral link, admin keys the code here and we link the
     # accounts so the referrer earns matching TradeAPP Rewards points.
@@ -64,9 +63,26 @@ PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo"
              "North West", "Western Cape")
 
 
+class AddressLines(BaseModel):
+    """A dealership's address on separate lines (owner, 11 Dec 2026, #834). Kept as `address_lines`; the joined
+    one-line `address` that every reader uses (PDFs, invoice details, users' company info) is written beside it."""
+    street: str = Field("", max_length=120)
+    street2: str = Field("", max_length=120)
+    suburb: str = Field("", max_length=80)
+    city: str = Field("", max_length=80)
+    postal_code: str = Field("", max_length=10)
+
+    def cleaned(self) -> dict:
+        return {k: " ".join(v.split()) for k, v in self.model_dump().items()}
+
+    def joined(self) -> str:
+        return ", ".join(v for v in self.cleaned().values() if v)
+
+
 class DealershipUpdate(BaseModel):
     name: Optional[str] = None
     address: Optional[str] = None
+    address_lines: Optional[AddressLines] = None
     # The dealership's province: its cars and covers show it (dealer portal redesign #211; set by admin).
     province: Optional[Literal[PROVINCES]] = None  # type: ignore[valid-type]
     company_reg_no: Optional[str] = None
@@ -103,6 +119,8 @@ class DealershipCreate(BaseModel):
     we can fill in later via PATCH /admin/dealerships/{id}."""
     name: str
     address: Optional[str] = ""
+    address_lines: Optional[AddressLines] = None
+    province: Optional[Literal[PROVINCES]] = None  # type: ignore[valid-type]
     company_reg_no: Optional[str] = None
     vat_no: Optional[str] = None
     active: bool = True
