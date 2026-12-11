@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         needs_ownership, ownership_fields, source_fingerprint)
+                                         HISTORY_IN_PROGRESS, history_arriving, needs_ownership,
+                                         ownership_fields, source_fingerprint)
 
 from core import field_crypto
 from services import cartrust_files
@@ -66,8 +67,12 @@ async def kredo_cartrust_status(
                                          submission_id, view={"as": "status"}, reports=[_report_id(report)],
                                          dealership_id=sub.get("dealership_id"))
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
-    return {"status": report.get("status", "unknown"),
-            "report": report if current.get("role") == "admin" else ownership_report_view(report)}
+    # arriving (#838): the history is still coming in, so no report opens yet; a dealer's view says "pending" meanwhile.
+    arriving = history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"))
+    if current.get("role") == "admin":
+        return {"status": report.get("status", "unknown"), "report": report, "arriving": arriving}
+    view = ownership_report_view(report) or {}
+    return {"status": view.get("status") or "unknown", "report": view, "arriving": arriving}
 
 
 # What the poll reads: what owns() checks, the stamp, and the report as the caller sees it. An admin is answered with
@@ -553,6 +558,8 @@ async def kredo_cartrust_pdf(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":
         raise HTTPException(404, "No completed ownership report for this valuation")
+    if not admin and history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+        raise HTTPException(409, HISTORY_IN_PROGRESS)
 
     # The tyre estimate and recalls only while their inputs are unchanged (the app's own check); a stale one, or one
     # made before inputs were fingerprinted, is left out (#390 review).
