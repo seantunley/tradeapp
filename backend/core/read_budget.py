@@ -16,7 +16,8 @@ Operations console under Security). The API runs ONE worker, so the counters are
 each would count its own share (an account could read N times the budget before being stopped) and the windows would
 reset on every restart. That is the same scope as core/threat.py: move both to the database or Redis together.
 
-READ_BUDGETS_MODE: "enforce" (default: answer 429), "observe" (only record the finding) or "off".
+READ_BUDGETS_MODE: "observe" (default: only record the finding), "enforce" (answer 429) or "off". Observe first: the
+budgets are a guess until a week of findings from real use shows no dealer near them (#897).
 READ_BUDGET_LISTS, _DETAILS, _PHOTOS, _REPORTS: reads an hour for each kind."""
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ BUDGETS = {
     "photos": _reads("READ_BUDGET_PHOTOS", os.environ.get("READ_BUDGET_PHOTOS", ""), 6000),
     "reports": _reads("READ_BUDGET_REPORTS", os.environ.get("READ_BUDGET_REPORTS", ""), 120),
 }
-MODE = os.environ.get("READ_BUDGETS_MODE", "enforce").strip().lower()
+MODE = os.environ.get("READ_BUDGETS_MODE", "observe").strip().lower()
 if MODE not in ("enforce", "observe", "off"):
     raise RuntimeError(f"READ_BUDGETS_MODE must be enforce, observe or off, not {MODE!r}.")
 
