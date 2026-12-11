@@ -94,17 +94,21 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
     const sum = d.ownership_summary || {};
     const NOTE: Record<string, string> = {
       pending: "NaTIS owners query pending.", no_record: "No ownership record returned.",
-      not_included: "Ownership history not included in this report.", unknown: "Ownership details couldn't be read: open the PDF.",
+      not_included: "Ownership history not included in this report.", unknown: "Ownership details aren’t available to display.",
     };
     if (d.ownership_status !== "populated") return { blocks: [], notes: [NOTE[d.ownership_status] ?? NOTE.unknown] };
     const rows: [string, string][] = [];
     if (Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
     if (sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
-    for (const e of Array.isArray(sum.timeline) ? sum.timeline : []) {
-      if (!plain(e?.name)) continue;
-      rows.push([e.kind === "current" ? "Current owner" : "Previous owner", e.date_iso ? `${e.name} · ${dayMonthYear(e.date_iso)}` : e.name]);
-    }
-    return { blocks: [{ rows }], notes: [] };
+    const owners = (Array.isArray(sum.timeline) ? sum.timeline : []).flatMap<[string, string]>(e => {
+      const date = typeof e?.date_iso === "string" ? dayMonthYear(e.date_iso) : null;
+      const value = [plain(e?.name) ? e.name : null, date].filter(Boolean).join(" · ");
+      if (!value) return [];
+      const label = e.kind === "current" ? "Current owner" : e.kind === "previous" ? "Previous owner" : "Owner";
+      return [[label, value]];
+    });
+    const summary = [...rows, ...owners];
+    return { blocks: summary.length ? [{ rows: summary }] : [], notes: owners.length ? [] : ["Individual ownership entries aren’t available to display."] };
   }
   if (o.report_type === "kredo_service_history") {
     // The server's cleaned view (core.cover_view.service_history_view), section by section (#434); a part that
