@@ -1,5 +1,7 @@
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { MeasuredImage } from "@/src/components/MeasuredImage";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
@@ -35,7 +37,7 @@ const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 function Thumb({ uri, w, h, r, contain }: { uri?: string | null; w: number; h: number; r: number; contain?: boolean }) {
   return (
     <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={contain ? "contain" : "cover"} accessibilityIgnoresInvertColors aria-hidden /> : null}
+      {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={contain ? "contain" : "cover"} accessibilityIgnoresInvertColors aria-hidden /> : null}
     </View>
   );
 }
@@ -124,13 +126,13 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   const uri = photo(row.s);
   const state = feedState(row, now);
   const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
-  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id])}{row.isNew ? "  ·  New covers" : ""}</>
+  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id], h.data?.detailsPending)}{row.isNew ? "  ·  New covers" : ""}</>
     : row.k === "mine" ? coversLine(row.s) : null;
   const badge = worklistStatus(row);
   return (
     <View style={[s.desktopCard, { width }]} testID={`home-card-${row.id}`}>
       <View style={s.desktopPhoto} testID={`home-photo-${row.id}`}>
-        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
+        {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
         <View style={s.photoTags}>
           {state === "in" || state === "out" ? (
             <View style={s.timeBadge}><NavIcon name="clock" size={13} color={C.amber} />
@@ -349,7 +351,7 @@ function PhoneCars({ h }: { h: Home }) {
   const now = useNow();
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const shown = h.items.filter((t) => inFilter(f, t, now));
-  const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id])} · ${coversLine(t.s)}`
+  const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id], h.data?.detailsPending)} · ${coversLine(t.s)}`
     : t.k === "mine" ? `${mineLabel(t.s)} · ${coversLine(t.s)}`
     : t.k === "give" && t.declined != null ? `Declined ${rand(t.declined)} · give another price` : worklistStatus(t).label;
   const feed = (t: Todo) => { const st = feedState(t, now); return st === "in" ? `${left(t.at, now)} left` : st === "out" ? "Out of the feed" : "—"; };
@@ -393,6 +395,7 @@ function PhoneCars({ h }: { h: Home }) {
 
 export function HomeRedesign() {
   const h = useHome();
+  useScreenPerformance("home", !!h.data, !!h.error);
   return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
 }
 

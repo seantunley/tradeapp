@@ -10,12 +10,12 @@ from datetime import datetime, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Header, Query, Response, HTTPException
-from core import ops_alerts, ops_operator, ops_telemetry
+from core import ops_alerts, ops_operator, ops_telemetry, client_performance
 from core.operations_store import IDENTITY, SchemaOutdated, store
 from core.operations_registry import provider_health
 from core.operations_deployments import deployments
 from pydantic import BaseModel, Field, StringConstraints
-from core.auth import require_admin
+from core.auth import require_admin, get_current_user
 from core.db import client
 from core.economy import connection_budget, diagnostic_budget
 
@@ -306,7 +306,20 @@ async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
         result["shared"] = None
         result["shared_status"] = "failed"
     result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only"}
+    if _admin.get("security_operator"):
+        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes", "rows": client_performance.meter.summary(15)}
     return result
+
+
+@router.post("/client-performance", status_code=202)
+async def ingest_client_performance(body: client_performance.Batch, current: dict = Depends(get_current_user)):
+    """Accept bounded sampled client performance measurements without raw URLs or identifying fields."""
+    if not client_performance.enabled():
+        raise HTTPException(404, "Client performance collection is disabled")
+    if not client_performance.admit(str(current["id"])):
+        raise HTTPException(429, "Client performance collection limit")
+    client_performance.record(body)
+    return {"ok": True}
 
 
 class Acknowledgement(BaseModel):
