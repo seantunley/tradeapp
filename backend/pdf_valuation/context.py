@@ -21,6 +21,10 @@ class PdfContext:
     submitter: Optional[dict] = None
     dealership: Optional[dict] = None
     cover_agent: bool = False
+    offer_zar: Optional[int] = None
+    offer_at: Optional[str] = None
+    dealer_file: bool = False
+    customer_copy: bool = False
 
     @property
     def unseen(self) -> bool:

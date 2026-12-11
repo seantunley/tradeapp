@@ -106,12 +106,18 @@ async def render(ctx: PdfContext) -> bytes:
     if pdf_seal.required():
         raise pdf_seal.SealError("This server must seal its reports and no sealing certificate is configured.")
     panel = SealPanel(ref, fmt_datetime(now_utc())) if pdf_seal.signer() is not None else None
+    inspection_note = (
+        "Vehicle details and values are subject to confirmation by physical inspection. "
+        if ctx.customer_copy or ctx.dealer_file else
+        "Offer prices are indicative and subject to a physical inspection at TradeAPP premises. "
+    )
     closing = [
         Spacer(1, SECTION_GAP),
         *([panel, Spacer(1, 6)] if panel else []),
         Paragraph(
-            "This document is prepared for the dealer's internal record. Offer prices are indicative and "
-            "subject to a physical inspection at TradeAPP premises. TradeAPP — Quality Used Cars at Wholesale Prices.",
+            ("" if ctx.customer_copy else "This document is prepared for the dealer's internal record. ")
+            + inspection_note
+            + "TradeAPP — Quality Used Cars at Wholesale Prices.",
             small,
         ),
     ]
@@ -187,8 +193,8 @@ async def render(ctx: PdfContext) -> bytes:
             self.setFont("Helvetica", 7)
             self.drawString(
                 left, foot_h / 2 - 2.5,
-                "TradeAPP  ·  Confidential  ·  " + ("Digitally sealed  ·  " if sealed else "")
-                + "Values are indicative and subject to physical inspection.",
+                "TradeAPP  ·  " + ("Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
+                + ("Digitally sealed  ·  " if sealed else "") + "Values are indicative and subject to physical inspection.",
             )
             self.setFont("Helvetica-Bold", 7)
             self.setFillColor(HEADER_TEXT)

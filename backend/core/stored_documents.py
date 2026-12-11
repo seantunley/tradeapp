@@ -66,6 +66,7 @@ BUILD_TIMEOUT = 120  # seconds a caller waits for a build before 503 (the build 
 PRUNE_BATCH = 200    # rows read and deleted at a time by prune
 BUSY = "Many documents are being prepared right now. Please try again in a minute."
 CHANGED = "This vehicle changed while its document was being prepared. Please download it again."
+TRUST_REPORT_KINDS = ("valuation", "valuation:customer-offer", "valuation:dealer-file")
 
 # The code that renders the PDFs: any change to it rebuilds every stored copy, so wording changed on main (#379, #389,
 # #371...) never leaves an older copy being served, whether or not a version constant was bumped.
@@ -119,7 +120,7 @@ async def submissions_with_trust_report(sub_ids: list[str]) -> set[str]:
     if not sub_ids:
         return set()
     rows = await db.stored_documents.find(
-        {"submission_id": {"$in": sub_ids}, "kind": "valuation", "audience": "owner"},
+        {"submission_id": {"$in": sub_ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)}, "audience": "owner"},
         {"_id": 0, "submission_id": 1},
     ).to_list(None)
     return {row["submission_id"] for row in rows}
@@ -147,7 +148,7 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
 
 
 async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Callable[[], Awaitable[bytes]], *,
-                     requested_by: dict, recheck: Recheck) -> bytes:
+                     requested_by: dict, recheck: Recheck, check_when_disabled: bool = False) -> bytes:
     """The PDF for this submission, kind and audience. Off: `build()`, under the build bounds. On: the latest stored version while its
     fingerprint is `fp`, otherwise `build()`, stored as the next version and served.
 
@@ -156,7 +157,10 @@ async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Call
     (audience, fingerprint, ...). It runs before any PDF is served or stored; another audience or fingerprint than
     this request's means the car changed meanwhile: 409, nothing served or stored."""
     if not enabled():
-        return await _build(build)  # not stored, but admitted like any build: bounded at once, 503 past the queue (#492 review)
+        pdf = await _build(build)  # still uses the build queue and timeout
+        if check_when_disabled:
+            await _still_current((audience, fp), requested_by, recheck)
+        return pdf
     key = (audience, fp)
     stored_fp = f"{fp}:{BUILDER_CODE}"
     where = {"submission_id": sub_id, "kind": kind, "audience": audience}

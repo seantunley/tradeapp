@@ -32,7 +32,7 @@ import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
 import { CoverCarDesktop } from "./CoverCarDesktop";
-import { TrustReportSheet } from "./TrustReportSheet";
+import { TrustReportSheet } from "../TrustReportSheet";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
 import { timeLeft } from "./filters";
 import { carTitle, CoverAction, Gallery } from "./OpenCar";

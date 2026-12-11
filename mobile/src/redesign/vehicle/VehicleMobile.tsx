@@ -23,7 +23,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
-import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { DealerPrices, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
 import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
@@ -128,7 +128,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
               ))}
             </View>
           ) : null}
-          <Panel title="My Offer"><BuyIn x={x} /></Panel>
+          <Panel title="Offer and buy-in"><DealerPrices x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>
@@ -145,7 +145,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           <Panel>
             <KV items={[...x.specs.map((sp) => [sp.k, sp.v] as [string, string]), ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : [])]} />
           </Panel>
-          <TrustReportButton block onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
+          <TrustReportButton block preview onPress={x.openTrustReport} testID="download-pdf" />
         </View>
       </ScrollView>
       {canClose && bar ? (
