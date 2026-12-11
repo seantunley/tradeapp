@@ -1,4 +1,6 @@
 /** #829: the deal log is for managers only, groups entries by SAST day (newest first) and prints as a plain page. */
+import { expect, jest, test } from "@jest/globals";
+
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
 import { byDay, canSeeDealLog, printableDealLog, type DealLogEntry } from "@/src/redesign/vehicle/DealLog";
