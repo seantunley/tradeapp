@@ -63,10 +63,10 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "photos": ("Photos", _NONE),
     "reconditioning_items": ("Recon items", _NONE),
     "extras_fitted": ("Extras fitted", _NONE),
-    "extras_other": ("Other extras", _TEXT),
+    "extras_other": ("Other extras", _NONE),  # typed by the dealer: summarised, never printed (#831 review)
     "marked_panels": ("Body panels", _NONE),
     "reconditioning_total_zar": ("Recon total", _ZAR),
-    "stock_number": ("Stock number", _TEXT),
+    "stock_number": ("Stock number", _NONE),  # typed by the dealer: summarised, never printed (#831 review)
     "list_until": ("In the live feed until", _DATE),
     "tu_values_trade": ("TransUnion trade value", _ZAR),
     "tu_values_retail": ("TransUnion retail value", _ZAR),
@@ -113,7 +113,7 @@ DOWNLOADS = {
 COVER_DOWNLOAD = "Opened the Trust Report from Give cover"
 
 _PROJECTION = {
-    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1,
+    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
     "changed_fields": 1, "document.price_zar": 1, "document.status": 1, "document.type": 1,
     "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
@@ -142,7 +142,9 @@ def _value(kind: str, value: Any) -> Optional[str]:
     if value is None or value == "" or value == []:
         return "none"
     if kind == _ZAR and isinstance(value, (int, float)) and not isinstance(value, bool):
-        return "R " + f"{round(value):,}".replace(",", " ")
+        # Cents only when the amount has them (#831 review): R 850.10 → R 850.40 must not read R 850 → R 850.
+        whole = round(value, 2) == round(value)
+        return "R " + (f"{round(value):,}" if whole else f"{value:,.2f}").replace(",", " ")
     if kind == _KM and isinstance(value, (int, float)) and not isinstance(value, bool):
         return f"{round(value):,}".replace(",", " ") + " km"
     if kind == _BOOL:
@@ -167,6 +169,13 @@ def _lc(label: str) -> str:
     """"Mileage" → "mileage" mid-sentence; names and codes (VIN, M&M code, TransUnion, My Offer) keep their case."""
     first = label.split()[0]
     return label if first.isupper() or first in ("TransUnion", "My", "M&M") else label[0].lower() + label[1:]
+
+
+def _ordered(label: str) -> str:
+    """"Ordered a factory options report", "Ordered an ownership … report", "Ordered a VIN history report"."""
+    first = label.split(" ", 1)[0]
+    text = label if first.isupper() else label[0].lower() + label[1:]
+    return f"Ordered {'an' if first[0] in 'AEIOU' and not first.isupper() else 'a'} {text}"
 
 
 def _field_line(label: str, kind: str, old: Any, new: Any) -> tuple[str, Optional[str]]:
@@ -264,6 +273,10 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
             return [(COVER_DOWNLOAD, None, "documents")]
         what = DOWNLOADS.get(path.rsplit("/", 1)[-1])
         return [(what, None, "documents")] if what else []
+    if entry.get("event") == "report.ordered":  # the ownership report ordered on this car: who and when, no contents
+        kind = (entry.get("details") or {}).get("kind") or ""
+        label = REPORT_LABELS.get(kind, "Vehicle history report")
+        return [(_ordered(label), None, "reports")]
     if collection == "submissions":
         if op == "insert":
             return [("Submitted the vehicle", None, "vehicle")]
@@ -326,7 +339,7 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
         doc = entry.get("document") or {}
         label = REPORT_LABELS.get(doc.get("type") or doc.get("report_type") or "", "Vehicle history report")
         if op == "insert":
-            return [(f"Ordered a {label[0].lower() + label[1:]}", None, "reports")]
+            return [(_ordered(label), None, "reports")]
         if "status" in changes:
             _, status = _pair(changes["status"])
             if status in ("delivered", "complete", "completed"):

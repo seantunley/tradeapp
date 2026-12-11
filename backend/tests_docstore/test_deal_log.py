@@ -88,3 +88,27 @@ def test_deal_log_is_for_managers_and_tells_who_what_where_when(monkeypatch):
     text = json.dumps(body)
     for hidden in ("10.1.2.3", "@example.com", "kredo", "cartrust", "outvin", "\"Jan\"", "idempotency", "admin@"):
         assert hidden.lower() not in text.lower(), hidden
+
+
+def test_ownership_orders_typed_notes_and_cents_read_right():
+    """#831 review: an ownership report order shows who ordered it, with no contents; text a dealer types is
+    summarised, never printed; amounts keep their cents."""
+    from core.deal_log import _Names, _translate
+
+    names = _Names({}, {}, {}, {})
+    order = {"event": "report.ordered", "collection": "submissions", "entity_id": "s1",
+             "details": {"kind": "kredo_cartrust", "status": "pending"}}
+    assert _translate(order, names) == [("Ordered an ownership, finance and microdot report", None, "reports")]
+    from core.deal_log import _ordered
+    assert _ordered("VIN history report") == "Ordered a VIN history report"
+    assert _ordered("Factory options report") == "Ordered a factory options report"
+
+    def edit(field, old, new):
+        return _translate({"event": "submissions.update", "collection": "submissions", "op": "update",
+                           "changes": {field: {"old": old, "new": new}}, "changed_fields": [field]}, names)
+
+    for field in ("extras_other", "stock_number"):
+        lines = edit(field, "", "Call Thabo on 082 555 0101")
+        assert lines and all("Thabo" not in (d or "") and "082" not in w for w, d, _ in lines), lines
+    assert edit("reconditioning_total_zar", 850.10, 850.40) == [("Changed recon total", "R 850.10 → R 850.40", "vehicle")]
+    assert edit("reconditioning_total_zar", 850, 900) == [("Changed recon total", "R 850 → R 900", "vehicle")]
