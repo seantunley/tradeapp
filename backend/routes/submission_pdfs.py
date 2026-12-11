@@ -5,6 +5,9 @@ submission): run for the request, and again by core/stored_documents, with the u
 or new copy is served (#383)."""
 from __future__ import annotations
 
+import re
+from functools import partial
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from core.pdf_seal import SealError
@@ -79,10 +82,49 @@ async def download_profit_analysis_pdf(
     )
 
 
-async def _valuation(sub_id: str, user: dict) -> tuple:
+def _saved_offer(sub: dict) -> tuple[int, str | None]:
+    deal = sub.get("deal") or {}
+    # My Offer used the buy-in field in the redesigned desk. Prefer the separately recorded quote whenever it exists.
+    legacy_offer = sub.get("dealer_offer_zar")
+    amount = deal.get("dealer_offer_zar", legacy_offer if legacy_offer is not None else deal.get("purchase_price_zar"))
+    if type(amount) is not int or amount <= 0:
+        raise HTTPException(409, "Save My Offer before preparing this report.")
+    return amount, (deal.get("dealer_offer_at") or sub.get("dealer_offer_at"))
+
+
+async def _dealer_file_covers(sub_id: str) -> list[dict]:
+    from routes.cover import _agent_display_name
+
+    rows = await db.cover_offers.find({"submission_id": sub_id}, {
+        "_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1, "agent_name": 1, "agent_dealership_name": 1,
+        "price_zar": 1, "amount_zar": 1, "created_at": 1, "status": 1, "declined": 1,
+    }).sort([("created_at", -1), ("id", 1)]).to_list(None)
+    agent_ids = list({r["agent_user_id"] for r in rows if r.get("agent_user_id")})
+    agents = {u["id"]: u async for u in db.users.find({"id": {"$in": agent_ids}}, {
+        "_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "email": 1, "dealership_id": 1,
+    })} if agent_ids else {}
+    dealership_ids = [r.get("agent_dealership_id") or agents.get(r.get("agent_user_id"), {}).get("dealership_id") for r in rows]
+    ids = list(set(filter(None, dealership_ids)))
+    names = {d["id"]: d.get("name") async for d in db.dealerships.find({"id": {"$in": ids}}, {
+        "_id": 0, "id": 1, "name": 1,
+    })} if ids else {}
+    return [{
+        "dealership": names.get(dealership_id) or row.get("agent_dealership_name") or "Not recorded",
+        "person": _agent_display_name(agents.get(row.get("agent_user_id"))) or row.get("agent_name") or "Not recorded",
+        "price_zar": row.get("price_zar", row.get("amount_zar")),
+        "placed_at": row.get("created_at"),
+        "status": "Declined" if row.get("declined") else {"active": "Open"}.get(row.get("status"), (row.get("status") or "Recorded").capitalize()),
+    } for row, dealership_id in zip(rows, dealership_ids)]
+
+
+async def _valuation(sub_id: str, user: dict, *, edition: str | None = None) -> tuple:
     # Note: keep the `photos` field — the new PDF renderer embeds all 5 main
     # photos in the document, matching the on-screen valuation.
     sub = await _readable(sub_id, user)
+    extras = {"customer_copy": edition != "dealer-file"}
+    if edition:
+        amount, recorded_at = _saved_offer(sub)
+        extras.update(offer_zar=amount, offer_at=recorded_at, dealer_file=edition == "dealer-file")
     # Aug 2026 business rule: the owning dealer can download a
     # snapshot PDF at any time, regardless of whether TradeAPP has
     # priced the vehicle yet. Non-priced submissions render with a
@@ -100,13 +142,16 @@ async def _valuation(sub_id: str, user: dict) -> tuple:
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", 1).to_list(50)
 
-    # Feb 2026 — Covers Received section. Live counter-offers from
-    # other dealers (declined offers are filtered out so the PDF only
-    # surfaces offers the owner could still act on).
-    cover_offers = await db.cover_offers.find(
-        {"submission_id": sub_id, "declined": {"$ne": True}, "status": {"$ne": "declined"}},  # the owner's decline (#442)
-        {"_id": 0},
-    ).sort("created_at", -1).to_list(50)
+    if edition == "dealer-file":
+        cover_offers = await _dealer_file_covers(sub_id)
+    elif edition is None:
+        # The historic report's version follows changes in the cover book, even though it prints no covers.
+        cover_offers = await db.cover_offers.find(
+            {"submission_id": sub_id, "declined": {"$ne": True}, "status": {"$ne": "declined"}},
+            {"_id": 0},
+        ).sort("created_at", -1).to_list(50)
+    else:
+        cover_offers = []
 
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
@@ -122,8 +167,10 @@ async def _valuation(sub_id: str, user: dict) -> tuple:
         from core import user_photos
         submitter = {**await user_photos.originals(submitter_id, ("profile_pic",)), **submitter}
     fp = _compute_valuation_pdf_etag(sub, reports, cover_offers, expired=expired, submitter=submitter, dealership=dealership)
+    if edition:
+        fp = fingerprint(edition, valuation=fp, **extras)
     return "owner", fp, lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_offers=cover_offers,
-                                                     submitter=submitter, dealership=dealership), sub
+                                                     submitter=submitter, dealership=dealership, **extras), sub
 
 
 async def _cover_valuation(sub_id: str, user: dict) -> tuple:
@@ -147,7 +194,7 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     return audience(False, user), fp, lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_agent=True), sub
 
 
-async def _valuation_response(sub_id: str, current: dict, prepare) -> Response:
+async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None) -> Response:
     # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned (#383): the latest copy is served while
     # nothing it was built from has changed, otherwise a new version is built and kept beside it. A legacy `pdf_cache_url` (an externally hosted
     # copy from before) is never followed.
@@ -159,15 +206,18 @@ async def _valuation_response(sub_id: str, current: dict, prepare) -> Response:
         logger.exception("the Trust Report cannot be sealed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     try:
-        pdf_bytes = await stored_pdf(sub_id, "valuation", aud, fp, build, requested_by=current,
-                                     recheck=lambda u: prepare(sub_id, u))
+        kind = f"valuation:{edition}" if edition else "valuation"
+        pdf_bytes = await stored_pdf(sub_id, kind, aud, fp, build, requested_by=current,
+                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=bool(edition))
     except HTTPException:
         raise
     except Exception:
         logger.exception("PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
 
-    filename = f"TradeAPP_Trust_Report_{sub.get('reference') or sub_id}.pdf".replace(" ", "_")
+    suffix = {"customer-offer": "_Customer_Offer", "dealer-file": "_Dealer_File"}.get(edition, "")
+    reference = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sub.get("reference") or sub_id))
+    filename = f"TradeAPP_Trust_Report_{reference}{suffix}.pdf"
     # `inline` so mobile in-app browsers preview the PDF instead of prompting to
     # download. On the web/desktop flow the frontend fetches as a blob and
     # triggers a download link itself, so `inline` is fine for both cases.
@@ -182,6 +232,18 @@ async def _valuation_response(sub_id: str, current: dict, prepare) -> Response:
 async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_flexible)):
     """The owning dealership's Trust Report, including archived snapshots."""
     return await _valuation_response(sub_id, current, _valuation)
+
+
+@router.get("/submissions/{sub_id}/valuation-with-offer.pdf")
+async def download_valuation_with_offer(sub_id: str, current: dict = Depends(get_user_flexible)):
+    """The owning dealership's customer copy with its saved purchase offer."""
+    return await _valuation_response(sub_id, current, partial(_valuation, edition="customer-offer"), edition="customer-offer")
+
+
+@router.get("/submissions/{sub_id}/valuation-dealer-file.pdf")
+async def download_valuation_dealer_file(sub_id: str, current: dict = Depends(get_user_flexible)):
+    """The owning dealership's internal copy with its saved purchase offer and all received covers."""
+    return await _valuation_response(sub_id, current, partial(_valuation, edition="dealer-file"), edition="dealer-file")
 
 
 @router.get("/cover/submissions/{sub_id}/trust-report.pdf")

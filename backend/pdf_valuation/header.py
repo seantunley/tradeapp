@@ -7,6 +7,7 @@ from core.car_name import car_name
 from reportlab.lib import colors as rl_colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Image as RLImage, Paragraph, Table, TableStyle
 
 from core.config import logger
@@ -41,9 +42,12 @@ def add_header(ctx: PdfContext) -> None:
                               fontSize=size, leading=leading, textColor=rl_colors.HexColor(colour), wordWrap="CJK")
     label, headline = line(7, 11, bold=True), line(17, 22, "#111111", bold=True)
     details = [line(10, 15, "#111111"), line(8.5, 13), line(8.5, 13), line(8.5, 13)]
+    meta_w = 62.0
+    reference_width = meta_w * mm - 25  # the column's two 12-point paddings, with a point to spare
+    ref_size = max(10, min(17, reference_width * 17 / max(1, stringWidth(str(ref), "Helvetica-Bold", 17))))
 
-    def column(label_text, headline_text, lines, align):
-        cells = [Paragraph(label_text, label), Paragraph(esc(headline_text), headline)]
+    def column(label_text, headline_text, lines, align, headline_style=headline):
+        cells = [Paragraph(label_text, label), Paragraph(esc(headline_text), headline_style)]
         cells += [Paragraph(html, style) for html, style in zip(lines, details)]
         for p in cells:
             p.style = ParagraphStyle("cardCell", parent=p.style, alignment=align)
@@ -55,7 +59,7 @@ def add_header(ctx: PdfContext) -> None:
         *([esc(dealership)] if dealership else []),
         *([f"Submitted {fmt_date(sub['submitted_at'])}"] if sub.get("submitted_at") else []),
         f"Issued {fmt_datetime(now_utc())}",
-    ], 2)
+    ], 2, line(ref_size, 22, "#111111", bold=True))
 
     # The make's logo: in colour on a white block when we hold one (#685), else its white emblem on a charcoal block.
     emblem = None
@@ -67,7 +71,6 @@ def add_header(ctx: PdfContext) -> None:
             emblem = RLImage(icon_path, width=side, height=side, mask="auto")
         except Exception:
             logger.warning("_build_valuation_pdf: handled failure, continuing with: emblem = None", exc_info=True)
-    meta_w = 62.0
     if emblem is not None:
         card = Table([[emblem, left, right]], colWidths=[18 * mm, (CONTENT_W_MM - 18 - meta_w) * mm, meta_w * mm])
         text_from = 1

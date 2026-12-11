@@ -34,7 +34,10 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const market = useMarket(sub, desk || tab === "market");
   const [buyIn, setBuyIn] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
-  const savedBuyIn = sub?.deal?.purchase_price_zar ?? null;
+  const [trustReportOpen, setTrustReportOpen] = useState(false);
+  const deal = sub?.deal ?? {};
+  const savedBuyIn: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? deal.purchase_price_zar ?? null;
+  const openTrustReport = () => setTrustReportOpen(true);
 
   const reportRows: ReportRow[] = useMemo(() => {
     const ordered: Set<string> = v.orderedReportTypes;
@@ -61,7 +64,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       });
     }
     rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Condition, tyre estimate and purchased reports",
-      cta: v.downloadingPdf ? "Preparing…" : "Download", disabled: !!v.downloadingPdf, onPress: v.handleDownloadPdf });
+      cta: "Open", onPress: openTrustReport });
     return rows;
   }, [sub, v]);
 
@@ -69,6 +72,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   return {
     v, sub, covers, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
     needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, tab, setTab, market, reportRows,
+    trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false),
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),

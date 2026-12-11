@@ -256,6 +256,68 @@ def test_a_broken_certificate_never_stores_or_serves_a_first_copy(certificate, m
     assert status == 500 and body != b"%PDF-" and stored == 0
 
 
+@needs_db
+def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_prints_covers(certificate, monkeypatch):
+    from core import pdf_seal, stored_documents
+
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+    offer = VAL.replace("valuation.pdf", "valuation-with-offer.pdf")
+    dealer_file = VAL.replace("valuation.pdf", "valuation-dealer-file.pdf")
+
+    async def scenario(api, tokens, db):
+        owner, other = auth(tokens["b"]), auth(tokens["a"])
+        initial = await api.get(offer, headers=owner)
+        assert initial.status_code == 409 and "Save My Offer" in initial.json()["detail"]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "deal": {"dealer_offer_zar": 249123, "dealer_offer_at": "2026-12-09T10:00:00Z", "purchase_price_zar": 255321},
+        }})
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "dealer_info": {"first_name": "Lesedi", "last_name": "Moloi", "phone": "0821234567"}, "is_cover_agent": True,
+        }})
+        await db.cover_offers.insert_many([
+            {"id": f"cover-{i:02d}", "submission_id": "sub-b", "agent_user_id": "ua" if i == 0 else f"historical-{i}",
+             "agent_dealership_id": "DA", "agent_name": f"Historical agent {i}", "price_zar": 278004 + i,
+             "created_at": "2026-12-09T10:18:00Z", "status": "declined" if i == 0 else "active"}
+            for i in range(55)
+        ])
+        assert (await api.get(dealer_file, headers=other)).status_code == 403
+        assert (await api.get(offer, headers=other)).status_code == 403
+
+        # Tags and printable copies can be prepared directly without first generating the standard report.
+        internal = await api.get(dealer_file, headers=owner)
+        assert await stored_documents.submissions_with_trust_report(["sub-b"]) == {"sub-b"}
+        customer_offer = await api.get(offer, headers=owner)
+        standard = await api.get(VAL, headers=owner)
+        for response in (standard, customer_offer, internal):
+            assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+            assert await pdf_seal.check(response.content) is True
+            assert len(_signatures(response.content)) == 1
+        assert "_Dealer_File.pdf" in internal.headers["content-disposition"]
+        assert "_Customer_Offer.pdf" in customer_offer.headers["content-disposition"]
+        for path in (offer, dealer_file):
+            assert (await api.get(path, headers=owner)).content == (customer_offer.content if path == offer else internal.content)
+        assert (await db.stored_documents.count_documents({"audience": "owner"})) == 3
+
+        text = [_text(response.content) for response in (standard, customer_offer, internal)]
+        for copy in text:
+            assert "VEHICLE DETAILS" in copy and "TERMS AND CONDITIONS" in copy and "DIGITALLY SEALED BY TRADEAPP" in copy
+            assert "255,321" not in copy and "0821234567" not in copy
+        assert "OFFER TO PURCHASE" not in text[0]
+        assert all("OFFER TO PURCHASE" in copy and "249,123" in copy for copy in text[1:])
+        assert all("Lesedi Moloi" not in copy and "278,004" not in copy and "COVERS RECEIVED" not in copy for copy in text[:2])
+        assert all("internal record" not in copy.lower() for copy in text[:2])
+        assert "internal use only" in text[2].lower()
+        assert all(value in text[2] for value in ("A Motors", "Lesedi Moloi", "278,004", "Declined", "278,058"))
+
+        await db.cover_offers.update_one({"id": "cover-00"}, {"$set": {"price_zar": 280777}})
+        changed = await api.get(dealer_file, headers=owner)
+        assert changed.status_code == 200 and "280,777" in _text(changed.content)
+        assert await pdf_seal.check(changed.content) is True
+        assert (await api.get(offer, headers=owner)).content == customer_offer.content
+
+    run(monkeypatch, scenario)
+
+
 def test_the_public_link_builds_under_the_shared_admission(no_certificate, monkeypatch):
     """The public report link signs and lays out a PDF like any other build, so it takes a build slot like any other
     (review of #492): a full queue answers 503 and builds nothing."""

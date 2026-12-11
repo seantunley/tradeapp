@@ -90,7 +90,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
       <VehicleDetailHeader testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
         make={x.sub?.make_name} model={x.sub?.model_name} derivative={x.sub?.derivative_name}
         back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to Submissions"}</Text></Pressable>}
-        report={<TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />}>
+        report={<TrustReportButton preview onPress={x.openTrustReport} testID="download-pdf" />}>
         <View style={ds.meta}>
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>

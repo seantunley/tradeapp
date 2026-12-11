@@ -119,7 +119,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   if (!inline) {
     return (
       <View style={{ gap: 10 }}>
-        <Text style={sand}>What you paid for it. Private to your dealership.</Text>
+        <Text style={sand}>Your purchase offer to the customer.</Text>
         <View style={{ flexDirection: "row", gap: 10 }}><View style={{ flex: 1 }}>{field}</View>{save}</View>
       </View>
     );
@@ -138,7 +138,7 @@ export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
     </View>
   );
 }
-const TIP = "Your offer for this car. Private to your dealership: no other dealer sees it.";
+const TIP = "Your purchase offer to the customer. Include it when you choose the offer or dealer-file copy of the Trust Report.";
 
 /** "Where the covers sit": the gauge against the TransUnion trade value, with its band and the retail value. */
 export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
