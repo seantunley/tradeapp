@@ -403,7 +403,7 @@ async def decline_cover_submission(
     decline (see list_cover_submissions above)."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot decline your own stock.")
     await db.cover_declines.update_one(
@@ -456,7 +456,7 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
 async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     my_cover = await db.cover_offers.find_one(
@@ -580,7 +580,7 @@ async def place_cover_offer(
         )
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
@@ -660,7 +660,7 @@ async def place_cover_offer(
                     who = (info.get("first_name") or "A dealer") + (f" · {company}" if company else "")
                     await notify_outbox.enqueue(f"cover-repriced:{existing['id']}:{now_iso}", "push", [car["dealer_id"]], {
                         "title": "New price on a cover you declined",
-                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your submission'}",
+                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your vehicle'}",
                         "action_url": f"/vehicle/{sub_id}", "pref": "cover_offer_received"})
             else:
                 cover_id = str(uuid.uuid4())
@@ -699,7 +699,7 @@ async def place_cover_offer(
             try:
                 await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                     "title": "Cover reduced",
-                    "message": f"A cover on {sub.get('reference') or 'your submission'} was reduced from R{was:,} to R{price:,}",
+                    "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
@@ -726,7 +726,7 @@ async def place_cover_offer(
             "cover_offer_received",
             data={
                 "title": "New Cover Offer",
-                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your submission'}",
+                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
                 "action_url": f"/vehicle/{sub_id}",
             },
         )
@@ -822,7 +822,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
                                  "enable manager access.")
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
     async with write_guard(sub.get("dealership_id"), current):
@@ -872,7 +872,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     """
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealership_id": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     is_admin = current.get("role") == "admin"
     is_owner = await owns(current, sub)
     if not (is_admin or is_owner):

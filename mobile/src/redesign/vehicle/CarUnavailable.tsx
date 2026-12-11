@@ -1,6 +1,6 @@
 /**
  * A car a dealer can't open (#621), in the Car Feed's page-not-found form (app.js notFound: the title, the line, the
- * buttons): an expired car keeps the snapshot download (the Trust Report stamped "SUBMISSION EXPIRED") and Re-submit;
+ * buttons): an expired car keeps the snapshot download (the Trust Report stamped "VALUATION EXPIRED") and Re-submit;
  * a failed load says why, with Retry. Back on both.
  */
 import React from "react";

@@ -88,9 +88,9 @@ describe("Support feedback", () => {
 
   it.each([false, true])("includes the vehicle only with consent (%s)", async include => {
     mockApiFetch.mockClear();
-    await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Submission details" }} />);
+    await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Valuation details" }} />);
     await fireEvent.press(screen.getByTestId("help-about-vehicle"));
-    expect(screen.getByText("TA-315 · Submission details")).toBeTruthy();
+    expect(screen.getByText("TA-315 · Valuation details")).toBeTruthy();
     const toggle = screen.getByTestId("feedback-include-vehicle");
     expect(toggle.props.accessibilityState.checked).toBe(false);
     if (include) await fireEvent.press(toggle);
@@ -98,7 +98,7 @@ describe("Support feedback", () => {
     await fireEvent.press(screen.getByTestId("feedback-send"));
     const request = mockApiFetch.mock.calls[0][1] as { body: string };
     expect(JSON.parse(request.body)).toEqual(include
-      ? { message: "Please check the page", page: "Submission details", vehicle_reference: "TA-315" }
+      ? { message: "Please check the page", page: "Valuation details", vehicle_reference: "TA-315" }
       : { message: "Please check the page", page: "/support" });
     await act(async () => mockResolve({ ok: true }));
   });

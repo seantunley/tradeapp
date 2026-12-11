@@ -169,7 +169,7 @@ describe("a car a dealer can't open (#621)", () => {
     mockUser = { id: "adm", role: "admin" };
     mockVm = { ...base, expired: true, loadError: null, isAdmin: true };
     await render(<VehicleRoute />);
-    expect(screen.getByText("This submission has expired")).toBeTruthy();
+    expect(screen.getByText("This valuation has expired")).toBeTruthy();
     expect(screen.queryByText("This car has expired")).toBeNull();
   });
 });

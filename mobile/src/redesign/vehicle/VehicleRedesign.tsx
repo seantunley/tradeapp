@@ -13,7 +13,7 @@ import { VehicleMobile } from "./VehicleMobile";
 export function VehicleRedesign({ view, backToDesk }: { view: VehicleDetailView; backToDesk?: () => void }) {
   const desk = useDesk();
   const screen = useVehicleScreen(view, desk);
-  useVehicleSupport(screen.reference, "Submission details");
+  useVehicleSupport(screen.reference, "Valuation details");
   return <>
     {desk ? <VehicleDesktop s={screen} backToDesk={backToDesk} /> : <VehicleMobile s={screen} backToDesk={backToDesk} />}
     {screen.ownershipOpen ? <OwnershipHistorySheet report={view.cartrust} car={screen.title} vin={screen.sub?.vin}

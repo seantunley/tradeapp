@@ -37,7 +37,7 @@ export function submissionTimeline(sub: any, now: number) {
   return [
     { label: "Submitted", detail: detailTime(sub?.created_at), complete: !!sub?.created_at, current: false },
     // This is the submission's valuation check, not a claim that optional purchased reports are delivered.
-    { label: priced ? "Checks completed" : "Submission checks", detail: priced ? detailTime(sub?.priced_at) : "In progress", complete: priced, current: !priced },
+    { label: priced ? "Checks completed" : "Valuation checks", detail: priced ? detailTime(sub?.priced_at) : "In progress", complete: priced, current: !priced },
     { label: ended ? "Feed ended" : "Live feed", detail: sub?.feed_until ? `Until ${detailTime(sub.feed_until)}` : "—", complete: closed || ended, current: priced && !closed && !ended },
     { label: "Outcome recorded", detail: closed ? detailTime(sub.deal.updated_at) : "—", complete: closed, current: false },
   ];

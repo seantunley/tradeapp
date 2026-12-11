@@ -33,7 +33,7 @@ export function HomeStats({ h }: { h: Home }) {
   const receivedToday = received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) >= today).length;
   const stats: { label: string; value: string; icon: IconName }[] = [
     { label: "Vehicles with covers to review", value: marked(h.calls, mineCut), icon: "check" },
-    { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
+    { label: "Valuations in progress", value: marked(progress, mineCut), icon: "submissions" },
     ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const }] : []),
     { label: "New covers today", value: h.data.detailsPending ? "…" : marked(receivedToday, !!h.data.unread || mineCut), icon: "plus" },
     ...(h.agent ? [{ label: "Covers given this month", value: totals.given === null ? (h.data.detailsPending ? "…" : "Unavailable") : marked(totals.given, givenCut), icon: "clock" as const }] : []),
@@ -111,8 +111,8 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
   let offset = 0;
   return (
     <Panel style={s.panel} testID="home-pipeline">
-      <PanelTitle title="Submissions by status">
-        <SelectBox label="Submission period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All listed" }]}
+      <PanelTitle title="Valuations by status">
+        <SelectBox label="Valuation period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All listed" }]}
           onChange={value => { if (value) setPeriod(value); }} />
       </PanelTitle>
       <View style={s.pipeline}>
@@ -144,9 +144,9 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
           ))}
         </View>
       </View>
-      {partial ? <Text style={s.small}>Percentages are of vehicles shown. Older submissions may be outside this list.</Text> : null}
-      <Sheet open={!!selected} title={selected?.label ?? "Submissions"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
-        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All listed submissions"} · ${selected?.rows.length ?? 0} shown`}</Text>
+      {partial ? <Text style={s.small}>Percentages are of vehicles shown. Older valuations may be outside this list.</Text> : null}
+      <Sheet open={!!selected} title={selected?.label ?? "Valuations"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
+        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All listed valuations"} · ${selected?.rows.length ?? 0} shown`}</Text>
         {selected?.rows.map(vehicle => <Btn key={vehicle.id} small kind="graphite" label={titleOf(vehicle)}
           accessibilityLabel={`Open ${titleOf(vehicle)} ${vehicle.reference ?? ""}`.trim()}
           onPress={() => { setSelectedStatus(null); router.push(`/vehicle/${vehicle.id}` as never); }} />)}
@@ -214,7 +214,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
   if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
     hint: fresh ? "See the offers received since your last visit" : "Review offers on your vehicles",
     icon: "giveCover", color: C.green, background: C.greenTint, action: fresh ? () => { onNavigate?.(); router.push("/since"); } : onReady });
-  if (needsAttention) priorities.push({ label: "Check submissions", hint: "Open vehicles that need a follow-up", count: needsAttention,
+  if (needsAttention) priorities.push({ label: "Check valuations", hint: "Open vehicles that need a follow-up", count: needsAttention,
     icon: "submissions", color: C.paper, background: C.slate, action: onCheck });
   return (
     <>

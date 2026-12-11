@@ -40,7 +40,7 @@ export function submissionStatusOf(s: { id?: string; deal?: { done?: boolean | n
   return "progress";
 }
 
-export const CHECK_SUBMISSION = "Check submission";
+export const CHECK_SUBMISSION = "Check valuation";
 
 export function needsSubmissionCheck(s: { status?: string | null; deal?: { done?: boolean | null } | null } | null | undefined) {
   return s?.status === "declined" && submissionStatusOf(s) === "progress";

@@ -147,7 +147,7 @@ export function SubmitRedesign() {
   if (desk) {
     return (
       <Page testID="submit-desktop">
-        <PageHead title={steps[step - 1]} sub={`New submission · Step ${step} of ${last}`}
+        <PageHead title={steps[step - 1]} sub={`New valuation · Step ${step} of ${last}`}
           right={<Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />} />
         <WizardSteps step={step} go={go} />
         <View style={[s.wz, width < 1160 && s.stacked]}>

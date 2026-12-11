@@ -33,10 +33,10 @@ function DraftsTable() {
   return (
     <Page fit testID="saved-drafts">
       <PageControls>
-        <PageHead title="Saved drafts" sub="Continue a vehicle submission."
-          right={<Btn kind="primary" icon="plus" label="New submission" onPress={() => router.push("/submit")} />} />
+        <PageHead title="Saved drafts" sub="Continue a valuation."
+          right={<Btn kind="primary" icon="plus" label="New valuation" onPress={() => router.push("/submit")} />} />
       </PageControls>
-      <DTable label="Saved submissions" columns={columns} rows={data ?? []} rowKey={draft => draft.id} onOpen={resume} testID="saved-drafts-table"
+      <DTable label="Saved valuation drafts" columns={columns} rows={data ?? []} rowKey={draft => draft.id} onOpen={resume} testID="saved-drafts-table"
         empty={<Empty text={loading ? "Loading drafts…" : error ? "Couldn't load your drafts." : "You have no saved drafts."}>
           {error ? <Btn small label="Retry" onPress={reload} /> : null}
         </Empty>} />

@@ -5,7 +5,7 @@ export type DealerDialog = "profile" | "help" | "settings";
 export const DealerDialogContext = createContext<((dialog: DealerDialog) => void) | null>(null);
 export const useDealerDialog = () => useContext(DealerDialogContext);
 
-export type VehicleSupport = { reference: string; screen: "Submission details" | "Give cover vehicle" | "Covers received" };
+export type VehicleSupport = { reference: string; screen: "Valuation details" | "Give cover vehicle" | "Covers received" };
 export const VehicleSupportContext = createContext<{
   register: (details: VehicleSupport) => () => void;
   open: (() => void) | null;

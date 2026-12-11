@@ -220,7 +220,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
-                  <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description} plate={c.license_number}
+                  <VehicleBlock photo={c.thumbnail} vehicle={giveVehicleIdentity(c)} fallback={c.reference} description={description} plate={c.license_number}
                     photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
                     titleBadge={<Tag label={countdown} tone={countdown.endsWith(" left") ? "amber" : "dim"} />}
                     plateAside={valueSource(values) ? <ValueSourceBadge values={values} testID="give-source" /> : null}

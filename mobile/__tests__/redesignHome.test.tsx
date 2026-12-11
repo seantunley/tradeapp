@@ -236,7 +236,7 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-s0")).toBeTruthy();
     await act(async () => { reads[0].resolve({ covers: Object.fromEntries(
       Array.from({ length: 11 }, (_, i) => [`s${i + 1}`, []])) }); });
-    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open My Valuations to see them.")).toBeTruthy();
   });
 
   it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {

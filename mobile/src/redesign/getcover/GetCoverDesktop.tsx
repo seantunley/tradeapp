@@ -242,7 +242,7 @@ function GetCover() {
   return (
     <Page fit testID="get-cover">
       <PageControls fraction={width < 1200 ? 0.46 : 0.59} gap={16} testID="get-cover-controls">
-        <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a submission." />
+        <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a valuation." />
         <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
           <Panel style={[s.entryPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
             <View style={s.scanLayout}>

@@ -213,11 +213,11 @@ async def resubmit_submission(
         )
     original = await db.submissions.find_one({"id": sub_id})
     if not original:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, original):
         raise HTTPException(403, "Not authorized")
     if original.get("retracted") is True:
-        raise HTTPException(409, "This submission has already been retracted")
+        raise HTTPException(409, "This valuation has already been withdrawn")
     if original.get("status") != "priced":
         raise HTTPException(
             409,
@@ -225,13 +225,13 @@ async def resubmit_submission(
         )
     priced_at_raw = original.get("priced_at")
     if not priced_at_raw:
-        raise HTTPException(409, "Original submission is missing a priced-at timestamp")
+        raise HTTPException(409, "The original valuation has no pricing date")
     try:
         priced_at = datetime.fromisoformat(priced_at_raw)
         if priced_at.tzinfo is None:
             priced_at = priced_at.replace(tzinfo=timezone.utc)
     except Exception:
-        raise HTTPException(409, "Original submission has an invalid priced-at timestamp")
+        raise HTTPException(409, "The original valuation has an invalid pricing date")
     if datetime.now(timezone.utc) - priced_at > timedelta(days=RESUBMIT_WINDOW_DAYS):
         raise HTTPException(
             409,
@@ -266,7 +266,7 @@ async def resubmit_submission(
     new_id = str(uuid.uuid4())
     base_ref = original.get("original_ref") or (original.get("reference") or "").split("-v")[0]
     if not base_ref:
-        raise HTTPException(500, "Original submission missing reference")
+        raise HTTPException(500, "The original valuation has no reference number")
     # Claim the original first (CORE-6): only the request that flips `retracted` goes on, so a double tap
     # can't create two -vN versions. Released again if anything below fails.
     # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
@@ -279,7 +279,7 @@ async def resubmit_submission(
             {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
         )
     if claim.matched_count == 0:
-        raise HTTPException(409, "This submission is already being re-submitted.")
+        raise HTTPException(409, "This vehicle is already being sent for cover again.")
     try:
         return await _complete_resubmit(original, payload, current, new_id, base_ref, stock_item_id)
     except BaseException:
@@ -685,7 +685,7 @@ async def _readable(sub_id: str, current: dict, projection: dict) -> dict:
     """The submission (under `projection`) if this user may read it: 404 when it doesn't exist, 403 otherwise."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **projection})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
     return sub
