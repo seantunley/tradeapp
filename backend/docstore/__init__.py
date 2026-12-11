@@ -371,12 +371,15 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
 
 # Rows read whole even under a projection: a NUL (jsonb dropped it) or a number in exponent form (jsonb would print
 # 1e+20 as an integer). Both are rare; for every other row `doc` holds exactly the values `raw` does. A JSON number
-# always follows ':', ',' or '[' (json_util writes a space after the first two), and base64 never holds any of them,
-# so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review). Text in
-# another string that happens to look like ": 1e5" only costs a whole-row read, never a wrong value.
+# always follows ':', ',' or '[' and is always followed, after any spaces, by ',', '}' or ']'; base64 never holds any
+# of those, so photo text can't match: "<digit>e<digit>" alone matched hundreds of times in one photo (#177 review).
+# #858: the closing character matters too. A sealed value is "fe1:<key id>:<base64>", and when what follows a ':'
+# happened to start like "3e5" the whole row (PDF, photos) was read on every projected read. Text in another string
+# that happens to look like ": 1e5," still only costs a whole-row read, never a wrong value.
 def _raw_only_sql(raw: str) -> str:
     """The check on `raw` (the column, or NEW.raw in the trigger)."""
-    return rf"position(chr(92) || 'u0000' in {raw}) > 0 OR {raw} ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]'"
+    return (rf"position(chr(92) || 'u0000' in {raw}) > 0 OR "
+            rf"{raw} ~ '[,:[][[:space:]]*-?[0-9]+(\.[0-9]+)?[eE][-+]?[0-9]+[[:space:]]*[],}}]'")
 
 
 _RAW_ONLY = _raw_only_sql("raw")
@@ -386,7 +389,8 @@ _RAW_ONLY = _raw_only_sql("raw")
 # _RAW_ONLY until backfill_raw_only() sets it. The function lives in its own schema, so dropping or moving a
 # database's schema (tests, the importer) never takes it from another table; a new rule gets a new name, never a
 # replace under running triggers.
-_RAW_ONLY_FN = "docstore_internal.raw_only_v1"
+_RAW_ONLY_FN = "docstore_internal.raw_only_v2"  # v2 (#858): a number must be closed by ',', '}' or ']'
+_RAW_ONLY_OLD = "docstore_internal.raw_only_v"  # an earlier rule's function: its trigger is moved to this one
 # #596: the flags count only while that trigger has set every one of them; a write made while it was disabled, or
 # while it or its function was replaced, can leave a stale one. The trigger counts when it is there, enabled ALWAYS
 # ('A': it fires in replica sessions too, session_replication_role = replica) and calls _RAW_ONLY_FN. Disabling,
@@ -429,11 +433,18 @@ async def _add_raw_only(conn, tbl: str) -> None:
     if not await conn.fetchval("SELECT 1 FROM pg_attribute WHERE attrelid = $1::text::regclass AND attname = 'raw_only' "
                                "AND NOT attisdropped", tbl):
         await conn.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS raw_only boolean")
-    enabled = await conn.fetchval("SELECT tgenabled::text FROM pg_trigger WHERE tgrelid = $1::text::regclass "
-                                  "AND tgname = 'docstore_raw_only'", tbl)
+    row = await conn.fetchrow("SELECT tgenabled::text AS enabled, tgfoid::regprocedure::text AS fn FROM pg_trigger "
+                              "WHERE tgrelid = $1::text::regclass AND tgname = 'docstore_raw_only'", tbl)
+    enabled = row and row["enabled"]
     if enabled is None:
         await conn.execute(f"CREATE TRIGGER docstore_raw_only BEFORE INSERT OR UPDATE ON {tbl} "
                            f"FOR EACH ROW EXECUTE FUNCTION {_RAW_ONLY_FN}()")
+    elif enabled in ("A", "O") and row["fn"] != f"{_RAW_ONLY_FN}()" and row["fn"].startswith(_RAW_ONLY_OLD):
+        # #858: still on an earlier rule. The new trigger row has a new xmin, so reads stop using the old flags until
+        # backfill_raw_only() has recomputed them under this rule and marked the table.
+        await conn.execute(f"CREATE OR REPLACE TRIGGER docstore_raw_only BEFORE INSERT OR UPDATE ON {tbl} "
+                           f"FOR EACH ROW EXECUTE FUNCTION {_RAW_ONLY_FN}()")
+        enabled = "O"  # a replaced trigger is enabled 'O' again
     if enabled in (None, "O"):  # 'O', as made before #596, skips writes in replica sessions
         await conn.execute(f"ALTER TABLE {tbl} ENABLE ALWAYS TRIGGER docstore_raw_only")
 
