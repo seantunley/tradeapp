@@ -102,7 +102,9 @@ REPORT_LABELS = {
     "kredo_cartrust": "Ownership, finance and microdot report", "cartrust": "Ownership, finance and microdot report",
     "outvin": "Factory options report", "bimmervin": "Factory options report", "vin_history": "VIN history report",
     "service_history": "Service history report", "landrover_osh": "Service history report",
+    "kredo_vin_history": "Accident and claim history report",
 }
+_ORDERED_ON_CAR = {"kredo_cartrust", "cartrust"}
 DOWNLOADS = {
     "valuation.pdf": "Downloaded the Trust Report",
     "valuation-with-offer.pdf": "Downloaded the Trust Report + Offer",
@@ -273,12 +275,11 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
             return [(COVER_DOWNLOAD, None, "documents")]
         what = DOWNLOADS.get(path.rsplit("/", 1)[-1])
         return [(what, None, "documents")] if what else []
-    # The ownership report is ordered on the car itself (cartrust.py); other reports have their own report_orders
-    # row, whose insert already says "Ordered" (#831 review: one entry per purchase).
+    # The ownership report is ordered on the car itself (cartrust.py) and has no report_orders row. Every other
+    # report has one, whose insert already says "Ordered" (#831 review: one entry per purchase).
     if entry.get("event") == "report.ordered" and collection == "submissions":
         kind = (entry.get("details") or {}).get("kind") or ""
-        label = REPORT_LABELS.get(kind, "Vehicle history report")
-        return [(_ordered(label), None, "reports")]
+        return [(_ordered(REPORT_LABELS[kind]), None, "reports")] if kind in _ORDERED_ON_CAR else []
     if collection == "submissions":
         if op == "insert":
             return [("Submitted the vehicle", None, "vehicle")]
@@ -348,6 +349,8 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
                 return [("A vehicle history report arrived", None, "reports")]
             if status in ("failed", "error"):
                 return [("A vehicle history report could not be completed", None, "reports")]
+        if op == "update" and "delivered_at" in changes:  # a later lookup refreshes the same row
+            return [(f"Looked up the {label[0].lower() + label[1:]} again", None, "reports")]
         return []
     return []
 

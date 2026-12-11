@@ -104,6 +104,16 @@ def test_ownership_orders_typed_notes_and_cents_read_right():
                 "document": {"type": "outvin"}}
     named = {"event": "report.ordered", "collection": "report_orders", "entity_id": "o1", "details": {"status": "delivered"}}
     assert [w for e in (purchase, named) for w, _, _ in _translate(e, names)] == ["Ordered a factory options report"]
+    # Accident and claim history: the first lookup writes a report_orders row and a report.ordered event on the car;
+    # one entry. A later lookup refreshes the row and emits the event again; one "again" entry.
+    first = {"event": "report_orders.insert", "collection": "report_orders", "op": "insert", "entity_id": "o2",
+             "document": {"type": "kredo_vin_history", "status": "delivered"}}
+    on_car = {"event": "report.ordered", "collection": "submissions", "entity_id": "s1",
+              "details": {"kind": "kredo_vin_history"}}
+    again = {"event": "report_orders.update", "collection": "report_orders", "op": "update", "entity_id": "o2",
+             "document": {"type": "kredo_vin_history"}, "changes": {"delivered_at": {"old": "a", "new": "b"}}}
+    assert [w for e in (first, on_car, again, on_car) for w, _, _ in _translate(e, names)] == [
+        "Ordered an accident and claim history report", "Looked up the accident and claim history report again"]
     from core.deal_log import _ordered
     assert _ordered("VIN history report") == "Ordered a VIN history report"
     assert _ordered("Factory options report") == "Ordered a factory options report"
