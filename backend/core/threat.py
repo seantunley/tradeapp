@@ -9,6 +9,8 @@ per signed-in user (or per address when signed out):
 - probing:    many refused requests (403/404) in a short time (high: throttle)
 - breadth:    far more distinct records opened than a person could read (medium: throttle)
 - rate:       a sustained request rate no person produces (medium: throttle)
+- budget:     an hour's reads of one kind (lists, details, photos, reports) used up (medium: 429 until the hour ends;
+              core/read_budget.py, #896, with its own mode READ_BUDGETS_MODE)
 - automation: a script or AI-agent user agent on a signed-in request (low: recorded only). A user agent is easy to
   fake and proves nothing alone, so it never restricts anyone by itself. With probing or breadth from the same
   account in the same window it corroborates them: the account is also held for 15 minutes on every server.
@@ -33,14 +35,17 @@ every server sees and enforces those. Every finding is a row in `security_events
 Operations console with the actions to lock, release or sign the user out everywhere."""
 from __future__ import annotations
 
+import base64
+import json
 import re
 import time
 import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs
 
 import docstore
-from core import jwt_keys
+from core import jwt_keys, read_budget
 from core.config import APP_ENV, THREAT_DETECTION_MODE, logger
 
 EVENTS = "security_events"
@@ -51,7 +56,8 @@ LIMITS = {"probing": 20, "breadth": 150, "rate": 600}  # within WINDOW_S
 THROTTLE_S = 300  # probing, breadth or rate: the key is refused for this long
 ADDRESS_BLOCK_S = 3600  # honeypot hit with nobody signed in; short, as an address can be shared
 HOLD = timedelta(minutes=15)  # automation corroborated by probing or breadth
-SEVERITY = {"honeypot": "critical", "probing": "high", "breadth": "medium", "rate": "medium", "automation": "low"}
+SEVERITY = {"honeypot": "critical", "probing": "high", "breadth": "medium", "rate": "medium", "automation": "low",
+            "budget": "medium"}  # budget: an hour's reads of one kind used up (core/read_budget.py, #896)
 RETENTION_DAYS = 90
 MAX_KEYS = 20000  # windows, and throttles/blocks, each
 MAX_EVENTS_PER_MINUTE = 60  # low and medium findings written per process a minute
@@ -167,15 +173,19 @@ def signals(ctx: dict, key: str, status: int, now: float) -> tuple[list[str], bo
     return fresh, w["agent"] >= now - WINDOW_S
 
 
-async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) -> dict:
+async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False, detail: dict | None = None) -> dict:
     """Record a finding and, in enforce mode, respond: lock (honeypot only), throttle, or hold when corroborated. The
-    finding is written first and a lock or hold commits with it: nothing is restricted without its record."""
+    finding is written first and a lock or hold commits with it: nothing is restricted without its record. `detail`
+    is extra fields for the finding."""
     from core.auth import end_sessions
     actor, now = ctx.get("actor") or {}, time.time()
     sev, uid, at = SEVERITY[signal], actor.get("id"), datetime.now(timezone.utc)
     restrict, block_s = None, 0
     if actor.get("role") == "admin":
         action = "recorded (admins are never restricted automatically)"
+    elif signal == "budget":  # refused request by request by the middleware itself, not by a throttle on the key
+        action = ("refused with 429 until the hour's window ends" if read_budget.MODE == "enforce"
+                  else "observed only (enforce mode would refuse with 429 until the hour's window ends)")
     elif signal == "automation":
         action = "recorded (a user agent alone is not acted on)"
     elif signal == "honeypot" and uid:
@@ -192,7 +202,8 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False) 
     event = {"id": uuid.uuid4().hex, "at": at, "signal": signal, "severity": sev, "action": action,
              "path": ctx["path"][:300], "method": ctx.get("method"), "ip": ctx["ip"],
              "user_agent": (ctx.get("user_agent") or "")[:200], "user_id": uid, "role": actor.get("role"),
-             "dealership_id": actor.get("dealership_id"), "request_id": ctx.get("request_id"), "status": "open"}
+             "dealership_id": actor.get("dealership_id"), "request_id": ctx.get("request_id"), "status": "open",
+             **(detail or {})}
     if not await _may_write(db, sev, signal, now):
         return event  # not recorded, so not acted on either; counted in the next "dropped" finding
     await _ready(db)
@@ -284,7 +295,8 @@ class ThreatMiddleware:
             return await self.app(scope, receive, send)
         sweep(now)
         await roll_minute(self.db(), now)  # a flood that stops still gets its "dropped" record (never raises)
-        key = _token_sub(scope) or f"ip:{ctx['ip']}"  # signed in: never the address, which others may share
+        sub = _token_sub(scope)
+        key = sub or f"ip:{ctx['ip']}"  # signed in: never the address, which others may share
         if blocked(key, now):
             return await _respond(send, 429, b'{"detail":"Too many requests. Please try again in a few minutes."}')
         if HONEYPOTS.search(path):
@@ -295,6 +307,23 @@ class ThreatMiddleware:
                 await _identify(scope)  # no route runs, so attribute the hit to the signed-in account, if any
                 await _safe_act(self.db(), ctx, key, "honeypot")
             return await _respond(send, 404, b'{"detail":"Not Found"}')
+        kind = who = None
+        if read_budget.MODE != "off" and scope["method"] == "GET":  # per account (#896), never per address
+            kind = read_budget.classify(path)
+            who = kind and (sub or _grant_sub(scope, path))  # a photo or PDF link carries its grant, not a header
+            over = who and read_budget.refused(who, kind, now)
+            if over:
+                wait, first = over
+                if first:  # one finding per account and kind a window
+                    await _identify(scope)
+                    if (ctx.get("actor") or {}).get("id") == who:
+                        await _safe_act(self.db(), ctx, who, "budget", detail={
+                            "kind": kind, "budget": read_budget.BUDGETS[kind], "window_s": read_budget.WINDOW_S})
+                    else:  # a forged name: nothing to record, and the real account's finding is still to come
+                        read_budget.unflag(who, kind)
+                if read_budget.MODE == "enforce":
+                    return await _respond(send, 429, json.dumps({"detail": read_budget.message(wait)}).encode(),
+                                          [(b"retry-after", str(wait).encode())])
         status = {"code": 0}
 
         async def capture(message):
@@ -303,28 +332,54 @@ class ThreatMiddleware:
             await send(message)
 
         await self.app(scope, receive, capture)
+        actor = ctx.get("actor") or {}  # known now (checked by the route); admins are not counted
+        if who and actor.get("id") == who and actor.get("role") != "admin":
+            read_budget.count(who, kind, now)
+            read_budget.sweep(now)
         found, corroborated = signals(ctx, key, status["code"], now)
         for signal in found:
             await _safe_act(self.db(), ctx, key, signal, corroborated)
 
 
+def _grant(scope) -> str | None:
+    """The download grant a photo or PDF link carries (`?access_token=`), as get_user_flexible reads it."""
+    return (parse_qs(scope.get("query_string", b"").decode("latin-1")).get("access_token") or [None])[0]
+
+
+def _grant_sub(scope, path: str) -> str | None:
+    """The user a download grant for exactly this path claims to be, read WITHOUT checking the signature (that costs
+    ~0.3 ms a photo and the route checks it anyway). Nothing is counted for the name unless the route then signs
+    that same user in (see __call__), so a forged name only earns its sender a refusal."""
+    token = _grant(scope)
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+    except Exception:  # silent-ok: not a token; the route refuses it
+        return None
+    return claims.get("sub") if claims.get("typ") == "download" and claims.get("path") == path else None
+
+
 async def _identify(scope) -> None:
     from core.auth import _user_from_token
     auth = dict(scope.get("headers", [])).get(b"authorization", b"").decode("latin-1")
-    if auth.startswith("Bearer "):
+    grant = None if auth.startswith("Bearer ") else _grant(scope)
+    if auth.startswith("Bearer ") or grant:
         try:
-            await _user_from_token(auth[7:])  # sets the governance actor
+            if grant:
+                await _user_from_token(grant, url_path=scope["path"])
+            else:
+                await _user_from_token(auth[7:])  # sets the governance actor
         except Exception:  # silent-ok: a token that won't decode means not signed in (no claims): the caller is treated as anonymous
             pass  # an invalid or refused token: treat the caller as anonymous
 
 
-async def _safe_act(db, ctx, key, signal, corroborated=False):
+async def _safe_act(db, ctx, key, signal, corroborated=False, detail=None):
     try:
-        await act(db, ctx, key, signal, corroborated)
+        await act(db, ctx, key, signal, corroborated, detail)
     except Exception:  # detection must never break a request
         logger.exception("security: could not record %s", signal)
 
 
-async def _respond(send, code: int, body: bytes):
-    await send({"type": "http.response.start", "status": code, "headers": [(b"content-type", b"application/json")]})
+async def _respond(send, code: int, body: bytes, headers: list | None = None):
+    await send({"type": "http.response.start", "status": code,
+                "headers": [(b"content-type", b"application/json"), *(headers or [])]})
     await send({"type": "http.response.body", "body": body})
