@@ -32,6 +32,7 @@ _CLOSE_OFF = re.compile(r"/api/submissions/[^/]+/(deal|covers/[^/]+/decline)")
 # Downloads it can't make: every PDF (a path ending in .pdf, or /pdf[/<id>]), except its own invoice details.
 _PDF = re.compile(r".*(\.pdf|/pdf(/[^/]+)?)$")
 _ALLOWED_PDFS = frozenset({"/api/my-dealership/invoice-details.pdf"})
+_OWN_INVOICE = re.compile(r"/api/billing/invoices/[^/]+/pdf")  # a held dealership must still get the invoice it owes (#892)
 
 
 def forget() -> None:
@@ -41,7 +42,7 @@ def forget() -> None:
 def blocked(method: str, path: str) -> bool:
     """Is this a request a held dealership may not make?"""
     if method in ("GET", "HEAD"):
-        return bool(_PDF.fullmatch(path)) and path not in _ALLOWED_PDFS
+        return bool(_PDF.fullmatch(path)) and path not in _ALLOWED_PDFS and not _OWN_INVOICE.fullmatch(path)
     return method in ("POST", "PUT", "PATCH", "DELETE") and bool(_WRITES.match(path)) and not _CLOSE_OFF.fullmatch(path)
 
 

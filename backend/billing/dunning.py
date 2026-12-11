@@ -28,7 +28,7 @@ import docstore
 from core.db import db
 from core.util import SAST, now_utc
 
-from billing import capture, clients, config, invoices, notices, suspension, webhooks
+from billing import capture, clients, config, invoice_docs, invoices, notices, suspension, webhooks
 from billing.client import BATCH_MAX, Lago, LagoError, LagoRefused
 
 logger = logging.getLogger(__name__)
@@ -140,6 +140,7 @@ async def pending_lago() -> bool:
     return bool(await db[invoices.COLL].find_one({"$or": [{"check": "pending"}, {"lago_mark": {"$in": ["pending", "sending"]}}]},
                                                  {"_id": 0, "id": 1})
                 or await db[capture.CHARGES].find_one({"late.state": "pending"}, {"_id": 1})
+                or (config.seller() and await db[invoices.COLL].find_one(invoice_docs.TODO, {"_id": 0, "id": 1}))
                 or (config.webhook_url() and (await db[STATE].find_one({"id": "webhook"}, {"_id": 0, "url": 1}) or {}).get("url")
                     != config.webhook_url()))
 
@@ -217,6 +218,11 @@ async def run_once() -> None:
     try:
         await run_checks()
         STATUS["last_error"] = None
+        try:
+            await invoice_docs.build_missing()
+        except Exception as e:  # noqa: BLE001 - storage down: the PDFs wait for the next pass; Lago's steps still run
+            STATUS["last_error"] = f"invoice PDFs: {type(e).__name__}"
+            logger.warning("billing jobs: invoice PDFs failed (%s); tried again later", type(e).__name__)
         async with Lago(config.api_url(), config.api_key()) as lago:
             for step in (send_late, mark_paid, register_webhook):  # each on its own: one refused doesn't stop the rest
                 try:
