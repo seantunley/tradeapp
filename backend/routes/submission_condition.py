@@ -159,10 +159,11 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             update.update(condition_revision=old["revision"] + 1, condition_edited_at=now)
             if "marked_panels" in update:
                 update["body_panels_edited_at"] = now
-            await db.submissions.update_one({"id": sub_id}, {"$set": update})
-            await business_events.emit(
-                "submission.condition_updated", f"Condition or recon edited for {sub.get('reference') or sub_id}",
-                "submissions", sub_id, dealership_id=sub.get("dealership_id"), revision=update["condition_revision"],
-                before=before, after=after, **({"recon_sources": moved_lines} if moved_lines else {}),
-            )
+            async with business_events.change():
+                await db.submissions.update_one({"id": sub_id}, {"$set": update})
+                await business_events.emit(
+                    "submission.condition_updated", f"Condition or recon edited for {sub.get('reference') or sub_id}",
+                    "submissions", sub_id, dealership_id=sub.get("dealership_id"), revision=update["condition_revision"],
+                    before=before, after=after, **({"recon_sources": moved_lines} if moved_lines else {}),
+                )
         return {**snapshot({**sub, **update}), "recon_sources": sources}
