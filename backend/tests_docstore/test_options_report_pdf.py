@@ -70,8 +70,12 @@ def test_older_vin_order_keeps_text_options_model_and_build_date():
     order = {"report_type": "bimmervin", "make": "BMW", "vin": "WBAJB1C50KB123456",
              "completed_at": "2026-09-01T10:00:00Z",
              "result_data": {"model": "X5", "series": "xDrive30d", "build_date": "2019-03-12",
+                             "colour_code": "475", "fabric_code": "LCSW", "fa_version": "0319",
+                             "summary": {"engine_type": "B57D30A", "plant": "Spartanburg"},
                              "options": [{"code": "S337A", "name": "M SPORT PACKAGE"}, "Heated rear seats", " "]}}
     out = text(_build_vin_report_pdf(order))
     assert "2 options fitted" in out, out
     assert "Heated rear seats" in out and "S337A" in out, out
     assert "X5 xDrive30d" in out and "12 Mar 2019" in out, out
+    for value in ("Paint code 475", "Trim code LCSW", "FA version 0319", "Engine B57D30A", "Plant Spartanburg"):
+        assert value in out, (value, out)

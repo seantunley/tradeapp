@@ -45,6 +45,16 @@ def _build_vin_report_pdf(order: dict) -> bytes:
             build_rows = [("Model", " ".join(str(x) for x in (rd.get("model"), rd.get("series"), rd.get("type_key"))
                                              if x)),
                           ("Build / first registration", sast_date(build, str(build)[:10]) if build else "")]
+            # Every build field the old VIN renderer printed (#843 review): the decoder's known fields, then the
+            # rest of its summary block (at most 8, as before).
+            summary = rd.get("summary") or rd.get("header") or rd.get("vehicle") or {}
+            summary = summary if isinstance(summary, dict) else {}
+            known = {"colour_code": "Paint code", "fabric_code": "Trim code", "engine_number": "Engine number",
+                     "engine_type": "Engine", "transmission": "Gearbox", "fa_version": "FA version"}
+            build_rows += [(label, str(rd.get(k) or summary.get(k) or "")) for k, label in known.items()]
+            build_rows += [(str(k).replace("_", " ").capitalize(), str(v))
+                           for k, v in list(summary.items())[:8]
+                           if k not in known and v not in (None, "", []) and not isinstance(v, (dict, list))]
         return options_report_pdf(
             order["report_type"], rd, vehicle=str(order.get("make") or rd.get("make") or ""), vin=order.get("vin") or "",
             reference="", report_date=sast_date(order.get("completed_at") or order.get("ordered_at")),
