@@ -203,6 +203,7 @@ from routes.vehicle_reports import router as vehicle_reports_router
 from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.submission_edits import router as submission_edits_router
+from routes.deal_log import router as deal_log_router
 from routes.submission_condition import router as submission_condition_router
 from routes.drafts import router as drafts_router
 from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
@@ -244,6 +245,7 @@ api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
 api_router.include_router(submission_edits_router)
+api_router.include_router(deal_log_router)
 api_router.include_router(submission_condition_router)
 api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
