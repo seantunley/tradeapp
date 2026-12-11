@@ -12,6 +12,8 @@ let mockUser = { id: "u1" };
 let mockActing: string | null = null;
 let mockFocus: () => void = () => {};
 
+let mockDesktop = false;
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesktop }));
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init) }));
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
@@ -44,6 +46,7 @@ async function fail(message: string) {
 }
 
 beforeEach(() => {
+  mockDesktop = false;
   mockReplies = [];
   mockApiFetch.mockClear();
   mockUser = { id: "u1" };
@@ -51,6 +54,28 @@ beforeEach(() => {
 });
 
 describe("Give cover refresh", () => {
+  it("combines saved waiting and given cars on desktop, then drops them on dealership switch", async () => {
+    mockDesktop = true;
+    const { result, rerender } = await renderHook(() => useGiveCover());
+    await answer("first", { saved_ids: ["first-w", "first-g"] });
+    expect(result.current.savedN).toBe(2);
+    await act(() => result.current.setSavedOnly(true));
+    expect(result.current.res.map(car => car.id).sort()).toEqual(["first-g", "first-w"]);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    mockActing = "new-dealership";
+    await rerender({});
+    expect(result.current.res).toEqual([]);
+    expect(result.current.savedN).toBe(0);
+    await answer("second");
+    expect(result.current.res).toEqual([]);
+  });
+
+  it("keeps the phone's saved filter scoped to the current list", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    await answer("first", { saved_ids: ["first-w", "first-g"] });
+    await act(() => result.current.setSavedOnly(true));
+    expect(result.current.res.map(car => car.id)).toEqual(["first-w"]);
+  });
   it("loads on focus as a visit, and again on every return to the tab", async () => {
     const { result } = await renderHook(() => useGiveCover());
     expect(result.current.loading).toBe(true);

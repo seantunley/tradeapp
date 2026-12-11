@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, usePathname, useRouter, type Href } from "expo-router";
+import { Link, usePathname, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
-import Clock from "lucide-react-native/icons/clock";
+import History from "lucide-react-native/icons/history";
+import FileText from "lucide-react-native/icons/file-text";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
-import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
 import Columns2 from "lucide-react-native/icons/columns-2";
 import { Wordmark } from "@/src/components/brand/Wordmark";
@@ -25,9 +25,9 @@ import { MENU, activeKey, shownWith, type NavKey } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
-const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { history: "Valuation History" };
-export const DEALER_SIDEBAR_WIDTH = 248;
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
+const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { submissions: "Submissions" };
+export const DEALER_SIDEBAR_WIDTH = 200;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
   href: Href; label: string; icon: typeof House; active: boolean; testID?: string;
@@ -44,8 +44,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 export function DealerSidebar() {
   const path = usePathname() || "/";
   const active = activeKey(path);
-  const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const showDialog = useDealerDialog();
   const features = useFeatures();
   const deskAccess = useTradingDeskAccess();
@@ -59,32 +58,32 @@ export function DealerSidebar() {
   const showUser = !!userName && userName !== name;
   const accountName = showUser ? `${userName} · ${name}` : name;
   const accountTooltip = { dataSet: { tooltip: accountName } } as object;
-  const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
-  const account = <Account name={name} initials={initials} />;
+  const account = (
+    <View testID="dealer-sidebar-welcome" style={s.identity}>
+      <Text style={s.greeting}>Signed in as</Text>
+      <Text numberOfLines={2} style={s.welcomeName}>{userName || name}</Text>
+      {showUser ? <Text numberOfLines={2} style={s.welcomeDealer}>{name}</Text> : null}
+    </View>
+  );
   const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
-  const signOut = async () => {
-    await logout();
-    router.replace("/(auth)/login");
-  };
 
   return (
     <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
-      <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
-        <Wordmark height={46} tone="onDark" tagline />
-      </Link>
       <ScrollView style={s.menu} contentContainerStyle={s.items}>
-        <View style={s.welcome} testID="dealer-sidebar-welcome">
-          <Text style={s.greeting}>Welcome</Text>
-          <Text style={s.welcomeName}>{userName || name}</Text>
-          {showUser ? <Text style={s.welcomeDealer}>{name}</Text> : null}
-        </View>
-        {links.map(item => item.key === "vinReports" ? null : (
-          <SidebarLink key={item.key} href={item.to as Href} label={SIDEBAR_LABELS[item.key] ?? item.label} icon={ICONS[item.key]}
-            active={active === item.key} testID={`web-nav-${item.key}`} />
-        ))}
-      </ScrollView>
-      <DadJoke />
-      <View style={s.footer}>
+        <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
+          <Wordmark height={40} tone="onDark" tagline />
+        </Link>
+        {showDialog ? (
+          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
+            onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
+            {account}
+          </Pressable>
+        ) : (
+          <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
+            testID="web-nav-profile" {...accountTooltip} style={[s.profile, path === "/profile" && s.selected]}>
+            {account}
+          </Link>
+        )}
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
             <Text style={s.caption}>Working in</Text>
@@ -96,44 +95,29 @@ export function DealerSidebar() {
             </select>
           </View>
         ) : null}
-        <View style={s.accountRow}>
-          {showDialog ? (
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-              onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
-              {account}
+        {links.map(item => (
+          <SidebarLink key={item.key} href={item.to as Href} label={SIDEBAR_LABELS[item.key] ?? item.label} icon={ICONS[item.key]}
+            active={active === item.key} testID={`web-nav-${item.key}`} />
+        ))}
+        <View style={s.spacer} />
+        <DadJoke />
+        {showDialog ? (
+          <>
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help & support" testID="web-nav-help"
+              onPress={() => showDialog("help")} style={({ hovered }) => [s.link, hovered && s.hover]}>
+              <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+              <Text style={s.label}>Help & support</Text>
             </Pressable>
-          ) : (
-            <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-              testID="web-nav-profile" {...accountTooltip} style={[s.profile, path === "/profile" && s.selected]}>
-              {account}
-            </Link>
-          )}
-          <View style={s.footerTools}>
-            {showDialog ? (
-              <>
-                <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help" style={({ hovered }) => [s.iconButton, hovered && s.hover]}
-                  onPress={() => showDialog("help")} testID="web-nav-help">
-                  <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
-                </Pressable>
-                <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
-                  aria-current={active === "vinReports" ? "location" : undefined} onPress={() => showDialog("settings")}
-                  style={({ hovered }) => [s.iconButton, active === "vinReports" ? s.selected : hovered && s.hover]}>
-                  <Settings size={17} color={active === "vinReports" ? C.brandGreenMuted : C.paper} strokeWidth={1.7} aria-hidden />
-                </Pressable>
-              </>
-            ) : (
-              <Link href="/support" accessibilityLabel="Help" aria-current={path === "/support" ? "page" : undefined}
-                testID="web-nav-help" style={[s.iconButton, path === "/support" && s.selected]}>
-                <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
-              </Link>
-            )}
-            <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" onPress={signOut}
-              style={({ hovered }) => [s.iconButton, hovered && s.signOutHover]}>
-              <LogOut size={17} color={C.red} strokeWidth={1.7} aria-hidden />
+            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
+              onPress={() => showDialog("settings")} style={({ hovered }) => [s.link, hovered && s.hover]}>
+              <Settings size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+              <Text style={s.label}>Settings</Text>
             </Pressable>
-          </View>
-        </View>
-      </View>
+          </>
+        ) : (
+          <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -158,42 +142,25 @@ export function DadJoke() {
   );
 }
 
-function Account({ name, initials }: { name: string; initials: string }) {
-  return (
-    <>
-      <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
-      <Text numberOfLines={1} style={s.dealer}>{name}</Text>
-    </>
-  );
-}
-
 const s = StyleSheet.create({
-  rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist, paddingHorizontal: 10 },
-  // The full logo, tagline included (owner, 11 Dec 2026, #844), with room above it and before the welcome block.
-  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 92, paddingTop: 8, flexShrink: 0, textDecorationLine: "none" },
+  rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist },
   menu: { flex: 1, minHeight: 0 },
-  items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
-  welcome: { paddingHorizontal: 12, paddingTop: 7, paddingBottom: 14, gap: 3 },
-  greeting: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
-  welcomeName: { ...body(700), fontSize: 23, lineHeight: 28, color: C.white },
-  welcomeDealer: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
-  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
+  items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 10, gap: 3 },
+  brand: { display: "flex", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 84, flexShrink: 0, textDecorationLine: "none" },
+  profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 12, textDecorationLine: "none" },
+  identity: { gap: 2, minWidth: 0 },
+  greeting: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
+  welcomeName: { ...body(700), fontSize: 18, lineHeight: 23, color: C.white },
+  welcomeDealer: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
+  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 42, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
-  footer: { marginTop: 8, paddingTop: 6, paddingBottom: 12, borderTopWidth: 1, borderColor: C.mist, gap: 4 },
-  footerTools: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
-  switcher: { paddingHorizontal: 5, marginTop: 2, gap: 4 },
-  accountRow: { flexDirection: "row", alignItems: "center", gap: 3 },
-  profile: { display: "flex", flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, minHeight: 44, borderRadius: radius.nav, textDecorationLine: "none" },
-  iconButton: { display: "flex", alignItems: "center", justifyContent: "center", width: 27, height: 36, borderRadius: radius.nav },
-  signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
-  avatar: { width: 23, height: 23, borderRadius: 12, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
-  initials: { ...body(700), fontSize: 12, color: C.void },
-  dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
+  spacer: { flexGrow: 1, minHeight: 6 },
+  switcher: { paddingHorizontal: 6, marginBottom: 9, gap: 4 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
-  joke: { marginTop: 8, marginHorizontal: 3, padding: 10, gap: 3, borderRadius: radius.nav, backgroundColor: C.slate },
+  joke: { marginBottom: 6, marginHorizontal: 3, padding: 10, gap: 3, borderRadius: radius.nav, backgroundColor: C.slate },
   jokeSetup: { ...body(500), fontSize: 12, lineHeight: 17, color: C.paper },
   jokePunchline: { ...body(700), fontSize: 12, lineHeight: 17, color: C.white },
 });

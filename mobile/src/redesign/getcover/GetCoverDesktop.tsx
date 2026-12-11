@@ -1,16 +1,17 @@
 /**
  * Get cover, desktop (app.js vScan `.gc-desk`): Read the disc four ways (this computer's camera, My phone by default,
- * a handheld scanner, a photo), Enter it yourself, and Current covers with the live feed column. No R50: billing is
+ * a handheld scanner, a photo), Enter it yourself, and Current submissions with activity. No R50: billing is
  * removed (#209). The scan link, the lists and the hand-over to Submit are the ones the app already had.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import FileText from "lucide-react-native/icons/file-text";
 import Play from "lucide-react-native/icons/play";
 import Smartphone from "lucide-react-native/icons/smartphone";
-import SmartphoneNfc from "lucide-react-native/icons/smartphone-nfc";
+import Send from "lucide-react-native/icons/send";
+import { coverList } from "../CoverList";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -133,8 +134,8 @@ function useDeskRead() {
 }
 
 type Mode = "cam" | "phone" | "wedge" | "upload";
-const MODES: [Mode, string, IconName][] = [["cam", "This computer’s camera", "camera"], ["phone", "My phone", "phone"],
-  ["wedge", "Handheld scanner", "barcode"], ["upload", "Upload a photo", "gallery"]];
+const MODES: [Mode, string, IconName][] = [["phone", "My phone", "phone"], ["cam", "Camera", "camera"],
+  ["wedge", "Scanner", "barcode"], ["upload", "Upload photo", "gallery"]];
 const minutesLeft = (iso?: string) => { const m = iso ? Math.round((Date.parse(iso) - Date.now()) / 60000) : NaN; return m > 0 ? m : null; };
 
 /** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
@@ -156,8 +157,6 @@ function StageText({ title, text, labelFor }: { title: string; text?: string; la
 
 function GetCover() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const sideBySide = width >= 1440;
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
   const { data: drafts } = useScopedLoad(loadDrafts);
@@ -211,16 +210,23 @@ function GetCover() {
       );
     }
     // My phone: the SMS scan link (BulkSMS); the details land here.
-    const mins = minutesLeft(link?.expires_at);
+    if (!link) return (
+      <View style={s.phoneRow}>
+        <View style={{ flex: 1 }}>
+          <StageText title="Send a secure scan link" text={`SMS to ${phone}`} />
+        </View>
+        <Btn kind="primary" small onPress={send} disabled={sending} style={s.scanButton} testID="send-scan-link" accessibilityLabel="Send link"
+          label={<><Send size={15} color={C.void} aria-hidden /><Text style={[s.draftLabel, { color: C.void }]}>{sending ? "Sending…" : "Send link"}</Text></>} />
+      </View>
+    );
+    const mins = minutesLeft(link.expires_at);
     return (
       <View style={s.gsIn}>
-        <SmartphoneNfc size={31} strokeWidth={1.7} color={C.green} aria-hidden />
-        {link?.phase === "used" ? (
+        {link.phase === "used" ? (
           <StageText title="Scan with your phone" text="This link was used. Send a new one to scan another car." />
         ) : link?.phase === "expired" ? (
           <StageText title="Scan with your phone" text="This link expired. Send a new one." />
-        ) : link ? (
-          link.sent ? (
+        ) : link.sent ? (
             <StageText title="SMS scan link sent"
               text={`Sent to ${link.to}. Open it on your phone and scan the disc; the details land here.${mins ? ` The link works for ${mins} minutes.` : ""}`} />
           ) : (
@@ -228,27 +234,35 @@ function GetCover() {
               <StageText title="Waiting for the scan…" text="No SMS was sent. Open this link on your phone, signed in:" />
               <Text selectable style={[TYPE.textSm, { color: C.white }]}>{fullUrl(link.url)}</Text>
             </>
-          )
-        ) : (
-          <StageText title="Scan with your phone" text={`A secure scan link will be sent to ${phone} to capture the licence disc.`} />
         )}
         {link?.reconnecting ? <Text style={[TYPE.textSm, { color: C.sand }]}>Reconnecting…</Text> : null}
         <Btn kind="primary" small block onPress={send} disabled={sending}
-          label={sending ? "Sending…" : link ? "Send a new link" : "Send scan link"} testID="send-scan-link" style={s.scanButton} />
+          label={sending ? "Sending…" : "Send a new link"} testID="send-scan-link" style={s.scanButton} />
       </View>
     );
   })();
 
   return (
-    <Page fit testID="get-cover">
-      <PageControls fraction={width < 1200 ? 0.46 : 0.59} gap={16} testID="get-cover-controls">
-        <PageHead title="Get cover" sub="Scan the licence disc or enter the registration and VIN to start a valuation." />
-        <View style={[s.top, !sideBySide && { flexDirection: "column" }]}>
-          <Panel style={[s.entryPanel, sideBySide && { flex: 1.45 }]} testID="read-disc">
+    <Page fit testID="get-cover" style={coverList.page}>
+      <PageControls fraction={0.59} gap={16} testID="get-cover-controls">
+        <PageHead style={{ alignItems: "center" }} title="Get cover" sub="Scan the licence disc or start with a registration or VIN." right={
+        <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
+          <Btn small kind="graphite" style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
+            onPress={() => router.push("/saved-drafts" as never)}
+            label={<><FileText size={16} color={C.paper} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
+          <Btn small kind="primary" style={s.draftButton} testID="resume-draft"
+            accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
+            disabled={!latest} onPress={() => {
+              if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
+            }}
+            label={<><Play size={16} color={C.void} aria-hidden /><Text style={[s.draftLabel, { color: C.void }]}>Resume draft</Text></>} />
+        </View>
+        } />
+        <View style={s.top}>
+          <Panel style={[s.entryPanel, { flex: 1.27 }]} testID="read-disc">
             <View style={s.scanLayout}>
               <View style={s.methodArea}>
                 <Text accessibilityRole="header" style={s.scanTitle}>Read the disc</Text>
-                <Text style={s.scanCaption}>Choose how to scan the vehicle’s licence disc.</Text>
                 <View role="group" accessibilityLabel="How to read the disc" style={s.methods}>
                   {MODES.map(([key, label, icon]) => {
                     const active = mode === key;
@@ -258,11 +272,8 @@ function GetCover() {
                         accessibilityState={{ selected: active }} aria-pressed={active} testID={`mode-${key}`}
                         onPress={() => { setMode(key); deskRead.clear(); }}
                         style={({ hovered }) => [s.method, hovered && s.methodHover, active && s.methodOn]}>
-                        {active ? <View style={s.check} aria-hidden><NavIcon name="check" size={11} color={C.void} /></View> : null}
                         {key === "phone" ? <Smartphone size={24} strokeWidth={1.7} color={color} aria-hidden /> : <NavIcon name={icon} size={24} color={color} />}
-                        <Text style={s.methodLabel}>{label}
-                          {key === "phone" ? <Text style={s.recommendedLabel}>{"\n(recommended)"}</Text> : null}
-                        </Text>
+                        <Text style={[s.methodLabel, { color }]}>{label}</Text>
                       </Pressable>
                     );
                   })}
@@ -271,40 +282,28 @@ function GetCover() {
               <View style={s.stage} testID={`stage-${mode}`}>{stage}</View>
             </View>
           </Panel>
-          <Panel style={[s.entryPanel, sideBySide && { flex: 1 }]} testID="enter-it">
+          <Panel style={[s.entryPanel, { flex: 1 }]} testID="enter-it">
             <View>
               <Text accessibilityRole="header" style={s.scanTitle}>Enter it yourself</Text>
-              <Text style={s.scanCaption}>Already have the details? Enter the registration and VIN below.</Text>
+              <Text style={s.scanCaption}>Either field is enough to start.</Text>
             </View>
             <View style={s.manualFields}>
               <Labelled label="Registration" style={s.regField} labelStyle={s.manualLabel}>
-                <Field value={reg} onChangeText={setReg} placeholder="e.g. CA 123 456" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
+                <Field value={reg} onChangeText={setReg} placeholder="CA 123 456" placeholderTextColor={C.dusk} autoCapitalize="characters" autoCorrect={false}
                   style={s.manualInput} onSubmitEditing={go} testID="enter-reg" />
               </Labelled>
               <Labelled label="VIN" style={s.vinField} labelStyle={s.manualLabel}
                 hint={check.error || check.ok ? undefined : check.hint || undefined} error={check.error ? check.hint || VIN_RULE : undefined}>
-                <Field value={vinText} onChangeText={setVin} placeholder="17 characters" placeholderTextColor={C.fog} autoCapitalize="characters" autoCorrect={false}
+                <Field value={vinText} onChangeText={setVin} placeholder="17 characters" placeholderTextColor={C.dusk} autoCapitalize="characters" autoCorrect={false}
                   style={s.manualInput} onSubmitEditing={go} testID="enter-vin" />
               </Labelled>
             </View>
-            <Btn kind="primary" small block label="Continue to vehicle details" onPress={go} disabled={!check.ok}
+            <Btn kind="primary" small block icon="proceed" iconColor={check.ok ? C.void : C.paper} label="Continue to vehicle details" onPress={go} disabled={!check.ok}
               style={[s.scanButton, !check.ok && s.continueDisabled]} textStyle={!check.ok ? s.disabledText : undefined} testID="enter-continue" />
           </Panel>
         </View>
       </PageControls>
-      <CurrentCovers draftActions={
-        <View style={s.draftActions} role="group" accessibilityLabel="Draft actions">
-          <Btn small kind="graphite" style={s.draftButton} testID="saved-drafts-link" accessibilityLabel={draftsLabel}
-            onPress={() => router.push("/saved-drafts" as never)}
-            label={<><FileText size={16} color={C.paper} aria-hidden /><Text style={s.draftLabel}>{draftsLabel}</Text></>} />
-          <Btn small kind="graphite" style={s.draftButton} testID="resume-draft"
-            accessibilityLabel={latest ? `Resume draft: ${draftLabel(latest)}` : "Resume draft"}
-            disabled={!latest} onPress={() => {
-              if (latest) router.push({ pathname: "/submit", params: { draft: latest.id } });
-            }}
-            label={<><Play size={16} color={C.paper} aria-hidden /><Text style={s.draftLabel}>Resume draft</Text></>} />
-        </View>
-      } />
+      <CurrentCovers />
     </Page>
   );
 }
@@ -312,23 +311,22 @@ function GetCover() {
 const s = StyleSheet.create({
   top: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
-  draftButton: { minHeight: 36, paddingHorizontal: 12 },
+  draftButton: { borderRadius: 7, minHeight: 36, paddingHorizontal: 12 },
   draftLabel: { ...body(600), fontSize: 13, lineHeight: 17, color: C.white },
-  entryPanel: { minWidth: 0, padding: 16, gap: 10, backgroundColor: C.slate, borderColor: C.fog },
-  scanLayout: { flexDirection: "row", alignItems: "flex-start", gap: 15 },
-  methodArea: { flex: 1, minWidth: 0 },
-  scanTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
-  stageTitle: { ...body(700), fontSize: 16, lineHeight: 21, color: C.white },
+  entryPanel: { minWidth: 0, padding: 14, gap: 14, justifyContent: "space-between", backgroundColor: C.ink, borderColor: C.mist },
+  scanLayout: { gap: 16 },
+  methodArea: { minWidth: 0 },
+  scanTitle: { ...body(700), fontSize: 18, lineHeight: 24, color: C.white },
+  stageTitle: { ...body(700), fontSize: 14, lineHeight: 20, color: C.white },
   scanCaption: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
   methods: { flexDirection: "row", gap: 8, marginTop: 12 },
-  method: { flex: 1, minWidth: 0, minHeight: 88, justifyContent: "center", alignItems: "center", gap: 6, padding: 5,
+  method: { flex: 1, minWidth: 0, minHeight: 76, justifyContent: "center", alignItems: "center", gap: 6, padding: 5,
     borderRadius: radius.nav, borderWidth: 1, borderColor: C.fog, backgroundColor: C.ink },
   methodHover: { backgroundColor: C.mist, borderColor: C.paper },
   methodOn: { backgroundColor: `${C.green}33`, borderColor: C.green, borderWidth: 2 },
   methodLabel: { ...body(600), fontSize: 13, lineHeight: 16, maxWidth: "100%", color: C.white, textAlign: "center" },
-  recommendedLabel: { ...body(500), fontSize: 11, lineHeight: 14, color: C.green },
-  check: { position: "absolute", top: 4, right: 4, width: 17, height: 17, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: C.green },
-  stage: { width: "31%", minWidth: 148, alignSelf: "stretch", borderLeftWidth: 1, borderColor: C.fog, paddingLeft: 15 },
+  phoneRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  stage: { minWidth: 0 },
   gsIn: { gap: 6, alignItems: "flex-start" },
   gsBtn: { marginTop: 8 },
   scanButton: { minHeight: 36, borderRadius: 7, marginTop: 3, paddingHorizontal: 9 },
@@ -336,9 +334,9 @@ const s = StyleSheet.create({
   disabledText: { color: C.paper },
   manualFields: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   regField: { flex: 1 },
-  vinField: { flex: 1.2 },
+  vinField: { flex: 1.65 },
   manualLabel: { ...body(600), color: C.paper },
-  manualInput: { backgroundColor: C.white, color: C.void, minHeight: 38, borderRadius: 7, paddingHorizontal: 10, fontSize: 14 },
+  manualInput: { backgroundColor: C.ink, color: C.white, minHeight: 38, borderRadius: 7, paddingHorizontal: 10, fontSize: 14 },
   drop: { minHeight: 122, alignSelf: "stretch", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
     borderStyle: "dashed", borderRadius: 14 },
 });

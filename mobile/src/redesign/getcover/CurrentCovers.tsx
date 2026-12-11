@@ -4,9 +4,9 @@ import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
-import { heading } from "../fonts";
+import { body } from "../fonts";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
-import { ListSearch, ListToolbar } from "../ListToolbar";
+import { ListSearch } from "../ListToolbar";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
@@ -15,8 +15,7 @@ import { useNow } from "../useNow";
 import { useScopedLoad } from "../useScopedLoad";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
-import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { CoverDeadline, CoverVehicle, OpenLabel, localClock, coverList as row } from "../CoverList";
 import type { VehicleListIdentity } from "../VehicleListName";
 import { feedLeft } from "./model";
 
@@ -35,6 +34,9 @@ type Submission = VehicleListIdentity & {
   cover_count?: number | null;
   top_cover_zar?: number | null;
   highest_cover_zar?: number | null;
+  last_cover_activity?: "first" | "new" | "raised" | "lowered" | "updated" | null;
+  last_cover_at?: string | null;
+  can_place_cover?: boolean;
   feed_until?: string | null;
 };
 
@@ -46,22 +48,18 @@ const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
 const coverStatus = (car: Submission) => SUBMISSION_STATUS[submissionStatusOf(car)];
 
-function Status({ car, centered }: { car: Submission; centered?: boolean }) {
-  return <Tag large {...coverStatus(car)} style={centered ? s.centeredStatus : undefined} />;
-}
+const activity = { first: "First cover", new: "New cover", raised: "Price raised", lowered: "Price lowered", updated: "Cover updated" };
 
-export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode }) {
+export function CurrentCovers() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const now = useNow();
-  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
-  const wide = width >= 1360;
-  const metric = (minWidth: number, flex: number) => wide ? { minWidth, flex } : { width: minWidth };
+  const compact = width < 1120;
   const layout = useVehicleLayout("get-cover");
-  const [sort, setSort] = useState<TableSort>();
+  const [sort, setSort] = useState<TableSort | undefined>({ key: "feed", dir: 1 });
   const [query, setQuery] = useState("");
   const { data, error, loading, reload } = useScopedLoad(async signal => {
-    const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my", { signal });
+    const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my?cover_activity=1", { signal });
     const submissions = Array.isArray(mine) ? mine : mine?.submissions ?? [];
     return submissions.filter(car => !car.retracted && submissionStatusOf(car) === "progress");
   }, { watch: true });
@@ -70,47 +68,48 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
 
   const columns: Col<Submission>[] = [
-    { key: "car", label: "Vehicle", flex: 2.8, minWidth: compact ? 136 : 300, sortValue: titleOf, render: car => (
-      <VehicleRowPreview photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} compact={compact}>
-        {compact ? <Status car={car} /> : null}
+    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 175 : 290, sortValue: titleOf, render: car => (
+      <CoverVehicle car={car} photo={photo(car)} compact={compact}>
         {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
-      </VehicleRowPreview>
+      </CoverVehicle>
     ) },
-    ...vehicleIdentityColumns<Submission>(car => car, { referenceWidth: compact ? 138 : 152 }),
-    { key: "n", label: "Covers", ...metric(64, 0.55), align: "center", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
-    { key: "hi", label: "Highest cover", ...metric(compact ? 106 : 114, 1), align: "right", sortValue: highest,
-      render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
-    { key: "feed", label: "Live feed", ...metric(compact ? 94 : 100, 0.9), align: "center", sortValue: car => sortDate(car.feed_until), render: feed },
-    { key: "st", label: "Status", ...metric(124, 0.95), align: "center", sortValue: car => coverStatus(car).label, render: car => <Status car={car} centered /> },
-    { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
-      <Btn label="Open" onPress={() => open(car)} accessibilityLabel={`Open ${titleOf(car)}`} textStyle={s.openText} />
-    ) },
+    { key: "feed", label: "Time left", minWidth: 92, sortValue: car => sortDate(car.feed_until),
+      render: car => <CoverDeadline until={car.feed_until} now={now} ended={car.can_place_cover === false} /> },
+    { key: "activity", label: "Last activity", minWidth: 100, flex: 1.25, sortValue: car => sortDate(car.last_cover_at),
+      render: car => <View style={row.stack}>
+        <Text style={row.strong}>{car.last_cover_activity ? activity[car.last_cover_activity] : car.last_cover_at || count(car) ? "Cover received" : "Awaiting cover"}</Text>
+        {car.last_cover_at ? <Text style={row.secondary}>{localClock(car.last_cover_at)}</Text> : null}
+      </View> },
+    { key: "n", label: "Open covers", minWidth: compact ? 68 : 102, align: "right", sortValue: count,
+      render: car => <Text style={row.amount}>{count(car)}</Text> },
+    { key: "hi", label: "Highest", minWidth: 86, align: "right", sortValue: highest,
+      render: car => <Text style={row.amount}>{rand(highest(car))}</Text> },
+    { key: "open", label: "", width: compact ? 54 : 72, render: () => <OpenLabel /> },
   ];
   const term = query.trim();
   const matches = (data ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
   const rows = sortTableRows(matches, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
-  const listColumns = columns.filter(column => !compact || column.key !== "st");
-  const empty = <Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : term ? "No current covers match your search." : "No current covers."}>
+  const empty = <Empty text={loading ? "Loading current submissions…" : error ? "Couldn't load current submissions." : term ? "No current submissions match your search." : "No current submissions."}>
     {error ? <Btn small label="Retry" onPress={reload} /> : null}
   </Empty>;
 
   return (
     <View style={s.section}>
       <View style={s.heading}>
-        <ListToolbar beforeSearch={draftActions}
-          search={<ListSearch value={query} onChangeText={setQuery} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="current-search" />}
-          filters={<>
-            <Text accessibilityRole="header" style={s.title}>Current covers</Text>
-            {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
-          </>}>
-          <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
-        </ListToolbar>
+        <Text accessibilityRole="header" style={s.title}>Current submissions</Text>
+        {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
+        <View style={s.tools}>
+          <View style={{ width: compact ? 198 : 214 }}><ListSearch fluid value={query} onChangeText={setQuery} placeholder="Search your vehicles"
+            accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="current-search" /></View>
+          <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.white} />
+          <Btn small kind="graphite" label="All submissions" icon="external" onPress={() => router.push("/submissions")} testID="all-submissions" />
+        </View>
       </View>
       {layout.layout === "grid" ? (
-        <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
+        <VehicleBlocks label="Current submissions" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
-            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
+            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open submission"
               titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[
@@ -122,7 +121,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
           );
         }} />
       ) : (
-        <DTable spacious label="Current covers" columns={listColumns} rows={rows} rowKey={car => car.id} onOpen={open}
+        <DTable label="Current submissions" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
           sort={sort} onSort={sortBy} empty={empty} testID="current" />
       )}
     </View>
@@ -131,10 +130,8 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
 
 const s = StyleSheet.create({
   section: { flex: 1, minHeight: 0, gap: 10 },
-  heading: { marginTop: 8 },
-  title: { ...heading(700), fontSize: 24, lineHeight: 28, color: C.white },
+  heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
+  tools: { flexDirection: "row", marginLeft: "auto", alignItems: "center", gap: 8 },
+  title: { ...body(700), fontSize: 18, lineHeight: 28, color: C.white },
   blockFeed: { color: C.sand, fontSize: 12, lineHeight: 18 },
-  centeredStatus: { alignSelf: "center" },
-  figure: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, textAlign: "right", fontVariant: ["tabular-nums"] },
-  openText: { fontSize: 15 },
 });

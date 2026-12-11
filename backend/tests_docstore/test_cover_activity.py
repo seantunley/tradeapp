@@ -37,14 +37,25 @@ def test_desk_read_distinguishes_placement_revision_and_renewal_and_sale_remains
             assert r.status_code == 200, r.text
             return r.json()
 
+        async def list_activity():
+            result = await api.get("/api/submissions/my?cover_activity=1", headers=owner)
+            assert result.status_code == 200
+            row = next(s for s in result.json()["submissions"] if s["id"] == "sub-b")
+            assert "last_price_change" not in row
+            return row["last_cover_activity"]
+
+        assert await list_activity() is None
         empty = (await book())["activity"]
         assert empty["latest_placed_at"] is None and empty["latest_revision_at"] is None
         original = await give(100000)
+        assert await list_activity() == "first"
         viewed = await book()
         assert viewed["activity"]["latest_placed_at"] == original["created_at"]
         assert viewed["activity"]["latest_revision_at"] is None
         revised = await give(110000)
+        assert await list_activity() == "raised"
         await give(110000)
+        assert await list_activity() == "updated"
         current = await book()
         assert current["activity"]["latest_placed_at"] == original["created_at"]
         assert current["activity"]["latest_revision_at"] == revised["updated_at"]
@@ -68,6 +79,19 @@ def test_desk_read_distinguishes_placement_revision_and_renewal_and_sale_remains
         assert (await sell(current["covers"][0])).status_code == 200
 
     run(monkeypatch, scenario)
+
+
+def test_list_activity_requires_a_confirmed_current_revision():
+    from core.deals import _cover_activity
+
+    start, end = "2026-12-11T06:00:00Z", "2026-12-11T07:00:00Z"
+    last = {"price_zar": 95000, "created_at": start, "updated_at": start}
+    assert _cover_activity(last, 2) == "new"
+    last["updated_at"] = end
+    assert _cover_activity(last, 2) == "updated"
+    last["last_price_change"] = {"at": end, "previous": 100000, "amount": 95000}
+    assert _cover_activity(last, 2) == "lowered"
+    assert _cover_activity({**last, "price_zar": 120000}, 2) == "updated"
 
 
 def test_timing_summary_includes_unshown_covers_and_compares_real_instants(monkeypatch):

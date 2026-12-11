@@ -12,6 +12,7 @@ export type GiveCar = {
   license_number?: string | null; vin?: string | null; mm_code?: string | null; tu_values_mm_code?: string | null;
   thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
   has_trust_report?: boolean;
+  viewed_before?: boolean;
   [k: string]: any;
 };
 
@@ -104,7 +105,7 @@ export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | u
 }
 
 /** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending. */
-export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "source" | "covers" | "left";
+export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "source" | "covers" | "left" | "status";
 export type GiveSort = { key: GiveSortKey; dir: 1 | -1 };
 /** The prototype's first sort: the car leaving the live feed soonest at the top. */
 export const FIRST_SORT: GiveSort = { key: "left", dir: 1 };
@@ -123,6 +124,7 @@ const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string):
     case "retail": return carValues(c).retail;
     case "source": return valueSource(carValues(c));
     case "covers": return c.open_cover_count ?? null;
+    case "status": return c.my_cover ? c.my_cover.price_zar : c.declined_at ? -2 : c.viewed_before ? -1 : 0;
     case "left": return parseTime(c.open_until)?.getTime() ?? null;
   }
 };

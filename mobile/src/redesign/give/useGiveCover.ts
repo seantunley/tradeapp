@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { useDesk } from "../tokens";
 import { useScopedLoad } from "../useScopedLoad";
 import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
@@ -25,7 +26,7 @@ export async function loadGive(signal: AbortSignal, visit: boolean) {
     cut[k] = all[i]?.truncated ? all[i].limit ?? null : null;
   });
   // The cars this user saved for later (#687), with the cars: always the signed-in user's, in this same scoped load.
-  return { lists, cut, lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
+  return { lists, cut, updatedAt: Date.now(), lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
 }
 
 export function useGiveCover() {
@@ -37,14 +38,23 @@ export function useGiveCover() {
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [sideShut, setSideShut] = useState(false);
 
-  const cars = useMemo(() => lists?.[tab] ?? [], [lists, tab]);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const desk = useDesk();
+  // Saved is a standalone desktop tab. Use the already scoped lists, once per vehicle.
+  const combined = useMemo(() => {
+    const all = new Map<string, GiveCar>();
+    if (desk && lists) for (const key of TAB_LIST) {
+      for (const car of lists[key]) if (!all.has(car.id)) all.set(car.id, car);
+    }
+    return [...all.values()];
+  }, [desk, lists]);
+  const cars = useMemo(() => desk && savedOnly ? combined : lists?.[tab] ?? [], [desk, savedOnly, combined, lists, tab]);
   const base = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
   const savedCars = useSavedCars(data?.saved ?? null, data?.started ?? null); // cars saved for later (#687)
-  const [savedOnly, setSavedOnly] = useState(false); // the Saved filter, on top of the others
   const isSaved = (c: GiveCar) => savedCars.has(c.id);
-  const savedN = base.res.filter(isSaved).length;
+  const savedN = (desk ? combined : base.res).filter(isSaved).length;
   const view = savedOnly ? { res: base.res.filter(isSaved), fresh: base.fresh.filter(isSaved), older: base.older.filter(isSaved) } : base;
   // Saved cars that are in none of the three lists any more (sold, out of the live feed with no cover from this user,
   // withdrawn): said, with a way to remove them. Only said when no list was cut, since then it could just be hidden.
@@ -53,9 +63,9 @@ export function useGiveCover() {
   const unavailable = uncut ? (data?.saved ?? []).filter((id) => savedCars.has(id) && !inLists.has(id)) : [];
   const [flashText, setFlashText] = useState<string | null>(null);
   return {
-    loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
+    updatedAt: data?.updatedAt, loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
     savedOnly, setSavedOnly, savedN, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
-    cut: data?.cut[tab] ?? null,
+    cut: desk && savedOnly && data ? Object.values(data.cut).find(Boolean) ?? null : data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),
     setAll: (x: Filters) => setF(x),
     set: (p: Partial<Filters>) => setF((x) => ({ ...x, ...p })),

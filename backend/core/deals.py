@@ -19,6 +19,7 @@ def _bad_date(sub: dict, value) -> None:
 import docstore
 from docstore.query import derived_digest
 from core.db import db
+from core.cover_versions import cover_time, latest_revision
 
 
 def _made(sub: dict) -> Optional[datetime]:
@@ -288,7 +289,22 @@ async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
         return 1
 
 
-async def _enrich_submissions_with_covers(subs: list) -> None:
+def _cover_activity(last: dict, total: int) -> str:
+    """Describe only the latest event. A later renewal must never reuse an earlier price change."""
+    if last.get("status", "active") != "active":
+        return "updated"
+    placed = cover_time(last.get("created_at"))
+    updated = cover_time(last.get("updated_at") or last.get("created_at"))
+    if placed and placed == updated:
+        return "first" if total == 1 else "new"
+    revision, uncertain = latest_revision(last)
+    if (revision and not uncertain and cover_time(revision["at"]) == updated
+            and revision["to_zar"] == last.get("price_zar")):
+        return "raised" if revision["to_zar"] > revision["from_zar"] else "lowered"
+    return "updated"
+
+
+async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False) -> None:
     """Attach `highest_cover_zar` + `cover_count` to each submission in place.
 
     Runs a single aggregation over the `cover_offers` collection so listing
@@ -309,7 +325,8 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
     #   deal_buyer_name: who a recorded sale went to.
     rows = await db.cover_offers.find(
         {"submission_id": {"$in": ids}},
-        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1, "status": 1, "updated_at": 1, "created_at": 1},
+        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1, "status": 1, "updated_at": 1, "created_at": 1,
+         **({"last_price_change": 1} if activity else {})},
     ).to_list(None)
     order = lambda c: (-(c.get("price_zar") or 0), c.get("updated_at") or c.get("created_at") or "", c.get("id") or "")  # noqa: E731
     by_sub: dict[str, list] = {}
@@ -338,8 +355,15 @@ async def _enrich_submissions_with_covers(subs: list) -> None:
         won = next((c for c in covers if c.get("id") == bought), None) if bought else None
         s["deal_buyer_name"] = names.get(won.get("agent_user_id")) if won else None
         # Get cover's "Current covers" (#211 step 7): the last cover placed, and when the car leaves the live feed.
-        last = max(covers, key=lambda c: c.get("updated_at") or c.get("created_at") or "", default=None)
+        if activity:
+            # Offset-bearing timestamps compare by instant, including legacy UTC entries.
+            last = max(covers, key=lambda c: cover_time(c.get("updated_at") or c.get("created_at"))
+                       or datetime.min.replace(tzinfo=timezone.utc), default=None)
+        else:
+            last = max(covers, key=lambda c: c.get("updated_at") or c.get("created_at") or "", default=None)
         s["last_cover_at"] = (last.get("updated_at") or last.get("created_at")) if last else None
+        if activity:
+            s["last_cover_activity"] = _cover_activity(last, len(covers)) if last else None
         s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
         s["last_cover_zar"] = last.get("price_zar") if last else None
         s["feed_until"] = feed_until(s)
