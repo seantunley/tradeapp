@@ -36,7 +36,7 @@ async def kredo_cartrust_status(
     # view never reads the stored PDF, callback or certificate.
     sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if current.get("role") != "admin":
         if not await owns(current, sub):
             raise HTTPException(403, "You cannot view a report for another dealership")
@@ -54,7 +54,7 @@ async def kredo_cartrust_status(
         current = await reload_user(current)  # signed out, suspended or demoted meanwhile: refused here
         sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         if current.get("role") != "admin" and not await owns(current, sub):
             raise HTTPException(403, "You cannot view a report for another dealership")
         report = (sub.get("reports") or {}).get("kredo_cartrust")
@@ -546,13 +546,13 @@ async def kredo_cartrust_pdf(
     }
     sub = await db.submissions.find_one({"id": submission_id}, projection)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     admin = current.get("role") == "admin"
     if not admin and not await owns(current, sub):
         raise HTTPException(403, "You cannot access this report")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":
-        raise HTTPException(404, "No completed ownership report for this submission")
+        raise HTTPException(404, "No completed ownership report for this valuation")
 
     # The tyre estimate and recalls only while their inputs are unchanged (the app's own check); a stale one, or one
     # made before inputs were fingerprinted, is left out (#390 review).

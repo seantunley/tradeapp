@@ -68,11 +68,11 @@ class ConditionEdit(BaseModel):
 
 async def editable(current, sub, *, write=True):
     if not sub or sub.get("deleted_at"):
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub, write=write):
         raise HTTPException(403, "Only the submitting dealership can edit these details.")
     if sub.get("retracted"):
-        raise HTTPException(409, "This submission was withdrawn. Open its replacement to make changes.")
+        raise HTTPException(409, "This valuation was withdrawn. Open its replacement to make changes.")
 
 
 def line_details(item):

@@ -104,7 +104,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
       </ListToolbar>
       {layout.layout === "grid" ? (
         <VehicleBlocks label="Deal outcomes" rows={shown} rowKey={row => row.id} empty={noRows} testID="outcomes-blocks" renderBlock={row => (
-          <VehicleBlock photo={row.front_photo} title={titleOf(row)} description={row.reference ?? ""} plate={row.license_number} action="Open submission"
+          <VehicleBlock photo={row.front_photo} title={titleOf(row)} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
             titleBadge={<OutcomeTag row={row} bucket={bucket} />} onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <VehicleBlockStats items={[
               { label: amountLabel, value: outcomeFigure(row, bucket) },

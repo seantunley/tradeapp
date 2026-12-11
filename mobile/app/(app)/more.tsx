@@ -19,7 +19,7 @@ import { useTradingDeskAccess } from "@/src/redesign/trading-desk/access";
 
 const descriptions: Record<string, string> = {
   "/profile": "Manage your account, sign-in security and dealership details",
-  "/get-cover": "Scan a licence disc or start a vehicle submission",
+  "/get-cover": "Scan a licence disc or start a valuation",
   "/trading-desk": "Review cover activity and feed deadlines",
   "/vin-reports": "Order reports and view completed results",
   "/rewards": "Check your points and redeem vouchers",

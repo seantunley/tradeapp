@@ -287,11 +287,11 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
         if op == "insert":
             return [("Submitted the vehicle", None, "vehicle")]
         if op == "delete":
-            return [("Deleted the submission", None, "vehicle")]
+            return [("Deleted the valuation", None, "vehicle")]
         lines: list[tuple[str, Optional[str], str]] = []
         if "status" in changes:
             _, status = _pair(changes["status"])
-            what = {"priced": "Completed the checks", "declined": "Declined the submission",
+            what = {"priced": "Completed the checks", "declined": "Declined the valuation",
                     "pending": "Sent the vehicle for checks"}.get(status)
             if what:
                 lines.append((what, None, "checks"))

@@ -108,7 +108,7 @@ function MineFilters({ h, scroll }: { h: History; scroll?: boolean }) {
   const needsCheck = h.counts[CHECK_SUBMISSION];
   return (
     <View style={s.filterControls}>
-      <View role="group" accessibilityLabel="Submission status" style={s.filters}>
+      <View role="group" accessibilityLabel="Valuation status" style={s.filters}>
         <Chips scroll={scroll}>
           {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
         </Chips>
@@ -178,7 +178,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
           </HistoryControls>
           {layout.layout === "grid" ? (
             <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
-              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} plate={r.raw.license_number} action="Open submission"
+              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
                 titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <VehicleBlockStats items={[
                   { label: "Top cover", value: rand(r.raw.highest_cover_zar || null) },

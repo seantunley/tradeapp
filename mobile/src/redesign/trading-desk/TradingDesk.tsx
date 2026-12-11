@@ -178,7 +178,7 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
             onRead={freeze} onOpen={() => { freeze(); selected.current = car.id; onOpen(); }} />
         </View>;
       })}
-      {!rows.length && !feed.denied && !feed.error && feed.at ? <Empty text={term ? "No loaded vehicles match your search." : pane === "receiving" ? "No open submissions. Vehicles you submit for cover appear here." : "No vehicles are available to cover."} /> : null}
+      {!rows.length && !feed.denied && !feed.error && feed.at ? <Empty text={term ? "No loaded vehicles match your search." : pane === "receiving" ? "No open valuations. Vehicles you send for cover appear here." : "No vehicles are available to cover."} /> : null}
       {!feed.at && !feed.denied && !feed.error ? <View style={s.progress}><TradeAppLoading accessibilityLabel={`Loading ${paneLabel(pane).toLowerCase()}`} /></View> : null}
       {feed.next && !feed.denied ? <View style={s.more}><Btn small kind="graphite" label={feed.loading ? "Loading…" : "Load more vehicles"}
         disabled={feed.loading} onPress={feed.more} testID={`desk-more-${pane}`} /></View> : null}

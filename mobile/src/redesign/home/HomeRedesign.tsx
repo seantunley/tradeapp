@@ -248,7 +248,7 @@ function Desktop({ h }: { h: Home }) {
                   <Text accessibilityRole="header" style={s.worklistTitle}>Vehicle worklist</Text>
                   {h.data ? <Text style={s.cardMeta}>{shown.length} vehicle{shown.length === 1 ? "" : "s"}</Text> : null}
                 </View>
-                <TextLink label="View submissions →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
+                <TextLink label="View valuations →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
               </View>
               <Chips>
                 {filters.map(item => {
@@ -336,7 +336,7 @@ function Phone({ h }: { h: Home }) {
 /** A list that reached its server limit may leave older rows out of the worklist. */
 function CutNote({ h }: { h: Home }) {
   return <>
-    {h.data?.mineCut ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open Submissions for the rest.</Text> : null}
+    {h.data?.mineCut ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open My Valuations for the rest.</Text> : null}
     {h.data?.standingCut ? <Text style={[sand, { marginBottom: 8 }]}>Only your newest placed covers are listed here. Open Give cover to see the Given list.</Text> : null}
   </>;
 }
@@ -384,7 +384,7 @@ function PhoneCars({ h }: { h: Home }) {
       ) : (
         <Panel>
           <Text style={[TYPE.textMd, { color: C.sand }]}>{!h.data ? (h.error ? "Couldn't load your cars." : "Checking…") : h.items.length ? "Nothing matches this filter." : "No open cars right now. New cars and covers show here."}</Text>
-          {h.data ? <Btn kind="link" label="See all submissions" onPress={() => router.push("/submissions" as never)} /> : null}
+          {h.data ? <Btn kind="link" label="See all valuations" onPress={() => router.push("/submissions" as never)} /> : null}
         </Panel>
       )}
     </View>

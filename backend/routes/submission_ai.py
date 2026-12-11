@@ -307,7 +307,7 @@ async def _store(sub: dict, current: dict, fields: dict, fp: str, fence: Optiona
             await attach_group(me, current.get("dealership_id"), True)
         fresh = (await db.submissions.find_locked({"id": sub["id"]}) or [None])[0]
         if not fresh:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         # The caller's fence (the ownership report's job: still the order it was made for), on the locked row.
         if fence and any(_path(fresh, k) != v for k, v in fence.items()):
             raise HTTPException(404, "The ownership report this was made for was ordered again.")
@@ -341,7 +341,7 @@ async def market_analysis(sub_id: str, current: dict = Depends(get_current_user)
     page shows. Reads only the fields it needs (_MARKET_READ)."""
     sub = await db.submissions.find_one({"id": sub_id}, _MARKET_READ)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     # Only the owning dealership or an admin: a cover agent from another dealership could otherwise run it
     # and overwrite the owner's stored analysis (DEAL-7).
     await _require_ai_access(sub, current)
@@ -481,7 +481,7 @@ async def _one_at_a_time(sub_id: str, key: str, current: dict, make):
     expired claim never has a live holder."""
     owner = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1})
     if not owner:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     await _require_ai_access(owner, current)
     cid, token, now = f"{sub_id}:{key}", uuid.uuid4().hex, time.time()
     await docstore.prepare(db, ["ai_result_claims"])
@@ -531,7 +531,7 @@ async def vehicle_insights(sub_id: str, current: dict = Depends(get_current_user
 async def _tyre_estimate(sub_id: str, current: dict, guard=None, fence: Optional[dict] = None):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if guard:
         current = await guard(sub)
         if current is None:
@@ -613,7 +613,7 @@ async def _tyre_estimate(sub_id: str, current: dict, guard=None, fence: Optional
 async def _vehicle_insights(sub_id: str, current: dict, guard=None, fence: Optional[dict] = None):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if guard:  # the ownership report's job: see _tyre_estimate
         current = await guard(sub)
         if current is None:
@@ -707,7 +707,7 @@ async def submission_ad_blurb(
 ):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     await _require_ai_access(sub, current)  # whole owning dealership, not just the submitter
     if not OPENAI_ENABLED:
         raise HTTPException(503, "This tool is not available right now.")

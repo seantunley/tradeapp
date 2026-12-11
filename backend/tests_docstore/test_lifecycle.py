@@ -325,7 +325,7 @@ def test_support_feedback(monkeypatch):
             return api.post("/api/support/feedback", headers=auth(tokens[who]), json={"message": message})
         r = {"anon": (await api.post("/api/support/feedback", json={"message": "Hello there"})).status_code}
         r["ok"] = (await api.post("/api/support/feedback", headers=auth(tokens["a"]),
-                                  json={"message": "Add <dark> mode\nplease", "page": "Submission details",
+                                  json={"message": "Add <dark> mode\nplease", "page": "Valuation details",
                                         "vehicle_reference": "TA-0315"})).status_code
         r["empty"] = (await post("a", " ")).status_code
         r["admin"] = (await post("admin")).status_code
@@ -345,7 +345,7 @@ def test_support_feedback(monkeypatch):
     assert r["burst"] == [200, 200, 429, 429, 429] and r["count"] == PER_DAY  # five at once, two places left
     assert r["old row"] == 0 and r["undelivered"] == 502
     assert sent[0]["subject"] == "App feedback from Ann A" and "Add &lt;dark&gt; mode<br>please" in sent[0]["html"]
-    assert "TA-0315" in sent[0]["html"] and "Submission details" in sent[0]["html"]
+    assert "TA-0315" in sent[0]["html"] and "Valuation details" in sent[0]["html"]
     assert "Vehicle reference" not in sent[1]["html"]
 
 

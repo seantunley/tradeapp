@@ -287,7 +287,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       resetAll();
       // Refresh the inline drafts list so the new entry appears immediately.
       reloadDrafts();
-      toast.success("Draft saved", "You can resume this submission from Saved drafts.");
+      toast.success("Draft saved", "You can resume this valuation from Saved drafts.");
       return true; // saved and the form cleared
     } catch (e: any) {
       toast.error("Couldn't save the draft", e);

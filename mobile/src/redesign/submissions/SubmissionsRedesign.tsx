@@ -1,6 +1,6 @@
 /**
  * Submissions (#480), built from the prototype's `vSubs` (app.js) and `.sub-head`, `.subs-t`, `.list` (styles.css,
- * desktop.css). Desktop: the title with search and New submission, filter chips and a table that fits the window.
+ * desktop.css). Desktop: the title with search and New valuation, filter chips and a table that fits the window.
  * Phone: the chips and a list. A row opens the car, where the outcome is recorded.
  */
 import React, { useState } from "react";
@@ -31,17 +31,17 @@ type BoardView = { board: Board; f: Filter; setF: (f: Filter) => void };
 function LoadError({ board }: { board: Board }) {
   return <View style={s.loadError}>
     <Text style={s.errorText} accessibilityLiveRegion="polite">
-      {board.hasData ? "Couldn’t refresh submissions." : "Couldn’t load your submissions."}
+      {board.hasData ? "Couldn’t refresh valuations." : "Couldn’t load your valuations."}
     </Text>
     <Btn small kind="graphite" label="Retry" onPress={board.reload} testID="subs-retry" />
   </View>;
 }
 
 function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void }) {
-  if (board.loading) return <Empty text="Loading your submissions…" />;
+  if (board.loading) return <Empty text="Loading your valuations…" />;
   if (!board.hasData) return null;
-  if (!board.cards.length) return <Empty text="No submissions yet." />;
-  return <Empty text="No submissions match this view.">
+  if (!board.cards.length) return <Empty text="No valuations yet." />;
+  return <Empty text="No valuations match this view.">
     <Btn small kind="graphite" label="Clear filters" onPress={clear} testID="subs-clear" />
   </Empty>;
 }
@@ -108,8 +108,8 @@ function Desktop({ board, f, setF }: BoardView) {
   return (
     <Page fit testID="subs-page">
       <PageControls gap={16}>
-        <PageHead title="Submissions" sub="Vehicles you’ve submitted for cover."
-          right={<Btn kind="primary" small icon="plus" label="New submission" onPress={() => router.push("/submit")} testID="subs-new" />} />
+        <PageHead title="My Valuations" sub="Vehicles you’ve sent for cover."
+          right={<Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push("/submit")} testID="subs-new" />} />
         <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
           filters={<>
             <Filters cards={cards} f={f} setF={setF} cut={cut} />
@@ -127,11 +127,11 @@ function Desktop({ board, f, setF }: BoardView) {
         {board.error ? <LoadError board={board} /> : null}
       </PageControls>
       {vehicleLayout.layout === "grid" ? (
-        <VehicleBlocks label="Your submissions" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
+        <VehicleBlocks label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
-            <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open submission"
+            <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open valuation"
               titleBadge={<Tag {...SUBMISSION_STATUS[c.status]} />}
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
               onPress={() => open(c)} testID={`subs-block-${c.id}`}>
@@ -145,7 +145,7 @@ function Desktop({ board, f, setF }: BoardView) {
           );
         }} />
       ) : (
-        <DTable spacious label="Your submissions" columns={listColumns} rows={rows} rowKey={c => c.id} onOpen={open}
+        <DTable spacious label="Your valuations" columns={listColumns} rows={rows} rowKey={c => c.id} onOpen={open}
           sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
       )}
     </Page>
@@ -158,7 +158,7 @@ function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; se
   return (
     <View style={s.filters}>
       <View style={s.filterControls}>
-        <View role="group" accessibilityLabel="Submission status" style={s.statusFilters}>
+        <View role="group" accessibilityLabel="Valuation status" style={s.statusFilters}>
           <Chips scroll={scroll}>
             {FILTERS.map((o) => (
               <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
@@ -180,8 +180,8 @@ function Phone({ board, f, setF }: BoardView) {
   const shown = pick(cards, f, q);
   return (
     <Page testID="subs-page">
-      <PageHead title="Submissions" style={s.phoneHead} right={<Btn small kind="graphite" icon={searchOpen ? "x" : "search"}
-        label={searchOpen ? "Close search" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search submissions"}
+      <PageHead title="My Valuations" style={s.phoneHead} right={<Btn small kind="graphite" icon={searchOpen ? "x" : "search"}
+        label={searchOpen ? "Close search" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
         expanded={searchOpen} testID="subs-toggle-search"
         onPress={() => { setSearchOpen(!searchOpen); if (searchOpen) setQ(""); }} />} />
       {searchOpen ? <ListSearch autoFocus value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" /> : null}

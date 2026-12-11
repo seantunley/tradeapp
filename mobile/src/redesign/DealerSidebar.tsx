@@ -23,7 +23,7 @@ import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
-const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { submissions: "My Valuations", history: "Valuation History" };
+const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { history: "Valuation History" };
 export const DEALER_SIDEBAR_WIDTH = 248;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {

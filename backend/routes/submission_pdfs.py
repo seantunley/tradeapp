@@ -28,7 +28,7 @@ router = APIRouter()
 # Bump when what a builder renders changes other than through its code (core.stored_documents.BUILDER_CODE covers
 # code changes), so stored copies are rebuilt (#383). The valuation PDF's is core.pdf_support.VALUATION_PDF_VERSION.
 PROFIT_PDF_VERSION = "2026-12-07"
-RECONDITIONING_PDF_VERSION = "2026-12-07"
+RECONDITIONING_PDF_VERSION = "2026-12-11"
 # Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
 PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 
@@ -36,7 +36,7 @@ PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 async def _readable(sub_id: str, user: dict, allowed=owns) -> dict:
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await allowed(user, sub):
         raise HTTPException(403, "Not authorized")
     # The PDFs print the photos as uploaded (core/photo_store), under the record's old field names, so a stored copy's
@@ -134,7 +134,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     # If the submission has moved to the "archived" bucket, we STILL let
     # the owner download a snapshot PDF (they can't access the live
     # detail screen anymore, but the PDF is a permanent historical
-    # record). The renderer stamps a red "SUBMISSION EXPIRED" banner
+    # record). The renderer stamps a red "VALUATION EXPIRED" banner
     # on page 1 so the dealer knows they're looking at a snapshot.
     expired = compute_bucket(sub) == "archived"
 
