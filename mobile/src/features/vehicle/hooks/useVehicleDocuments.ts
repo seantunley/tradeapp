@@ -310,7 +310,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     if (!sub) return;
     const ok = await confirmAsync(
       "Delete Vehicle",
-      `Permanently remove ${sub.reference ?? "this submission"}? This cannot be undone.`,
+      `Permanently remove ${sub.reference ?? "this valuation"}? This cannot be undone.`,
       "Delete",
     );
     if (!ok) return;
@@ -319,7 +319,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       await apiFetch(`/api/admin/submissions/${id}`, { method: "DELETE" });
       router.back();
     } catch (e: any) {
-      toast.error("Couldn't delete the submission", e);
+      toast.error("Couldn't delete the valuation", e);
     } finally {
       setDeleting(false);
     }

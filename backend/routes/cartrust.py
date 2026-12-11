@@ -89,7 +89,7 @@ async def kredo_cartrust_order(
         "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
         "model_name", "derivative_name", "engine_number", "colour", "year"))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     # Access control — dealers only their own dealership.
     if not await owns(current, sub):
         raise HTTPException(403, "You cannot order a report for another dealership")
@@ -193,7 +193,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
     if not licence_no:
         raise HTTPException(
             400,
-            "Registration number could not be determined for this submission. "
+            "Registration number could not be determined for this vehicle. "
             "The ownership report needs the licence plate — please re-scan the licence disc.",
         )
 

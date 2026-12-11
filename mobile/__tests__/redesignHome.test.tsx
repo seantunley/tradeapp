@@ -240,7 +240,7 @@ describe("Home screen", () => {
     expect(screen.getAllByText(/Checking amounts/).length).toBeGreaterThan(0);
     await act(async () => { reads[0].resolve({ covers: Object.fromEntries(
       Array.from({ length: 11 }, (_, i) => [`s${i + 1}`, []])) }); });
-    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open My Valuations to see them.")).toBeTruthy();
     expect(screen.getAllByText(/Cover amounts unavailable/).length).toBeGreaterThan(0);
   });
 

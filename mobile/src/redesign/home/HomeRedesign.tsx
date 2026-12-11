@@ -143,7 +143,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
         </View>
       </View>
       <View style={s.desktopCardBody}>
-        <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
+        <View accessibilityRole="header"><VehicleListName vehicle={row.s} fallback={row.s.reference ?? undefined} small /></View>
         <View style={s.plateRow}>
           <Text style={[s.cardMeta, s.cardMetaGrow]}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage).replace(/ /g, "\u00a0") : null,
             row.k === "give" || row.k === "given" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
@@ -250,7 +250,7 @@ function Desktop({ h }: { h: Home }) {
                   <Text accessibilityRole="header" style={s.worklistTitle}>Vehicle worklist</Text>
                   {h.data ? <Text style={s.cardMeta}>{shown.length} vehicle{shown.length === 1 ? "" : "s"}</Text> : null}
                 </View>
-                <TextLink label="View submissions →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
+                <TextLink label="View valuations →" size={13} style={s.link} onPress={() => router.push("/submissions")} />
               </View>
               <Chips>
                 {filters.map(item => {
@@ -338,7 +338,7 @@ function Phone({ h }: { h: Home }) {
 /** A list that reached its server limit may leave older rows out of the worklist. */
 function CutNote({ h }: { h: Home }) {
   return <>
-    {h.data?.mineCut ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open Submissions for the rest.</Text> : null}
+    {h.data?.mineCut ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open My Valuations for the rest.</Text> : null}
     {h.data?.standingCut ? <Text style={[sand, { marginBottom: 8 }]}>Only your newest placed covers are listed here. Open Give cover to see the Given list.</Text> : null}
   </>;
 }
@@ -386,7 +386,7 @@ function PhoneCars({ h }: { h: Home }) {
       ) : (
         <Panel>
           <Text style={[TYPE.textMd, { color: C.sand }]}>{!h.data ? (h.error ? "Couldn't load your cars." : "Checking…") : h.items.length ? "Nothing matches this filter." : "No open cars right now. New cars and covers show here."}</Text>
-          {h.data ? <Btn kind="link" label="See all submissions" onPress={() => router.push("/submissions" as never)} /> : null}
+          {h.data ? <Btn kind="link" label="See all valuations" onPress={() => router.push("/submissions" as never)} /> : null}
         </Panel>
       )}
     </View>
@@ -444,7 +444,6 @@ const s = StyleSheet.create({
   desktopCardFooter: { marginTop: "auto", paddingTop: 4 },
   worklistButton: { alignSelf: "stretch", minHeight: 32, borderRadius: 6, paddingVertical: 4, paddingHorizontal: 9 },
   worklistButtonText: { fontSize: 13, lineHeight: 18, textAlign: "center" },
-  desktopCar: { ...body(700), color: C.white, fontSize: 16, lineHeight: 21 },
   coverCount: { ...body(700), color: C.white },
   cardMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 16 },
   cardMetaGrow: { flex: 1, minWidth: 0 },

@@ -20,7 +20,7 @@ const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
 
 export function WizardSteps({ step, go }: { step: Step; go: (n: Step) => void }) {
   return (
-    <View style={s.steps} role="navigation" accessibilityLabel="Submission steps">
+    <View style={s.steps} role="navigation" accessibilityLabel="Valuation steps">
       {stepsFor(true).map((label, index) => {
         const next = (index + 1) as Step;
         const current = next === step;
@@ -63,7 +63,7 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
   ];
   return (
     <View style={s.summary} testID="submit-summary">
-      <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Submission summary</Text>
+      <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Valuation summary</Text>
       {photo ? <View style={s.photo}><Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
       <View style={{ gap: 2 }}>
         <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>
@@ -164,10 +164,10 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
         <Panel title={sent.model || "Vehicle submitted"} style={{ maxWidth: 760 }}>
           {sent.photo ? <View style={s.receiptPhoto}><Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /></View> : null}
           <Text style={[TYPE.textMd, { color: C.paper }]}>
-            Your vehicle has been submitted for cover. You can track incoming covers in Submissions.
+            Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.
           </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Btn kind="primary" label="Open submission" onPress={onBack} testID="done-back" />
+            <Btn kind="primary" label="Open valuation" onPress={onBack} testID="done-back" />
             <Btn label="Submit another" onPress={onAnother} testID="done-another" />
           </View>
         </Panel>
@@ -182,10 +182,10 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
         {sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>
-          Your vehicle has been submitted for cover. You can track incoming covers in Submissions.
+          Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.
         </Text>
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-          <Btn kind="primary" label="Open submission" onPress={onBack} testID="done-back" />
+          <Btn kind="primary" label="Open valuation" onPress={onBack} testID="done-back" />
           <Btn label="Submit another" onPress={onAnother} testID="done-another" />
         </View>
       </View>

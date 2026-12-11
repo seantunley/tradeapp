@@ -224,7 +224,7 @@ async def assign_recon_supplier(
 
     sub = await db.submissions.find_one({"id": sub_id}, car_fields("reconditioning_items", "condition_revision"))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the owning dealership can assign suppliers")
     if body.condition_revision is not None and body.condition_revision != (sub.get("condition_revision") or 0):

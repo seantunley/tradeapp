@@ -112,6 +112,27 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     }
   });
 
+  it("keeps the manufacturer heading and logo when switching from List to Blocks", async () => {
+    mockG.res = [
+      car("a", { year_registered: 2022, make_name: "Toyota", model_name: "Fortuner", derivative_name: "Fortuner 2.8 GD-6 4x4" }),
+      { id: "b", reference: "TA-legacy", can_place_cover: true },
+    ];
+    await render(<GiveRedesign />);
+    const heading = (id: string) => within(screen.getByTestId(id));
+    const logo = "vehicle-list-make-logo";
+    expect(heading("give-table-row-a").getByTestId(logo, { includeHiddenElements: true })).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
+    const block = heading("give-block-a");
+    expect(block.getByText("2022 Toyota")).toBeTruthy();
+    expect(block.getByText("Fortuner 2.8 GD-6 4x4")).toBeTruthy();
+    expect(block.getByTestId(logo, { includeHiddenElements: true })).toBeTruthy();
+
+    const older = within(heading("give-block-b").getByTestId("vehicle-list-name"));
+    expect(older.getByText("TA-legacy")).toBeTruthy();
+    expect(older.queryByTestId(logo, { includeHiddenElements: true })).toBeNull();
+  });
+
   it("clicking a row opens the car under it, in place; clicking it again shuts it", async () => {
     await render(<GiveRedesign />);
     const row = () => screen.getByTestId("give-table-row-b");

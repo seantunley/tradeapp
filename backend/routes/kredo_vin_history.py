@@ -118,10 +118,10 @@ async def kredo_vin_history(
             {"id": payload.submission_id}, {"_id": 0}
         )
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         # Dealers may only look up VINs on their own dealership's submissions.
         if not is_admin and not await owns(current, sub):
-            raise HTTPException(403, "You cannot access this submission")
+            raise HTTPException(403, "You cannot access this valuation")
         # A fresh (paid) lookup is the owning dealership's to order; a cover agent from another dealership may
         # only see what the owner already ordered (RTE-19..28).
         if not is_admin and not payload.cache_only and not await owns(current, sub):

@@ -39,7 +39,7 @@ function Screen({ id, fromDesk, focus }: { id: string; fromDesk: boolean; focus?
         {x.error ? <>
           <Text role="alert" style={{ color: t.text, textAlign: "center" }}>{x.error}</Text>
           {x.unavailable ? null : <Btn kind="primary" label="Retry" onPress={x.reload} testID="covers-retry" />}
-          <Btn label={fromDesk ? "Back to Trading desk" : "Back to submissions"} onPress={goBack} />
+          <Btn label={fromDesk ? "Back to Trading desk" : "Back to My Valuations"} onPress={goBack} />
         </> : <TradeAppLoading color={t.text} accessibilityLabel="Loading the vehicle and its covers" />}
       </View>
     );

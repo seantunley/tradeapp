@@ -106,7 +106,7 @@ export function validLine(sub: any, now = Date.now()) {
 export function steps(sub: any, covers: Cover[], stage: Stage) {
   return [
     { label: "Submitted", sub: dayMonth(sub?.created_at), on: true },
-    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check submission" : "In progress",
+    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check valuation" : "In progress",
       on: sub?.status === "priced" || sub?.status === "declined" },
     { label: "Covers", sub: `${covers.length} received`, on: covers.length > 0 },
     { label: "Outcome", sub: SUBMISSION_STATUS[submissionStatusOf(sub)].label, on: stage === "done" || stage === "nodeal" },

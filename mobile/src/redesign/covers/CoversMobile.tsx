@@ -41,7 +41,7 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
             <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} ${tv.estimate ? "estimated trade" : "trade"}` : x.sub?.reference}</Text>
           </View>
         </Pressable>
-        {x.focusMissing ? <Text role="status" style={[s.text12, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this submission.</Text> : null}
+        {x.focusMissing ? <Text role="status" style={[s.text12, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this valuation.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
             <Text style={[body(600), s.label, { color: t.muted }]}>{`${n} cover${n > 1 ? "s" : ""} from dealers, highest first`}</Text>

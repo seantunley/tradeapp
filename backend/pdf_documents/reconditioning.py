@@ -171,7 +171,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
     if not recon:
         story.append(Paragraph("RECONDITIONING", section_title))
         story.append(Paragraph(
-            "No reconditioning items were captured for this submission.",
+            "No reconditioning items were captured for this valuation.",
             body,
         ))
     else:
