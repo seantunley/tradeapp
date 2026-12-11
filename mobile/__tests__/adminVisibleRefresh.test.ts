@@ -22,6 +22,10 @@ test("skips hidden checks, catches up on resume, does not overlap and stops on c
   visible = true;
   resume(); resume();
   expect(read).toHaveBeenCalledTimes(2);
+  finish();
+  await Promise.resolve();
+  resume();
+  expect(read).toHaveBeenCalledTimes(2);
   stop(); finish();
   await jest.advanceTimersByTimeAsync(5000);
   expect(read).toHaveBeenCalledTimes(2);

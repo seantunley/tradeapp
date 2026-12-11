@@ -7,6 +7,7 @@ export function startVisibleRefresh(
 ): () => void {
   let stopped = false;
   let running = false;
+  let lastStart = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function schedule() {
     if (!stopped && every !== null && !timer) timer = setTimeout(() => {
@@ -19,11 +20,14 @@ export function startVisibleRefresh(
     if (every !== null && !visible()) { schedule(); return; }
     if (timer) { clearTimeout(timer); timer = undefined; }
     running = true;
+    lastStart = Date.now();
     try { await read(); }
     catch { /* caller reports failures; a rejected read must not stop future checks */ }
     finally { running = false; schedule(); }
   }
-  const unsubscribe = every === null ? () => {} : subscribe(() => { void tick(); });
+  const unsubscribe = every === null ? () => {} : subscribe(() => {
+    if (Date.now() - lastStart >= Math.min(every, 5000)) void tick();
+  });
   void tick();
   return () => {
     stopped = true;
