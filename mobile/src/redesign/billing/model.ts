@@ -30,4 +30,4 @@ export function invoiceStatus(i: Invoice, today = sastDate(new Date())): { label
 
 /** What the account's outstanding invoices are now: the invoice list is read again only when this changes. */
 export const outstandingStamp = (a: Account | null | undefined) =>
-  a ? `${a.on_hold}|${a.outstanding.map((o) => `${o.id}:${o.due_cents}`).join(",")}` : null;
+  a ? `${a.on_hold}|${(a.outstanding ?? []).map((o) => `${o.id}:${o.due_cents}`).join(",")}` : null;
