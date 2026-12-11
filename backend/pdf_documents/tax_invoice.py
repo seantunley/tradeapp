@@ -44,15 +44,13 @@ import asyncio
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
-import pdf_safety  # noqa: F401  installs the paragraph that survives stray markup: import before Paragraph is bound
-
+from pdf_safety import white_label  # first: importing pdf_safety installs the markup-safe Paragraph
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from core import pdf_seal
 from core.util import now_utc
-from pdf_safety import white_label
 from pdf_valuation.render import SealPanel, page_canvas, page_doc
 from pdf_valuation.theme import (
     BORDER, CARD_BG, CONTENT_W_MM, DANGER, HALF_W_MM, HEADER_BG, HEADER_TEXT, INK, LINE, MUTED, OK,
@@ -138,7 +136,7 @@ def _check(invoice: dict, seller: dict, client: dict) -> dict:
     status = str(invoice.get("payment_status") or "").lower() or (
         "paid" if due <= 0 else "part_paid" if paid > 0 else "unpaid")
     return {"number": number, "subtotal": subtotal, "vat": vat, "total": total, "paid": paid, "due": due,
-            "status": status, "rate": invoice.get("vat_rate_percent", 15)}
+            "status": status, "rate": _quantity(invoice.get("vat_rate_percent", 15))}  # 15.0 from Lago prints "15"
 
 
 # ---- the sections ----
