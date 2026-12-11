@@ -141,7 +141,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
         </View>
       </View>
       <View style={s.desktopCardBody}>
-        <Text accessibilityRole="header" style={s.desktopCar}>{titleOf(row.s)}</Text>
+        <View accessibilityRole="header"><VehicleListName vehicle={row.s} fallback={row.s.reference ?? undefined} small /></View>
         <View style={s.plateRow}>
           <Text style={[s.cardMeta, s.cardMetaGrow]}>{[row.s.reference, row.s.mileage != null ? km(row.s.mileage).replace(/ /g, "\u00a0") : null,
             row.k === "give" || row.k === "given" ? row.s.dealership_province : null].filter(Boolean).join("  ·  ")}</Text>
@@ -441,7 +441,6 @@ const s = StyleSheet.create({
   desktopCardFooter: { marginTop: "auto", paddingTop: 4 },
   worklistButton: { alignSelf: "stretch", minHeight: 32, borderRadius: 6, paddingVertical: 4, paddingHorizontal: 9 },
   worklistButtonText: { fontSize: 13, lineHeight: 18, textAlign: "center" },
-  desktopCar: { ...body(700), color: C.white, fontSize: 16, lineHeight: 21 },
   coverCount: { ...body(700), color: C.white },
   cardMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 16 },
   cardMetaGrow: { flex: 1, minWidth: 0 },

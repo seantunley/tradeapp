@@ -131,7 +131,7 @@ function Desktop({ board, f, setF }: BoardView) {
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
-            <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open valuation"
+            <VehicleBlock photo={c.thumbnail} vehicle={c.raw} fallback={c.raw.reference ?? undefined} description={description} plate={c.raw.license_number} action="Open valuation"
               titleBadge={<Tag {...SUBMISSION_STATUS[c.status]} />}
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
               onPress={() => open(c)} testID={`subs-block-${c.id}`}>

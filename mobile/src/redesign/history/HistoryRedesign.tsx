@@ -178,7 +178,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
           </HistoryControls>
           {layout.layout === "grid" ? (
             <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
-              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
+              <VehicleBlock photo={photo(r.raw)} vehicle={r.raw} fallback={r.raw.reference} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
                 titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <VehicleBlockStats items={[
                   { label: "Top cover", value: rand(r.raw.highest_cover_zar || null) },
@@ -283,7 +283,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
         </HistoryControls>
         {layout.layout === "grid" ? (
           <VehicleBlocks label="Covers given" rows={shown} rowKey={givenKey} empty={noRows} testID="history-given-blocks" renderBlock={r => (
-            <VehicleBlock photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
+            <VehicleBlock photo={photo(r)} vehicle={r} fallback={r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
               titleBadge={<Tag label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} />}
               onPress={() => open(r)} testID={`history-given-block-${givenKey(r)}`}>
               <VehicleBlockStats items={[
