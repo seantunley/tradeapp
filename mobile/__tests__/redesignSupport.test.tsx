@@ -31,6 +31,7 @@ describe("Support feedback", () => {
   it("sends once however fast Send is pressed", async () => {
     mockApiFetch.mockClear();
     await render(<SupportRedesign />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
     await fireEvent.changeText(screen.getByTestId("feedback-text"), "Add dark mode please");
     await act(async () => {
       // Both presses reach the same rendered handler, before the button re-renders disabled: only the ref stops the second.
@@ -44,9 +45,22 @@ describe("Support feedback", () => {
     expect(screen.getByText("“Add dark mode please”")).toBeTruthy();
   });
 
+  it("opens a guide with its steps, and searches guides and questions (#823)", async () => {
+    await render(<SupportRedesign />);
+    await fireEvent.press(screen.getByTestId("guide-3"));
+    expect(screen.getByTestId("help-guide-page")).toBeTruthy();
+    expect(screen.getByText(/Choose Dealer File for your own records/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("help-guide-back"));
+    expect(screen.getByTestId("help-topic")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("faq-search"), "password");
+    expect(screen.getByText(/results? for “password”/)).toBeTruthy();
+    expect(screen.getByText("How do I change my password?")).toBeTruthy();
+  });
+
   it.each([false, true])("includes the vehicle only with consent (%s)", async include => {
     mockApiFetch.mockClear();
     await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Submission details" }} />);
+    await fireEvent.press(screen.getByTestId("help-about-vehicle"));
     expect(screen.getByText("TA-315 · Submission details")).toBeTruthy();
     const toggle = screen.getByTestId("feedback-include-vehicle");
     expect(toggle.props.accessibilityState.checked).toBe(false);
