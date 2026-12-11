@@ -308,8 +308,21 @@ describe("exact model, filters and figures (#377)", () => {
     expect(below).toHaveLength(2);                                               // unconfirmed GLX and the similar GL, 2021 only
     expect(screen.getAllByText(formatZAR(300000)).length).toBeGreaterThan(0);   // figures stay the exact advert's
     expect(screen.queryAllByText(formatZAR(260000))).toHaveLength(1);           // the GL's price only on its own card
-    await fireEvent.press(screen.getByTestId("live-listings-match-wider"));     // a chosen filter: no separate section
+    await fireEvent.press(screen.getByTestId("live-listings-year-all"));        // a Year choice keeps the section
+    expect(screen.getByTestId("live-listings-similar")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("live-listings-match-wider"));     // a chosen Match filter: no separate section
     expect(screen.queryByTestId("live-listings-similar")).toBeNull();
+    await fireEvent.press(screen.getByTestId("live-listings-match-exact"));     // back to Exact match: exact only
+    expect(screen.queryByTestId("live-listings-similar")).toBeNull();
+  });
+
+  test("tapping Exact match shows the exact adverts only (#869 review)", async () => {
+    mockApiFetch.mockResolvedValue({ ...JIMNY, listings: LISTINGS });
+    await render(<LiveListingsResults site="autotrader" {...jprops} />);
+    await screen.findByTestId("live-listings-similar");
+    await fireEvent.press(screen.getByTestId("live-listings-match-exact"));
+    expect(screen.queryByTestId("live-listings-similar")).toBeNull();
+    expect(rows()).toHaveLength(1);
   });
 
   test("with no exact advert, similar ones are still listed below (#869)", async () => {

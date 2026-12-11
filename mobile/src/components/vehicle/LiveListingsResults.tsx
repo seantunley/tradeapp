@@ -280,7 +280,8 @@ export function LiveListingsResults({
   const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
   const topColour = s.colours[0];
   const widened = f.match !== "exact";
-  const similar = similarBelow(all, f); // listed under the exact matches, outside the figures (#869)
+  // Listed under the exact matches, outside the figures, until the person picks a Match filter themselves (#869).
+  const similar = picked && "match" in chosen.f ? [] : similarBelow(all, f);
 
   return (
     <View style={styles.block} testID="live-listings-results">
@@ -380,7 +381,8 @@ export function LiveListingsResults({
       <Text style={styles.note}>
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
-        public adverts, not sold prices or a valuation. The figures cover only the adverts shown.
+        public adverts, not sold prices or a valuation. The figures cover only the adverts shown
+        {similar.length ? " above them, never the similar listings below." : "."}
         {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs; a detail an advert leaves out is labelled on it. Check the adverts themselves."}
       </Text>
     </View>
