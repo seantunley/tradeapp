@@ -71,10 +71,10 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ## Issues and labels
 
-- Anything that needs fixing gets a labelled issue **before** its branch or PR (owner, 6 Dec 2026): bugs found while working, review findings that need separate work, activation or deployment gaps, owner decisions that need code, and agent work.
-- Every PR body says "Closes #N". Only GitHub closing keywords link the PR and close the issue; "Part of #N" does neither.
-- Use "Part of #N" only inside a genuine multi-PR stack; the last PR says "Closes". If a PR finishes only part of an issue, split the leftover into its own labelled issue.
-- Review findings fixed inside the PR under review are covered by that PR's issue. Anything separate gets a new issue straight away.
+- **One issue per job** (owner, 12 Dec 2026; relaxes the 6 Dec rule). Each job that needs fixing or building gets a labelled issue **before** its branch or PR: bugs found while working, features, activation or deployment gaps, owner decisions that need code, and agent work.
+- A job done in several PRs keeps its one issue; don't open sub-issues for the parts. Give the issue a checklist of the parts. Each PR says "Part of #N", and the PR that finishes the job says "Closes #N". Only "Closes" links the PR and closes the issue on merge.
+- Small test-only, documentation or CI fixes for work that already has an issue use that issue; they don't need one of their own.
+- Review findings fixed inside the PR under review are covered by that PR's issue. A finding that is a separate job (a different bug, a follow-up for later) gets its own issue straight away.
 - Every new issue gets labels at creation (5 Dec 2026), from the existing set only (`gh label list`):
   - a type: bug, enhancement, feature, documentation or testing;
   - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;
