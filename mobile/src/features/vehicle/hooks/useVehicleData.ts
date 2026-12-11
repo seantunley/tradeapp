@@ -208,15 +208,15 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }, [sub?.id, loadCartrustStatus]);
   useEffect(() => {
     if (!sub?.id) return;
-    // Poll while the vehicle history is arriving (#838): every 15 s, at most ~32 minutes (the server stops holding
-    // the reports 30 minutes after ordering), never for as long as the screen stays open (APP-14).
+    // Poll while the vehicle history is arriving (#838): every 30 s, at most ~92 minutes (the server stops holding
+    // the reports 90 minutes after ordering), never for as long as the screen stays open (APP-14).
     if (!cartrustArriving) return;
     let polls = 0;
     const t = setInterval(() => {
       polls += 1;
-      if (polls > 130) return clearInterval(t);
+      if (polls > 185) return clearInterval(t);
       loadCartrustStatus();
-    }, 15000);
+    }, 30000);
     return () => clearInterval(t);
   }, [sub?.id, cartrustArriving, loadCartrustStatus]);
   // Load Cover Offers received on this submission — backend gates the
@@ -284,7 +284,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       cartrustPrevRef.current = { arriving: true };
       setCartrustArriving(true);  // just ordered: arriving until the poll says otherwise (#838)
       const msg =
-        "Ownership report ordered. It is usually ready within 30 minutes. The Trust Report and the report card " +
+        "Ownership report ordered. It is usually ready within 90 minutes. The Trust Report and the report card " +
         "update automatically when it's ready.";
       toast.success("Ownership report ordered", msg);
     } catch (e: any) {

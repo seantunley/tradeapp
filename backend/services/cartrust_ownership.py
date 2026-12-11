@@ -153,10 +153,10 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
     return fields
 
 
-# Owner, 11 Dec 2026 (#838): the owner details are back within 30 minutes of ordering; until then no report opens.
-HISTORY_WAIT = timedelta(minutes=30)
+# Owner, 11 Dec 2026 (#838): wait up to 90 minutes after ordering for the owner details; until then no report opens.
+HISTORY_WAIT = timedelta(minutes=90)
 HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still arriving. It is usually ready within "
-                       "30 minutes of ordering.")
+                       "90 minutes of ordering.")
 
 
 def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None) -> bool:
