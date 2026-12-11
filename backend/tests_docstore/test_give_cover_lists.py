@@ -1,6 +1,7 @@
 """Give cover lists (#211, review #233): the "new since your last visit" baseline and the row caps."""
 import asyncio
 import json
+from time import perf_counter
 from datetime import datetime, timedelta, timezone
 
 from test_api_core import RECENT, URL, auth, run  # noqa: F401  (URL: the skip marker below)
@@ -11,6 +12,47 @@ pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `
 
 def _naive(delta):
     return (datetime.now(timezone.utc) - delta).replace(tzinfo=None).isoformat()  # a legacy row: no timezone
+
+
+def test_received_covers_home_batch(monkeypatch):
+    """Compare identical offers through both real routes; only Home's display fields may cross the wire."""
+    async def scenario(api, tokens, db):
+        ids = [f"home-{i}" for i in range(12)]
+        await db.submissions.insert_many([{"id": sid, "dealership_id": "DB", "dealer_id": "ub"} for sid in ids])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True,
+                                  "dealer_info": {"first_name": "Test", "last_name": "Dealer"}}})
+        await db.cover_offers.insert_many([{"id": f"{sid}-{i}", "submission_id": sid, "agent_user_id": "ua",
+                                           "price_zar": 100000 + i, "status": status, "created_at": RECENT,
+                                           "note": "private note", "history": [{"price_zar": 80000}]}
+                                          for sid in ids for i, status in enumerate(("active", "closed"))])
+        owner = auth(tokens["b"])
+        query = "/api/cover/received-batch?" + "&".join(f"ids={sid}" for sid in ids)
+        # Warm both handlers before the measured runs. Timing is diagnostic only.
+        (await api.get("/api/submissions/home-0/covers", headers=owner)).raise_for_status()
+        (await api.get("/api/cover/received-batch?ids=home-0", headers=owner)).raise_for_status()
+        start = perf_counter()
+        single = await asyncio.gather(*(api.get(f"/api/submissions/{sid}/covers", headers=owner) for sid in ids))
+        middle = perf_counter()
+        batch = await api.get(query, headers=owner)
+        end = perf_counter()
+        batch.raise_for_status()
+        fields = {"id", "price_zar", "status", "created_at", "agent_name", "agent_dealership_name",
+                  "agent_dealership_province"}
+        for sid, response in zip(ids, single):
+            response.raise_for_status()
+            expected = [{k: c.get(k) for k in fields} for c in response.json()["covers"]]
+            assert batch.json()["covers"][sid] == expected
+        old_bytes = sum(len(r.content) for r in single)
+        print(f"Home received covers: 12 requests, {old_bytes} bytes, {(middle-start)*1000:.1f} ms"
+              f" -> 1 request, {len(batch.content)} bytes, {(end-middle)*1000:.1f} ms")
+        assert len(batch.content) < old_bytes
+        foreign = await api.get(query, headers=auth(tokens["a"]))
+        assert foreign.json() == {"covers": {}}
+        mixed = await api.get("/api/cover/received-batch?ids=sub-b&ids=missing&ids=sub-b", headers=owner)
+        assert mixed.json() == {"covers": {"sub-b": []}}
+        assert (await api.get(query + "&ids=one-more", headers=owner)).status_code == 422
+
+    run(monkeypatch, scenario)
 
 
 def test_visit_baseline_reads_naive_legacy_times_and_two_clients_agree(monkeypatch):

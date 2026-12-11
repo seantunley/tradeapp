@@ -19,15 +19,15 @@ import { reloadGate } from "./reloadGate";
 import { useChangeWatch } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
-export type Loader<T> = (signal: AbortSignal, auto: boolean) => Promise<T>;
+export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (data: T) => void) => Promise<T>;
 
 const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean };
+type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean; immediateColdRead?: boolean };
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false }: Options = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false, immediateColdRead = false }: Options = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
@@ -36,6 +36,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
   const loader = useRef({ load, key });
   useEffect(() => { loader.current = { load, key }; });
   const [gate] = useState(reloadGate);
+  const lastComplete = useRef<string | null>(null);
 
   const refresh = useCallback((auto: boolean) => {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
@@ -47,10 +48,19 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
     const { load: fn, key: ask } = loader.current; // the loader and its question, from the same render
     const k = `${scope}|${ask?.() ?? ""}`;
     const run = async () => {
-      const g = skipUnchanged ? await gate.check(k) : null;
+      // An initial Home read has nothing to reuse. Only a version observed before a later read can certify it.
+      const cold = immediateColdRead && lastComplete.current !== k;
+      const g = skipUnchanged && !cold ? await gate.check(k) : null;
+      if (c.signal.aborted) return SKIP;
       if (auto && g?.fresh) return SKIP;
-      const data = await fn(c.signal, auto);
-      if (g && !c.signal.aborted) gate.loaded(k, g.v);
+      const data = await fn(c.signal, auto, partial => {
+        if (!c.signal.aborted) setState(previous => previous.scope === scope && previous.data !== null
+          ? previous : { scope, data: partial, error: null });
+      });
+      if (!c.signal.aborted) {
+        lastComplete.current = k;
+        if (skipUnchanged) gate.loaded(k, g?.v ?? null);
+      }
       return data;
     };
     run().then(
@@ -62,7 +72,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
         setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
       },
     ).finally(() => { if (flight.current === c) flight.current = null; });
-  }, [scope, skipUnchanged, gate, clearOnDenied]);
+  }, [scope, skipUnchanged, gate, clearOnDenied, immediateColdRead]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);

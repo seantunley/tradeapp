@@ -231,9 +231,29 @@ describe("Home screen", () => {
         : { submissions: [], has_more: false }));
     });
     const reads = mockPending.splice(0);
-    expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
-    await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
+    expect(reads.map(p => p.path)).toEqual(["/api/cover/received-batch?" +
+      Array.from({ length: 12 }, (_, i) => `ids=s${i}`).join("&")]);
+    expect(screen.getByTestId("home-row-s0")).toBeTruthy();
+    await act(async () => { reads[0].resolve({ covers: Object.fromEntries(
+      Array.from({ length: 11 }, (_, i) => [`s${i + 1}`, []])) }); });
     expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+  });
+
+  it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {
+    await render(<HomeRedesign />);
+    const requests = mockPending.splice(0);
+    const history = requests.find(p => p.path.includes("all=1"))!;
+    await act(async () => { requests.filter(p => p !== history).forEach(p => p.resolve({
+      submissions: p.path === "/api/submissions/my" ? [car("early", 1)] : [],
+    })); });
+    expect(screen.getByTestId("home-row-early")).toBeTruthy();
+    expect(screen.getByText("Checking cover activity…")).toBeTruthy();
+    await act(async () => {
+      mockPending.shift()!.resolve({ covers: { early: [] } });
+      history.reject(new Error("offline"));
+    });
+    expect(screen.getByTestId("home-row-early")).toBeTruthy();
+    expect(screen.getByText("Cover history is unavailable.")).toBeTruthy();
   });
 
   it("counts the covers given from the full record, page by page back to this month", async () => {

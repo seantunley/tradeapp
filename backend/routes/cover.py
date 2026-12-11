@@ -949,17 +949,25 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     return {"covers": covers, "counts": counts, **({"activity": activity_summary} if activity else {})}
 
 
-async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
-    """At most 100 covers, open first and highest within each group."""
+async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
+    """The first 100 covers, open first and highest within each group."""
     query = {"submission_id": sub_id}
     active = {**query, "status": "active"}
-    covers = await db.cover_offers.find(active, {"_id": 0}).sort("price_zar", -1).to_list(100)
-    open_count = len(covers) if len(covers) < 100 else await db.cover_offers.count_documents(active)
+    covers = await db.cover_offers.find(active, fields).sort("price_zar", -1).to_list(100)
+    open_rows = len(covers)
     if len(covers) < 100:
         # A cover may have closed between reads in the ordinary (non-snapshot) list.
         covers += await db.cover_offers.find({**query, "status": {"$ne": "active"},
-                                             "id": {"$nin": [c["id"] for c in covers]}}, {"_id": 0}).sort(
+                                             "id": {"$nin": [c["id"] for c in covers]}}, fields).sort(
             "price_zar", -1).to_list(100 - len(covers))
+    return covers, open_rows
+
+
+async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
+    query = {"submission_id": sub_id}
+    covers, open_count = await _cover_rows(sub_id, {"_id": 0})
+    if open_count == 100:
+        open_count = await db.cover_offers.count_documents({**query, "status": "active"})
     counts = {"open": open_count, "all": await db.cover_offers.count_documents(query)}
     if not activity:
         return covers, counts, None
@@ -980,6 +988,41 @@ async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | N
     return covers, counts, summary.result(truncated)
 
 
+
+
+@router.get("/cover/received-batch")
+async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_length=12),
+                               current: dict = Depends(get_current_user)):
+    """Compact received offers for up to twelve cars on the dealer's Home worklist."""
+    from routes.submissions import my_submissions_scope
+    if any(not sid or len(sid) > 128 for sid in ids):
+        raise HTTPException(422, "Invalid submission id")
+    scope = await my_submissions_scope(current)
+    cars = await db.submissions.find({**scope, "id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids))
+    fields = {"_id": 0, "id": 1, "agent_user_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
+    result = {}
+    for car in cars:
+        try:
+            result[car["id"]], _ = await _cover_rows(car["id"], fields)
+        except Exception:
+            logger.exception("Could not read received covers for a Home vehicle")
+    agent_ids = {c["agent_user_id"] for rows in result.values() for c in rows if c.get("agent_user_id")}
+    if agent_ids:
+        users = await db.users.find({"id": {"$in": list(agent_ids)}}, {
+            "_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
+        }).to_list(len(agent_ids))
+        agents = {u["id"]: u for u in users}
+        dealer_ids = {u["dealership_id"] for u in users if u.get("dealership_id")}
+        dealers = {d["id"]: d async for d in db.dealerships.find({"id": {"$in": list(dealer_ids)}},
+                   {"_id": 0, "id": 1, "name": 1, "province": 1})} if dealer_ids else {}
+        for rows in result.values():
+            for cover in rows:
+                user = agents.get(cover.pop("agent_user_id", None), {})
+                info = user.get("dealer_info") or {}
+                dealer = dealers.get(user.get("dealership_id"), {})
+                cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
+                             agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
+    return {"covers": result}
 
 
 class AdminCoverVehicle(BaseModel):

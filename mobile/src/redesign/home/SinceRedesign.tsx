@@ -62,7 +62,7 @@ export function SinceRedesign() {
   const n = groups.reduce((a, g) => a + g.fresh.length, 0);
   const at = h.since != null ? dayMonthTime(new Date(h.since).toISOString()) : null;
   const sub = !h.data ? (h.error ? "Couldn't load your covers." : "Checking…")
-    : at == null ? "New covers show here from your next visit."
+    : h.data.detailsPending ? "Checking cover activity…" : at == null ? "New covers show here from your next visit."
       : n ? `${n} new cover${n > 1 ? "s" : ""} on ${groups.length} of your car${groups.length > 1 ? "s" : ""} since ${at}` : `No new covers since ${at}.`;
   return (
     <Page testID="since-page">
@@ -105,7 +105,7 @@ export function SinceRedesign() {
           );
         })}
       </View>
-      {h.data && !groups.length && at != null ? <Empty text="Nothing new yet. Covers on your cars show here as they land." /> : null}
+      {h.data && !h.unreadLine && !groups.length && at != null ? <Empty text="Nothing new yet. Covers on your cars show here as they land." /> : null}
     </Page>
   );
 }
