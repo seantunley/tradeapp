@@ -235,8 +235,21 @@ function allowEdgeCache(url, request) {
     "If-Unmodified-Since", "Cache-Control", "Pragma"].some(name => request.headers.has(name));
 }
 
+// Preserve the backend's explicit browser-only photo revalidation contract, never shared caching.
+function privatePhotoPolicy(url, request, response) {
+  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname);
+  if (!match || request.method !== "GET" || ![200, 304].includes(response.status) ||
+      response.headers.has("Set-Cookie") ||
+      (response.headers.get("Vary") || "").split(",").some(v => v.trim() && v.trim().toLowerCase() !== "accept-encoding") ||
+      response.headers.get("Cache-Control") !== "private, no-cache" ||
+      response.headers.get("ETag") !== '"' + match[1] + '"') return "no-store";
+  if (response.status === 200 && !/^image\/(?:jpeg|png|webp|gif|avif)(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return "no-store";
+  return "private, no-cache";
+}
+
 function cachePolicy(url, request, response, isApi) {
-  if (isApi || response.status !== 200 || response.headers.has("Set-Cookie") ||
+  if (isApi) return privatePhotoPolicy(url, request, response);
+  if (response.status !== 200 || response.headers.has("Set-Cookie") ||
       !["GET", "HEAD"].includes(request.method)) return "no-store";
   const origin = response.headers.get("Cache-Control") || "";
   const directives = origin.split(",").map(x => x.trim().toLowerCase());
@@ -373,6 +386,10 @@ export default {
 
       const policy = cachePolicy(publicUrl, request, response, isApi);
       headers.set("Cache-Control", policy);
+      if (isApi) {
+        headers.set("CDN-Cache-Control", "no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+      }
 
       for (const name of PRIVATE_HEADERS) {
         headers.delete(name);

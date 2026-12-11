@@ -33,3 +33,7 @@ Run `node --test infrastructure/cloudflare/worker.test.mjs` with Node 20 or late
 - Benchmark API latency and trace upstream spans before experimenting with placement.
 - Validate EU-jurisdiction R2 configuration and connectivity without recreating the existing bucket.
 - Compare equivalent workloads before/after deployment; no latency improvement is established yet.
+
+## Proposed private-photo revalidation (not deployed)
+
+Worker v12 currently overrides the backend's private,no-cache photo policy. This follow-up permits that exact origin policy only for canonical vehicle/person photo GET paths with a matching strong content hash ETag, image MIME on 200, or 304. All API origin fetches remain no-store, CDN policies are explicitly no-store, no API request enters caches.default, and every view must reach the backend authorization check. Licence disc responses, errors, other API routes and all unexpected headers remain no-store. Before deployment, verify backend authorization on 304, lost access/sign-out, service-worker API exclusion, image grants, actual browser revalidation and no shared cache. This is not a claim that existing signed URLs are stable across visits or that bytes saved are measured.
