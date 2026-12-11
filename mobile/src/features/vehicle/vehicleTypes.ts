@@ -96,6 +96,12 @@ export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the r
     //   "no_record" — a finished report whose JSON and PDF hold no owners (#467).
     //   "not_included" — a finished report without an ownership section: its owners weren't included (#527).
     ownership_status?: "populated" | "no_record" | "not_included" | "pending" | "unknown" | null;
+    ownership_summary?: {
+      count?: number;
+      last_change?: string;
+      complete?: boolean;
+      timeline?: { name?: string; kind?: "current" | "previous"; date_iso?: string }[];
+    } | null;
     last_callback_at?: string | null;
   };
 
