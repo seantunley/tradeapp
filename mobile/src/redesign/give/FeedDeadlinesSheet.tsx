@@ -15,7 +15,9 @@ import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Tag } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
+import { VehicleListName } from "../VehicleListName";
 import { deadlineRows, duration, loadFeedDeadlines, type DeadlineGroup, type DeadlineRow } from "./feedDeadlines";
+import { giveVehicleIdentity } from "./filters";
 import { carTitle } from "./OpenCar";
 import { detailTime } from "../vehicle/desktopModel";
 
@@ -60,7 +62,7 @@ function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected:
           {car.thumbnail ? <Image source={{ uri: car.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
         </View>
         <View style={s.carText}>
-          <Text style={s.carName}>{carTitle(car)}</Text>
+          <VehicleListName vehicle={giveVehicleIdentity(car)} small />
           <Text style={s.label}>{[car.reference, car.dealership_province].filter(Boolean).join(" · ")}</Text>
         </View>
       </View>
@@ -208,7 +210,6 @@ const s = StyleSheet.create({
   selectedRow: { backgroundColor: C.greenTint },
   car: { flexGrow: 2, flexBasis: 238, flexDirection: "row", alignItems: "center", minWidth: 192, gap: 8 },
   carText: { flex: 1, minWidth: 0, gap: 2 },
-  carName: { ...body(700), fontSize: 14, lineHeight: 18, color: C.white },
   photo: { position: "relative", width: 64, height: 40, borderRadius: radius.nav, overflow: "hidden", backgroundColor: C.slate },
   amount: { ...heading(600), fontSize: 22, lineHeight: 26, color: C.white, width: 94, textAlign: "right" },
   placed: { flexGrow: 1, flexBasis: 135, gap: 2 },

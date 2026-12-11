@@ -34,6 +34,12 @@ export const NO_FILTERS: Filters = { q: "", make: [], body: null, trans: null, f
 
 export const yearOf = (c: GiveCar) => c.year_registered ?? c.year_of_production ?? null;
 
+/** Give cover uses the same year in the list heading and the detail heading. */
+export function giveVehicleIdentity(car: GiveCar) {
+  const { make_name, model_name, derivative_name } = car;
+  return { year: yearOf(car), make_name, model_name, derivative_name };
+}
+
 export const fuelOf = (c: GiveCar) => {
   const f = (c.fuel_type || "").toLowerCase();
   return /hybrid|petrol.?electric|diesel.?electric/.test(f) ? "Hybrid" : /electric/.test(f) ? "Electric" : /diesel/.test(f) ? "Diesel"

@@ -31,23 +31,22 @@ export function HomeStats({ h }: { h: Home }) {
   const progress = mine.filter(row => submissionStatusOf(row) === "progress").length;
   const today = sastStartOfDay(new Date(h.now)).getTime();
   const receivedToday = received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) >= today).length;
-  const stats: { label: string; value: string; icon: IconName; note?: string }[] = [
+  const stats: { label: string; value: string; icon: IconName }[] = [
     { label: "Vehicles with covers to review", value: marked(h.calls, mineCut), icon: "check" },
     { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
-    ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
-    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: coverSample },
-    ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const, note: "By your account" }] : []),
-    { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history", note: "From listed submissions" },
+    ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const }] : []),
+    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus" },
+    ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const }] : []),
+    { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history" },
   ];
   return (
     <View style={s.stats} testID="home-stats">
-      {stats.map(({ label, value, icon, note }) => (
+      {stats.map(({ label, value, icon }) => (
         <View key={label} style={s.stat}>
           <NavIcon name={icon} size={21} color={icon === "giveCover" ? C.amber : C.paper} />
           <View style={s.statCopy}>
             <Text style={s.text}>{label}</Text>
             <Text style={s.statValue}>{value}</Text>
-            {note ? <Text style={s.small}>{note}</Text> : null}
           </View>
         </View>
       ))}

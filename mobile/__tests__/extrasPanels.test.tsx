@@ -1,11 +1,14 @@
 /** #631: Submit's Extras fitted chips and Body panels map choose what the server stores, and the car pages read it. */
 import { describe, expect, it, jest } from "@jest/globals";
 import React, { useEffect, useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 // eslint-disable-next-line import/first
-import { extrasText, type MarkedPanel, PANELS, panelsText } from "@/src/features/submit/options";
+import { apiFetch } from "@/src/api";
+// eslint-disable-next-line import/first
+import { extrasText, type MarkedPanel, PANELS, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
 import { PanelMap, PANEL_GEOMETRY } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
@@ -19,7 +22,11 @@ function Harness({ children }: { children: (vm: any) => React.ReactNode }) {
   const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
   const [extrasOther, setExtrasOther] = useState("");
   const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
-  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels };
+  const [panelPhotos, setPanelPhotos] = useState<Record<string, string>>({});
+  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels, panelPhotos,
+    pickPanelPhoto: (panel: string) => setPanelPhotos(previous => ({ ...previous, [panel]: "data:image/jpeg;base64,photo" })),
+    removePanelPhoto: (panel: string) => setPanelPhotos(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== panel))),
+  };
   useEffect(() => { last = vm; }); // the test reads the latest, after each render commits
   return <>{children(vm)}</>;
 }
@@ -90,6 +97,24 @@ describe("Body panels", () => {
     await fireEvent.press(screen.getByTestId("pstate-Scratches"));
     expect(last.markedPanels).toEqual([{ panel: "roof", state: "Scratches", microns: null }]);
   });
+
+  it("offers an optional photo once marked and pins it to that panel", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
+    await fireEvent.press(screen.getByTestId("panel-bonnet"));
+    expect(screen.queryByTestId("add-panel-photo")).toBeNull();
+    await fireEvent.press(screen.getByTestId("pstate-Dents"));
+    expect(screen.getByText("(optional)")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-panel-photo"));
+    expect(screen.getByLabelText("Photo of Bonnet")).toBeTruthy();
+    expect(screen.getByLabelText("Bonnet: dents, photo attached")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    await fireEvent.press(screen.getByTestId("pstate-Scratches"));
+    expect(screen.queryByLabelText("Photo of Bonnet")).toBeNull();
+    expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({ bonnet: "data:image/jpeg;base64,photo" });
+    await fireEvent.press(screen.getByTestId("panel-bonnet"));
+    await fireEvent.press(screen.getByText("Remove photo"));
+    expect(last.panelPhotos).toEqual({});
+  });
 });
 
 describe("car pages", () => {
@@ -117,5 +142,23 @@ describe("car pages", () => {
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("views the stored photo from the panel without loading it for other panels", async () => {
+    const fetchPhoto = jest.mocked(apiFetch);
+    fetchPhoto.mockClear();
+    fetchPhoto.mockResolvedValue({ panel_photos: { bonnet: "https://example.test/bonnet.webp" } });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras=""
+      photoIds={["bonnet"]} photoSubId="car-1" panels={[{ panel: "bonnet", state: "Dents", microns: null }]} />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    expect(fetchPhoto).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("panel-bonnet"));
+    await waitFor(() => expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy());
+    expect(fetchPhoto).toHaveBeenCalledWith("/api/submissions/car-1/panel-photos", expect.objectContaining({ signal: expect.anything() }));
+    const back = screen.queryByText("Back to panel map");
+    if (back) await fireEvent.press(back);
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    expect(screen.queryByTestId("captured-panel-photo")).toBeNull();
   });
 });
