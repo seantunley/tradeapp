@@ -19,6 +19,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { spacing, radius, fonts } from "@/src/theme";
 import { apiFetch } from "@/src/api";
+import { ADDRESS_LINES, addressLinesOf } from "@/src/features/dealers/addressLines";
 import { useCockpitColors } from "@/src/theme/cockpit";
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
@@ -84,7 +85,7 @@ export default function EditDealershipDetailsModal({
       error,
       values: {
         name: d?.name || "",
-        address: d?.address || "",
+        ...addressLinesOf(d),
         company_reg_no: d?.company_reg_no || "",
         vat_no: d?.vat_no || "",
         province: d?.province || null,
@@ -112,7 +113,7 @@ export default function EditDealershipDetailsModal({
         method: "PATCH",
         body: JSON.stringify({
           name: values.name.trim(),
-          address: values.address?.trim(),
+          address_lines: Object.fromEntries(ADDRESS_LINES.map(([k]) => [k, (values[k] || "").trim()])),
           company_reg_no: values.company_reg_no?.trim() || null,
           vat_no: values.vat_no?.trim() || null,
           ...(values.province ? { province: values.province } : {}),
@@ -166,7 +167,10 @@ export default function EditDealershipDetailsModal({
               </Text>
             ) : null}
             <Field label="Dealership name" value={values.name} onChangeText={(v: string) => set("name", v)} styles={styles} testID="edit-dealership-name" />
-            <Field label="Address" value={values.address} onChangeText={(v: string) => set("address", v)} multiline styles={styles} />
+            {ADDRESS_LINES.map(([k, label, hint]) => (
+              <Field key={k} label={label} value={values[k]} onChangeText={(v: string) => set(k, v)} placeholder={hint} styles={styles}
+                keyboardType={k === "postal_code" ? "number-pad" : undefined} testID={`edit-dealership-${k}`} />
+            ))}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Field label="Company reg no." value={values.company_reg_no} onChangeText={(v: string) => set("company_reg_no", v)} styles={styles} style={{ flex: 1 }} />
               <Field label="VAT no." value={values.vat_no} onChangeText={(v: string) => set("vat_no", v)} styles={styles} style={{ flex: 1 }} />

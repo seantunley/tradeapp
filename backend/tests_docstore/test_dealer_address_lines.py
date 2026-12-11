@@ -1,0 +1,33 @@
+"""#834: adding a user needs no ID number (one given is still checked and sealed), and a dealership's address is kept
+on separate lines with the joined one-line address every reader uses written beside it."""
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+from test_user_manager import NEW
+
+LINES = {"street": " 123  Main Road ", "street2": "", "suburb": "Bryanston", "city": "Johannesburg", "postal_code": "2191"}
+
+
+def test_user_without_id_number_and_address_on_lines(monkeypatch):
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        user = {"email": "noid@example.com", "password": NEW,
+                "dealer_info": {"first_name": "Nia", "last_name": "Cole", "phone": "0820000000"}}
+        no_id = (await api.post("/api/admin/dealerships/DA/users", json=user, headers=adm)).status_code
+        blank = (await api.post("/api/admin/dealerships/DA/users", json={**user, "email": "blank@example.com",
+                                                                          "sa_id_number": ""}, headers=adm)).status_code
+        bad = (await api.post("/api/admin/dealerships/DA/users", json={**user, "email": "bad@example.com",
+                                                                        "sa_id_number": "1234"}, headers=adm)).status_code
+        created = await db.users.find_one({"email": "noid@example.com"}, {"_id": 0})
+        made = (await api.post("/api/admin/dealerships", json={"name": "Lines Motors", "address_lines": LINES,
+                                                               "province": "Gauteng"}, headers=adm)).json()["dealership"]
+        patched = (await api.patch(f"/api/admin/dealerships/{made['id']}", json={"address_lines": {**LINES, "street2": "Unit 4"}},
+                                   headers=adm)).status_code
+        after = await db.dealerships.find_one({"id": made["id"]}, {"_id": 0})
+        return no_id, blank, bad, created, made, patched, after
+
+    no_id, blank, bad, created, made, patched, after = run(monkeypatch, scenario)
+    assert (no_id, blank, bad) == (200, 200, 400)
+    assert created["sa_id_number_enc"] is None and "sa_id_number" not in created
+    assert made["address"] == "123 Main Road, Bryanston, Johannesburg, 2191" and made["province"] == "Gauteng"
+    assert made["address_lines"]["street"] == "123 Main Road"
+    assert patched == 200 and after["address"] == "123 Main Road, Unit 4, Bryanston, Johannesburg, 2191"
+    assert after["address_lines"]["street2"] == "Unit 4"
