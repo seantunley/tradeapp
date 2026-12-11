@@ -157,7 +157,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
           <View style={s.metadata} accessibilityLabel="Give cover queue">
             <Btn small kind="graphite" icon="back" label="Previous" onPress={queue.previous} style={s.button} testID="cover-prev" />
             <Text style={s.label}>{queue.position}</Text>
-            <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={s.button} testID="cover-next" />
+            <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={[s.button, s.nextButton]} testID="cover-next" />
           </View>
         ) : null}>
         <View style={s.metadata}>
@@ -233,6 +233,7 @@ const s = StyleSheet.create({
   reportsLabel: { fontSize: 13 },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   button: { borderRadius: 7 },
+  nextButton: { flexDirection: "row-reverse" },
   coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 6, backgroundColor: C.slate },
   coverHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   coverTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
