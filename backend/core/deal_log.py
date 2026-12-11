@@ -273,7 +273,9 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
             return [(COVER_DOWNLOAD, None, "documents")]
         what = DOWNLOADS.get(path.rsplit("/", 1)[-1])
         return [(what, None, "documents")] if what else []
-    if entry.get("event") == "report.ordered":  # the ownership report ordered on this car: who and when, no contents
+    # The ownership report is ordered on the car itself (cartrust.py); other reports have their own report_orders
+    # row, whose insert already says "Ordered" (#831 review: one entry per purchase).
+    if entry.get("event") == "report.ordered" and collection == "submissions":
         kind = (entry.get("details") or {}).get("kind") or ""
         label = REPORT_LABELS.get(kind, "Vehicle history report")
         return [(_ordered(label), None, "reports")]

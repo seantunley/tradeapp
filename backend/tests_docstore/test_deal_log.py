@@ -99,6 +99,11 @@ def test_ownership_orders_typed_notes_and_cents_read_right():
     order = {"event": "report.ordered", "collection": "submissions", "entity_id": "s1",
              "details": {"kind": "kredo_cartrust", "status": "pending"}}
     assert _translate(order, names) == [("Ordered an ownership, finance and microdot report", None, "reports")]
+    # Another report's purchase: its report_orders insert says "Ordered"; its later report.ordered event adds nothing.
+    purchase = {"event": "report_orders.insert", "collection": "report_orders", "op": "insert", "entity_id": "o1",
+                "document": {"type": "outvin"}}
+    named = {"event": "report.ordered", "collection": "report_orders", "entity_id": "o1", "details": {"status": "delivered"}}
+    assert [w for e in (purchase, named) for w, _, _ in _translate(e, names)] == ["Ordered a factory options report"]
     from core.deal_log import _ordered
     assert _ordered("VIN history report") == "Ordered a VIN history report"
     assert _ordered("Factory options report") == "Ordered a factory options report"
