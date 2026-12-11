@@ -35,8 +35,8 @@ export function HomeStats({ h }: { h: Home }) {
     { label: "Vehicles with covers to review", value: marked(h.calls, mineCut), icon: "check" },
     { label: "Valuations in progress", value: marked(progress, mineCut), icon: "submissions" },
     ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const }] : []),
-    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus" },
-    ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const }] : []),
+    { label: "New covers today", value: h.data.detailsPending ? "…" : marked(receivedToday, !!h.data.unread || mineCut), icon: "plus" },
+    ...(h.agent ? [{ label: "Covers given this month", value: totals.given === null ? (h.data.detailsPending ? "…" : "Unavailable") : marked(totals.given, givenCut), icon: "clock" as const }] : []),
     { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history" },
   ];
   return (
@@ -88,7 +88,7 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
             </View>
             <Text style={s.small}>{when(event.at, now)}</Text>
           </Pressable>
-        )) : <Text style={s.small}>No recent cover or deal activity.</Text>}
+        )) : <Text style={s.small}>{h.unreadLine ?? "No recent cover or deal activity."}</Text>}
       </ScrollRegion>
     </Panel>
   );
@@ -178,14 +178,14 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
       <View style={s.activityChart}>
         <View style={s.activityCopy}>
           <Text style={s.small}>{coverSample}</Text>
-          <Text style={s.statValue}>{marked(total, !!h.data?.unread || !!h.data?.mineCut)}</Text>
+          <Text style={s.statValue}>{h.data?.detailsPending ? "…" : marked(total, !!h.data?.unread || !!h.data?.mineCut)}</Text>
         </View>
         <View style={s.spark}>
-          <Svg width="100%" height={54} viewBox="0 0 180 52" aria-hidden>
+          {!h.data?.detailsPending && <Svg width="100%" height={54} viewBox="0 0 180 52" aria-hidden>
             <Path d={`M4,48 L${line} L176,48 Z`} fill={C.brandGreenMuted} fillOpacity={0.12} />
             <Polyline points={line} stroke={C.brandGreenMuted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
             {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={2.6} fill={C.brandGreenMuted} />)}
-          </Svg>
+          </Svg>}
         </View>
       </View>
       <View style={s.chartFoot}><Text style={s.small}>{days - 1} days ago</Text><Text style={s.small}>Today</Text></View>

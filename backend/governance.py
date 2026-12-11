@@ -794,7 +794,7 @@ def _hands_out_a_document(headers) -> bool:
 # Open endpoints built to take volume, which keep their own record: an api.request row for each call would let an
 # anonymous caller fill a trail that can't be pruned. The client report endpoint stores each accepted report in the
 # system log and counts and says each refusal (routes/client_errors.py). The general case is #311.
-NOT_ON_REQUEST_TRAIL = {"/api/client-errors"}
+NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performance"}  # bounded, non-business telemetry
 
 
 class GovernanceMiddleware:

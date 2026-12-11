@@ -3,7 +3,7 @@
  * desktop.css). Desktop: the title with search and New valuation, filter chips and a table that fits the window.
  * Phone: the chips and a list. A row opens the car, where the outcome is recorded.
  */
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -25,6 +25,7 @@ import { VehicleRowPreview } from "../VehicleRowPreview";
 import { VehicleListName } from "../VehicleListName";
 import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
 type BoardView = { board: Board; f: Filter; setF: (f: Filter) => void };
 
@@ -68,7 +69,7 @@ function FeedStatus({ car, now }: { car: Card; now: number }) {
 }
 
 function Desktop({ board, f, setF }: BoardView) {
-  const { cards, q, setQ, cut } = board;
+  const { cards, q, setQ } = board;
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
@@ -101,7 +102,8 @@ function Desktop({ board, f, setF }: BoardView) {
     { key: "status", label: "Status", width: 132, sortValue: c => SUBMISSION_STATUS[c.status].label, render: c => <Tag large {...SUBMISSION_STATUS[c.status]} /> },
     { key: "open", label: "", width: 80, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
-  const rows = sortTableRows(pick(cards, f, q), columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
+  const matches = useMemo(() => pick(cards, f, q), [cards, f, q]);
+  const rows = sortTableRows(matches, columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
   const listColumns = columns.filter(c => (showFeedColumn || c.key !== "feed") && (showStatusColumn || c.key !== "status"));
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />;
@@ -112,7 +114,7 @@ function Desktop({ board, f, setF }: BoardView) {
           right={<Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push("/submit")} testID="subs-new" />} />
         <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
           filters={<>
-            <Filters cards={cards} f={f} setF={setF} cut={cut} />
+            <Filters board={board} f={f} setF={setF} />
             {vehicleLayout.layout === "grid" || !showFeedColumn ? (
               <>
                 <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
@@ -152,8 +154,9 @@ function Desktop({ board, f, setF }: BoardView) {
   );
 }
 
-function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; setF: (f: Filter) => void; cut: boolean; scroll?: boolean }) {
-  const n = counts(cards);
+function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
+  const { cards, cut, hasData } = board;
+  const n = useMemo(() => counts(cards), [cards]);
   const more = cut ? "+" : "";
   return (
     <View style={s.filters}>
@@ -161,12 +164,12 @@ function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; se
         <View role="group" accessibilityLabel="Valuation status" style={s.statusFilters}>
           <Chips scroll={scroll}>
             {FILTERS.map((o) => (
-              <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+              <Chip key={o.key} label={hasData ? `${o.label} · ${n[o.key]}${more}` : o.label} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
             ))}
           </Chips>
         </View>
         {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
-          label={`${CHECK_SUBMISSION} · ${n.check}${more}`} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
+          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
       </View>
       {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
     </View>
@@ -174,10 +177,10 @@ function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; se
 }
 
 function Phone({ board, f, setF }: BoardView) {
-  const { cards, q, setQ, cut } = board;
+  const { cards, q, setQ } = board;
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(!!q);
-  const shown = pick(cards, f, q);
+  const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   return (
     <Page testID="subs-page">
       <PageHead title="My Valuations" style={s.phoneHead} right={<Btn small kind="graphite" icon={searchOpen ? "x" : "search"}
@@ -185,7 +188,7 @@ function Phone({ board, f, setF }: BoardView) {
         expanded={searchOpen} testID="subs-toggle-search"
         onPress={() => { setSearchOpen(!searchOpen); if (searchOpen) setQ(""); }} />} />
       {searchOpen ? <ListSearch autoFocus value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" /> : null}
-      <Filters cards={cards} f={f} setF={setF} cut={cut} scroll />
+      <Filters board={board} f={f} setF={setF} scroll />
       {board.error ? <LoadError board={board} /> : null}
       <View>
         {shown.map((c) => (
@@ -211,6 +214,7 @@ function Phone({ board, f, setF }: BoardView) {
 
 export function SubmissionsRedesign() {
   const b = useBoard();
+  useScreenPerformance("submissions", b.hasData, !!b.error);
   const desk = useDesk();
   const [f, setF] = useState<Filter>("all");
   return desk
