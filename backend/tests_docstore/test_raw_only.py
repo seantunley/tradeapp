@@ -566,9 +566,10 @@ def test_a_write_in_flight_under_a_replaced_function_is_waited_for():
     assert trusted is True and bad == [] and flags == {**FLAGS, "g": True}
 
 
-SEALED_LIKE = [  # #858: text after a ':' that starts like an exponent, inside strings
+SEALED_LIKE = [  # #858: exponent-looking text inside strings, with and without JSON punctuation around it
     {"id": "s1", "pdf_b64": PDF, "sealed": "fe1:3e5a0c:9e7Zq+/=", "note": "ratio 1:2E3x"},
     {"id": "s2", "pdf_b64": PDF, "seal": ["fe1:12e4:", "a:-4e+1b"]},
+    {"id": "s3", "pdf_b64": PDF, "note": "range [3e5]", "t": "a, 1e5 ,b", "q": 'say "x": 2e9}', "4e4": "key"},
 ]
 REAL_EXPONENTS = [  # still read whole: closed by ',', '}' or ']', with or without spaces
     {"id": "r1", "pdf_b64": PDF, "v": [1, 2e30]},
@@ -599,9 +600,10 @@ def test_exponent_like_text_in_a_string_keeps_the_projection(monkeypatch):
 
     got, whole, (flags, bad), trusted = asyncio.run(go())
     assert whole == {"r1", "r2"} and trusted is True and bad == []
-    assert flags == {"s1": False, "s2": False, "r1": True, "r2": True}
-    assert [g["id"] for g in got] == ["r1", "r2", "s1", "s2"] and all("pdf_b64" not in g for g in got)
+    assert flags == {"s1": False, "s2": False, "s3": False, "r1": True, "r2": True}
+    assert [g["id"] for g in got] == ["r1", "r2", "s1", "s2", "s3"] and all("pdf_b64" not in g for g in got)
     assert got[0]["v"] == [1, 2e30] and isinstance(got[0]["v"][1], float) and got[1]["v"] == {"x": 5e-05}
+    assert got[4]["q"] == 'say "x": 2e9}' and got[4]["4e4"] == "key"
 
 
 V1_SRC = (r" BEGIN NEW.raw_only := position(chr(92) || 'u0000' in NEW.raw) > 0 OR NEW.raw ~ "
@@ -609,11 +611,13 @@ V1_SRC = (r" BEGIN NEW.raw_only := position(chr(92) || 'u0000' in NEW.raw) > 0 O
 
 
 @db_only
-def test_a_table_on_the_earlier_rule_moves_to_this_one():
+@pytest.mark.parametrize("search_path", [None, "docstore_internal, public"])
+def test_a_table_on_the_earlier_rule_moves_to_this_one(search_path):
     """#858: a table whose trigger still calls raw_only_v1 (made by an earlier release) is moved to this rule at the
     next start, its flags are not used until the backfill has recomputed them, and then the sealed-looking row keeps
-    its projection again."""
-    from docstore import AsyncIOMotorClient, backfill_raw_only
+    its projection again. Also when docstore_internal is on the search path (review: the function's name then reads
+    without its schema)."""
+    from docstore import AsyncIOMotorClient, _add_raw_only, backfill_raw_only
 
     async def go():
         client = AsyncIOMotorClient(URL)
@@ -633,8 +637,13 @@ def test_a_table_on_the_earlier_rule_moves_to_this_one():
                 old = {r["id"]: r["raw_only"] for r in await conn.fetch(
                     f"SELECT doc->>'id' AS id, raw_only FROM {c._tbl}")}
             on_old = await _trusted(db, "subs")
-            c._ready = False                                                  # the next start
-            await c.find_one({"id": "s1"}, {"pdf_b64": 0})
+            if search_path:
+                async with pool.acquire() as conn, conn.transaction():
+                    await conn.execute(f"SET LOCAL search_path TO {search_path}")
+                    await _add_raw_only(conn, c._tbl)
+            else:
+                c._ready = False                                              # the next start
+                await c.find_one({"id": "s1"}, {"pdf_b64": 0})
             async with pool.acquire() as conn:
                 fn = await conn.fetchval("SELECT tgfoid::regprocedure::text FROM pg_trigger WHERE tgrelid = "
                                          "$1::text::regclass AND tgname = 'docstore_raw_only'", c._tbl)
@@ -645,11 +654,11 @@ def test_a_table_on_the_earlier_rule_moves_to_this_one():
             await _drop(client, db)
 
     old, on_old, fn, moved, n, trusted, (flags, bad) = asyncio.run(go())
-    assert old["s1"] is True and old["s2"] is True     # what the earlier rule did to sealed-looking text
+    assert old["s1"] is True and old["s2"] is True and old["s3"] is True  # what the earlier rule did
     assert on_old is False                              # an earlier rule's flags are never trusted
     assert fn == f"{docstore._RAW_ONLY_FN}()" and moved is False
-    assert n == 2 and trusted is True and bad == []
-    assert flags == {"s1": False, "s2": False, "r1": True, "r2": True}
+    assert n == 3 and trusted is True and bad == []
+    assert flags == {"s1": False, "s2": False, "s3": False, "r1": True, "r2": True}
 
 
 @db_only
