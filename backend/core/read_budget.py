@@ -28,8 +28,8 @@ WINDOW_S = 3600
 MAX_KEYS = 50000  # (account, kind) windows held; the oldest window goes first
 
 
-def _env(name: str, default: int) -> int:
-    raw = os.environ.get(name, "").strip()
+def _reads(name: str, raw: str, default: int) -> int:
+    raw = raw.strip()
     if not raw:
         return default
     if not raw.isdigit() or int(raw) < 1:
@@ -38,8 +38,12 @@ def _env(name: str, default: int) -> int:
 
 
 # About 2.5 times what a busy dealer reads in an hour: 200 cars opened is 600 detail reads and some 2,400 photos.
-BUDGETS = {"lists": _env("READ_BUDGET_LISTS", 1200), "details": _env("READ_BUDGET_DETAILS", 1500),
-           "photos": _env("READ_BUDGET_PHOTOS", 6000), "reports": _env("READ_BUDGET_REPORTS", 120)}
+BUDGETS = {
+    "lists": _reads("READ_BUDGET_LISTS", os.environ.get("READ_BUDGET_LISTS", ""), 1200),
+    "details": _reads("READ_BUDGET_DETAILS", os.environ.get("READ_BUDGET_DETAILS", ""), 1500),
+    "photos": _reads("READ_BUDGET_PHOTOS", os.environ.get("READ_BUDGET_PHOTOS", ""), 6000),
+    "reports": _reads("READ_BUDGET_REPORTS", os.environ.get("READ_BUDGET_REPORTS", ""), 120),
+}
 MODE = os.environ.get("READ_BUDGETS_MODE", "enforce").strip().lower()
 if MODE not in ("enforce", "observe", "off"):
     raise RuntimeError(f"READ_BUDGETS_MODE must be enforce, observe or off, not {MODE!r}.")
