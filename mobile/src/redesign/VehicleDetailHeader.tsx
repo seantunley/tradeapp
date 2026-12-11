@@ -2,7 +2,6 @@ import React from "react";
 import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { makeLogo } from "@/src/data/makeLogos";
-import { C, radius } from "./tokens";
 
 export function VehicleDetailHeader({ back, report, actions, make, children, testID }: {
   back: React.ReactNode; report: React.ReactNode; actions?: React.ReactNode; make?: string | null;
@@ -20,7 +19,7 @@ export function VehicleDetailHeader({ back, report, actions, make, children, tes
       <View style={[s.row, narrow && s.stack]}>
         <View style={[s.identity, narrow && s.identityStack]}>
           {logo ? (
-            <View style={s.makeTile} testID="vehicle-make-logo" aria-hidden>
+            <View style={s.makeSlot} testID="vehicle-make-logo" aria-hidden>
               <Image source={logo} style={s.makeLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
             </View>
           ) : null}
@@ -41,9 +40,8 @@ const s = StyleSheet.create({
   identity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 14 },
   identityStack: { flex: 0 },
   identityText: { minWidth: 0, flexShrink: 1, gap: 7 },
-  makeTile: { width: 64, height: 64, flexShrink: 0, alignItems: "center", justifyContent: "center",
-    backgroundColor: C.paper, borderRadius: radius.nav },
-  makeLogo: { width: 54, height: 54 },
+  makeSlot: { width: 64, height: 64, flexShrink: 0, alignItems: "center", justifyContent: "center" },
+  makeLogo: { width: 54, height: 54, filter: "drop-shadow(0 0 1px rgba(233,228,220,0.65))" },
   report: { alignSelf: "center", maxWidth: "100%" },
   actions: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "flex-end", alignItems: "flex-end" },
 });
