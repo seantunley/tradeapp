@@ -101,7 +101,9 @@ describe("cockpit Billing", () => {
     mockStatusOff = false;
     mockCalls.length = 0;
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+  });
 
   test("says so when billing is switched off on the server", async () => {
     mockStatusOff = true;
