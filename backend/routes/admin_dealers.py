@@ -160,6 +160,8 @@ async def admin_update_dealership(
         raise HTTPException(400, "No fields to update")
     if payload.address_lines is not None:  # the lines, and the one-line address every reader uses (#834)
         updates["address_lines"], updates["address"] = payload.address_lines.cleaned(), payload.address_lines.joined()
+    # An older caller's one-line address replaces the lines too: lines kept beside it would be stale (#837 review).
+    stale_lines = {"address_lines": ""} if payload.address is not None and payload.address_lines is None else {}
     # Fold accounts_contact_* fields into a nested `accounts_contact`
     # subdocument so downstream consumers (billing PDFs, list rows,
     # dealer-profile screen) can read the block with a single lookup.
@@ -175,7 +177,7 @@ async def admin_update_dealership(
         existing_contact = (d.get("accounts_contact") or {})
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
-    unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03
+    unset = {**field_crypto.take(updates, "bank_account_no", last4=True), **stale_lines}  # SEC-03
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)

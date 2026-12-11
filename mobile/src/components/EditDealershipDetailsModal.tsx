@@ -9,7 +9,7 @@
  * (or a stub with just `id`), an onSaved callback and it PATCHes
  * `/api/admin/dealerships/{id}` and closes on success.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { View, Text, Modal, Pressable, ScrollView, TextInput, StyleSheet, Platform } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
@@ -21,6 +21,9 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { apiFetch } from "@/src/api";
 import { ADDRESS_LINES, addressLinesOf } from "@/src/features/dealers/addressLines";
 import { useCockpitColors } from "@/src/theme/cockpit";
+
+/** The form's address lines, trimmed, as one comparable string. */
+const linesOf = (v: any) => JSON.stringify(Object.fromEntries(ADDRESS_LINES.map(([k]) => [k, (v?.[k] || "").trim()])));
 
 type Contact = { name?: string | null; phone?: string | null; email?: string | null };
 type DealershipStub = {
@@ -95,10 +98,14 @@ export default function EditDealershipDetailsModal({
       },
     };
   }, [open, dealership]);
+  // The address as loaded: it is sent back only when edited, so an unrelated save never rewrites an older one-line
+  // address (or newer lines saved elsewhere) from the form's copy (#837 review).
+  const loadedLines = useRef("");
   const applyDetails = useCallback((r: { error: string | null; values: any } | null) => {
     if (!r) return;
     setLoadError(r.error);
     setValues(r.values);
+    loadedLines.current = linesOf(r.values);
   }, []);
   useLoadOnOpen(detailsRequest, { apply: applyDetails });
 
@@ -113,7 +120,7 @@ export default function EditDealershipDetailsModal({
         method: "PATCH",
         body: JSON.stringify({
           name: values.name.trim(),
-          address_lines: Object.fromEntries(ADDRESS_LINES.map(([k]) => [k, (values[k] || "").trim()])),
+          ...(linesOf(values) !== loadedLines.current ? { address_lines: JSON.parse(linesOf(values)) } : {}),
           company_reg_no: values.company_reg_no?.trim() || null,
           vat_no: values.vat_no?.trim() || null,
           ...(values.province ? { province: values.province } : {}),

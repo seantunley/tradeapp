@@ -31,3 +31,24 @@ def test_user_without_id_number_and_address_on_lines(monkeypatch):
     assert made["address_lines"]["street"] == "123 Main Road"
     assert patched == 200 and after["address"] == "123 Main Road, Unit 4, Bryanston, Johannesburg, 2191"
     assert after["address_lines"]["street2"] == "Unit 4"
+
+
+def test_one_line_address_update_replaces_the_lines(monkeypatch):
+    """#837 review: an older caller sends only `address`. The saved lines would then be stale (and the edit form would
+    send them back), so they are cleared; an update with no address leaves both alone, however long the old one is."""
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        made = (await api.post("/api/admin/dealerships", json={"name": "Old Caller Motors", "address_lines": LINES},
+                               headers=adm)).json()["dealership"]
+        url = f"/api/admin/dealerships/{made['id']}"
+        await api.patch(url, json={"address": "9 New Street, Sandton"}, headers=adm)
+        moved = await db.dealerships.find_one({"id": made["id"]}, {"_id": 0})
+        long_address = "Unit 12, " + "Very Long Business Park Name " * 5 + "Sandton"
+        await api.patch(url, json={"address": long_address}, headers=adm)
+        unrelated = (await api.patch(url, json={"vat_no": "4123456789"}, headers=adm)).status_code
+        kept = await db.dealerships.find_one({"id": made["id"]}, {"_id": 0})
+        return moved, unrelated, kept, long_address
+
+    moved, unrelated, kept, long_address = run(monkeypatch, scenario)
+    assert moved["address"] == "9 New Street, Sandton" and "address_lines" not in moved
+    assert unrelated == 200 and kept["address"] == long_address and len(long_address) > 120
