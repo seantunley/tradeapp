@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
+import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
+import { sastDay } from "@/src/utils/sast";
 import { sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
@@ -137,6 +139,20 @@ beforeEach(() => {
 });
 
 describe("Home screen", () => {
+  it("opens today's platform activity with an anonymous cross-dealership submission and cover total", async () => {
+    await render(<PlatformActivity />);
+    const request = mockPending.find(p => p.path.includes("recent-submissions-ticker?today=true"));
+    expect(request).toBeDefined();
+    await act(async () => request!.resolve({ day: sastDay(Date.now()), covers_today: 3, entries: [
+      { id: "t0", action: "cover", first_name: "A dealer", dealership_name: "", year: 2022, make: "Ford",
+        model: "Ranger", created_at: new Date().toISOString() },
+    ] }));
+    expect(screen.getByText("A dealer is looking for cover on a 2022 Ford Ranger.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Show today’s platform activity"));
+    expect(screen.getByText("Today on TradeApp")).toBeTruthy();
+    expect(screen.getByText("3 covers placed across TradeApp today.")).toBeTruthy();
+  });
+
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);

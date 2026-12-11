@@ -22,6 +22,7 @@ import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
+import { PlatformActivity } from "./PlatformActivity";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
@@ -219,6 +220,7 @@ function Desktop({ h }: { h: Home }) {
             <Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" style={s.headerButton} />
           </View>
         </View>
+        <PlatformActivity />
         <LoadError h={h} />
         <HomeStats h={h} />
       </PageControls>
@@ -307,6 +309,7 @@ function Phone({ h }: { h: Home }) {
           <NavIcon name="getCover" size={22} color={C.void} />
         </Pressable>
       </View>
+      <PlatformActivity />
       <LoadError h={h} />
       <View>
         <Sec title="Give cover" style={{ marginTop: 14 }} />

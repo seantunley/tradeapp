@@ -23,7 +23,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, ne
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
-from core.util import now_utc
+from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
 from services.submission_builder import _build_submission_doc, next_version_reference
@@ -482,48 +482,55 @@ def _match_search(sub: dict, q: str) -> bool:
 async def recent_submissions_ticker(
     limit: int = 20,
     current: dict = Depends(get_current_user),
+    today: bool = False,
 ):
     """Cross-dealer recent-submissions feed for the dealer-home ticker. Other dealerships' entries are anonymous
     (no name, dealership or id): the feed shows market activity, never who is trading what (tenancy)."""
     limit = max(1, min(int(limit or 20), 50))
     mine_ids = await dealership_scope(current) or frozenset()  # a group manager's own dealerships
+    now = datetime.now(timezone.utc)
+    start = now.astimezone(SAST).replace(hour=0, minute=0, second=0, microsecond=0)
+    window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lte": now.isoformat()}
+    date_filter = {"created_at": window} if today else {}
 
     # Dealer-authored submissions — exclude drafts and retracted
     # Edit & Re-submit originals.
+    dealer_fields = {
+        "_id": 0,
+        "id": 1,
+        "dealership_id": 1,
+        "dealer_first_name": 1,
+        "company_name": 1,
+        "year": 1,
+        "year_registered": 1,
+        "make_name": 1,
+        "model_name": 1,
+        "derivative_name": 1,
+        "seeking_cover": 1,
+        "created_at": 1,
+        "submitted_at": 1,
+    }
+    dealers = {"retracted": {"$ne": True}, "status": {"$ne": "draft"}}
     dealer_cursor = (
-        db.submissions.find(
-            {
-                "retracted": {"$ne": True},
-            },
-            {
-                "_id": 0,
-                "id": 1,
-                "dealership_id": 1,
-                "dealer_first_name": 1,
-                "company_name": 1,
-                "year": 1,
-                "year_registered": 1,
-                "make_name": 1,
-                "model_name": 1,
-                "derivative_name": 1,
-                "seeking_cover": 1,
-                "created_at": 1,
-                "submitted_at": 1,
-            },
-        )
+        db.submissions.find({**dealers, **date_filter}, dealer_fields)
         .sort("created_at", -1)
         .limit(limit)
     )
     dealer_docs = await dealer_cursor.to_list(limit)
+    if today:
+        # Legacy rows have only submitted_at. Apply the same window and limit before merging.
+        legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
+        dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
 
     # Public (non-dealer) valuation requests — exclude soft-deleted.
     public_cursor = (
         db.public_submissions.find(
-            {"deleted_at": {"$in": [None]}},
+            {"deleted_at": None, **date_filter},
             {
                 "_id": 0,
                 "id": 1,
-                "vehicle": 1,
+                "vehicle.year_registered": 1, "vehicle.year": 1, "vehicle.year_of_production": 1,
+                "vehicle.make": 1, "vehicle.model": 1, "vehicle.derivative": 1,
                 "created_at": 1,
             },
         )
@@ -551,6 +558,7 @@ async def recent_submissions_ticker(
             "model": str(model),
             "derivative": str(s.get("derivative_name") or ""),
             "action": "cover" if s.get("seeking_cover") else "trade",
+            **({"submission_id": s["id"]} if today and mine and s.get("id") else {}),
             # Another dealership's entry shows only the hour, so it can't be matched to a car by its exact time.
             "created_at": str(created) if mine else str(created)[:13] + ":00:00+00:00",
         })
@@ -576,6 +584,9 @@ async def recent_submissions_ticker(
         })
 
     merged.sort(key=lambda e: e["created_at"], reverse=True)
+    if today:
+        covers = await db.cover_offers.count_documents({"created_at": window})
+        return {"entries": merged[:limit], "day": start.date().isoformat(), "covers_today": covers}
     return {"entries": merged[:limit]}
 
 

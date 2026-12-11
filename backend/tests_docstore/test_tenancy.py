@@ -332,6 +332,46 @@ def test_ticker_is_anonymous_across_dealerships(monkeypatch):
 
 
 
+def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
+    from routes import submissions
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2030, 1, 2, 0, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(submissions, "datetime", Clock)
+    start = "2030-01-01T22:00:00+00:00"
+    yesterday = "2030-01-01T21:59:59+00:00"
+
+    async def scenario(api, tokens, db):
+        car = {"dealership_id": "DB", "year": 2022, "make_name": "Ford", "model_name": "Ranger",
+               "dealer_first_name": MARK, "company_name": MARK, "seeking_cover": True}
+        await db.submissions.insert_many([
+            {**car, "id": "private-foreign", "created_at": start},
+            {**car, "id": "old", "created_at": yesterday},
+            {**car, "id": "future", "created_at": "2030-01-02T22:00:00+00:00"},
+            {**car, "id": "removed", "created_at": start, "retracted": True},
+            {**car, "id": "legacy", "dealership_id": "DA", "submitted_at": start, "company_name": "Fourbuy",
+             "dealer_first_name": "Dave"},
+        ])
+        for key, stamp in [("fresh", start), ("old", yesterday)]:
+            await db.public_submissions.insert_one({"id": key, "created_at": stamp,
+                                                    "vehicle": {"year": 2020, "make": "Kia", "model": "Rio"}})
+            await db.cover_offers.insert_one({"id": key, "submission_id": key, "agent_user_id": "ub",
+                                              "created_at": stamp, "price_zar": 345678})
+        response = await api.get("/api/dealer/recent-submissions-ticker?today=true", headers=auth(tokens["a"]))
+        response.raise_for_status()
+        return response.json()
+
+    feed = run_as_dealer_a(monkeypatch, scenario)
+    assert feed["day"] == "2030-01-02" and feed["covers_today"] == 1
+    assert len(feed["entries"]) == 3
+    assert {e["first_name"] for e in feed["entries"]} == {"Dave", "Someone", "A dealer"}
+    assert [e["submission_id"] for e in feed["entries"] if "submission_id" in e] == ["legacy"]
+    assert all(private not in json.dumps(feed) for private in [MARK, "private-foreign", "345678"])
+
+
 def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     """Typed projections keep the vehicle facts a cover agent prices from and drop everything else, at any depth:
     unknown keys, ids and account numbers (under known keys too), free text, foreign or tokenised image addresses,
