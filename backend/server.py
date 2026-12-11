@@ -371,6 +371,7 @@ async def _no_cache_for_authed_api(request, call_next):
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive")  # nothing the API sends is for search engines (#436)
     if h.get("content-type", "").startswith("application/json"):
         h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     if IS_PRODUCTION:
