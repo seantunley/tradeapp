@@ -112,7 +112,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         </View>
         <View style={s.body}>
           <Timeline track={x.track} />
-          <View style={{ alignSelf: "flex-start" }}><DealLogButton subId={x.sub?.id} /></View>
+          <View style={{ alignSelf: "flex-start" }}><DealLogButton sub={x.sub} /></View>
           <StateCallout x={x} />
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
           <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">

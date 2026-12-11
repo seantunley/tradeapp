@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { dayMonthTime, dayMonthYear } from "../format";
@@ -28,18 +28,47 @@ export function byDay(entries: DealLogEntry[]): { day: string; entries: DealLogE
 /** "R 389 000 → R 425 620" never breaks inside an amount. */
 const keepAmounts = (s: string) => s.replace(/(\d) (?=\d)/g, "$1 ").replace(/R (?=\d)/g, "R ").replace(/ km\b/g, " km");
 
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
+/** A plain black-on-white page of the log, for printing: the vehicle, then each day's entries, newest first. */
+export function printableDealLog(vehicle: string, entries: DealLogEntry[], printed = new Date().toISOString()): string {
+  const rows = byDay(entries).map(({ day, entries: list }) => `<h2>${esc(day)}</h2><table>${list.map(e => `<tr>`
+    + `<td class="t">${esc(dayMonthTime(e.at).split(" · ")[1] || "")}</td>`
+    + `<td><b>${esc(e.what)}</b>${e.detail ? ` &nbsp;${esc(e.detail)}` : ""}`
+    + `<div class="m">${esc([e.who, e.dealership, e.device].filter(Boolean).join(" · "))}</div></td></tr>`).join("")}</table>`).join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Deal log · ${esc(vehicle)}</title><style>`
+    + `body{font:13px/1.45 Arial,sans-serif;color:#000;margin:24px}h1{font-size:20px;margin:0}p{margin:4px 0 16px;color:#444}`
+    + `h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin:16px 0 4px;color:#444}`
+    + `table{width:100%;border-collapse:collapse}td{padding:6px 0;border-top:1px solid #ccc;vertical-align:top}`
+    + `td.t{width:56px;color:#444}.m{color:#555;font-size:11px}tr{break-inside:avoid}</style></head><body>`
+    + `<h1>Deal log</h1><p>${esc(vehicle)} · printed ${esc(dayMonthTime(printed))}</p>${rows}</body></html>`;
+}
+
+/** Prints the log from a hidden frame (web only), so the screen behind the popup isn't printed. */
+function printDealLog(vehicle: string, entries: DealLogEntry[]) {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument!;
+  doc.open(); doc.write(printableDealLog(vehicle, entries)); doc.close();
+  frame.contentWindow!.focus();
+  frame.contentWindow!.print();
+  setTimeout(() => frame.remove(), 1000);
+}
+
 /** "Deal log" under the timeline; opens every audit entry for this car, read once when opened (never polled). */
-export function DealLogButton({ subId }: { subId?: string }) {
+export function DealLogButton({ sub }: { sub?: any }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
-  if (!subId || !canSeeDealLog(user)) return null;
+  if (!sub?.id || !canSeeDealLog(user)) return null;
+  const vehicle = [[sub.year, sub.make_name, sub.model_name, sub.derivative_name].filter(Boolean).join(" "), sub.reference].filter(Boolean).join(" · ");
   return <>
     <Btn small kind="graphite" icon="history" label="Deal log" onPress={() => setOpen(true)} testID="deal-log-open" />
-    {open ? <DealLogSheet subId={subId} onClose={() => setOpen(false)} /> : null}
+    {open ? <DealLogSheet subId={sub.id} vehicle={vehicle} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 
-function DealLogSheet({ subId, onClose }: { subId: string; onClose: () => void }) {
+function DealLogSheet({ subId, vehicle, onClose }: { subId: string; vehicle: string; onClose: () => void }) {
   const [state, setState] = useState<{ entries?: DealLogEntry[]; truncated?: boolean; error?: string }>({});
   useEffect(() => {
     let live = true;
@@ -50,7 +79,11 @@ function DealLogSheet({ subId, onClose }: { subId: string; onClose: () => void }
   }, [subId]);
   const { entries, error } = state;
   return <Sheet open onClose={onClose} title="Deal log" width={920} icon="history" testID="deal-log-sheet"
-    actions={<Btn small label="Close" onPress={onClose} />}>
+    actions={<>
+      {Platform.OS === "web" ? <Btn small label="Print" disabled={!entries?.length}
+        onPress={() => entries && printDealLog(vehicle, entries)} testID="deal-log-print" /> : null}
+      <Btn small label="Close" onPress={onClose} />
+    </>}>
     <Text style={s.intro}>Every change to this vehicle since it was submitted, with who made it and on which device.</Text>
     {error ? <Text style={[s.intro, { color: C.red }]}>{error}</Text>
       : !entries ? <ActivityIndicator color={C.white} style={{ marginVertical: 24 }} />

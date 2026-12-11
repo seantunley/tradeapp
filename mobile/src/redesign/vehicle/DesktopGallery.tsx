@@ -51,7 +51,7 @@ export function DesktopTimeline({ sub, now }: { sub: any; now: number }) {
         <View style={{ flex: 1, minWidth: 0 }}><Text style={[ds.text, { fontSize: 13, lineHeight: 17, fontWeight: "600", color: !step.current && !step.complete ? "#A0A0A0" : D.text }]}>{step.label}</Text><Text style={ds.small}>{step.detail}</Text></View>
       </View>)}
     </View>
-    <View style={{ marginTop: "auto", paddingBottom: 8 }}><DealLogButton subId={sub?.id} /></View>
+    <View style={{ marginTop: "auto", paddingBottom: 8 }}><DealLogButton sub={sub} /></View>
   </View>;
 }
 const s = StyleSheet.create({
