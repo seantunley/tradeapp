@@ -100,7 +100,10 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
     const rows: [string, string][] = [];
     if (Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
     if (sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
-    const owners = (Array.isArray(sum.timeline) ? sum.timeline : []).flatMap<[string, string]>(e => {
+    const timeline: unknown[] = Array.isArray(sum.timeline) ? sum.timeline : [];
+    const owners = timeline.flatMap<[string, string]>(entry => {
+      if (!entry || typeof entry !== "object") return [];
+      const e = entry as Record<string, unknown>;
       const date = typeof e?.date_iso === "string" ? dayMonthYear(e.date_iso) : null;
       const value = [plain(e?.name) ? e.name : null, date].filter(Boolean).join(" · ");
       if (!value) return [];
