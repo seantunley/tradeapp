@@ -3,17 +3,21 @@ import { StyleSheet, Text, View } from "react-native";
 
 import type { MarkedPanel } from "@/src/features/submit/options";
 import { body, TYPE } from "../fonts";
+import { dayMonthTime } from "../format";
 import { Sheet } from "../Sheet";
 import { PanelDiagram, PanelReadings } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Row } from "../ui";
+import { EditPanelsSheet } from "./ConditionEditor";
+import type { ConditionOwner } from "./useConditionEdit";
 
-export function BodyPanels({ panels, unseen, compact }: {
-  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean;
+export function BodyPanels({ panels, unseen, compact, owner, editedAt }: {
+  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; editedAt?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const desk = useDesk();
-  const marks = Array.isArray(panels) && (!unseen || panels.length) ? panels : null;
+  const marks = Array.isArray(panels) && (!unseen || panels.length || editedAt) ? panels : null;
   const summary = marks ? (marks.length ? `${marks.length} marked` : "None marked") : "—";
 
   return (
@@ -24,17 +28,21 @@ export function BodyPanels({ panels, unseen, compact }: {
           <Btn small kind="graphite" icon="eye" label="View panels" onPress={() => setOpen(true)} testID="view-body-panels" />
         </View>
       } />
-      <Sheet open={open} onClose={() => setOpen(false)} title="Body panel details" width={740} accent={C.sky} testID="body-panel-details">
+      {editing && owner ? <EditPanelsSheet owner={owner} onClose={() => setEditing(false)} /> : (
+      <Sheet open={open} onClose={() => setOpen(false)} title="Body panel details" width={740} accent={C.sky} testID="body-panel-details"
+        actions={owner ? <Btn kind="graphite" icon="edit" label="Edit panels" onPress={() => setEditing(true)} /> : undefined}>
         {marks ? (
           <View style={desk ? s.sideBySide : s.stacked}>
             <PanelDiagram marks={marks} centered={!desk} />
             <View style={s.readings}>
-              <Text accessibilityRole="header" style={s.heading}>Recorded at submission</Text>
-              <PanelReadings marks={marks} empty="No panels were marked during capture." />
+              <Text accessibilityRole="header" style={s.heading}>{editedAt ? "Current body panel details" : "Recorded at submission"}</Text>
+              {editedAt ? <Text style={s.note}>Updated {dayMonthTime(editedAt)}</Text> : null}
+              <PanelReadings marks={marks} empty={editedAt ? "No panels marked." : "No panels were marked during capture."} />
             </View>
           </View>
         ) : <Text style={s.note}>No body panel details were captured for this vehicle.</Text>}
       </Sheet>
+      )}
     </>
   );
 }

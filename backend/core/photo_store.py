@@ -711,6 +711,21 @@ async def with_recon(sub: dict, original: bool = False, strict: bool = False) ->
     return {**sub, RECON: await _fold_recon(items, doc[RECON], original, strict)}
 
 
+async def rebind_recon(sub_id: str, before: list, after: list, sources: list[int | None]) -> None:
+    """Keep existing photo references with their original lines through an edit. The submission row must be locked."""
+    doc = await _manifest(sub_id, (RECON,))
+    if not doc or not isinstance(doc.get(RECON), dict):
+        return
+    lines = doc[RECON].get("lines") or []
+    if _unbound_lines(before, lines):
+        raise ValueError("Existing reconditioning photos need to be reconciled before these lines can be edited.")
+    bound = _bare_lines(before, lines)
+    moved = [{**lines[source], "line": _line_id(item)} if source in bound else {}
+             for item, source in zip(after, sources)]
+    if moved != lines:
+        await put(sub_id, {"set": {RECON: {"lines": moved}}, "blobs": {}})
+
+
 async def _move_recon_one(sub_id: str) -> bool:
     """Move one record's recon line photos to its manifest: copy, verify, then take them off the lines, in one
     transaction on the locked row. AI results current before the move are re-stamped, so none looks stale because

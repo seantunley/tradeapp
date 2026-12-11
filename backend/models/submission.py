@@ -15,6 +15,13 @@ PANELS = ("front_bumper", "bonnet", "windscreen", "roof", "rear_window", "boot",
           "right_front_fender", "right_front_door", "right_rear_door", "right_rear_quarter")
 PANEL_STATES = ("Scratches", "Dents", "Resprayed", "Needs replacing")  # "No damage" is a panel left unmarked
 MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
+OverallCondition = Literal["Excellent", "Very good", "Good", "Fair"]
+ServiceHistory = Literal[
+    "Full Service History with Agents",
+    "Full Service History with Agents & Non-Agents",
+    "Partial Service History",
+    "No Service History",
+]
 
 
 def clean_extras(value) -> list[str]:
@@ -127,12 +134,7 @@ class VehicleSubmission(BaseModel):
     ]] = None
 
     # Service history — optional when `unseen=True`.
-    service_history: Optional[Literal[
-        "Full Service History with Agents",
-        "Full Service History with Agents & Non-Agents",
-        "Partial Service History",
-        "No Service History",
-    ]] = None
+    service_history: Optional[ServiceHistory] = None
     last_service_date: Optional[str] = None   # ISO date or None → "TBC"
     last_service_mileage: Optional[int] = None
 
@@ -146,7 +148,7 @@ class VehicleSubmission(BaseModel):
     body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
-    overall_condition: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
+    overall_condition: Optional[OverallCondition] = None
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None

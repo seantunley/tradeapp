@@ -267,18 +267,23 @@ export function PanelReadings({ marks, empty = "No panels marked yet" }: { marks
 }
 
 export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
+  return <PanelEditor marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk} />;
+}
+
+export function PanelEditor({ marks, setMarks, desk }: {
+  marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean;
+}) {
   const [sel, setSel] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const tap = desk ? "Click" : "Tap";
-  const marks = vm.markedPanels;
   const of = (id: string) => marks.find((p) => p.panel === id);
   /** Change one panel; a panel left with no damage and no reading isn't marked. Kept in PANELS's order. */
   const set = (id: string, patch: Partial<MarkedPanel>) => {
     const next = { panel: id, state: null, microns: null, ...of(id), ...patch };
     const rest = marks.filter((p) => p.panel !== id);
     const all = next.state || next.microns ? [...rest, next] : rest;
-    vm.setMarkedPanels(PANELS.map(([k]) => all.find((p) => p.panel === k)).filter((p): p is MarkedPanel => !!p));
+    setMarks(PANELS.map(([k]) => all.find((p) => p.panel === k)).filter((p): p is MarkedPanel => !!p));
   };
   const cur = sel ? of(sel) : undefined;
   const name = PANELS.find(([k]) => k === sel)?.[1];
