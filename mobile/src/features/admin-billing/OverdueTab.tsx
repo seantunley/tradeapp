@@ -21,14 +21,14 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
   const held = new Set((data?.holds ?? []).map((h) => h.id));
 
   const columns: Column<OverdueRow>[] = [
-    { key: "number", label: "Invoice", flex: 1.1, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }}>{r.number || r.id}</Text> },
-    { key: "payer", label: "Payer", flex: 1.8, sortValue: (r) => name(r.payer).toLowerCase(), render: (r) => <Text style={s.td} numberOfLines={1}>{name(r.payer)}</Text> },
-    { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td}>{day(r.due_date)}</Text> },
-    { key: "late", label: "Days late", flex: 0.8, align: "right", sortValue: (r) => r.days_overdue, render: (r) => <Text style={s.td}>{r.days_overdue}</Text> },
+    { key: "number", label: "Invoice", flex: 1.6, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
+    { key: "payer", label: "Payer", flex: 1.3, sortValue: (r) => name(r.payer).toLowerCase(), render: (r) => <Text style={s.td} numberOfLines={1}>{name(r.payer)}</Text> },
+    { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.due_date)}</Text> },
+    { key: "late", label: "Late", flex: 0.8, align: "right", sortValue: (r) => r.days_overdue, render: (r) => <Text style={s.td} numberOfLines={1}>{`${r.days_overdue} d`}</Text> },
     { key: "owing", label: "Still due", flex: 1.2, align: "right", sortValue: (r) => dueOf(r), render: (r) => <Text style={s.td}>{formatCents(dueOf(r))}</Text> },
     { key: "hold", label: "Hold", flex: 1.3, sortValue: (r) => r.hold_on || "", render: (r) => r.on_hold
       ? <Badge label="On hold" tone="danger" />
-      : <Text style={{ color: c.textSecondary, fontSize: 13 }}>From {day(r.hold_on)}</Text> },
+      : <Text style={{ color: c.textSecondary, fontSize: 13 }} numberOfLines={1}>From {day(r.hold_on)}</Text> },
     { key: "action", label: "", flex: 1, align: "right", render: (r) => held.has(r.payer) ? null : (
       <Button testID={`billing-suspend-${r.id}`} size="small" variant="danger" label="Suspend" onPress={() => setAsk({ payer: r.payer, action: "suspend" })} />) },
   ];
@@ -38,7 +38,7 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
   }
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-      <Card flush title="Overdue invoices" description="Open invoices past their due date, oldest first." style={{ flex: 3, minWidth: 520 }}>
+      <Card flush title="Overdue invoices" description="Open invoices past their due date, oldest first." style={{ flex: 3, minWidth: 720 }}>
         {data.invoices.length ? (
           <Table columns={columns} rows={sortRows(data.invoices, columns, sort)} rowKey={(r) => r.id} sort={sort} onSort={setSort}
             rowTestID={(r) => `billing-overdue-row-${r.id}`} />
