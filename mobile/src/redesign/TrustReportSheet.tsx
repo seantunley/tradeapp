@@ -10,7 +10,10 @@ import { Sheet } from "./Sheet";
 import { C, useDesk } from "./tokens";
 import { Btn, Callout } from "./ui";
 
-type RequestKey = { path: string | null; attempt: number };
+// A browser set to download PDFs (or with no PDF viewer) leaves the frame blank (#882). Older browsers lack the flag: assume yes.
+const inlinePdf = () => typeof navigator === "undefined" || (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled !== false;
+
+type RequestKey ={ path: string | null; attempt: number };
 type Report = { request: RequestKey } & ({ url: string } | { error: string });
 
 export function TrustReportSheet({ path, filename, onClose, controls, editionLabel = "Trust Report" }: {
@@ -86,7 +89,11 @@ export function TrustReportSheet({ path, filename, onClose, controls, editionLab
           onPress={() => { if (web) download(); else void openNative("download"); }} />
       </> : undefined}>
       {controls}
-      {url ? (
+      {url && !inlinePdf() ? (
+        <Callout lead="Your browser downloads reports instead of showing them">
+          Use Download PDF, then open the report from your downloads to view or print it.
+        </Callout>
+      ) : url ? (
         <iframe src={url} title={`${editionLabel} PDF`} data-testid="trust-report-preview"
           style={{ display: "block", width: "100%", height: Math.max(180, Math.floor(height * (controls ? (desk ? 0.50 : 0.35) : (desk ? 0.64 : 0.53)))),
             border: 0, borderRadius: 7, background: C.slate }} />
