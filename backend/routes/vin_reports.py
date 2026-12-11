@@ -251,6 +251,7 @@ async def order_vin_report(
     base_row = {
         "id": order_id,
         "user_id": current["id"],
+        "user_role": current.get("role"),
         "dealership_id": dealer_id,
         "make": make,
         "vin": vin,

@@ -186,7 +186,7 @@ async def status(response: Response, current: dict = Depends(require_admin)):
     reconcile = await db[sync.STATE].find_one({"id": "reconcile"}, {"_id": 0, "at": 1}) or {}
     return {"enabled": config.enabled(), **sync.STATUS, **await sync.counters(),
             "pending": await db[capture.CHARGES].count_documents({"status": "pending"}),
-            "rejected": await db[capture.CHARGES].count_documents({"status": "rejected"}),
+            "rejected_now": await db[capture.CHARGES].count_documents({"status": "rejected"}),
             "last_reconciled_at": reconcile.get("at")}
 
 

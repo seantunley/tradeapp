@@ -30,8 +30,8 @@ from billing.client import BATCH_MAX, Lago, LagoError, LagoRefused
 
 logger = logging.getLogger(__name__)
 STATE, JOB = "billing_state", "billing"
-INTERVAL_S = 900  # the backstop: a charge wakes the loop itself, so an idle server (and its database) is left alone
-MAX_WAIT_S = 3600  # the longest wait after failed passes (doubling from INTERVAL_S)
+INTERVAL_S = 3600  # the backstop for a lost wake-up: charges and admin changes wake the loop themselves, so an idle server (and its database) is left alone
+MAX_WAIT_S = 4 * 3600  # the longest wait after failed passes (doubling from INTERVAL_S)
 GATHER_S = 5  # after a wake-up, a moment for a burst of charges to arrive
 MAX_PAGES = 20  # at most 2,000 charges a pass; the rest wait for the next one
 RECONCILE_EVERY_S = 24 * 3600
@@ -180,18 +180,19 @@ async def run_pass(lago: Lago) -> None:
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)")
         return
     try:
-        plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1}) or {}
+        plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1, "metric_ids": 1}) or {}
         todo = await db[clients.COLL].find({"sync_pending": True}, {"_id": 0}).to_list(1000)
-        if plan.get("catalogue_dirty") or (todo and not plan.get("synced_at")):
+        if plan.get("catalogue_dirty") or (todo and not plan.get("metric_ids")):  # metric ids are needed for every payer plan
             cat = await items.current()
             await _hold()
-            await provision.ensure_catalogue(lago, cat)
-            await db[items.SETTINGS].update_one({"id": "plan"}, {"$set": {"catalogue_dirty": False, "synced_at": now_utc()}}, upsert=True)
-            # Clients on their own prices follow the catalogue: all started ones are looked at again (idempotent).
+            ids = await provision.ensure_catalogue(lago, cat)
+            await db[items.SETTINGS].update_one({"id": "plan"}, {"$set": {"catalogue_dirty": False, "synced_at": now_utc(), "metric_ids": ids}}, upsert=True)
+            plan["metric_ids"] = ids
+            # Every payer's plan follows the catalogue's prices: all started clients are looked at again (idempotent).
             await db[clients.COLL].update_many({"active": True}, {"$set": {"sync_pending": True}})
             todo = await db[clients.COLL].find({"sync_pending": True}, {"_id": 0}).to_list(1000)
         if todo:
-            cat = await items.current()
+            cat = {**await items.current(), "metric_ids": plan.get("metric_ids") or {}}
             for rec in todo:
                 if rec.get("active"):
                     await _provision(lago, rec, cat)

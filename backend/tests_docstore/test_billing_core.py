@@ -58,12 +58,13 @@ async def charges(db) -> list:
 # ---------------------------------------------------------------- a fake Lago
 
 class FakeLago:
-    """Lago as far as billing uses it: taxes, metrics, a plan with charges, customers, subscriptions (own prices need
-    `premium`), and events kept once per transaction_id. Raises ConnectError while `down`, answers 503 for paths under
-    `fail_prefix`, refuses the transaction ids in `reject`."""
+    """Lago as far as billing uses it: taxes, metrics, plans with charges, customers, subscriptions (a subscription takes
+    no plan overrides: those answer 403 on an unlicensed Lago, so any use of them fails here), and events kept once per
+    transaction_id. Raises ConnectError while `down`, answers 503 for paths under `fail_prefix`, refuses the transaction
+    ids in `reject` and the plan codes in `refuse_plans`."""
 
     def __init__(self):
-        self.calls, self.down, self.fail_prefix, self.reject, self.premium = [], False, None, set(), True
+        self.calls, self.down, self.fail_prefix, self.reject, self.refuse_plans = [], False, None, set(), set()
         self.taxes, self.metrics, self.plans, self.customers, self.subs, self.events = {}, {}, {}, {}, {}, {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -110,7 +111,9 @@ class FakeLago:
             plan = self.plans.get(path.removeprefix("/plans/"))
             return httpx.Response(200, json={"plan": plan}) if plan else httpx.Response(404, json={})
         p = body["plan"]
-        old = {c["billable_metric_code"]: c for c in (self.plans.get(p["code"]) or {}).get("charges", [])}
+        if p["code"] in self.refuse_plans:
+            return httpx.Response(422, json={"status": 422, "error": "Unprocessable Entity"})
+        old ={c["billable_metric_code"]: c for c in (self.plans.get(p["code"]) or {}).get("charges", [])}
         charges = []
         for c in p["charges"]:
             code = next(k for k, v in self.metrics.items() if v["lago_id"] == c["billable_metric_id"])
@@ -131,14 +134,7 @@ class FakeLago:
             plan = self.plans[s["plan_code"]]
             self.subs[s["external_id"]] = {**s, "plan": {**plan, "charges": [dict(c) for c in plan["charges"]]}}
             return httpx.Response(200, json={"subscription": self.subs[s["external_id"]]})
-        if not self.premium:
-            return httpx.Response(403, json={"status": 403, "error": "Forbidden"})
-        sub, ov = self.subs[sid], s["plan_overrides"]
-        by_id = {c["id"]: c for c in ov["charges"]}
-        sub["plan"] = {**sub["plan"], "amount_cents": ov["amount_cents"],
-                       "charges": [{**c, "properties": by_id[c["lago_id"]]["properties"]} for c in sub["plan"]["charges"]]}
-        sub["overridden"] = True
-        return httpx.Response(200, json={"subscription": sub})
+        return httpx.Response(403, json={"status": 403, "error": "Forbidden"})  # an update, which is where overrides would go
 
     def lago(self):
         return lago_client.Lago("https://lago.test", "test-api-key", transport=httpx.MockTransport(self.handler))
@@ -389,6 +385,28 @@ def test_the_ownership_report_is_charged_when_it_arrives_once(monkeypatch):
     assert rows == mid
 
 
+def test_an_ownership_report_an_admin_ordered_is_not_charged_even_for_a_dealership(monkeypatch):
+    """The order records who placed it and their role: an admin ordering on a dealership's car (or VIN) is free to it."""
+    _on(monkeypatch)
+
+    async def scenario(db, post):
+        await bill(db, "dlr-D1", synced=["dlr-D1"])
+        await db.vin_report_orders.insert_one({"id": "o1", "report_type": "kredo_cartrust", "kredo_client_guid": "g-1",
+                                               "status": "pending", "dealership_id": "D1", "user_id": "adm", "user_role": "admin"})
+        await db.submissions.insert_one({"id": "s9", "dealership_id": "D1", "reports": {"kredo_cartrust": {
+            "status": "pending", "ack": {"client_guid": "g-2"}, "vin": "", "ordered_by_id": "adm", "ordered_by_role": "admin"}}})
+        await db.vin_report_orders.insert_one({"id": "o3", "report_type": "kredo_cartrust", "kredo_client_guid": "g-3",
+                                               "status": "pending", "dealership_id": "D1", "user_id": "u1", "user_role": "dealer"})
+        out = [(await post(g)).status_code for g in ("g-1", "g-2")]
+        free = await charges(db)
+        await post("g-3")                              # the same order by a dealer is charged
+        return out, free, await charges(db)
+
+    out, free, rows = _callback(monkeypatch, scenario)
+    assert out == [200, 200] and free == []
+    assert [(r["id"], r["actor_id"]) for r in rows] == [("report:g-3", "u1")]
+
+
 def test_an_ownership_report_that_found_no_record_is_not_charged(monkeypatch):
     _on(monkeypatch)
 
@@ -618,7 +636,7 @@ def test_status_shows_the_sync_and_never_a_secret(monkeypatch):
         return r.headers["cache-control"], r.json(), r.text
 
     cache, body, text = _admin_app_scenario(monkeypatch, scenario)
-    assert cache == "no-store" and body["enabled"] is True and body["pending"] == 1 and body["rejected"] == 1
+    assert cache == "no-store" and body["enabled"] is True and body["pending"] == 1 and body["rejected_now"] == 1
     assert "test-api-key" not in text and "lago.test" not in text
 
 
@@ -649,9 +667,10 @@ def test_a_pass_sets_up_lago_then_sends_each_charge_once(monkeypatch):
             (await db.billing_settings.find_one({"id": "plan"}, {"_id": 0}))
 
     first, rows, rec, counts, plan = run(monkeypatch, scenario)
-    # The catalogue: tax, one metric per item, the plan with their prices (rand strings) and the monthly amount.
+    # The catalogue: tax, one metric per item; the payer's own plan holds their prices (rand strings) and the monthly amount.
     assert fake.taxes["vat_za"]["rate"] == "15" and sorted(fake.metrics) == sorted(items.ITEMS)
-    p = fake.plans[config.PLAN_CODE]
+    assert sorted(fake.plans) == ["tradeapp_monthly__dlr-DA"]
+    p = fake.plans[config.plan_code("dlr-DA")]
     assert (p["amount_cents"], p["amount_currency"], p["interval"], p["pay_in_advance"]) == (49900, "ZAR", "monthly", False)
     assert {c["billable_metric_code"]: c["properties"]["amount"] for c in p["charges"]} == {
         "ownership_report": "60.00", "accident_report": "0.00", "service_report": "0.00", "vin_report": "25.00", "trust_report": "75.00"}
@@ -661,9 +680,9 @@ def test_a_pass_sets_up_lago_then_sends_each_charge_once(monkeypatch):
     assert cust["name"] == "A Motors" and cust["tax_identification_number"] == "4123456789" and cust["email"] == "accounts@a.example"
     assert cust["address_line1"] == "1 Main Rd, Cape Town" and (cust["currency"], cust["timezone"]) == ("ZAR", "Africa/Johannesburg")
     sub = fake.subs["sub-dlr-DA"]
-    assert (sub["external_customer_id"], sub["plan_code"], sub["billing_time"]) == ("dlr-DA", config.PLAN_CODE, "calendar")
+    assert (sub["external_customer_id"], sub["plan_code"], sub["billing_time"]) == ("dlr-DA", "tradeapp_monthly__dlr-DA", "calendar")
     assert sub["subscription_at"] <= datetime.fromisoformat(first[0]["at"]).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    assert "overridden" not in sub                                  # no own prices: the shared plan
+    assert "plan_overrides" not in sub and fake.paths("PUT") == []  # prices live on the plan, never as overrides
     # The events: the key is Lago's transaction_id; sent once, however often a pass runs.
     assert sorted(fake.events) == ["report:r1", "trust:s1"]
     e = fake.events["report:r1"]
@@ -689,6 +708,7 @@ def test_a_group_pays_as_one_customer_or_each_dealership_as_its_own(monkeypatch)
 
     group, _ = run(monkeypatch, lambda a, t, d: scenario(a, t, d, "group"))
     assert sorted(group.customers) == ["grp-G1"] and sorted(group.subs) == ["sub-grp-G1"]
+    assert sorted(group.plans) == ["tradeapp_monthly__grp-G1"]
     assert group.customers["grp-G1"]["name"] == "The Group (Pty) Ltd" and group.customers["grp-G1"]["email"] == "pay@group.example"
     assert group.customers["grp-G1"]["tax_identification_number"] == "4999"
     assert {e["external_subscription_id"] for e in group.events.values()} == {"sub-grp-G1"} and len(group.events) == 2
@@ -697,44 +717,51 @@ def test_a_group_pays_as_one_customer_or_each_dealership_as_its_own(monkeypatch)
     clients.forget()
     each, rec = run(monkeypatch, lambda a, t, d: scenario(a, t, d, "dealership"))
     assert sorted(each.customers) == ["dlr-DA", "dlr-DB"] and sorted(rec["synced"]) == ["dlr-DA", "dlr-DB"]
+    assert sorted(each.plans) == ["tradeapp_monthly__dlr-DA", "tradeapp_monthly__dlr-DB"]
     assert {e["transaction_id"]: e["external_subscription_id"] for e in each.events.values()} == {
         "report:r1": "sub-dlr-DA", "report:r2": "sub-dlr-DB"}
     assert each.customers["dlr-DB"]["name"] == "B Motors" and each.customers["dlr-DB"]["email"] == "pay@group.example"  # the fallback
 
 
-def test_a_client_with_its_own_prices_gets_them_as_plan_overrides(monkeypatch):
+def test_a_clients_own_prices_land_on_its_own_plan_without_plan_overrides(monkeypatch):
     _on(monkeypatch)
     fake = FakeLago()
 
     async def scenario(api, tokens, db):
         await _seed_prices(db)
-        await bill(db, synced=[], sync_pending=True, overrides={"vin_report": 900, "subscription": 20000})
+        await bill(db, "dlr-DA", synced=[], sync_pending=True, overrides={"vin_report": 900, "subscription": 20000})
+        await bill(db, "dlr-DB", synced=[], sync_pending=True)
         await _pass(fake)
-        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"sync_pending": True}})
+        created = fake.paths("POST").count("/plans")
+        await db.billing_clients.update_many({}, {"$set": {"sync_pending": True}})
         await _pass(fake)                       # nothing changed: the same prices are not sent again
-        same = fake.paths("PUT") == ["/subscriptions/sub-dlr-DA"]  # its own prices, once
-        # An admin changes the standard price of an item and the catalogue goes out again: the client's copy follows.
+        same = fake.paths("POST").count("/plans") == created and fake.paths("PUT") == []
+        # An admin changes the standard price of an item and the catalogue goes out again: each plan follows, with the
+        # client's own prices still over the catalogue's.
         await db.billing_items.update_one({"id": "trust_report"}, {"$set": {"price_cents": 8000}})
         await db.billing_settings.update_one({"id": "plan"}, {"$set": {"catalogue_dirty": True}})
         await _pass(fake)
-        return same, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "lago_prices": 1, "overrides": 1})
+        return created, same, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "lago_prices": 1, "overrides": 1})
 
-    same, rec = run(monkeypatch, scenario)
-    plan = fake.subs["sub-dlr-DA"]["plan"]
-    assert fake.subs["sub-dlr-DA"]["overridden"] and same
-    assert plan["amount_cents"] == 20000
-    assert {c["billable_metric_code"]: c["properties"]["amount"] for c in plan["charges"]} == {
+    created, same, rec = run(monkeypatch, scenario)
+    assert created == 2 and same
+    assert fake.paths("PUT") == ["/plans/tradeapp_monthly__dlr-DA", "/plans/tradeapp_monthly__dlr-DB"]  # changed in place
+    assert all("plan_overrides" not in json.dumps(body) for _, _, body in fake.calls)
+    mine, other = fake.plans["tradeapp_monthly__dlr-DA"], fake.plans["tradeapp_monthly__dlr-DB"]
+    assert fake.subs["sub-dlr-DA"]["plan_code"] == "tradeapp_monthly__dlr-DA"
+    assert mine["amount_cents"] == 20000 and other["amount_cents"] == 49900
+    assert {c["billable_metric_code"]: c["properties"]["amount"] for c in mine["charges"]} == {
         "ownership_report": "60.00", "accident_report": "0.00", "service_report": "0.00",
         "vin_report": "9.00", "trust_report": "80.00"}                  # its own vin price, the new standard trust price
-    assert len(rec["lago_prices"]) == 1
+    assert other["charges"][3]["properties"]["amount"] == "25.00" and len(rec["lago_prices"]) == 1
+    assert {c["lago_id"] for c in mine["charges"]} and len({c["lago_id"] for c in mine["charges"]}) == 5  # matched by id
 
 
-def test_a_lago_that_refuses_a_clients_own_prices_stops_only_that_client(monkeypatch):
-    """Own prices need a licensed Lago (plan overrides answer 403 otherwise): that client is marked, its charges wait (they
-    are never sent at the standard price), and another client carries on."""
+def test_a_lago_that_refuses_a_clients_plan_stops_only_that_client(monkeypatch):
+    """That client is marked, its charges wait (they are never sent at the standard price), and another client carries on."""
     _on(monkeypatch)
     fake = FakeLago()
-    fake.premium = False
+    fake.refuse_plans = {"tradeapp_monthly__dlr-DA"}
 
     async def scenario(api, tokens, db):
         await _seed_prices(db)
@@ -747,7 +774,7 @@ def test_a_lago_that_refuses_a_clients_own_prices_stops_only_that_client(monkeyp
                 {r["id"]: r["status"] for r in await charges(db)})
 
     recs, status = run(monkeypatch, scenario)
-    assert recs["dlr-DA"]["lago_error"] == "Lago refused: HTTP 403" and recs["dlr-DA"]["sync_pending"] is True
+    assert recs["dlr-DA"]["lago_error"] == "Lago refused: HTTP 422" and recs["dlr-DA"]["sync_pending"] is True
     assert recs["dlr-DB"]["lago_error"] is None and recs["dlr-DB"]["synced"] == ["dlr-DB"]
     assert status == {"report:a": "pending", "report:b": "sent"} and sorted(fake.events) == ["report:b"]
     assert sync.STATUS["last_pass_ok"] is True

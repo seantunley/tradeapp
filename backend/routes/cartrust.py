@@ -116,7 +116,8 @@ async def kredo_cartrust_order(
             {"reports.kredo_cartrust.status": "ordering",
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
         ]},
-        {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": now_utc(), "ordered_by_id": current["id"]}}},
+        {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": now_utc(), "ordered_by_id": current["id"],
+                                                  "ordered_by_role": current.get("role")}}},
     )
     if claim.matched_count == 0:
         # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
@@ -237,6 +238,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         "status": "pending",
         "ordered_at": now,
         "ordered_by_id": current["id"],
+        "ordered_by_role": current.get("role"),
         "ordered_by_email": current.get("email"),
         "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
         "vin": vin,
@@ -803,12 +805,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         sub = await db.submissions.find_one(
             {"reports.kredo_cartrust.ack.client_guid": client_guid},
             {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # vin: fences
-             "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1},  # who is charged, and who ordered (billing)
+             "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, and who ordered (billing)
+             "reports.kredo_cartrust.ordered_by_role": 1},
         )
         if not sub:
             vin_order = await db.vin_report_orders.find_one(
                 {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid},
-                {"_id": 0, "id": 1, "status": 1, "vin": 1, "dealership_id": 1, "user_id": 1}
+                {"_id": 0, "id": 1, "status": 1, "vin": 1, "dealership_id": 1, "user_id": 1, "user_role": 1}
             )
     order_vin = typed_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
                           or (vin_order or {}).get("vin"))
@@ -956,8 +959,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             applied += first.matched_count
             if first.matched_count and fetched and ownership_status != "no_record":
                 # The report reached the dealer for the first time: charged now, with the completion (billing, #863).
+                ordered = (sub.get("reports") or {}).get("kredo_cartrust") or {}
                 await billing_capture.report("kredo_cartrust", client_guid, sub.get("dealership_id"),
-                                             {"id": ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_by_id")})
+                                             {"id": ordered.get("ordered_by_id"), "role": ordered.get("ordered_by_role")})
             if not first.matched_count and fetched:
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
@@ -988,7 +992,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             applied += first.matched_count
             if first.matched_count and completed_ok and ownership_status != "no_record":  # charged with the completion
                 await billing_capture.report("kredo_cartrust", client_guid, vin_order.get("dealership_id"),
-                                             {"id": vin_order.get("user_id")})
+                                             {"id": vin_order.get("user_id"), "role": vin_order.get("user_role")})
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
                 first = await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
