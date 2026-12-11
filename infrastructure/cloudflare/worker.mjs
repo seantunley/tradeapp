@@ -1,0 +1,441 @@
+const FRONTEND = "https://tradeapp-dev.vercel.app";
+const BACKEND = "https://tradeapp-api-development.up.railway.app";
+
+const PRIVATE_HEADERS = [
+  "x-vercel-protection-bypass",
+  "x-vercel-set-bypass-cookie",
+  "x-tradeapp-origin-secret",
+  "x-tradeapp-client-ip",
+];
+
+const HEALTH_PATHS = new Set([
+  "/api/operations/live",
+  "/api/operations/ready",
+]);
+
+const AUTH_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/mfa/verify",
+  "/api/auth/mfa/enrol/start",
+  "/api/auth/mfa/enrol/confirm",
+  "/api/auth/passkey/options",
+  "/api/auth/passkey/verify",
+  "/api/auth/step-up",
+]);
+
+const SENSITIVE_PATHS = new Set([
+  "/api/auth/register",
+  "/api/auth/forgot-password",
+  "/api/auth/reset-password",
+  "/api/auth/change-password",
+]);
+
+const BLOCKED_METHODS = new Set([
+  "TRACE",
+  "CONNECT",
+  "TRACK",
+]);
+
+function unavailable(message, status = 503) {
+  return new Response(message, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function blockedRequest(category, status = 403) {
+  console.warn(JSON.stringify({
+    event: "edge_request_blocked",
+    category,
+    timestamp: new Date().toISOString(),
+  }));
+
+  return new Response(JSON.stringify({
+    detail: status === 400
+      ? "Invalid request path."
+      : "Forbidden.",
+    code: status === 400
+      ? "INVALID_REQUEST_PATH"
+      : "EDGE_REQUEST_BLOCKED",
+  }), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function inspectRequest(request, url) {
+  if (BLOCKED_METHODS.has(request.method.toUpperCase())) {
+    return blockedRequest("blocked_http_method");
+  }
+
+  let path = url.pathname;
+
+  // Decode a screening copy without changing the forwarded URL.
+  try {
+    path = decodeURIComponent(path);
+
+    for (let i = 0; i < 2 && /%[0-9a-f]{2}/i.test(path); i++) {
+      try {
+        const next = decodeURIComponent(path);
+        if (next === path) break;
+        path = next;
+      } catch {
+        break;
+      }
+    }
+  } catch {
+    return blockedRequest("malformed_path", 400);
+  }
+
+  const segments = path.toLowerCase()
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter(Boolean);
+
+  if (segments.some(s => s === ".env" || s.startsWith(".env."))) {
+    return blockedRequest("environment_file_scan");
+  }
+
+  if (segments.includes(".git")) {
+    return blockedRequest("source_repository_scan");
+  }
+
+  if (segments.some(s => s === "wp-admin" || s === "wp-login.php")) {
+    return blockedRequest("wordpress_scan");
+  }
+
+  if (segments.includes("phpmyadmin")) {
+    return blockedRequest("database_admin_scan");
+  }
+
+  return null;
+}
+
+function rateLimited(category) {
+  console.warn(JSON.stringify({
+    event: "rate_limit_exceeded",
+    category,
+    timestamp: new Date().toISOString(),
+  }));
+
+  return new Response(
+    JSON.stringify({
+      detail: "Too many requests. Please try again shortly.",
+      code: "RATE_LIMIT_EXCEEDED",
+      retry_after: 60,
+    }),
+    {
+      status: 429,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        "Retry-After": "60",
+      },
+    }
+  );
+}
+
+async function enforceRateLimits(request, env, url, visitorIp) {
+  const method = request.method.toUpperCase();
+
+  // Keep infrastructure health checks available.
+  if (
+    HEALTH_PATHS.has(url.pathname) &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    return null;
+  }
+
+  let path;
+
+  try {
+    path = decodeURIComponent(url.pathname)
+      .replace(/\/+$/, "")
+      .toLowerCase();
+  } catch {
+    return unavailable("Invalid request path.", 400);
+  }
+
+  const checks = [
+    {
+      binding: env.API_RATE_LIMITER,
+      category: "general_api",
+    },
+  ];
+
+  if (method === "POST") {
+    if (AUTH_PATHS.has(path)) {
+      checks.push({
+        binding: env.AUTH_RATE_LIMITER,
+        category: "authentication",
+      });
+    }
+
+    if (SENSITIVE_PATHS.has(path)) {
+      checks.push({
+        binding: env.SENSITIVE_RATE_LIMITER,
+        category: "sensitive_operations",
+      });
+    }
+  }
+
+  for (const check of checks) {
+    try {
+      if (!check.binding) {
+        throw new Error("Missing rate limiter binding");
+      }
+
+      const { success } = await check.binding.limit({
+        key: visitorIp,
+      });
+
+      if (!success) {
+        return rateLimited(check.category);
+      }
+
+    } catch {
+      console.error(JSON.stringify({
+        event: "rate_limiter_unavailable",
+        category: check.category,
+        timestamp: new Date().toISOString(),
+      }));
+
+      return unavailable(
+        "Security service temporarily unavailable."
+      );
+    }
+  }
+
+  return null;
+}
+
+// #360: cache policy. Only the hashed app bundle (/_expo/static/*) may be cached, by browsers (origin's
+// "public, max-age=31536000, immutable") and at the edge (Cache API: workers.dev has no zone cache rules).
+// HTML and sw.js revalidate on every load so releases reach users at once. Everything else stays no-store.
+const STATIC_PREFIX = "/_expo/static/";
+
+// Only verified content-addressed JS/CSS assets are eligible for shared caching.
+function isStaticAsset(url, method) {
+  return (method === "GET" || method === "HEAD") &&
+    url.pathname.startsWith(STATIC_PREFIX) &&
+    /^\/_expo\/static\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+-[a-f0-9]{32}\.(?:js|css)$/i.test(url.pathname);
+}
+
+function anonymousAssetRequest(url, request) {
+  return isStaticAsset(url, request.method) && !url.search &&
+    !request.headers.has("Authorization") && !request.headers.has("Cookie");
+}
+
+function allowEdgeCache(url, request) {
+  if (request.method !== "GET" || !anonymousAssetRequest(url, request)) return false;
+  return !["Range", "If-Range", "If-Match", "If-None-Match", "If-Modified-Since",
+    "If-Unmodified-Since", "Cache-Control", "Pragma"].some(name => request.headers.has(name));
+}
+
+// Preserve the backend's explicit browser-only photo revalidation contract, never shared caching.
+function privatePhotoPolicy(url, request, response) {
+  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname);
+  if (!match || request.method !== "GET" || ![200, 304].includes(response.status) ||
+      response.headers.has("Set-Cookie") ||
+      (response.headers.get("Vary") || "").split(",").some(v => v.trim() && v.trim().toLowerCase() !== "accept-encoding") ||
+      response.headers.get("Cache-Control") !== "private, no-cache" ||
+      response.headers.get("ETag") !== '"' + match[1] + '"') return "no-store";
+  if (response.status === 200 && !/^image\/(?:jpeg|png|webp|gif|avif)(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return "no-store";
+  return "private, no-cache";
+}
+
+function cachePolicy(url, request, response, isApi) {
+  if (isApi) return privatePhotoPolicy(url, request, response);
+  if (response.status !== 200 || response.headers.has("Set-Cookie") ||
+      !["GET", "HEAD"].includes(request.method)) return "no-store";
+  const origin = response.headers.get("Cache-Control") || "";
+  const directives = origin.split(",").map(x => x.trim().toLowerCase());
+  if (directives.some(x => /^(?:private|no-store)(?:\s*=|$)/.test(x))) return "no-store";
+  if (url.pathname.startsWith(STATIC_PREFIX)) {
+    const type = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    const validType = url.pathname.endsWith(".js")
+      ? ["application/javascript", "text/javascript", "application/x-javascript"].includes(type)
+      : type === "text/css";
+    const vary = (response.headers.get("Vary") || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+    if (!anonymousAssetRequest(url, request) || !validType ||
+        !directives.includes("public") || !directives.includes("immutable") ||
+        directives.some(x => /^no-cache(?:\s*=|$)/.test(x)) ||
+        !directives.some(x => /^max-age\s*=\s*[1-9][0-9]*$/.test(x)) ||
+        vary.some(x => x !== "accept-encoding")) return "no-store";
+    return origin;
+  }
+  const type = response.headers.get("Content-Type") || "";
+  if (url.pathname === "/sw.js" || type.startsWith("text/html")) return "no-cache";
+  return "no-store";
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const publicUrl = new URL(request.url);
+
+    // Screen frontend and API requests before contacting either origin.
+    const rejected = inspectRequest(request, publicUrl);
+
+    if (rejected) return rejected;
+
+    const isApi =
+      publicUrl.pathname === "/api" ||
+      publicUrl.pathname.startsWith("/api/");
+
+    const secret = isApi
+      ? env.TRADEAPP_ORIGIN_SECRET
+      : env.VERCEL_PROTECTION_BYPASS;
+
+    if (!secret) {
+      return unavailable("Proxy secret is not configured.");
+    }
+
+    let visitorIp = null;
+
+    // Enforce rate limits before contacting Railway.
+    if (isApi) {
+      visitorIp = request.headers.get("CF-Connecting-IP");
+
+      if (!visitorIp) {
+        return unavailable("Visitor IP is unavailable.");
+      }
+
+      const blocked = await enforceRateLimits(
+        request,
+        env,
+        publicUrl,
+        visitorIp
+      );
+
+      if (blocked) return blocked;
+    }
+
+    // Versioned internal cache namespace prevents reuse of older cache entries.
+    const edgeCached = !isApi && allowEdgeCache(publicUrl, request);
+    const cacheUrl = new URL(publicUrl);
+    cacheUrl.pathname = "/__tradeapp_internal_cache/v2" + publicUrl.pathname;
+    const cacheKey = edgeCached ? new Request(cacheUrl.toString(), { method: "GET" }) : null;
+    if (edgeCached) {
+      try {
+        const hit = await caches.default.match(cacheKey);
+        if (hit && cachePolicy(publicUrl, request, hit, false) !== "no-store") {
+          const headers = new Headers(hit.headers);
+          headers.set("X-Edge-Cache", "HIT");
+          return new Response(hit.body, { status: hit.status, headers });
+        }
+      } catch {
+        console.warn(JSON.stringify({ event: "edge_cache_read_failed" }));
+      }
+    }
+
+    const upstreamUrl = new URL(request.url);
+    const origin = new URL(isApi ? BACKEND : FRONTEND);
+
+    upstreamUrl.protocol = origin.protocol;
+    upstreamUrl.host = origin.host;
+
+    for (const name of PRIVATE_HEADERS) {
+      upstreamUrl.searchParams.delete(name);
+    }
+
+    try {
+      const upstream = new Request(upstreamUrl, request);
+
+      for (const name of PRIVATE_HEADERS) {
+        upstream.headers.delete(name);
+      }
+
+      for (const name of [
+        "host",
+        "forwarded",
+        "x-forwarded-for",
+        "x-real-ip",
+      ]) {
+        upstream.headers.delete(name);
+      }
+
+      if (isApi) {
+        upstream.headers.set(
+          "X-TradeApp-Origin-Secret",
+          secret
+        );
+
+        upstream.headers.set(
+          "X-TradeApp-Client-IP",
+          visitorIp
+        );
+      } else {
+        upstream.headers.set(
+          "x-vercel-protection-bypass",
+          secret
+        );
+      }
+
+      const response = await fetch(upstream, {
+        redirect: "manual",
+        cache: "no-store",
+      });
+
+      // Preserve upstream WebSocket handshakes.
+      if (response.status === 101) return response;
+
+      const headers = new Headers(response.headers);
+
+      const policy = cachePolicy(publicUrl, request, response, isApi);
+      headers.set("Cache-Control", policy);
+      if (isApi) {
+        headers.set("CDN-Cache-Control", "no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+      }
+
+      for (const name of PRIVATE_HEADERS) {
+        headers.delete(name);
+      }
+
+      const location = headers.get("Location");
+
+      if (location) {
+        const redirect = new URL(location, upstreamUrl);
+
+        if (
+          redirect.origin === FRONTEND ||
+          redirect.origin === BACKEND
+        ) {
+          redirect.protocol = publicUrl.protocol;
+          redirect.host = publicUrl.host;
+
+          headers.set("Location", redirect.toString());
+        }
+      }
+
+      const out = new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+
+      // A cache failure must not interrupt an otherwise successful origin response.
+      if (edgeCached && policy !== "no-store") {
+        out.headers.set("X-Edge-Cache", "MISS");
+        try {
+          ctx.waitUntil(caches.default.put(cacheKey, out.clone()).catch(() => {
+            console.warn(JSON.stringify({ event: "edge_cache_write_failed" }));
+          }));
+        } catch {
+          console.warn(JSON.stringify({ event: "edge_cache_write_failed" }));
+        }
+      }
+
+      return out;
+
+    } catch {
+      return unavailable(
+        "TradeApp is temporarily unavailable.",
+        502
+      );
+    }
+  },
+};

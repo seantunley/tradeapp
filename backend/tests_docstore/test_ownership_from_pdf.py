@@ -241,10 +241,40 @@ def test_the_status_poll_parses_once_loses_to_a_change_and_reads_the_caller_agai
     assert r["moved"] in (401, 403) and r["demoted"] in (401, 403)
 
 
-def loads(monkeypatch) -> list:
+class Reads(list):
+    """Row texts read from Postgres, each with the code path and task that read it (#858: a CI-only stray read)."""
+
+    def __init__(self, *items):
+        super().__init__(r for r, _ in items)
+        self.where = [w for _, w in items]
+
+    def append(self, raw):
+        import asyncio
+        import traceback
+        try:
+            task = asyncio.current_task()
+        except RuntimeError:
+            task = None
+        stack = "".join(traceback.format_stack(limit=14)[:-2])
+        super().append(raw)
+        self.where.append(f"task {task.get_name() if task else None}\n{stack}")
+
+    def clear(self):
+        super().clear()
+        self.where.clear()
+
+    def snapshot(self) -> "Reads":
+        return Reads(*zip(self, self.where))
+
+    def holding(self, needle: str) -> str:
+        """Where each read that holds needle came from, for an assertion message."""
+        return "\n---\n".join(w for raw, w in zip(self, self.where) if needle in raw)
+
+
+def loads(monkeypatch) -> Reads:
     """Every row text docstore reads from Postgres, as read."""
     import docstore
-    seen: list = []
+    seen = Reads()
     real = docstore._load
     monkeypatch.setattr(docstore, "_load", lambda raw: (seen.append(raw), real(raw))[1])
     return seen
@@ -276,7 +306,7 @@ def test_a_stamped_report_is_polled_without_reading_or_opening_its_pdf(monkeypat
         derived_first = len(derived)
         seen.clear()
         dealer = (await poll("b")).json()
-        dealer_reads = list(seen)
+        dealer_reads = seen.snapshot()
         admin = (await poll("admin")).json()
         whole = (await db.submissions.find_one({"id": "sub-b"}, {"_id": 0}))["reports"]["kredo_cartrust"]
         return first, derived_first, len(derived), dealer, dealer_reads, admin, whole
@@ -287,7 +317,7 @@ def test_a_stamped_report_is_polled_without_reading_or_opening_its_pdf(monkeypat
     assert dealer == first == {"status": "completed", "report": ownership_report_view(whole), "arriving": False}
     assert dealer["report"]["ownership_summary"]["count"] == 9
     for big in (whole["pdf_b64"], whole["callback_payload"]["sealed"], "fe1:CERTIFICATE", "PHOTO" * 1000):
-        assert not any(big in raw for raw in dealer_reads)             # left in Postgres
+        assert not any(big in raw for raw in dealer_reads), dealer_reads.holding(big)  # left in Postgres
     assert admin == {"status": "completed", "report": whole, "arriving": False}  # as before #550; arriving: #838
 
 
@@ -394,20 +424,23 @@ def test_the_weekly_check_is_bounded_by_reports_looked_at_and_time_however_many_
         monkeypatch.setattr(cr, "VERIFY_BUDGET_S", 0)
         out_of_time = await cr.verify_stored_reports(now=1_000_000.0)    # no time: looks at nothing, keeps its place
         monkeypatch.setattr(cr, "VERIFY_BUDGET_S", 30.0)
-        runs, opened = [], []
+        runs, opened, where = [], [], []
         for _ in range(5):
             seen.clear()
             runs.append(await cr.verify_stored_reports(now=1_000_000.0))
             opened.append([k for k, r in {**unstamped, "car-9": stamped}.items()
                            if any(r["pdf_b64"] in raw for raw in seen)])
-        return out_of_time, runs, opened
+            where += [f"run {len(runs)}, {k}:\n{seen.holding(r['pdf_b64'])}"
+                      for k, r in {**unstamped, "car-9": stamped}.items()
+                      if k in opened[-1] and not (k == "car-9" and len(runs) == 3)]  # car-9 is expected in run 3 only
+        return out_of_time, runs, opened, where
 
-    out_of_time, runs, opened = run(monkeypatch, scenario)
+    out_of_time, runs, opened, where = run(monkeypatch, scenario)
     assert (out_of_time["examined"], out_of_time["done"]) == (0, False)
     assert [r["examined"] for r in runs] == [3, 3, 3, 0, 0]               # never more than VERIFY_SCAN a run
     assert [r["checked"] for r in runs] == [0, 0, 1, 0, 0]
     assert [r["done"] for r in runs] == [False, False, False, True, True]  # the 4th finds nothing after car-9
-    assert opened == [[], [], ["car-9"], [], []]                          # passed-over reports' PDFs never read
+    assert opened == [[], [], ["car-9"], [], []], "\n===\n".join(where)  # passed-over reports' PDFs never read
 
 
 @NEEDS_DB

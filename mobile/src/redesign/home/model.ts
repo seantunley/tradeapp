@@ -26,7 +26,8 @@ export const readyCars = (mine: Row[]) =>
   mine.filter((s) => statusOf(s) === "decide" && openCount(s) > 0).sort((a, b) => (feedUntil(a) ?? 0) - (feedUntil(b) ?? 0));
 
 /** The spread of a car's open covers, so no single price is suggested (prototype `coverRange`). */
-export function coverRange(s: Row, covers: Cover[] | undefined) {
+export function coverRange(s: Row, covers: Cover[] | undefined, pending = false) {
+  if (!covers && openCount(s) > 0 && !s.top_cover_zar) return pending ? "Checking amounts…" : "Cover amounts unavailable";
   const a = (covers ?? []).filter((c) => !c.status || c.status === "active").map((c) => c.price_zar);
   if (!a.length) return s.top_cover_zar ? rand(s.top_cover_zar) : "No open covers";
   const lo = Math.min(...a), hi = Math.max(...a);

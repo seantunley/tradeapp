@@ -250,6 +250,8 @@ jobs:
           node-version: 22
       - name: Audit gate tests (a failed or incomplete audit must never pass)
         run: node --test .github/scripts/pip-audit-gate.test.mjs
+      - name: Cloudflare Worker cache policy tests
+        run: node --test infrastructure/cloudflare/worker.test.mjs
       # Fail closed, like the mobile gate (#102): expired, malformed or unused exceptions are reported, and a pip-audit
       # that didn't complete never counts as clean.
       - name: Python dependencies (pip-audit, blocking except accepted, unexpired exceptions)

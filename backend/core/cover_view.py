@@ -42,6 +42,8 @@ from __future__ import annotations
 import base64
 import io
 import re
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -605,3 +607,23 @@ def list_card(sub: dict) -> dict:
     card.pop("market_values", None)  # read for the estimate only: a row carries the estimate, never the guide (#704)
     card["thumbnail"] = _image(sub.get("thumbnail"))
     return card
+
+
+# Per event loop, at most two batches may sanitize list media at once. No shared image cache.
+_list_card_limiter: RunVar[CapacityLimiter] = RunVar("cover-list-card-limiter")
+
+
+async def list_cards(subs: list[dict]) -> list[dict]:
+    """Project authorized list rows away from the API event loop. Keep the exact synchronous
+    allowlist, metadata stripping and image limits; cancellation stops subsequent chunks.
+    """
+    try:
+        limiter = _list_card_limiter.get()
+    except LookupError:
+        limiter = CapacityLimiter(2)
+        _list_card_limiter.set(limiter)
+    cards: list[dict] = []
+    for start in range(0, len(subs), 16):
+        chunk = subs[start:start + 16]
+        cards.extend(await to_thread.run_sync(lambda rows: [list_card(row) for row in rows], chunk, limiter=limiter))
+    return cards
