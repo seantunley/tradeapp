@@ -55,7 +55,17 @@ export const DAD_JOKES: readonly [string, string][] = [
 const DAY_MS = 86_400_000;
 const SAST_MS = 2 * 3_600_000;  // South Africa has no daylight saving
 
+/** The SAST day number `at` falls on. */
+export function sastDay(at: number = Date.now()): number {
+  return Math.floor((at + SAST_MS) / DAY_MS);
+}
+
 /** The joke for the SAST day `at` falls on. */
 export function jokeOfTheDay(at: number = Date.now()): [string, string] {
-  return DAD_JOKES[Math.floor((at + SAST_MS) / DAY_MS) % DAD_JOKES.length];
+  return DAD_JOKES[sastDay(at) % DAD_JOKES.length];
+}
+
+/** Milliseconds from `at` to the next SAST midnight. */
+export function untilNextSastDay(at: number = Date.now()): number {
+  return (sastDay(at) + 1) * DAY_MS - SAST_MS - at;
 }

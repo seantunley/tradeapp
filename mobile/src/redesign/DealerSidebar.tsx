@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
@@ -15,9 +15,10 @@ import Columns2 from "lucide-react-native/icons/columns-2";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
 import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
+import { onAppVisible } from "@/src/utils/appVisible";
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
-import { jokeOfTheDay } from "./dadJokes";
+import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith, type NavKey } from "./nav";
 import { C, radius } from "./tokens";
@@ -136,8 +137,16 @@ export function DealerSidebar() {
 }
 
 /** #844: the dad joke of the day, just to lighten things up. */
-function DadJoke() {
-  const [setup, punchline] = jokeOfTheDay();
+export function DadJoke() {
+  // The sidebar stays mounted, so roll the joke over at SAST midnight, and catch up when the app or tab comes back
+  // (a sleeping device's timer may not fire on time). Both clean up on unmount.
+  const [day, setDay] = useState(sastDay);
+  useEffect(() => {
+    const timer = setTimeout(() => setDay(sastDay()), untilNextSastDay() + 1_000);
+    return () => clearTimeout(timer);
+  }, [day]);
+  useEffect(() => onAppVisible(() => setDay(sastDay())), []);
+  const [setup, punchline] = jokeOfTheDay(day * 86_400_000);
   return (
     <View style={s.joke} testID="dad-joke">
       <Text style={s.caption}>Dad joke of the day</Text>
