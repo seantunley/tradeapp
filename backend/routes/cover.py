@@ -403,7 +403,7 @@ async def decline_cover_submission(
     decline (see list_cover_submissions above)."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot decline your own stock.")
     await db.cover_declines.update_one(
@@ -432,11 +432,31 @@ async def undo_decline_cover_submission(
     return {"status": "restored"}
 
 
+@router.get("/cover/submissions/{sub_id}/history-arriving")
+async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
+    Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
+    from services.cartrust_ownership import history_arriving
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
+        "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
+        "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.ownership_status": 1})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if await in_scope(current, sub):
+        raise HTTPException(403, "You cannot cover your own stock.")
+    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+            {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"))}
+
+
 @router.get("/cover/submissions/{sub_id}")
 async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     my_cover = await db.cover_offers.find_one(
@@ -465,10 +485,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
     from core.deals import feed_until
+    from services.cartrust_ownership import history_arriving
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
+        # The Trust Report waits while the vehicle history is still arriving (#838); only the flag, no report data.
+        "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status")),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),
@@ -556,7 +580,7 @@ async def place_cover_offer(
         )
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
@@ -636,7 +660,7 @@ async def place_cover_offer(
                     who = (info.get("first_name") or "A dealer") + (f" · {company}" if company else "")
                     await notify_outbox.enqueue(f"cover-repriced:{existing['id']}:{now_iso}", "push", [car["dealer_id"]], {
                         "title": "New price on a cover you declined",
-                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your submission'}",
+                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your vehicle'}",
                         "action_url": f"/vehicle/{sub_id}", "pref": "cover_offer_received"})
             else:
                 cover_id = str(uuid.uuid4())
@@ -675,7 +699,7 @@ async def place_cover_offer(
             try:
                 await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                     "title": "Cover reduced",
-                    "message": f"A cover on {sub.get('reference') or 'your submission'} was reduced from R{was:,} to R{price:,}",
+                    "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
@@ -702,7 +726,7 @@ async def place_cover_offer(
             "cover_offer_received",
             data={
                 "title": "New Cover Offer",
-                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your submission'}",
+                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
                 "action_url": f"/vehicle/{sub_id}",
             },
         )
@@ -798,7 +822,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
                                  "enable manager access.")
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
     async with write_guard(sub.get("dealership_id"), current):
@@ -848,7 +872,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     """
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealership_id": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     is_admin = current.get("role") == "admin"
     is_owner = await owns(current, sub)
     if not (is_admin or is_owner):

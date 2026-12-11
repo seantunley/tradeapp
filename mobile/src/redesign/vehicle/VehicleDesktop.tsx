@@ -16,7 +16,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
 import { Tag } from "../ui";
-import { DealerPrices, OutcomeSheets } from "./parts";
+import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
 import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
 import { stripItems } from "./model";
@@ -48,7 +48,7 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
       <View style={ds.specs}>
         {details.map(sp => <View key={sp.k}><Text style={ds.small}>{sp.k}</Text><Text style={ds.text}>{sp.v}</Text></View>)}
       </View>
-      <DealerPrices x={x} inline />
+      <MyOffer x={x} inline />
     </View>
   </View>;
 }
@@ -89,8 +89,8 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
         make={x.sub?.make_name} model={x.sub?.model_name} derivative={x.sub?.derivative_name}
-        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to Submissions"}</Text></Pressable>}
-        report={<TrustReportButton preview onPress={x.openTrustReport} testID="download-pdf" />}>
+        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
+        report={<TrustReportButton preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />}>
         <View style={ds.meta}>
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>

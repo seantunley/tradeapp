@@ -21,6 +21,7 @@ from core.deals import _compute_deal_profit, compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
 from core.stored_documents import audience, fingerprint, stored_pdf
 from core.tenancy import owns
+from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 from pdf_documents.profit import _build_profit_pdf
 
@@ -28,7 +29,7 @@ router = APIRouter()
 # Bump when what a builder renders changes other than through its code (core.stored_documents.BUILDER_CODE covers
 # code changes), so stored copies are rebuilt (#383). The valuation PDF's is core.pdf_support.VALUATION_PDF_VERSION.
 PROFIT_PDF_VERSION = "2026-12-07"
-RECONDITIONING_PDF_VERSION = "2026-12-07"
+RECONDITIONING_PDF_VERSION = "2026-12-11"
 # Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
 PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 
@@ -36,7 +37,7 @@ PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 async def _readable(sub_id: str, user: dict, allowed=owns) -> dict:
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await allowed(user, sub):
         raise HTTPException(403, "Not authorized")
     # The PDFs print the photos as uploaded (core/photo_store), under the record's old field names, so a stored copy's
@@ -134,7 +135,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     # If the submission has moved to the "archived" bucket, we STILL let
     # the owner download a snapshot PDF (they can't access the live
     # detail screen anymore, but the PDF is a permanent historical
-    # record). The renderer stamps a red "SUBMISSION EXPIRED" banner
+    # record). The renderer stamps a red "VALUATION EXPIRED" banner
     # on page 1 so the dealer knows they're looking at a snapshot.
     expired = compute_bucket(sub) == "archived"
 
@@ -205,6 +206,12 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         # copy is looked up, because the fingerprint that would find it includes the certificate.
         logger.exception("the Trust Report cannot be sealed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+    # Not built while the vehicle history is still arriving (#838): a small read of the ownership report's state.
+    held = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **{f"reports.kredo_cartrust.{k}": 1 for k in (
+        "status", "ordered_at", "ownership_status")}})
+    report = ((held or {}).get("reports") or {}).get("kredo_cartrust") or {}
+    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+        raise HTTPException(409, HISTORY_IN_PROGRESS)
     try:
         kind = f"valuation:{edition}" if edition else "valuation"
         pdf_bytes = await stored_pdf(sub_id, kind, aud, fp, build, requested_by=current,

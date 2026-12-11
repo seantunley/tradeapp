@@ -50,7 +50,7 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
         <Back label={deskBack ? "Back to Trading desk" : "Get cover"} onPress={deskBack ?? (() => router.navigate("/get-cover"))} />
         <PageHead title="Covers received" sub={[titleOf(x.sub), x.sub?.reference].filter(Boolean).join(" · ")}
           right={<Btn small label="Full vehicle" onPress={() => router.push(`/vehicle/${x.sub?.id}` as never)} />} />
-        {x.focusMissing ? <Text role="status" style={[s.text13, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this submission.</Text> : null}
+        {x.focusMissing ? <Text role="status" style={[s.text13, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this valuation.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
             <Panel title={`${n} open cover${n === 1 ? "" : "s"}`} right={x.canEdit ? (

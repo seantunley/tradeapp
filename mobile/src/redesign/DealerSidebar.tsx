@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
@@ -15,15 +15,17 @@ import Columns2 from "lucide-react-native/icons/columns-2";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
 import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
+import { onAppVisible } from "@/src/utils/appVisible";
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
+import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith, type NavKey } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: Clock, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
-const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { submissions: "My Valuations", history: "Valuation History" };
+const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { history: "Valuation History" };
 export const DEALER_SIDEBAR_WIDTH = 248;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -66,7 +68,7 @@ export function DealerSidebar() {
   return (
     <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
       <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
-        <Wordmark height={36} tone="onDark" tagline={false} />
+        <Wordmark height={46} tone="onDark" tagline />
       </Link>
       <ScrollView style={s.menu} contentContainerStyle={s.items}>
         <View style={s.welcome} testID="dealer-sidebar-welcome">
@@ -79,6 +81,7 @@ export function DealerSidebar() {
             active={active === item.key} testID={`web-nav-${item.key}`} />
         ))}
       </ScrollView>
+      <DadJoke />
       <View style={s.footer}>
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
@@ -133,6 +136,26 @@ export function DealerSidebar() {
   );
 }
 
+/** #844: the dad joke of the day, just to lighten things up. */
+export function DadJoke() {
+  // The sidebar stays mounted, so roll the joke over at SAST midnight, and catch up when the app or tab comes back
+  // (a sleeping device's timer may not fire on time). Both clean up on unmount.
+  const [day, setDay] = useState(sastDay);
+  useEffect(() => {
+    const timer = setTimeout(() => setDay(sastDay()), untilNextSastDay() + 1_000);
+    return () => clearTimeout(timer);
+  }, [day]);
+  useEffect(() => onAppVisible(() => setDay(sastDay())), []);
+  const [setup, punchline] = jokeOfTheDay(day * 86_400_000);
+  return (
+    <View style={s.joke} testID="dad-joke">
+      <Text style={s.caption}>Dad joke of the day</Text>
+      <Text style={s.jokeSetup}>{setup}</Text>
+      <Text style={s.jokePunchline}>{punchline}</Text>
+    </View>
+  );
+}
+
 function Account({ name, initials }: { name: string; initials: string }) {
   return (
     <>
@@ -144,7 +167,8 @@ function Account({ name, initials }: { name: string; initials: string }) {
 
 const s = StyleSheet.create({
   rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist, paddingHorizontal: 10 },
-  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 66, flexShrink: 0, textDecorationLine: "none" },
+  // The full logo, tagline included (owner, 11 Dec 2026, #844), with room above it and before the welcome block.
+  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 92, paddingTop: 8, flexShrink: 0, textDecorationLine: "none" },
   menu: { flex: 1, minHeight: 0 },
   items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
   welcome: { paddingHorizontal: 12, paddingTop: 7, paddingBottom: 14, gap: 3 },
@@ -167,4 +191,7 @@ const s = StyleSheet.create({
   initials: { ...body(700), fontSize: 12, color: C.void },
   dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
+  joke: { marginTop: 8, marginHorizontal: 3, padding: 10, gap: 3, borderRadius: radius.nav, backgroundColor: C.slate },
+  jokeSetup: { ...body(500), fontSize: 12, lineHeight: 17, color: C.paper },
+  jokePunchline: { ...body(700), fontSize: 12, lineHeight: 17, color: C.white },
 });

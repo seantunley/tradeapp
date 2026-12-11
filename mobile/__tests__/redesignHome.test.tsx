@@ -233,7 +233,7 @@ describe("Home screen", () => {
     const reads = mockPending.splice(0);
     expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
     await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
-    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open My Valuations to see them.")).toBeTruthy();
   });
 
   it("counts the covers given from the full record, page by page back to this month", async () => {

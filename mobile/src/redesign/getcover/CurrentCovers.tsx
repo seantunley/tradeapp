@@ -17,9 +17,10 @@ import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import type { VehicleListIdentity } from "../VehicleListName";
 import { feedLeft } from "./model";
 
-type Submission = {
+type Submission = VehicleListIdentity & {
   id: string;
   retracted?: boolean;
   status?: string;
@@ -70,7 +71,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
 
   const columns: Col<Submission>[] = [
     { key: "car", label: "Vehicle", flex: 2.8, minWidth: compact ? 136 : 300, sortValue: titleOf, render: car => (
-      <VehicleRowPreview photo={photo(car)} title={titleOf(car)} compact={compact}>
+      <VehicleRowPreview photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} compact={compact}>
         {compact ? <Status car={car} /> : null}
         {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
       </VehicleRowPreview>
@@ -109,7 +110,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
         <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
-            <VehicleBlock photo={photo(car)} title={titleOf(car)} description={description(car)} plate={car.license_number} action="Open submission"
+            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
               titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[

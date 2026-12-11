@@ -1,10 +1,10 @@
 /**
- * Support (app.js vSupport, desktop.css `.sup`): the questions with search on the left, Talk to us (WhatsApp, call,
- * email) and Send feedback (signed-in dealers, emailed to support) on the right, then Privacy policy and Why TradeAPP.
- * Public: App Store reviewers open it signed out.
+ * Support: the help centre (HelpCentre, #823) in the Help dialog and at /support. Its Contact support page holds
+ * Talk to us (WhatsApp, call, email) and Send feedback (signed-in dealers, emailed to support), then Privacy policy and
+ * Why TradeAPP. Public: App Store reviewers open it signed out.
  */
 import React, { useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View, type TextInput } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
@@ -15,8 +15,9 @@ import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, LAYOUT, radius } from "../tokens";
-import { Btn, Callout, Chip, Field, Toggle } from "../ui";
-import { CONTACT, FAQ, FAQ_TOPICS, matchesFaq, type FaqTopic } from "./content";
+import { Btn, Callout, Field, Toggle } from "../ui";
+import { CONTACT } from "./content";
+import { HelpCentre } from "./HelpCentre";
 import { SupportShell } from "./SupportShell";
 
 const FEEDBACK_LIMIT = 2000;
@@ -48,21 +49,6 @@ function useFeedback() {
   return { text, setText: (v: string) => { setText(v); setError(null); }, sending, error, sent, again: () => setSent(null), send };
 }
 
-function Question({ question, answer, open, onPress, index }: {
-  question: string; answer: string; open: boolean; onPress: () => void; index: number;
-}) {
-  return (
-    <View style={[s.question, open && s.questionOpen]}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open}
-        testID={`faq-${index}`} style={({ hovered, pressed }) => [s.questionHead, (hovered || pressed) && s.hover]}>
-        <Text style={s.questionText}>{question}</Text>
-        <NavIcon name={open ? "chevUp" : "down"} size={17} color={C.sand} />
-      </Pressable>
-      {open ? <Text style={s.answer}>{answer}</Text> : null}
-    </View>
-  );
-}
-
 function ContactRow({ title, detail, icon, onPress, testID }: {
   title: string; detail: string; icon: IconName; onPress: () => void; testID: string;
 }) {
@@ -91,7 +77,7 @@ function ContactSupport() {
   };
   return (
     <View style={s.card} testID="support-talk">
-      <Text accessibilityRole="header" style={s.sectionTitle}>Contact support</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>Talk to us</Text>
       <View style={s.hours}>
         <View aria-hidden><NavIcon name="clock" size={15} color={C.sand} /></View>
         <Text style={s.small}>{CONTACT.hours}</Text>
@@ -128,7 +114,7 @@ function Feedback({ vehicle }: { vehicle?: VehicleSupport }) {
               <Text style={s.small}>Include vehicle reference</Text>
             </View>
             <Text style={s.small}>{`${vehicle.reference} · ${vehicle.screen}`}</Text>
-          </View> : <Text style={s.small}>Include the vehicle reference if your feedback is about a submission.</Text>}
+          </View> : <Text style={s.small}>Include the vehicle reference if your feedback is about a valuation.</Text>}
           <Field value={fb.text} onChangeText={fb.setText} placeholder="What can we improve?" accessibilityLabel="What can we improve?"
             multiline maxLength={FEEDBACK_LIMIT} editable={!fb.sending} style={s.feedbackField} testID="feedback-text" />
           {fb.error ? <Text role="alert" style={s.errorText}>{fb.error}</Text> : null}
@@ -147,61 +133,27 @@ export function SupportContent({ embedded = false, onNavigate, vehicle }: { embe
   const router = useRouter();
   const wide = useWide() || embedded;
   const { user } = useAuth();
-  const search = useRef<TextInput>(null);
-  const [query, setQuery] = useState("");
-  const [topic, setTopic] = useState<FaqTopic | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
-  const shown = FAQ.map((item, index) => ({ item, index }))
-    .filter(({ item }) => (!topic || item[0] === topic) && matchesFaq(query, item));
   const navigate = (path: "/privacy" | "/why") => { onNavigate?.(); router.push(path); };
-  const body = (
-    <View style={[s.columns, wide && s.columnsWide]}>
-      <View style={[s.faq, wide && s.faqWide]}>
-        <View style={s.searchArea}>
-          <Text accessibilityRole="header" style={s.sectionTitle}>Frequently asked questions</Text>
-          <View style={s.search}>
-            <View style={s.searchIcon} pointerEvents="none" aria-hidden><NavIcon name="search" size={19} color={C.sand} /></View>
-            <Field ref={search} value={query} onChangeText={setQuery} placeholder="Search help" accessibilityLabel="Search help"
-              returnKeyType="search" autoCorrect={false} style={s.searchInput} testID="faq-search" />
-            {query ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" style={s.clearSearch}
-              onPress={() => { setQuery(""); search.current?.focus(); }} testID="faq-clear-search">
-              <NavIcon name="x" size={17} color={C.paper} />
-            </Pressable> : null}
-          </View>
-          <View role="group" accessibilityLabel="Help topics" style={s.topics}>
-            <Chip label="All topics" on={topic === null} onPress={() => setTopic(null)} />
-            {FAQ_TOPICS.map(item => <Chip key={item} label={item} on={topic === item} onPress={() => setTopic(item)} />)}
-          </View>
-          {query.trim() || topic ? <Text accessibilityLiveRegion="polite" style={s.small}>{`${shown.length} ${shown.length === 1 ? "answer" : "answers"}`}</Text> : null}
-        </View>
-        <View style={s.questionList}>
-          {shown.length ? shown.map(({ item: [, question, answer], index }) => (
-            <Question key={question} question={question} answer={answer} index={index}
-              open={open === index} onPress={() => setOpen(previous => previous === index ? null : index)} />
-          )) : (
-            <View style={s.empty}>
-              <Text style={s.contactTitle}>No answers match your search.</Text>
-              <Text style={s.small}>Try another term or contact support.</Text>
-              <TextLink label="Show all answers" onPress={() => { setQuery(""); setTopic(null); }} />
-            </View>
-          )}
-        </View>
+  const scroll = useRef<ScrollView>(null);
+  const contact = (
+    <View style={s.contactPage}>
+      <View style={[s.columns, wide && s.columnsWide]}>
+        <View style={wide && s.half}><ContactSupport /></View>
+        {user?.role === "dealer" ? <View style={wide && s.half}><Feedback key={vehicle?.reference ?? "support"} vehicle={vehicle} /></View> : null}
       </View>
-      <View style={[s.aside, wide && (embedded ? s.asideEmbedded : s.asideWide)]}>
-        <ContactSupport />
-        {user?.role === "dealer" ? <Feedback key={vehicle?.reference ?? "support"} vehicle={vehicle} /> : null}
-        <View style={s.links}>
-          <TextLink label="Privacy policy" onPress={() => navigate("/privacy")} />
-          <TextLink label="Why TradeAPP" onPress={() => navigate("/why")} />
-        </View>
+      <View style={s.links}>
+        <TextLink label="Privacy policy" onPress={() => navigate("/privacy")} />
+        <TextLink label="Why TradeAPP" onPress={() => navigate("/why")} />
       </View>
     </View>
   );
+  const body = <HelpCentre wide={wide} contact={contact} hours={CONTACT.hours} about={vehicle?.reference}
+    toTop={() => scroll.current?.scrollTo({ y: 0, animated: false })} />;
   if (embedded) return body;
   return (
     <SupportShell>
-      <ScrollRegion contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={[TYPE.displayMd, s.pageTitle]}>Help & support</Text>
+      <ScrollRegion ref={scroll} contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
+        <Text accessibilityRole="header" style={[TYPE.displayMd, s.pageTitle]}>Help centre</Text>
         {body}
       </ScrollRegion>
     </SupportShell>
@@ -216,28 +168,12 @@ const s = StyleSheet.create({
   page: { paddingHorizontal: LAYOUT.gutter, paddingTop: 24, paddingBottom: 32, gap: 20 },
   pageWide: { paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 40 },
   pageTitle: { color: C.white, lineHeight: 48 },
-  columns: { gap: 18 },
+  contactPage: { gap: 14 },
+  columns: { gap: 12 },
   columnsWide: { flexDirection: "row", alignItems: "flex-start" },
-  faq: { gap: 12, minWidth: 0 },
-  faqWide: { flex: 1 },
-  searchArea: { gap: 10 },
+  half: { flex: 1, minWidth: 0 },
   sectionTitle: { ...body(700), color: C.white, fontSize: 18, lineHeight: 25 },
-  search: { justifyContent: "center" },
-  searchIcon: { position: "absolute", left: 13, zIndex: 1 },
-  searchInput: { paddingLeft: 42, paddingRight: 44, backgroundColor: C.head },
-  clearSearch: { position: "absolute", right: 6, minWidth: 40, minHeight: 40, alignItems: "center", justifyContent: "center" },
-  topics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  questionList: { gap: 7 },
-  question: { backgroundColor: C.head, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, overflow: "hidden" },
-  questionOpen: { borderColor: C.fog },
-  questionHead: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 49, paddingHorizontal: 14, paddingVertical: 9 },
-  questionText: { ...body(600), color: C.white, fontSize: 15, lineHeight: 22, flex: 1 },
-  answer: { ...TYPE.textSm, color: C.paper, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 14, borderTopWidth: 1, borderColor: C.mist },
   hover: { backgroundColor: C.slate },
-  empty: { padding: 16, gap: 8, alignItems: "flex-start", borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav },
-  aside: { minWidth: 0, gap: 12 },
-  asideEmbedded: { width: 280 },
-  asideWide: { width: 300 },
   card: { backgroundColor: C.head, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, padding: 14, gap: 9 },
   hours: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   small: { ...TYPE.textSm, color: C.sand, fontSize: 13, lineHeight: 19 },

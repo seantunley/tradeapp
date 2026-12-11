@@ -13,6 +13,7 @@ import { ScrollRegion } from "./ScrollRegion";
 import { nextTableSort, type Col, type TableSort } from "./Table";
 import { C, LAYOUT, radius } from "./tokens";
 import { Btn, Plate } from "./ui";
+import { VehicleListName, type VehicleListIdentity } from "./VehicleListName";
 
 type Layout = "list" | "grid";
 
@@ -112,8 +113,8 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
   );
 }
 
-export function VehicleBlock({ photo, photoBadge, title, titleBadge, description, plate, plateAside, children, action, onPress, expanded, testID }: {
-  photo?: string | null; title: string; description: string; plate?: string | null; children: React.ReactNode;
+export function VehicleBlock({ photo, photoBadge, vehicle, fallback, titleBadge, description, plate, plateAside, children, action, onPress, expanded, testID }: {
+  photo?: string | null; vehicle: VehicleListIdentity; fallback?: string; description: string; plate?: string | null; children: React.ReactNode;
   photoBadge?: React.ReactNode; titleBadge?: React.ReactNode; plateAside?: React.ReactNode;
   action: string; onPress: () => void; expanded?: boolean; testID: string;
 }) {
@@ -128,12 +129,10 @@ export function VehicleBlock({ photo, photoBadge, title, titleBadge, description
       </View>
       <View style={s.content}>
         <View style={s.identity}>
-          {titleBadge ? (
-            <View style={s.titleRow}>
-              <Text style={[s.title, s.titleWithBadge]}>{title}</Text>
-              {titleBadge}
-            </View>
-          ) : <Text style={s.title}>{title}</Text>}
+          <View style={s.titleRow}>
+            <View style={s.blockName}><VehicleListName vehicle={vehicle} fallback={fallback} small /></View>
+            {titleBadge}
+          </View>
           {description ? <Text style={s.description}>{description}</Text> : null}
           {plateAside ? (
             <View style={s.plateRow}>
@@ -183,8 +182,7 @@ const s = StyleSheet.create({
   content: { flex: 1, gap: 12, padding: 16 },
   identity: { gap: 4 },
   titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", columnGap: 8, rowGap: 4 },
-  title: { ...TYPE.displaySm, color: C.white },
-  titleWithBadge: { flexGrow: 1, flexBasis: 120, minWidth: 120 },
+  blockName: { flexGrow: 1, flexBasis: 120, minWidth: 120 },
   plateRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   plateAside: { marginLeft: "auto" },
   description: { ...TYPE.textSm, color: C.paper },

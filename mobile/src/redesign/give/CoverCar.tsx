@@ -78,7 +78,7 @@ function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
         <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>
         {d.hasTrustReport ? (
           <View style={s.trustReportEntry}>
-            <TrustReportButton preview testID="vin-open-trust-report" onPress={onTrustReport} />
+            <TrustReportButton preview waiting={d.historyArriving} testID="vin-open-trust-report" onPress={onTrustReport} />
             <Text style={sand}>The full report includes the available VIN-linked findings.</Text>
           </View>
         ) : null}
@@ -166,8 +166,11 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     void openGuardedPdf(trustReportPath, trustReportFilename, "view", { isCurrent: () => alive.current, title: "Trust Report" })
       .catch(error => { if (alive.current) toast.error("Couldn't open the Trust Report", error); });
   }, [trustReportPath, trustReportFilename]);
-  const showTrust = reportView === "trust" || (reportView === "preferred" && d.hasTrustReport);
-  const showVin = reportView === "vin" || (reportView === "preferred" && !d.hasTrustReport);
+  // While the vehicle history is still arriving the Trust Report is held (#838): a link straight to it shows the VIN
+  // reports instead.
+  const trustReady = d.hasTrustReport && !d.historyArriving;
+  const showTrust = (reportView === "trust" && !d.historyArriving) || (reportView === "preferred" && trustReady);
+  const showVin = reportView === "vin" || (reportView === "preferred" && !trustReady);
   useEffect(() => {
     if (!sub || !showTrust || Platform.OS === "web") return;
     let active = true;
@@ -242,7 +245,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
         <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
         <View style={s.body}>
           <Title d={d} now={now} />
-          <TrustReportButton block preview testID="open-trust-report" onPress={() => setReportView("trust")} />
+          <TrustReportButton block preview waiting={d.historyArriving} testID="open-trust-report" onPress={() => setReportView("trust")} />
           {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />

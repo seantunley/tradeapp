@@ -9,6 +9,7 @@ import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { submissionTimeline } from "./desktopModel";
 import { Sheet } from "../Sheet";
+import { DealLogButton } from "./DealLog";
 import { Btn } from "../ui";
 import { D, ds } from "./desktopStyles";
 export const photoList = (sub: any) => PHOTO_ORDER.map(p => resolvePhoto(sub?.photos, p.key, p.fallback)).filter(Boolean) as string[];
@@ -42,7 +43,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
 }
 export function DesktopTimeline({ sub, now }: { sub: any; now: number }) {
   return <View style={[ds.panel, s.timeline]} testID="submission-timeline">
-    <Text style={ds.heading}>Submission timeline</Text>
+    <Text style={ds.heading}>Valuation timeline</Text>
     <View accessibilityRole="list" style={{ marginTop: 10 }}>
       {submissionTimeline(sub, now).map((step, i) => <View key={step.label} style={s.step} accessibilityLabel={`${step.label}: ${step.detail}`}>
         {i < 3 ? <View style={[s.connector, step.complete && { backgroundColor: "#4C9A63" }]} /> : null}
@@ -50,6 +51,7 @@ export function DesktopTimeline({ sub, now }: { sub: any; now: number }) {
         <View style={{ flex: 1, minWidth: 0 }}><Text style={[ds.text, { fontSize: 13, lineHeight: 17, fontWeight: "600", color: !step.current && !step.complete ? "#A0A0A0" : D.text }]}>{step.label}</Text><Text style={ds.small}>{step.detail}</Text></View>
       </View>)}
     </View>
+    <View style={{ marginTop: "auto", paddingBottom: 8 }}><DealLogButton sub={sub} /></View>
   </View>;
 }
 const s = StyleSheet.create({

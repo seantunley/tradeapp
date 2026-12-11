@@ -1,9 +1,10 @@
 """The submission form the app sends (validated on arrival)."""
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
 # order). Covering dealers see them (core/cover_view.py).
@@ -15,6 +16,13 @@ PANELS = ("front_bumper", "bonnet", "windscreen", "roof", "rear_window", "boot",
           "right_front_fender", "right_front_door", "right_rear_door", "right_rear_quarter")
 PANEL_STATES = ("Scratches", "Dents", "Resprayed", "Needs replacing")  # "No damage" is a panel left unmarked
 MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
+OverallCondition = Literal["Excellent", "Very good", "Good", "Fair"]
+ServiceHistory = Literal[
+    "Full Service History with Agents",
+    "Full Service History with Agents & Non-Agents",
+    "Partial Service History",
+    "No Service History",
+]
 
 
 def clean_extras(value) -> list[str]:
@@ -54,6 +62,25 @@ def clean_panels(value) -> list[dict]:
         if state or microns:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
     return [seen[k] for k in PANELS if k in seen]
+
+
+def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
+    """One optional uploaded image per marked panel. Never fetch a dealer-supplied URL."""
+    from core.media_safety import check_image_value
+
+    if not isinstance(value, dict):
+        raise ValueError("Panel photos must be keyed by panel.")
+    marked = {mark["panel"] for mark in marks}
+    for panel, photo in value.items():
+        if panel not in marked:
+            raise ValueError("A panel photo must belong to a marked panel.")
+        check_image_value(photo, "Panel photo")
+        if not isinstance(photo, str) or not (
+            re.match(r"^data:image/(jpeg|png|webp);base64,", photo)
+            or (allow_upload and re.fullmatch(r"upload:[0-9a-f]{32}", photo))
+        ):
+            raise ValueError("Choose a JPEG, PNG or WebP photo for the panel.")
+    return value
 
 
 class VehicleSubmission(BaseModel):
@@ -127,12 +154,7 @@ class VehicleSubmission(BaseModel):
     ]] = None
 
     # Service history — optional when `unseen=True`.
-    service_history: Optional[Literal[
-        "Full Service History with Agents",
-        "Full Service History with Agents & Non-Agents",
-        "Partial Service History",
-        "No Service History",
-    ]] = None
+    service_history: Optional[ServiceHistory] = None
     last_service_date: Optional[str] = None   # ISO date or None → "TBC"
     last_service_mileage: Optional[int] = None
 
@@ -146,11 +168,17 @@ class VehicleSubmission(BaseModel):
     body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
-    overall_condition: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
+    overall_condition: Optional[OverallCondition] = None
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None
     marked_panels: list[dict] = []
+    panel_photos: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _panel_photos(self):
+        clean_panel_photos(self.panel_photos, [] if self.unseen else self.marked_panels, allow_upload=True)
+        return self
 
     @field_validator("extras_fitted", mode="before")
     @classmethod

@@ -3,6 +3,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
+import { HelpCentre } from "@/src/redesign/support/HelpCentre";
 import { SupportContent, SupportRedesign } from "@/src/redesign/support/SupportRedesign";
 
 let mockResolve: (v: unknown) => void = () => {};
@@ -31,6 +32,7 @@ describe("Support feedback", () => {
   it("sends once however fast Send is pressed", async () => {
     mockApiFetch.mockClear();
     await render(<SupportRedesign />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
     await fireEvent.changeText(screen.getByTestId("feedback-text"), "Add dark mode please");
     await act(async () => {
       // Both presses reach the same rendered handler, before the button re-renders disabled: only the ref stops the second.
@@ -44,10 +46,51 @@ describe("Support feedback", () => {
     expect(screen.getByText("“Add dark mode please”")).toBeTruthy();
   });
 
+  it("opens a guide with its steps, and searches guides and questions (#823)", async () => {
+    await render(<SupportRedesign />);
+    await fireEvent.press(screen.getByTestId("guide-3"));
+    expect(screen.getByTestId("help-guide-page")).toBeTruthy();
+    expect(screen.getByText(/Choose Dealer File for your own records/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("help-guide-back"));
+    expect(screen.getByTestId("help-topic")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("faq-search"), "password");
+    expect(screen.getByText(/results? for “password”/)).toBeTruthy();
+    expect(screen.getByText("How do I change my password?")).toBeTruthy();
+  });
+
+  it("keeps a feedback draft while searching and switching topics (#824 review)", async () => {
+    await render(<SupportRedesign />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    await fireEvent.changeText(screen.getByTestId("feedback-text"), "Half-written idea");
+    await fireEvent.changeText(screen.getByTestId("faq-search"), "password");
+    await fireEvent.changeText(screen.getByTestId("faq-search"), "");
+    await fireEvent.press(screen.getByTestId("help-nav-home"));
+    expect(screen.queryByTestId("help-contact")).toBeNull();
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    expect(screen.getByTestId("help-contact")).toBeTruthy();
+    expect(screen.getByTestId("feedback-text").props.value).toBe("Half-written idea");
+  });
+
+  it("keeps the contact page's state when the layout changes (#824 review)", async () => {
+    const { Text, TextInput } = jest.requireActual<typeof import("react-native")>("react-native");
+    function Draft() {
+      const [text, setText] = React.useState("");
+      return <><TextInput testID="draft" value={text} onChangeText={setText} /><Text>{text}</Text></>;
+    }
+    const view = await render(<HelpCentre wide={false} contact={<Draft />} hours="" />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    await fireEvent.changeText(screen.getByTestId("draft"), "Kept across layouts");
+    await view.rerender(<HelpCentre wide contact={<Draft />} hours="" />);
+    expect(screen.getByTestId("draft").props.value).toBe("Kept across layouts");
+    await view.rerender(<HelpCentre wide={false} contact={<Draft />} hours="" />);
+    expect(screen.getByTestId("draft").props.value).toBe("Kept across layouts");
+  });
+
   it.each([false, true])("includes the vehicle only with consent (%s)", async include => {
     mockApiFetch.mockClear();
-    await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Submission details" }} />);
-    expect(screen.getByText("TA-315 · Submission details")).toBeTruthy();
+    await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Valuation details" }} />);
+    await fireEvent.press(screen.getByTestId("help-about-vehicle"));
+    expect(screen.getByText("TA-315 · Valuation details")).toBeTruthy();
     const toggle = screen.getByTestId("feedback-include-vehicle");
     expect(toggle.props.accessibilityState.checked).toBe(false);
     if (include) await fireEvent.press(toggle);
@@ -55,7 +98,7 @@ describe("Support feedback", () => {
     await fireEvent.press(screen.getByTestId("feedback-send"));
     const request = mockApiFetch.mock.calls[0][1] as { body: string };
     expect(JSON.parse(request.body)).toEqual(include
-      ? { message: "Please check the page", page: "Submission details", vehicle_reference: "TA-315" }
+      ? { message: "Please check the page", page: "Valuation details", vehicle_reference: "TA-315" }
       : { message: "Please check the page", page: "/support" });
     await act(async () => mockResolve({ ok: true }));
   });

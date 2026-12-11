@@ -107,7 +107,7 @@ function Screen() {
     try {
       const yes = await dialog.confirm({
         title: "Delete supplier?", confirmLabel: "Delete", destructive: true,
-        message: `Remove "${s.name}" from your supplier list? Suppliers already assigned to a submission's recon lines stay on those PDFs.`,
+        message: `Remove "${s.name}" from your supplier list? Suppliers already assigned to a valuation's recon lines stay on those PDFs.`,
       });
       if (!yes || !still(gen)) return;
       await apiFetch(`/api/suppliers/${s.id}`, { method: "DELETE" });

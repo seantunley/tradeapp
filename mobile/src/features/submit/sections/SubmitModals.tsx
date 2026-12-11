@@ -45,8 +45,8 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
             <View style={{ padding: spacing.md }}>
               <Text style={styles.billNote}>
                 {submittedReference
-                  ? `Your submission ${submittedReference} was received and is now visible under My Evaluations. TradeAPP will price it and notify you when the offer is ready.`
-                  : "Your submission was received and is now visible under My Evaluations. TradeAPP will price it and notify you when the offer is ready."}
+                  ? `Your valuation ${submittedReference} was received and is now visible under My Valuations. TradeAPP will price it and notify you when the offer is ready.`
+                  : "Your valuation was received and is now visible under My Valuations. TradeAPP will price it and notify you when the offer is ready."}
               </Text>
             </View>
             <View style={styles.billFooter}>
@@ -81,7 +81,7 @@ export function SubmitModals({ view }: { view: SubmitVehicleVM }) {
           <View style={styles.resetCard} testID="reset-prompt-modal">
             <View style={styles.resetHeader}>
               <Ionicons name="refresh-circle-outline" size={22} color={colors.text} />
-              <Text style={styles.resetTitle}>RESET SUBMISSION?</Text>
+              <Text style={styles.resetTitle}>RESET VALUATION?</Text>
             </View>
             <View style={{ padding: spacing.md }}>
               <Text style={styles.resetBody}>

@@ -106,7 +106,7 @@ export function validLine(sub: any, now = Date.now()) {
 export function steps(sub: any, covers: Cover[], stage: Stage) {
   return [
     { label: "Submitted", sub: dayMonth(sub?.created_at), on: true },
-    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check submission" : "In progress",
+    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check valuation" : "In progress",
       on: sub?.status === "priced" || sub?.status === "declined" },
     { label: "Covers", sub: `${covers.length} received`, on: covers.length > 0 },
     { label: "Outcome", sub: SUBMISSION_STATUS[submissionStatusOf(sub)].label, on: stage === "done" || stage === "nodeal" },
@@ -217,9 +217,6 @@ export function coverResult(c: Cover, deal: any): { bought: boolean; text: strin
   if (buyer?.kind === "stock") return { bought: false, text: "Closed: kept for stock" };
   return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
 }
-
-/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
-export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
 
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {

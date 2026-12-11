@@ -2,7 +2,7 @@
  * VinHistoryCompareModal
  *
  * Admin-cockpit modal that lets TradeAPP staff view a NEW incoming
- * submission side-by-side with a previous submission for the SAME VIN
+ * submission side-by-side with a previous valuation for the SAME VIN
  * (any dealership). Read-only — no edits.
  *
  * When there are 2+ previous matches the admin gets a picker to choose
@@ -109,7 +109,7 @@ export default function VinHistoryCompareModal({
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text style={styles.eyebrow}>VIN MATCH · READ ONLY</Text>
-              <Text style={styles.title}>Previous submission found</Text>
+              <Text style={styles.title}>Previous valuation found</Text>
               <Text style={styles.sub}>
                 This VIN{" "}
                 <Text style={styles.vinMono}>{current?.vin || "—"}</Text> has been
@@ -130,7 +130,7 @@ export default function VinHistoryCompareModal({
             {matches.length > 1 ? (
               <View style={styles.pickerBox}>
                 <Text style={styles.pickerLabel}>
-                  Select a previous submission to compare against:
+                  Select a previous valuation to compare against:
                 </Text>
                 {matches.map((m) => {
                   const active = m.id === pickedId;
@@ -163,11 +163,11 @@ export default function VinHistoryCompareModal({
             {/* Side-by-side compare */}
             {picked && current ? (
               <View style={styles.compareRow}>
-                <CompareCard label="THIS SUBMISSION" sub={current} accent={colors.primary} styles={styles} colors={colors} />
-                <CompareCard label="PREVIOUS SUBMISSION" sub={picked} accent={colors.textSecondary} styles={styles} colors={colors} />
+                <CompareCard label="THIS VALUATION" sub={current} accent={colors.primary} styles={styles} colors={colors} />
+                <CompareCard label="PREVIOUS VALUATION" sub={picked} accent={colors.textSecondary} styles={styles} colors={colors} />
               </View>
             ) : matches.length > 1 ? (
-              <Text style={styles.emptyHint}>Choose a previous submission above to compare.</Text>
+              <Text style={styles.emptyHint}>Choose a previous valuation above to compare.</Text>
             ) : null}
           </ScrollView>
         </View>

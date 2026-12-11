@@ -24,7 +24,7 @@ if (Platform.OS === "android" && UIManager?.setLayoutAnimationEnabledExperimenta
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-/** The last good snapshot of an expired car as a PDF (the backend stamps "SUBMISSION EXPIRED" on page 1), through the
+/** The last good snapshot of an expired car as a PDF (the backend stamps "VALUATION EXPIRED" on page 1), through the
  *  shared guarded delivery (src/utils/guardedPdf, #626 review): the session and acting dealership as apiFetch sends
  *  them, PDF only, dropped once this screen or the session moves on, and the phone's copy in its own folder, cleaned
  *  up. Called from the press. */
@@ -76,7 +76,7 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
   const failedToLoad = (loading || !sub) && (expired || loadError);
   if (!vm.isAdmin && (failedToLoad || noLongerOwned)) {
     return <CarUnavailable expired={!!expired}
-      error={noLongerOwned ? "This vehicle is no longer available as a submission for this dealership." : loadError || null}
+      error={noLongerOwned ? "This vehicle is no longer available as a valuation for this dealership." : loadError || null}
       onBack={fromDesk ? backToDesk : () => router.back()} onRetry={() => { setLoading(true); loadSub(); }}
       onDownload={() => downloadSnapshot(id, isCurrent)} onResubmit={() => router.push("/(app)/submit" as any)} />;
   }
@@ -92,13 +92,13 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
             <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Back">
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </TouchableOpacity>
-            <Text style={styles.headerTitle} numberOfLines={1}>Submission expired</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>Valuation expired</Text>
             <BrandLogo size="xs" linkToHome />
           </View>
           <View style={[styles.center, { padding: spacing.lg, gap: spacing.md }]} testID="submission-expired-state">
             <Ionicons name="time-outline" size={44} color={colors.textDisabled} />
             <Text style={{ color: colors.text, fontSize: 18, fontWeight: "800", textAlign: "center" }}>
-              This submission has expired
+              This valuation has expired
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: "center", lineHeight: 19, maxWidth: 420 }}>
               The record is no longer available — its retention window
