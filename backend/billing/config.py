@@ -5,12 +5,16 @@ amount lives here: they are all set by an admin and stored (items.py)."""
 import os
 from urllib.parse import urlsplit
 
-PLAN_CODE = "tradeapp_monthly"
+PLAN_PREFIX = "tradeapp_monthly__"  # each payer has its own plan, PLAN_PREFIX + the payer id (Lago sets no limit on a code)
 SUBSCRIPTION_NAME = "TradeAPP monthly subscription"
 TAX_CODE = "vat_za"
 VAT_PERCENT = "15"  # South Africa's rate (owner, 11 December 2026); Lago adds it on the invoice
 CURRENCY = "ZAR"
 TIMEZONE = "Africa/Johannesburg"  # Lago's calendar months, and so the pro-rata days, are SAST ones
+
+
+def plan_code(payer: str) -> str:
+    return PLAN_PREFIX + payer
 
 
 def enabled() -> bool:
