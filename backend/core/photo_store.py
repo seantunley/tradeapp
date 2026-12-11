@@ -46,6 +46,7 @@ UPLOADS = "photo_uploads"     # photos uploaded while the dealer works, not used
 # advertising slot's image (#592). Named here, in every build, so no build's sweep knows fewer holders than another's.
 ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
+PANEL_PHOTOS = "panel_photos"  # private inspection photos, keyed by panel ID in the submission manifest only
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
 DISPLAY_QUALITY = int(os.environ.get("PHOTO_DISPLAY_QUALITY", "80"))  # WebP: looks the same as the JPEG on screen
 MAX_PIXELS = 40_000_000  # a stored photo declaring more is not a photo: kept as it is, never decoded
@@ -212,7 +213,7 @@ def _entry(value, blobs: dict, uploads=None, display: bool = True, edge: Optiona
 def _prepare(media: dict, uploads=None) -> dict:
     sets, blobs = {}, {}
     for field, value in media.items():
-        if field == "photos":  # {"slots": {slot: entry}}, or {"text": value} for a value that isn't a dict
+        if field in ("photos", PANEL_PHOTOS):  # {"slots": {slot: entry}}
             sets[field] = ({"slots": {slot: _entry(v, blobs, uploads) for slot, v in value.items()}}
                            if isinstance(value, dict) else {"text": value})
         else:
@@ -243,7 +244,7 @@ async def prepare(media: dict, uploads=None) -> dict:
     made off the event loop. Done before a write's transaction; `put` then stores the result inside it. Photos sent
     as `upload:<id>` references use their upload (`uploaded`), processed when it arrived."""
     await tables()
-    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in FIELDS}, uploads)
+    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in (*FIELDS, PANEL_PHOTOS)}, uploads)
 
 
 _TTL_SET = [False]
@@ -453,7 +454,8 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
 async def uploaded(media: dict, user_id: str, dealership_id: Optional[str]) -> dict:
     """{"upload:<id>": upload} for every photo `media` names by reference, each uploaded by this user for this
     dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used, someone else's)."""
-    refs = {v for v in (media.get("photos") or {}).values() if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
+    refs = {v for field in ("photos", PANEL_PHOTOS) for v in (media.get(field) or {}).values()
+            if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
     if not refs:
         return {}
     await tables()
@@ -509,6 +511,12 @@ async def originals(sub_id: str, fields=FIELDS) -> dict:
     """The originals of `fields` ({"photos": ..., "license_disk_photo": ...}, only those stored), exactly as the
     record held them, for PDFs and the disc reader."""
     return await _rebuild(await _manifest(sub_id, fields))
+
+
+async def panel_originals(sub_id: str) -> dict:
+    """Rebuild the inspection photos only when the owner edits and re-submits."""
+    doc = await _manifest(sub_id, (PANEL_PHOTOS,))
+    return await rebuild_values(((doc or {}).get(PANEL_PHOTOS) or {}).get("slots") or {}, strict=True)
 
 
 class Incomplete(RuntimeError):
@@ -711,6 +719,21 @@ async def with_recon(sub: dict, original: bool = False, strict: bool = False) ->
     return {**sub, RECON: await _fold_recon(items, doc[RECON], original, strict)}
 
 
+async def rebind_recon(sub_id: str, before: list, after: list, sources: list[int | None]) -> None:
+    """Keep existing photo references with their original lines through an edit. The submission row must be locked."""
+    doc = await _manifest(sub_id, (RECON,))
+    if not doc or not isinstance(doc.get(RECON), dict):
+        return
+    lines = doc[RECON].get("lines") or []
+    if _unbound_lines(before, lines):
+        raise ValueError("Existing reconditioning photos need to be reconciled before these lines can be edited.")
+    bound = _bare_lines(before, lines)
+    moved = [{**lines[source], "line": _line_id(item)} if source in bound else {}
+             for item, source in zip(after, sources)]
+    if moved != lines:
+        await put(sub_id, {"set": {RECON: {"lines": moved}}, "blobs": {}})
+
+
 async def _move_recon_one(sub_id: str) -> bool:
     """Move one record's recon line photos to its manifest: copy, verify, then take them off the lines, in one
     transaction on the locked row. AI results current before the move are re-stamped, so none looks stale because
@@ -791,13 +814,14 @@ def _recon_uncovered(rec: dict, manifest: dict) -> bool:
     items = rec.get(RECON) if isinstance(rec.get(RECON), list) else []
     lines = ((manifest or {}).get(RECON) or {}).get("lines") or []
     return bool(_bare_lines(items, lines)) or _unbound_lines(items, lines)
-async def display_ref(sub_id: str, digest: str, agent: bool = False) -> Optional[dict]:
+async def display_ref(sub_id: str, digest: str, agent: bool = False, *, panel_photos: bool = False) -> Optional[dict]:
     """{"key", "field"} of the display copy `digest` if this submission's manifest names it (for a cover agent: one
     of the six slots' WebP copies, never the disc), else None. Reads only the small manifest, so a browser's
     revalidation is answered without reading the photo."""
     from core.cover_view import PHOTO_SLOTS
     key = f"display/{digest}"
-    for f, slot, e in _slots(await _manifest(sub_id), ("photos",) if agent else FIELDS):
+    fields = ("photos",) if agent else (PANEL_PHOTOS,) if panel_photos else FIELDS
+    for f, slot, e in _slots(await _manifest(sub_id, fields), fields):
         if e.get("display", {}).get("key") != key:
             continue
         if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):

@@ -114,16 +114,21 @@ describe("the covering dealer's car page (#621)", () => {
   });
 
   it("shows the car, the TransUnion values and the cover form, and none of the owner's actions", async () => {
-    await open();
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, derivative_name: "GTI DSG" } });
     expect(screen.getByTestId("cover-car")).toBeTruthy();
     const header = within(screen.getByTestId("cover-vehicle-header"));
     expect(header.getByText("2021 VW")).toBeTruthy();
-    expect(header.getByText("Polo")).toBeTruthy();
+    expect(header.getByText("Polo GTI DSG")).toBeTruthy();
     expect(header.getByTestId("vehicle-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
     expect(screen.getByTestId("tu-strip")).toBeTruthy();
     expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
-    expect(screen.getByTestId("cover-vehicle-details")).toBeTruthy();
+    const details = within(screen.getByTestId("cover-vehicle-details"));
+    for (const text of ["Make", "VW", "Model", "Polo", "Derivative", "GTI DSG"]) {
+      expect(details.getByText(text, { exact: true })).toBeTruthy();
+    }
+    expect(details.queryByText("Make / Model")).toBeNull();
     expect(screen.getByText("Live listings")).toBeTruthy();
     expect(screen.getByText("Condition & service")).toBeTruthy();
     expect(screen.getByText("Reconditioning estimate")).toBeTruthy();

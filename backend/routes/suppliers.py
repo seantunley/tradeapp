@@ -91,6 +91,7 @@ class SupplierIn(BaseModel):
 
 
 class SupplierAssignBody(BaseModel):
+    condition_revision: int | None = Field(default=None, ge=0)
     # Pass supplier_id=null to clear the assignment on a recon line.
     supplier_id: Optional[str] = None
 
@@ -221,11 +222,13 @@ async def assign_recon_supplier(
     """
     _require_managerial(current)
 
-    sub = await db.submissions.find_one({"id": sub_id}, car_fields("reconditioning_items"))  # #555
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("reconditioning_items", "condition_revision"))
     if not sub:
         raise HTTPException(404, "Submission not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the owning dealership can assign suppliers")
+    if body.condition_revision is not None and body.condition_revision != (sub.get("condition_revision") or 0):
+        raise HTTPException(409, "The reconditioning lines changed. Reload the vehicle and select the item again.")
     dealership_id = sub.get("dealership_id")  # the supplier must belong to the car's dealership
 
     recon = list(sub.get("reconditioning_items") or [])
@@ -256,5 +259,7 @@ async def assign_recon_supplier(
 
     # Change only this line's supplier: writing back the whole list lost a concurrent edit to any other
     # line (RTE-19..28).
-    await db.submissions.update_one({"id": sub_id}, update)
+    changed = await db.submissions.update_one({"id": sub_id, "condition_revision": sub.get("condition_revision")}, update)
+    if not changed.matched_count:
+        raise HTTPException(409, "The reconditioning lines changed. Reload the vehicle and select the item again.")
     return {"ok": True, "item": recon[index]}

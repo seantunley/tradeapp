@@ -80,7 +80,7 @@ async def create_submission(
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     doc.update(await _valued(doc, payload.tu_quote_id, current))
-    media = await _prepared_media(doc, current)  # the photos live beside the record, not in it (#546, #591)
+    media = await _prepared_media(doc, current, payload.panel_photos)  # the photos live beside the record (#546, #591)
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
@@ -105,7 +105,7 @@ async def create_submission(
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
-async def _media(doc: dict, current: dict) -> dict:
+async def _media(doc: dict, current: dict, panel_photos: dict) -> dict:
     """The photo fields prepared for core.photo_store (#546): taken off the new record, or, in the compatible phase
     of the cutover (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read
     them. A photo sent as an `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be
@@ -113,6 +113,8 @@ async def _media(doc: dict, current: dict) -> dict:
     compatible phase the record holds the uploaded photo itself, never the reference."""
     off = photo_store.off_record()
     media = {f: doc.pop(f) if off else doc[f] for f in photo_store.FIELDS if f in doc}
+    if panel_photos:
+        media[photo_store.PANEL_PHOTOS] = panel_photos
     try:
         uploads = await photo_store.uploaded(media, current["id"], doc.get("dealership_id"))
     except photo_store.UploadRefused as e:
@@ -120,8 +122,16 @@ async def _media(doc: dict, current: dict) -> dict:
     if uploads and not doc.get("thumbnail"):
         doc["thumbnail"] = await photo_store.upload_thumbnail(media.get("photos"), uploads)
     if uploads and not off:
-        doc["photos"] = await photo_store.upload_originals(media["photos"], uploads)
-    return await photo_store.prepare(media, uploads)
+        main = {ref: uploads[ref] for ref in (media.get("photos") or {}).values() if isinstance(ref, str) and ref in uploads}
+        if main:
+            doc["photos"] = await photo_store.upload_originals(media["photos"], main)
+    prepared = await photo_store.prepare(media, uploads)
+    if panel_photos:
+        slots = prepared["set"][photo_store.PANEL_PHOTOS]["slots"]
+        if any(not entry.get("display", {}).get("w") for entry in slots.values()):
+            raise HTTPException(400, "A panel photo couldn't be opened. Choose a different image or remove the photo.")
+        doc["panel_photo_ids"] = list(slots)
+    return prepared
 
 
 @router.post("/photo-uploads")
@@ -154,11 +164,11 @@ async def _body_within(request: Request, limit: int) -> bytes:
     return bytes(body)
 
 
-async def _prepared_media(doc: dict, current: dict) -> dict:
+async def _prepared_media(doc: dict, current: dict, panel_photos: dict) -> dict:
     """_media, and the new record's recon lines' photos (#591), prepared for core.photo_store before the write's
     transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
     knows them); the lines keep them too in the compatible phase, as _media's fields do."""
-    media = await _media(doc, current)
+    media = await _media(doc, current, panel_photos)
     if photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON))):
         recon = await photo_store.prepare_recon(doc[photo_store.RECON])
         if photo_store.off_record():
@@ -295,7 +305,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    media = await _prepared_media(doc, current)
+    media = await _prepared_media(doc, current, payload.panel_photos)
     try:
         async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
             await db.submissions.insert_one(doc)
@@ -787,7 +797,7 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     gives the photos as uploaded, for Edit & Re-submit: never to a cover agent; with the recon lines, their photos as
     uploaded too (#591). Nothing is enriched or written."""
     sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
-                                            **({photo_store.RECON: 1} if original else {}),
+                                            **({photo_store.RECON: 1, "panel_photo_ids": 1} if original else {}),
                                             **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
@@ -795,6 +805,14 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     linked, pictures = await _submitter_pictures(sub, sign, agent)
     if original and not agent:
         stored = await photo_store.originals(sub_id)
+        if sub.get("panel_photo_ids") and await owns(current, sub):
+            try:
+                panels = await photo_store.panel_originals(sub_id)
+                if any(not panels.get(panel) for panel in sub["panel_photo_ids"]):
+                    raise photo_store.Incomplete("A marked panel has no stored original")
+            except photo_store.Incomplete:
+                raise HTTPException(503, "The original panel photos are unavailable. Please try again shortly.") from None
+            stored[photo_store.PANEL_PHOTOS] = panels
         if isinstance(sub.get(photo_store.RECON), list):  # the recon lines with their photos as uploaded (#591)
             stored[photo_store.RECON] = (await photo_store.with_recon(sub, original=True))[photo_store.RECON]
         return {"media": {**stored, **inline, **linked, **pictures}}
@@ -814,6 +832,16 @@ def _photo_signer(current: dict):
     return lambda path: sign_photo_grant(path, current.get("_session") or {}, current)
 
 
+@router.get("/submissions/{sub_id}/panel-photos")
+async def get_panel_photos(sub_id: str, current: dict = Depends(get_current_user)):
+    """Private links to inspection photos, keyed by body panel, for the submitting dealership and admins."""
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1})
+    if not await owns(current, sub):
+        raise HTTPException(403, "Only the submitting dealership can view panel photos.")
+    photos = await photo_store.links(sub_id, _photo_signer(current), (photo_store.PANEL_PHOTOS,)) if sub.get("panel_photo_ids") else None
+    return {photo_store.PANEL_PHOTOS: (photos or {}).get(photo_store.PANEL_PHOTOS, {})}
+
+
 @router.get("/submissions/{sub_id}/photos/{digest}")
 async def get_submission_photo(sub_id: str, digest: str, request: Request,
                                current: dict = Depends(get_user_flexible)):
@@ -822,9 +850,12 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1})
-    ref = re.fullmatch(r"[0-9a-f]{16,64}", digest) and await photo_store.display_ref(
-        sub_id, digest, agent=await _agent_view(current, sub))
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1})
+    if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
+        raise HTTPException(404, "Photo not found")
+    ref = await photo_store.display_ref(sub_id, digest, agent=await _agent_view(current, sub))
+    if not ref and sub.get("panel_photo_ids") and await owns(current, sub):
+        ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
     if not ref:
         raise HTTPException(404, "Photo not found")
     if ref["field"] == "license_disk_photo":
