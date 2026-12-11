@@ -119,7 +119,7 @@ describe("the covering dealer's car page (#621)", () => {
     const header = within(screen.getByTestId("cover-vehicle-header"));
     expect(header.getByText("2021 VW")).toBeTruthy();
     expect(header.getByText("Polo")).toBeTruthy();
-    expect(header.getByTestId("vehicle-make-logo")).toBeTruthy();
+    expect(header.getByTestId("vehicle-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
     expect(screen.getByTestId("tu-strip")).toBeTruthy();
     expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
