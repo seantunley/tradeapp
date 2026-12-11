@@ -85,5 +85,6 @@ const LOGOS: Record<string, ImageSourcePropType> = {
 
 export function makeLogo(make?: string | null): ImageSourcePropType | undefined {
   const slug = make?.trim().toLowerCase().replace(/[\s_-]+/g, "-").replace(/^-|-$/g, "");
-  return slug && Object.prototype.hasOwnProperty.call(LOGOS, slug) ? LOGOS[slug] : undefined;
+  const key = slug === "vw" ? "volkswagen" : slug;
+  return key && Object.prototype.hasOwnProperty.call(LOGOS, key) ? LOGOS[key] : undefined;
 }
