@@ -104,16 +104,6 @@ def test_ownership_orders_typed_notes_and_cents_read_right():
                 "document": {"type": "outvin"}}
     named = {"event": "report.ordered", "collection": "report_orders", "entity_id": "o1", "details": {"status": "delivered"}}
     assert [w for e in (purchase, named) for w, _, _ in _translate(e, names)] == ["Ordered a factory options report"]
-    # Accident and claim history: the first lookup writes a report_orders row and a report.ordered event on the car;
-    # one entry. A later lookup refreshes the row and emits the event again; one "again" entry.
-    first = {"event": "report_orders.insert", "collection": "report_orders", "op": "insert", "entity_id": "o2",
-             "document": {"type": "kredo_vin_history", "status": "delivered"}}
-    on_car = {"event": "report.ordered", "collection": "submissions", "entity_id": "s1",
-              "details": {"kind": "kredo_vin_history"}}
-    again = {"event": "report_orders.update", "collection": "report_orders", "op": "update", "entity_id": "o2",
-             "document": {"type": "kredo_vin_history"}, "changes": {"delivered_at": {"old": "a", "new": "b"}}}
-    assert [w for e in (first, on_car, again, on_car) for w, _, _ in _translate(e, names)] == [
-        "Ordered an accident and claim history report", "Looked up the accident and claim history report again"]
     from core.deal_log import _ordered
     assert _ordered("VIN history report") == "Ordered a VIN history report"
     assert _ordered("Factory options report") == "Ordered a factory options report"
@@ -127,3 +117,26 @@ def test_ownership_orders_typed_notes_and_cents_read_right():
         assert lines and all("Thabo" not in (d or "") and "082" not in w for w, d, _ in lines), lines
     assert edit("reconditioning_total_zar", 850.10, 850.40) == [("Changed recon total", "R 850.10 → R 850.40", "vehicle")]
     assert edit("reconditioning_total_zar", 850, 900) == [("Changed recon total", "R 850 → R 900", "vehicle")]
+
+
+def test_every_accident_and_claim_history_lookup_shows_once(monkeypatch):
+    """#831 review: the lookup route writes its report_orders row on the first lookup and refreshes it on a later
+    one, and names every lookup on the car. Written through the real writers and read through the API: one entry
+    per lookup."""
+    async def scenario(api, tokens, db):
+        from core import business_events
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        for n in (1, 2):  # as routes/kredo_vin_history.py does
+            if n == 1:
+                await db.report_orders.insert_one({"id": "kvh-1", "submission_id": "sub-b", "type": "kredo_vin_history",
+                                                   "name": "Accident / Claim History", "status": "delivered",
+                                                   "ordered_at": "2026-12-11T08:00:00+00:00"})
+            else:
+                await db.report_orders.update_one({"id": "kvh-1"}, {"$set": {"delivered_at": "2026-12-11T09:00:00+00:00"}})
+            await business_events.emit("report.ordered", "VIN history looked up (paid)", "submissions", "sub-b",
+                                       dealership_id="DB", kind="kredo_vin_history")
+        return (await api.get(LOG, headers=auth(tokens["b"]))).json()
+
+    body = run(monkeypatch, scenario)
+    lines = [e["what"] for e in body["entries"] if e["kind"] == "reports"]
+    assert lines == ["Looked up the accident and claim history"] * 2, lines

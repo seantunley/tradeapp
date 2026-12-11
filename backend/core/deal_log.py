@@ -104,7 +104,9 @@ REPORT_LABELS = {
     "service_history": "Service history report", "landrover_osh": "Service history report",
     "kredo_vin_history": "Accident and claim history report",
 }
-_ORDERED_ON_CAR = {"kredo_cartrust", "cartrust"}
+_ON_CAR = {"kredo_cartrust": "Ordered an ownership, finance and microdot report",
+           "cartrust": "Ordered an ownership, finance and microdot report",
+           "kredo_vin_history": "Looked up the accident and claim history"}
 DOWNLOADS = {
     "valuation.pdf": "Downloaded the Trust Report",
     "valuation-with-offer.pdf": "Downloaded the Trust Report + Offer",
@@ -275,11 +277,12 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
             return [(COVER_DOWNLOAD, None, "documents")]
         what = DOWNLOADS.get(path.rsplit("/", 1)[-1])
         return [(what, None, "documents")] if what else []
-    # The ownership report is ordered on the car itself (cartrust.py) and has no report_orders row. Every other
-    # report has one, whose insert already says "Ordered" (#831 review: one entry per purchase).
+    # One entry per purchase (#831 review). The ownership report is ordered on the car itself (cartrust.py) and has
+    # no report_orders row; the accident and claim history names every lookup on the car, the first and each later
+    # one, while its report_orders row is written once and only refreshed. Every other report's report_orders
+    # insert says "Ordered".
     if entry.get("event") == "report.ordered" and collection == "submissions":
-        kind = (entry.get("details") or {}).get("kind") or ""
-        return [(_ordered(REPORT_LABELS[kind]), None, "reports")] if kind in _ORDERED_ON_CAR else []
+        return [(what, None, "reports")] if (what := _ON_CAR.get((entry.get("details") or {}).get("kind"))) else []
     if collection == "submissions":
         if op == "insert":
             return [("Submitted the vehicle", None, "vehicle")]
@@ -340,17 +343,15 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
         return [(f"Cover from {names.cover(entry.get('entity_id'))} expired", None, "covers")]
     if collection == "report_orders":
         doc = entry.get("document") or {}
-        label = REPORT_LABELS.get(doc.get("type") or doc.get("report_type") or "", "Vehicle history report")
+        kind = doc.get("type") or doc.get("report_type") or ""
         if op == "insert":
-            return [(_ordered(label), None, "reports")]
+            return [] if kind in _ON_CAR else [(_ordered(REPORT_LABELS.get(kind, "Vehicle history report")), None, "reports")]
         if "status" in changes:
             _, status = _pair(changes["status"])
             if status in ("delivered", "complete", "completed"):
                 return [("A vehicle history report arrived", None, "reports")]
             if status in ("failed", "error"):
                 return [("A vehicle history report could not be completed", None, "reports")]
-        if op == "update" and "delivered_at" in changes:  # a later lookup refreshes the same row
-            return [(f"Looked up the {label[0].lower() + label[1:]} again", None, "reports")]
         return []
     return []
 
