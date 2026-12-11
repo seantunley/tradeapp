@@ -133,6 +133,8 @@ def test_lists_say_when_they_are_cut(monkeypatch):
                                          "status": "pending", "make_name": "VW", "model_name": "Golf",
                                          "created_at": datetime.now(timezone.utc).isoformat()})  # newer than sub-b
         two = (await api.get("/api/cover/submissions", headers=h)).json()
+        desk = await cover.cover_queue({"id": "ua", "dealership_id": "DA"}, desk=True)
+        assert desk["truncated"] and [s["id"] for s in desk["submissions"]] == ["sub-b"]
         mine = (await api.get("/api/cover/mine", headers=h)).json()
         declined = (await api.get("/api/cover/declined-submissions", headers=h)).json()
         return one, two, mine, declined
@@ -199,3 +201,21 @@ def test_large_home_batch_preserves_open_offers_and_identifies_failed_car(monkey
     assert list(result["covers"]) == ["sub-b"]
     assert len(result["covers"]["sub-b"]) == 100
     assert [c["id"] for c in result["covers"]["sub-b"][:2]] == ["c0", "c100"]
+
+
+def test_cover_list_keeps_active_first_and_counts_beyond_the_page(monkeypatch):
+    async def scenario(api, tokens, db):
+        rows = [{"id": f"active-{n}", "submission_id": "sub-b", "agent_user_id": f"agent-{n}",
+                 "price_zar": n + 100, "status": "active", "created_at": RECENT} for n in range(105)]
+        rows.append({"id": "closed-high", "submission_id": "sub-b", "agent_user_id": "closed-agent",
+                     "price_zar": 999999, "status": "closed", "created_at": RECENT})
+        await db.cover_offers.insert_many(rows)
+        return await api.get("/api/submissions/sub-b/covers", headers=auth(tokens["b"]))
+
+    response = run(monkeypatch, scenario)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["counts"] == {"open": 105, "all": 106}
+    assert len(body["covers"]) == 100
+    assert all(row["status"] == "active" for row in body["covers"])
+    assert [row["price_zar"] for row in body["covers"]] == list(range(204, 104, -1))

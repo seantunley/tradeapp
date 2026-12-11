@@ -249,7 +249,7 @@ async def list_declined_cover_submissions(
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
-    ).sort("declined_at", -1).to_list(DECLINED_CAP + 1)
+    ).sort("declined_at", -1).limit(DECLINED_CAP + 1).to_list(DECLINED_CAP + 1)
     truncated = len(declines) > DECLINED_CAP
     declines = declines[:DECLINED_CAP]
     if not declines:
@@ -325,14 +325,14 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False)
         _open_for_cover_query(my_dealerships),
         _LIST_FIELDS,
     ).sort(order)
-    subs = await cursor.to_list(WAITING_CAP + 1)
+    subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
     # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
     redo_ids = [c["submission_id"] for c in await db.cover_offers.find(
         {"agent_user_id": current["id"], "status": "declined"}, {"_id": 0, "submission_id": 1}).sort(
-        "updated_at", -1).to_list(WAITING_CAP) if c.get("submission_id")]
+        "updated_at", -1).limit(WAITING_CAP).to_list(WAITING_CAP) if c.get("submission_id")]
     seen = {s["id"] for s in subs}
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
@@ -391,7 +391,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False)
         return {"submissions": redo + filtered, "truncated": truncated}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
-        {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
+        {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).limit(MAX_SAVED_CARS).to_list(MAX_SAVED_CARS)]
     return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP,
             "last_visit_at": await _visit_baseline(current, visit), "saved_ids": saved_ids}
 
@@ -763,7 +763,7 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
         page_out = await _given_rows(rows[:limit], standing_only=False)
         return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
-    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).to_list(GIVEN_CAP + 1)
+    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1)
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
     return {"submissions": await _given_rows(my_covers, standing_only=True), "truncated": truncated,
