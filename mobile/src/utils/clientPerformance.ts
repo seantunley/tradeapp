@@ -13,9 +13,9 @@ export function statusFamily(status?: number): StatusFamily {
   return `${Math.floor(status / 100)}xx` as StatusFamily;
 }
 export type PerfKind = "screen" | "api" | "navigation" | "paint_approx" | "phase";
-export type PerfCohort = "first" | "warm" | "network" | "bootstrap" | "js_startup" | "document_fcp" | "first_authenticated" | "background" | "optional" | "visible_loading" | "image_load";
+export type PerfCohort = "first" | "warm" | "network" | "bootstrap" | "js_startup" | "document_fcp" | "first_authenticated" | "background" | "optional" | "visible_loading" | "image_load" | "list_started" | "list_joined";
 type Event = { platform: "web" | "ios" | "android"; kind: PerfKind; target: Target; cohort: PerfCohort; outcome: Outcome; ms: number; status_family?: StatusFamily };
-type Sender = (events: Event[], generation: number, signal: AbortSignal) => Promise<void>;
+type Sender = (events: Event[], generation: number, signal: AbortSignal) => Promise<number | void>;
 export const clock = () => typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
 
 export function apiTarget(path: string): Target | null {
@@ -25,8 +25,6 @@ export function apiTarget(path: string): Target | null {
     case "/api/submissions/my": return "submissions";
     case "/api/cover/submissions": return "cover_queue";
     case "/api/cover/mine": return "cover_history";
-    case "/api/changes": return "changes";
-    case "/api/changes/wait": return "change_wait";
     case "/api/auth/me": return "auth_bootstrap";
     case "/api/history": return "history";
     case "/api/cover/home-history": return "cover_home_history";
@@ -65,7 +63,13 @@ async function flush() {
   const controller = new AbortController();
   active = controller;
   const timeout = setTimeout(() => controller.abort(), 8000);
-  try { await sender(batch, generation, controller.signal); }
+  try {
+    const status = await sender(batch, generation, controller.signal);
+    if (status === 404 && generation === authGeneration()) {
+      sampled = false;
+      events = [];
+    }
+  }
   catch { /* telemetry is best effort: no retry or recursive report */ }
   finally {
     clearTimeout(timeout);

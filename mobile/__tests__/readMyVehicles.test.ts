@@ -13,6 +13,18 @@ jest.mock("@/src/api", () => ({
 beforeEach(() => { mockRequests.length = 0; bumpAuthGeneration(); });
 const read = () => readMyVehicles(new AbortController().signal, true);
 
+it("serves a post-save reader from a separate request in the same session", async () => {
+  const original = read();
+  mockWriteVersion++;
+  const later = read(), joined = read();
+  expect(mockRequests).toHaveLength(2);
+  mockRequests[1].answer([{ id: "updated" }]);
+  mockRequests[0].answer([{ id: "original" }]);
+  expect((await later).submissions).toEqual([{ id: "updated" }]);
+  expect(await joined).toBe(await later);
+  expect((await original).submissions).toEqual([{ id: "original" }]);
+});
+
 it("shares a simultaneous read, delivers large rows, and retains no completed response", async () => {
   const left = read(), right = read();
   expect(mockRequests).toHaveLength(1);

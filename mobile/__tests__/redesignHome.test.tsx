@@ -206,6 +206,8 @@ describe("Home screen", () => {
     const batch = mockPending.splice(0);
     await act(async () => { batch.forEach((p) => p.reject(new Error("Server error"))); });
     expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
+    const history = mockApiFetch.mock.calls.find(([path]) => path.includes("all=1"));
+    expect((history?.[1] as RequestInit).signal?.aborted).toBe(true);
     expect(screen.getByText("Couldn't load your Home (Server error).")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("home-counts-retry"));
     await answer(0, 3);
@@ -234,9 +236,12 @@ describe("Home screen", () => {
     expect(reads.map(p => p.path)).toEqual(["/api/cover/received-batch?" +
       Array.from({ length: 12 }, (_, i) => `ids=s${i}`).join("&")]);
     expect(screen.getByTestId("home-row-s0")).toBeTruthy();
+    expect(screen.queryAllByText(/Cover amounts unavailable/)).toHaveLength(0);
+    expect(screen.getAllByText(/Checking amounts/).length).toBeGreaterThan(0);
     await act(async () => { reads[0].resolve({ covers: Object.fromEntries(
       Array.from({ length: 11 }, (_, i) => [`s${i + 1}`, []])) }); });
     expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+    expect(screen.getAllByText(/Cover amounts unavailable/).length).toBeGreaterThan(0);
   });
 
   it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {

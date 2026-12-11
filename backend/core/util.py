@@ -3,6 +3,7 @@ Kredo catalogue and the live ticker model."""
 import json
 import logging
 import os
+from threading import Lock
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
@@ -80,6 +81,7 @@ class TickerEntry(BaseModel):
 
 
 _WARNED: dict = {}
+_WARNED_LOCK = Lock()
 WARN_ONCE_EVERY_S = 3600.0
 WARN_ONCE_KEYS = 2000
 
@@ -89,13 +91,14 @@ def warn_once(log: logging.Logger, key: str, message: str, *args) -> bool:
     won't decode, a date that won't parse): it must be said (nothing fails silently), but once, not per request.
     Bounded: the oldest keys go first. True when it logged."""
     import time
-    now = time.monotonic()
-    last = _WARNED.get(key)
-    if last is not None and now - last < WARN_ONCE_EVERY_S:
-        return False
-    _WARNED.pop(key, None)
-    while len(_WARNED) >= WARN_ONCE_KEYS:
-        _WARNED.pop(next(iter(_WARNED)))
-    _WARNED[key] = now
+    with _WARNED_LOCK:
+        now = time.monotonic()
+        last = _WARNED.get(key)
+        if last is not None and now - last < WARN_ONCE_EVERY_S:
+            return False
+        _WARNED.pop(key, None)
+        while len(_WARNED) >= WARN_ONCE_KEYS:
+            _WARNED.pop(next(iter(_WARNED)))
+        _WARNED[key] = now
     log.warning(message, *args)
     return True

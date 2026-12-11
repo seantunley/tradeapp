@@ -12,6 +12,7 @@ meter = Meter()
 MAX_USERS = 5000
 MAX_BATCHES_PER_USER = 6
 MAX_BATCHES_PER_MINUTE = 200
+FIRST_BATCH_RESERVE = 50
 _users = OrderedDict()
 _server = [0, 0]
 
@@ -20,7 +21,7 @@ class Event(BaseModel):
     platform: Literal["web", "ios", "android"]
     kind: Literal["screen", "api", "navigation", "paint_approx", "phase"]
     target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config", "auth_bootstrap", "cover_preview", "cover_detail", "cover_declined", "cover_home_history", "vehicle_media", "received_covers_batch", "change_wait", "history"]
-    cohort: Literal["first", "warm", "network", "bootstrap", "js_startup", "document_fcp", "first_authenticated", "background", "optional", "visible_loading", "image_load"]
+    cohort: Literal["first", "warm", "network", "bootstrap", "js_startup", "document_fcp", "first_authenticated", "background", "optional", "visible_loading", "image_load", "list_started", "list_joined"]
     outcome: Literal["ok", "failed", "cancelled", "refused"]
     ms: float = Field(ge=0, le=120000, allow_inf_nan=False)
     status_family: Literal["1xx", "2xx", "3xx", "4xx", "5xx", "no_response"] | None = None
@@ -54,7 +55,8 @@ def admit(user_id: str, now=None):
     _users.move_to_end(user_id)
     while len(_users) > MAX_USERS:
         _users.popitem(last=False)
-    if row[1] >= MAX_BATCHES_PER_USER or _server[1] >= MAX_BATCHES_PER_MINUTE:
+    ceiling = MAX_BATCHES_PER_MINUTE - FIRST_BATCH_RESERVE if row[1] else MAX_BATCHES_PER_MINUTE
+    if row[1] >= MAX_BATCHES_PER_USER or _server[1] >= ceiling:
         return False
     row[1] += 1
     _server[1] += 1

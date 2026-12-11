@@ -1,6 +1,7 @@
 import { apiFetch, committedWriteVersion } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import type { Row } from "./board";
+import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
 type VehicleList = { submissions: Row[]; truncated: boolean };
 type Flight = { generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
@@ -28,6 +29,7 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
     current = flight;
   }
   const flight = current;
+  const finish = startPhase("submissions", flight.readers ? "list_joined" : "list_started");
   flight.readers++;
   return new Promise<VehicleList>((resolve, reject) => {
     let pending = true;
@@ -40,6 +42,7 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
     }
     function abort() {
       if (!release()) return;
+      finish("cancelled");
       if (!flight.readers) {
         if (current === flight) current = null;
         flight.controller.abort();
@@ -49,8 +52,18 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
     signal.addEventListener("abort", abort, { once: true });
     flight.result.then(value => {
       if (!release()) return;
-      if (generation !== authGeneration() || flight.controller.signal.aborted) reject(cancelled());
-      else resolve(value);
-    }, error => { if (release()) reject(error); });
+      if (generation !== authGeneration() || flight.controller.signal.aborted) {
+        finish("cancelled");
+        reject(cancelled());
+      } else {
+        finish("ok");
+        resolve(value);
+      }
+    }, error => {
+      if (release()) {
+        finish(phaseOutcome(error, signal));
+        reject(error);
+      }
+    });
   });
 }

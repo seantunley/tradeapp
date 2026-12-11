@@ -67,6 +67,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       (data) => { if (data !== SKIP && !c.signal.aborted) setState({ scope, data: data as T, error: null }); },
       (e: any) => {
         if (c.signal.aborted) return;
+        c.abort(); // Stop sibling requests when one required read fails.
         gate.loaded(k, null); // a failure: the next automatic load tries again
         const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
         setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));

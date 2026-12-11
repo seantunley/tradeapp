@@ -126,7 +126,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   const uri = photo(row.s);
   const state = feedState(row, now);
   const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
-  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id])}{row.isNew ? "  ·  New covers" : ""}</>
+  const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id], h.data?.detailsPending)}{row.isNew ? "  ·  New covers" : ""}</>
     : row.k === "mine" ? coversLine(row.s) : null;
   const badge = worklistStatus(row);
   return (
@@ -351,7 +351,7 @@ function PhoneCars({ h }: { h: Home }) {
   const now = useNow();
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const shown = h.items.filter((t) => inFilter(f, t, now));
-  const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id])} · ${coversLine(t.s)}`
+  const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id], h.data?.detailsPending)} · ${coversLine(t.s)}`
     : t.k === "mine" ? `${mineLabel(t.s)} · ${coversLine(t.s)}`
     : t.k === "give" && t.declined != null ? `Declined ${rand(t.declined)} · give another price` : worklistStatus(t).label;
   const feed = (t: Todo) => { const st = feedState(t, now); return st === "in" ? `${left(t.at, now)} left` : st === "out" ? "Out of the feed" : "—"; };

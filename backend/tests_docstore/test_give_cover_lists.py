@@ -33,7 +33,14 @@ def test_received_covers_home_batch(monkeypatch):
         start = perf_counter()
         single = await asyncio.gather(*(api.get(f"/api/submissions/{sid}/covers", headers=owner) for sid in ids))
         middle = perf_counter()
-        batch = await api.get(query, headers=owner)
+        with monkeypatch.context() as fast_path:
+            from routes import cover
+
+            def unexpected_per_car_read(*args):
+                pytest.fail("small Home batch fell back to per-car offer queries")
+
+            fast_path.setattr(cover, "_cover_rows", unexpected_per_car_read)
+            batch = await api.get(query, headers=owner)
         end = perf_counter()
         batch.raise_for_status()
         fields = {"id", "price_zar", "status", "created_at", "agent_name", "agent_dealership_name",
@@ -164,3 +171,31 @@ def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_cov
     assert rows["sub-b"]["open_cover_count"] == 0 and rows["sub-c"]["open_cover_count"] == 2
     assert [(s["id"], s["open_cover_count"]) for s in given] == [("sub-c", 3)]  # the agent's own cover counts too
     assert "123457" not in json.dumps(waiting + given) and "uz" not in json.dumps(waiting + given)
+
+
+def test_large_home_batch_preserves_open_offers_and_identifies_failed_car(monkeypatch):
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "other-owned", "dealership_id": "DB"})
+        await db.cover_offers.insert_many([
+            {"id": f"c{i}", "submission_id": "sub-b", "agent_user_id": "ua", "price_zar": i,
+             "status": "active" if i == 0 else "closed"} for i in range(101)])
+        real_read = cover._cover_rows
+
+        async def read(sid, fields):
+            if sid == "other-owned":
+                raise RuntimeError("temporary failure")
+            return await real_read(sid, fields)
+
+        monkeypatch.setattr(cover, "_cover_rows", read)
+        response = await api.get("/api/cover/received-batch?ids=sub-b&ids=other-owned&ids=missing",
+                                 headers=auth(tokens["b"]))
+        response.raise_for_status()
+        return response.json()
+
+    result = run(monkeypatch, scenario)
+    assert result["failed"] == ["other-owned"]
+    assert list(result["covers"]) == ["sub-b"]
+    assert len(result["covers"]["sub-b"]) == 100
+    assert [c["id"] for c in result["covers"]["sub-b"][:2]] == ["c0", "c100"]

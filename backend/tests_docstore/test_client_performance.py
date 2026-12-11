@@ -73,3 +73,15 @@ def test_navigation_frame_and_phase_dimensions(monkeypatch):
     for kind, cohort in (("navigation", "network"), ("paint_approx", "optional"), ("phase", "warm")):
         with pytest.raises(ValidationError):
             perf.Event(**{**event(), "kind": kind, "cohort": cohort})
+
+
+def test_repeated_senders_leave_room_for_new_accounts(monkeypatch):
+    from collections import OrderedDict
+    monkeypatch.setattr(perf, "_users", OrderedDict())
+    monkeypatch.setattr(perf, "_server", [1, 0])
+    assert perf.admit("regular", now=60)
+    perf._server[1] = perf.MAX_BATCHES_PER_MINUTE - perf.FIRST_BATCH_RESERVE
+    assert not perf.admit("regular", now=60)
+    for user in range(perf.FIRST_BATCH_RESERVE):
+        assert perf.admit(str(user), now=60)
+    assert not perf.admit("over-limit", now=60)

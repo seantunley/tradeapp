@@ -1,4 +1,4 @@
-import { expect, test } from "@jest/globals";
+import { expect, jest, test } from "@jest/globals";
 import { apiTarget, statusFamily } from "@/src/utils/clientPerformance";
 test("only allowlisted route labels leave the client", () => {
   expect(apiTarget("/api/submissions/private-id/covers?access_token=secret")).toBe("vehicle_covers");
@@ -9,7 +9,8 @@ test("only allowlisted route labels leave the client", () => {
 
 test("new resource targets never disclose IDs, parameters or grants", () => {
   expect(apiTarget("/api/auth/me")).toBe("auth_bootstrap");
-  expect(apiTarget("/api/changes/wait?after=private")).toBe("change_wait");
+  expect(apiTarget("/api/changes/wait?after=private")).toBeNull();
+  expect(apiTarget("/api/changes")).toBeNull();
   expect(apiTarget("/api/cover/home-history")).toBe("cover_home_history");
   expect(apiTarget("/api/cover/received-batch?ids=private")).toBe("received_covers_batch");
   expect(apiTarget("/api/cover/submissions/secret/preview")).toBe("cover_preview");
@@ -29,4 +30,34 @@ test("normalizes navigation intent without retaining route parameters", () => {
   expect(navigationTarget("/cover/secret-id")).toBe("cover_detail");
   expect(navigationTarget("/history")).toBe("history");
   expect(navigationTarget("/profile")).toBeNull();
+});
+
+test("a disabled server stops uploads until the next session", async () => {
+  const previous = process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED;
+  process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED = "true";
+  jest.useFakeTimers();
+  const random = jest.spyOn(Math, "random").mockReturnValue(0);
+  try {
+    await jest.isolateModulesAsync(async () => {
+      const perf = require("@/src/utils/clientPerformance");
+      const auth = require("@/src/context/authGeneration");
+      const send = jest.fn<() => Promise<number>>().mockResolvedValue(404);
+      perf.configureClientPerformance(send);
+      const record = () => perf.recordPerfDuration("screen", "home", "first", "ok", 10, auth.authGeneration());
+      record();
+      await jest.advanceTimersByTimeAsync(30000);
+      record();
+      await jest.advanceTimersByTimeAsync(30000);
+      expect(send).toHaveBeenCalledTimes(1);
+      auth.bumpAuthGeneration();
+      record();
+      await jest.advanceTimersByTimeAsync(30000);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    random.mockRestore();
+    jest.useRealTimers();
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED;
+    else process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED = previous;
+  }
 });

@@ -1,7 +1,7 @@
 /** Measure real existing work; no requests, timers, or payload/URL labels are added. */
 import { authGeneration } from "@/src/context/authGeneration";
 import { clock, PERF_ENABLED, recordPerf, type Outcome, type Target } from "./clientPerformance";
-export function startPhase(target: Target, cohort: "background" | "optional" | "image_load") {
+export function startPhase(target: Target, cohort: "background" | "optional" | "image_load" | "list_started" | "list_joined") {
   if (!PERF_ENABLED) return (_outcome: Outcome) => {};
   const generation = authGeneration();
   const start = clock();

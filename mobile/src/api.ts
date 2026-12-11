@@ -67,7 +67,7 @@ configureClientPerformance(async (events, generation, signal) => {
   const init = await withSession({ method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events }) });
   if (generation !== authGeneration() || signal.aborted) return;
   if (!(init.headers as Record<string, string>)["Authorization"] && !COOKIE_SESSION) return;
-  await fetch(`${BASE_URL}/api/operations/client-performance`, init);
+  return (await fetch(`${BASE_URL}/api/operations/client-performance`, init)).status;
 });
 
 // Called when the server rejects the session (401) mid-use, so the app returns to the login screen

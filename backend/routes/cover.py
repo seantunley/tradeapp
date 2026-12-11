@@ -957,13 +957,13 @@ async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
     """The first 100 covers, open first and highest within each group."""
     query = {"submission_id": sub_id}
     active = {**query, "status": "active"}
-    covers = await db.cover_offers.find(active, fields).sort("price_zar", -1).to_list(100)
+    covers = await db.cover_offers.find(active, fields).sort("price_zar", -1).limit(100).to_list(100)
     open_rows = len(covers)
     if len(covers) < 100:
         # A cover may have closed between reads in the ordinary (non-snapshot) list.
         covers += await db.cover_offers.find({**query, "status": {"$ne": "active"},
                                              "id": {"$nin": [c["id"] for c in covers]}}, fields).sort(
-            "price_zar", -1).to_list(100 - len(covers))
+            "price_zar", -1).limit(100 - len(covers)).to_list(100 - len(covers))
     return covers, open_rows
 
 
@@ -1004,12 +1004,25 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
     scope = await my_submissions_scope(current)
     cars = await db.submissions.find({**scope, "id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids))
     fields = {"_id": 0, "id": 1, "agent_user_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
-    result = {}
-    for car in cars:
-        try:
-            result[car["id"]], _ = await _cover_rows(car["id"], fields)
-        except Exception:
-            logger.exception("Could not read received covers for a Home vehicle")
+    result = {car["id"]: [] for car in cars}
+    if not result:
+        return {"covers": {}}
+    # Home's activity feed includes closed offers. Keep the book's open-first order and
+    # per-car cap. Small books across the whole worklist fit in a single bounded query.
+    offers = await db.cover_offers.find({"submission_id": {"$in": list(result)}},
+                                        {**fields, "submission_id": 1}).sort("price_zar", -1).limit(101).to_list(101)
+    failed = []
+    if len(offers) <= 100 and all(isinstance(c.get("submission_id"), str) for c in offers):
+        for cover in sorted(offers, key=lambda c: c.get("status") != "active"):
+            result[cover.pop("submission_id")].append(cover)
+    else:
+        for sid in list(result):
+            try:
+                result[sid], _ = await _cover_rows(sid, fields)
+            except Exception:
+                logger.exception("Could not read received covers for a Home vehicle")
+                del result[sid]
+                failed.append(sid)
     agent_ids = {c["agent_user_id"] for rows in result.values() for c in rows if c.get("agent_user_id")}
     if agent_ids:
         users = await db.users.find({"id": {"$in": list(agent_ids)}}, {
@@ -1026,7 +1039,7 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
                 dealer = dealers.get(user.get("dealership_id"), {})
                 cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
                              agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
-    return {"covers": result}
+    return {"covers": result, **({"failed": failed} if failed else {})}
 
 
 class AdminCoverVehicle(BaseModel):
