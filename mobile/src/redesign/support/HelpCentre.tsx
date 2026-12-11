@@ -241,23 +241,29 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
   );
 
   if (!wide) {
+    // Both layouts keep the same root and a keyed "main" holding a keyed contact page, so crossing the breakpoint
+    // doesn't remount Feedback and lose a draft (#824 review).
     return (
       <View ref={top} style={s.stack} testID="help-centre">
-        {searchBox}
-        <View role="group" accessibilityLabel="Help topics" style={s.chips}>
-          <Chip label="Start here" on={!searching && page.kind === "home"} onPress={() => go({ kind: "home" })} testID="help-nav-home" />
-          {FAQ_TOPICS.map(topic => <Chip key={topic} label={topic} on={!searching && topicOf === topic} onPress={() => go({ kind: "topic", topic })}
-            testID={navId(topic)} />)}
-          <Chip label="Contact support" on={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
+        <View key="nav" style={s.stack}>
+          {searchBox}
+          <View role="group" accessibilityLabel="Help topics" style={s.chips}>
+            <Chip label="Start here" on={!searching && page.kind === "home"} onPress={() => go({ kind: "home" })} testID="help-nav-home" />
+            {FAQ_TOPICS.map(topic => <Chip key={topic} label={topic} on={!searching && topicOf === topic} onPress={() => go({ kind: "topic", topic })}
+              testID={navId(topic)} />)}
+            <Chip label="Contact support" on={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
+          </View>
         </View>
-        {content}
-        {contactPage}
+        <View key="main" style={s.stack}>
+          {content}
+          <View key="contact">{contactPage}</View>
+        </View>
       </View>
     );
   }
   return (
     <View ref={top} style={[s.wide, { minHeight: Math.max(480, Math.min(720, height - 220)) }]} testID="help-centre">
-      <View role="navigation" accessibilityLabel="Help topics" style={[s.nav, Platform.OS === "web" && sticky]}>
+      <View key="nav" role="navigation" accessibilityLabel="Help topics" style={[s.nav, Platform.OS === "web" && sticky]}>
         <RailItem label="Start here" icon="help" selected={!searching && page.kind === "home"} onPress={() => go({ kind: "home" })} testID="help-nav-home" />
         <Text style={[s.caption, s.navHead]}>Topics</Text>
         {FAQ_TOPICS.map(topic => (
@@ -268,10 +274,10 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
         <RailItem label="Contact support" icon="chat" selected={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
         <Text style={[s.caption, s.navHours]}>{hours}</Text>
       </View>
-      <View style={s.main}>
+      <View key="main" style={s.main}>
         {searchBox}
         {content}
-        {contactPage}
+        <View key="contact">{contactPage}</View>
       </View>
     </View>
   );

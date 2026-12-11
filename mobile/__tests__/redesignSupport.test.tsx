@@ -3,6 +3,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
+import { HelpCentre } from "@/src/redesign/support/HelpCentre";
 import { SupportContent, SupportRedesign } from "@/src/redesign/support/SupportRedesign";
 
 let mockResolve: (v: unknown) => void = () => {};
@@ -68,6 +69,21 @@ describe("Support feedback", () => {
     await fireEvent.press(screen.getByTestId("help-nav-contact"));
     expect(screen.getByTestId("help-contact")).toBeTruthy();
     expect(screen.getByTestId("feedback-text").props.value).toBe("Half-written idea");
+  });
+
+  it("keeps the contact page's state when the layout changes (#824 review)", async () => {
+    const { Text, TextInput } = jest.requireActual<typeof import("react-native")>("react-native");
+    function Draft() {
+      const [text, setText] = React.useState("");
+      return <><TextInput testID="draft" value={text} onChangeText={setText} /><Text>{text}</Text></>;
+    }
+    const view = await render(<HelpCentre wide={false} contact={<Draft />} hours="" />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    await fireEvent.changeText(screen.getByTestId("draft"), "Kept across layouts");
+    await view.rerender(<HelpCentre wide contact={<Draft />} hours="" />);
+    expect(screen.getByTestId("draft").props.value).toBe("Kept across layouts");
+    await view.rerender(<HelpCentre wide={false} contact={<Draft />} hours="" />);
+    expect(screen.getByTestId("draft").props.value).toBe("Kept across layouts");
   });
 
   it.each([false, true])("includes the vehicle only with consent (%s)", async include => {
