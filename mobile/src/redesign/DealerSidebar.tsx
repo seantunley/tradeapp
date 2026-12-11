@@ -17,6 +17,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
 import { useFeatures } from "@/src/utils/features";
 import { body } from "./fonts";
+import { jokeOfTheDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith, type NavKey } from "./nav";
 import { C, radius } from "./tokens";
@@ -66,7 +67,7 @@ export function DealerSidebar() {
   return (
     <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
       <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
-        <Wordmark height={36} tone="onDark" tagline={false} />
+        <Wordmark height={46} tone="onDark" tagline />
       </Link>
       <ScrollView style={s.menu} contentContainerStyle={s.items}>
         <View style={s.welcome} testID="dealer-sidebar-welcome">
@@ -79,6 +80,7 @@ export function DealerSidebar() {
             active={active === item.key} testID={`web-nav-${item.key}`} />
         ))}
       </ScrollView>
+      <DadJoke />
       <View style={s.footer}>
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
@@ -133,6 +135,18 @@ export function DealerSidebar() {
   );
 }
 
+/** #844: the dad joke of the day, just to lighten things up. */
+function DadJoke() {
+  const [setup, punchline] = jokeOfTheDay();
+  return (
+    <View style={s.joke} testID="dad-joke">
+      <Text style={s.caption}>Dad joke of the day</Text>
+      <Text style={s.jokeSetup}>{setup}</Text>
+      <Text style={s.jokePunchline}>{punchline}</Text>
+    </View>
+  );
+}
+
 function Account({ name, initials }: { name: string; initials: string }) {
   return (
     <>
@@ -144,7 +158,8 @@ function Account({ name, initials }: { name: string; initials: string }) {
 
 const s = StyleSheet.create({
   rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist, paddingHorizontal: 10 },
-  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 66, flexShrink: 0, textDecorationLine: "none" },
+  // The full logo, tagline included (owner, 11 Dec 2026, #844), with room above it and before the welcome block.
+  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 92, paddingTop: 8, flexShrink: 0, textDecorationLine: "none" },
   menu: { flex: 1, minHeight: 0 },
   items: { gap: 3, paddingVertical: 4, paddingHorizontal: 3 },
   welcome: { paddingHorizontal: 12, paddingTop: 7, paddingBottom: 14, gap: 3 },
@@ -167,4 +182,7 @@ const s = StyleSheet.create({
   initials: { ...body(700), fontSize: 12, color: C.void },
   dealer: { ...body(700), fontSize: 12, lineHeight: 16, color: C.white, flex: 1, minWidth: 0 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },
+  joke: { marginTop: 8, marginHorizontal: 3, padding: 10, gap: 3, borderRadius: radius.nav, backgroundColor: C.slate },
+  jokeSetup: { ...body(500), fontSize: 12, lineHeight: 17, color: C.paper },
+  jokePunchline: { ...body(700), fontSize: 12, lineHeight: 17, color: C.white },
 });
