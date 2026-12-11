@@ -171,6 +171,8 @@ async def _list_cards(subs: list) -> dict:
     how many covers stand on it (`open_cover_count`, Give cover's Covers column, #615): a count only, never whose or
     how much, since agents never see each other's covers."""
     from core.deals import feed_until
+    if not subs:
+        return {}
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
@@ -179,10 +181,12 @@ async def _list_cards(subs: list) -> dict:
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
-    return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
-                                              "open_until": feed_until(s)}),
+    card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
+                   for s in subs]
+    cards = await cover_view.list_cards(card_inputs)
+    return {s["id"]: {**card,
                       **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]],
-                      "has_trust_report": s["id"] in with_report} for s in subs}
+                      "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
