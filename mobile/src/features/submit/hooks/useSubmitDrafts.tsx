@@ -47,6 +47,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasFitted,
     setExtrasOther,
     setMarkedPanels,
+    setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -131,6 +132,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars
     setExtrasOther(typeof d.extras_other === "string" ? d.extras_other : "");
     setMarkedPanels(Array.isArray(d.marked_panels) ? d.marked_panels : []);
+    const panelPhotos = Object.fromEntries(
+      Object.entries(d.panel_photos ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]),
+    );
+    setPanelPhotos(panelPhotos);
+    Object.values(panelPhotos).forEach(uploadInBackground);
     // Warranty / Maintenance Plan (optional on legacy drafts)
     setFactoryWarrantyStatus(
       d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"

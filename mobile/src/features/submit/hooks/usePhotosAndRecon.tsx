@@ -101,6 +101,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setExtrasFitted,
     setExtrasOther,
     setMarkedPanels,
+    setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -137,6 +138,19 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     if (!b64) return;
     setPhotos((p) => ({ ...p, [key]: b64 }));
     uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
+  };
+  const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
+    const photo = await pickForThisForm(source);
+    if (!photo) return;
+    setPanelPhotos(previous => ({ ...previous, [panel]: photo }));
+    uploadInBackground(photo);
+  };
+  const removePanelPhoto = (panel: string) => {
+    setPanelPhotos(previous => {
+      const next = { ...previous };
+      delete next[panel];
+      return next;
+    });
   };
   const addReconItem = () =>
     setReconItems((r) => [...r, { category: null, amount: "", photos: [] }]);
@@ -233,7 +247,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setAccidentDamage(false); setAccidentTypes([]);
     setReconItems([]);
     setBodyType(null); setOverallCondition(null);
-    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]);
+    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);
@@ -244,6 +258,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
 
   return {
     pickPhoto,
+    pickPanelPhoto,
+    removePanelPhoto,
     addReconItem,
     updateReconItem,
     removeReconItem,
