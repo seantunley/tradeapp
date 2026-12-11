@@ -114,7 +114,7 @@ def main():
         pdf = header.get_by_role("button", name="Download Trust Report PDF")
         expect(pdf).to_be_visible()
         assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
-        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Ready to sell").bounding_box()["y"]
+        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("In Progress", exact=True).bounding_box()["y"]
         expect(page.get_by_role("tablist", name="Car details")).to_have_count(0)
         facts = page.get_by_test_id("vehicle-facts")
         expect(facts.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()

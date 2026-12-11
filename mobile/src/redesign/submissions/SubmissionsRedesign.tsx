@@ -7,19 +7,21 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { STATUS } from "../carStatus";
+import { CHECK_SUBMISSION, SUBMISSION_STATUS } from "../carStatus";
+import { ValueSourceBadge } from "../DesktopValuation";
 import { heading, TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { VehicleRowPreview } from "../VehicleRowPreview";
 import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 
@@ -69,28 +71,37 @@ function Desktop({ board, f, setF }: BoardView) {
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
-  const wide = width >= 1360;
-  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
+  // Keep the source and action in view on laptops by folding the feed and status into the vehicle preview.
+  const showFeedColumn = width >= 1810;
+  const showStatusColumn = width >= 1700;
+  const compact = width < 1536;
   const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: c => c.title, render: (c) => (
+    { key: "car", label: "Vehicle", minWidth: compact ? 136 : 280, sortValue: c => c.title, render: (c) => (
       <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
-        {!wide ? <FeedStatus car={c} now={now} /> : null}
-        {compact ? <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
+        {!showFeedColumn ? <FeedStatus car={c} now={now} /> : null}
+        {!showStatusColumn ? <Tag {...SUBMISSION_STATUS[c.status]} /> : null}
+        {c.needsCheck ? <SubmissionAttention /> : null}
       </VehicleRowPreview>
     ) },
-    ...vehicleIdentityColumns<Card>(c => c.raw),
-    { key: "submitted", label: "Submitted", width: compact ? 96 : 110, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at), render: (c) => c.submitted },
-    { key: "covers", label: "Covers", width: compact ? 56 : 58, align: "right", sortValue: c => c.covers, render: (c) => fig(c.covers) },
-    { key: "top", label: "Highest cover", width: compact ? 104 : 120, align: "right", sortValue: c => c.topValue, render: (c) => fig(c.top) },
-    { key: "feed", label: "Live feed", flex: 1, minWidth: 116, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    { key: "status", label: "Status", width: 150, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
-    { key: "open", label: "", width: 84, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
+    ...vehicleIdentityColumns<Card>(c => c.raw, {
+      referenceWidth: compact ? 126 : showFeedColumn ? 144 : 136,
+      plateWidth: 106,
+    }),
+    { key: "submitted", label: "Submitted", width: compact ? 96 : 104, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
+      render: c => c.submitted.replace(/ /g, "\u00a0") },
+    { key: "source", label: "Source", width: 96, align: "center", sortValue: c => c.source,
+      render: c => c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : "—" },
+    { key: "covers", label: "Covers", width: 58, align: "center", sortValue: c => c.covers, render: c => fig(c.covers) },
+    { key: "top", label: "Highest cover", width: 110, align: "right", sortValue: c => c.topValue, render: c => fig(c.top) },
+    { key: "feed", label: "Live feed", width: 100, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "status", label: "Status", width: 132, sortValue: c => SUBMISSION_STATUS[c.status].label, render: c => <Tag large {...SUBMISSION_STATUS[c.status]} /> },
+    { key: "open", label: "", width: 80, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
   const rows = sortTableRows(pick(cards, f, q), columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
-  const listColumns = columns.filter(c => (wide || c.key !== "feed") && (!compact || c.key !== "status"));
+  const listColumns = columns.filter(c => (showFeedColumn || c.key !== "feed") && (showStatusColumn || c.key !== "status"));
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />;
   return (
@@ -101,7 +112,7 @@ function Desktop({ board, f, setF }: BoardView) {
         <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
           filters={<>
             <Filters cards={cards} f={f} setF={setF} cut={cut} />
-            {vehicleLayout.layout === "grid" ? (
+            {vehicleLayout.layout === "grid" || !showFeedColumn ? (
               <>
                 <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
                   onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
@@ -120,12 +131,15 @@ function Desktop({ board, f, setF }: BoardView) {
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
             <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open submission"
-              titleBadge={<Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />} onPress={() => open(c)} testID={`subs-block-${c.id}`}>
+              titleBadge={<Tag {...SUBMISSION_STATUS[c.status]} />}
+              plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
+              onPress={() => open(c)} testID={`subs-block-${c.id}`}>
               <VehicleBlockStats items={[
                 { label: "Highest cover", value: c.top },
                 { label: "Covers", value: c.covers },
                 { label: "Live feed", value: feed.date ? "Not live yet" : feed.label },
               ]} />
+              {c.needsCheck ? <SubmissionAttention /> : null}
             </VehicleBlock>
           );
         }} />
@@ -142,12 +156,16 @@ function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; se
   const more = cut ? "+" : "";
   return (
     <View style={s.filters}>
-      <View role="group" accessibilityLabel="Filter">
-        <Chips scroll={scroll}>
-          {FILTERS.filter(o => (o.key !== "none" && o.key !== "waiting") || n[o.key] || f === o.key).map((o) => (
-            <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
-          ))}
-        </Chips>
+      <View style={s.filterControls}>
+        <View role="group" accessibilityLabel="Submission status" style={s.statusFilters}>
+          <Chips scroll={scroll}>
+            {FILTERS.map((o) => (
+              <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+            ))}
+          </Chips>
+        </View>
+        {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
+          label={`${CHECK_SUBMISSION} · ${n.check}${more}`} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
       </View>
       {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
     </View>
@@ -176,9 +194,10 @@ function Phone({ board, f, setF }: BoardView) {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.pname}>{c.title}</Text>
               <Text style={s.sand}>{c.sub}</Text>
+              {c.needsCheck ? <SubmissionAttention /> : null}
             </View>
             <View style={{ alignItems: "flex-end", gap: 4 }}>
-              <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} style={{ alignSelf: "flex-end" }} />
+              <Tag {...SUBMISSION_STATUS[c.status]} style={{ alignSelf: "flex-end" }} />
               <Text style={s.pamt}>{c.amount}</Text>
             </View>
           </Pressable>
@@ -205,6 +224,8 @@ const s = StyleSheet.create({
   fig: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   openText: { fontSize: 16, lineHeight: 22 },
   filters: { flexShrink: 1, minWidth: 0 },
+  filterControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  statusFilters: { minWidth: 0, flexShrink: 1 },
   phoneHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
   loadError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },

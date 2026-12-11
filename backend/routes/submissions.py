@@ -363,6 +363,14 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
     "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail"), 1)}
 
+# The stored figures and freshness checks used by value_estimate. The guide is only used server-side.
+_LIST_VALUE_FIELDS = dict.fromkeys((
+    "tu_values_fetched_at", "tu_values_last_attempt_at", "tu_values_attempt.at", "tu_values_attempt.trade",
+    "tu_values_attempt.retail", "tu_values_attempt.list_price", "market_values.status", "market_values.inputs",
+    "market_values.mm_code", "market_values.resolved_year", "market_values.input_mileage",
+    "market_values.trade_price_zar", "market_values.retail_price_zar", "market_values.fetched_at",
+), 1)
+
 
 # What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
 # (#556, review of #574). Exact by construction, whatever form a stored date is in.
@@ -400,21 +408,21 @@ async def my_submissions_scope(current: dict) -> dict:
 
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user)):
+    from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
-    # Fetch full docs so we can pluck just the front photo for the list card,
-    # then drop the rest of the base64 payload to keep the response small.
     # Scope by dealership so ALL users of a dealership see the same list.
     query = await my_submissions_scope(current)
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
-    # decides (a car whose list_until can't be used is judged by its dates), then the cars it shows are read in full;
+    # decides (a car whose list_until can't be used is judged by its dates), then reads the list fields for those cars;
     # the recon items only for the total's fallback.
     dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
     shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
     subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
-                                     {**_LIST_FIELDS, "reconditioning_items": 1, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}).sort(
+                                     {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1,
+                                      **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}).sort(
         "created_at", -1).to_list(MY_CAP + 1) if shown else []
     truncated = len(subs) > MY_CAP  # older records were not read: Home must not call its count exact (#237)
     subs = subs[:MY_CAP]
@@ -425,6 +433,9 @@ async def get_my_submissions(current: dict = Depends(get_current_user)):
     # must not clutter the active workflow.
     visible = []
     for s in subs:
+        s["value_estimate"] = estimate(s)
+        s.pop("market_values", None)
+        s.pop("tu_values_last_attempt_at", None)
         without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         plate = _extract_plate_from_license_disk(s)
         for key in PLATE_INPUT_FIELDS:

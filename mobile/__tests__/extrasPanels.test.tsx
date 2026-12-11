@@ -101,9 +101,21 @@ describe("car pages", () => {
     expect(extrasText({ extras_fitted: [] })).toBe("None");
     expect(panelsText({ marked_panels: [] })).toBe("None marked");
     expect(extrasText({})).toBe("");
-    await render(<ReconTab items={[]} condition="Good" service="Partial" extras={extrasText(sub)} panels={panelsText({})} />);
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras={extrasText(sub)} />);
     expect(screen.getByText("Canopy, Tow bar, Spotlights")).toBeTruthy();
     expect(screen.getByTestId("recon-panels")).toBeTruthy();
     expect(screen.getAllByText("—").length).toBe(1);
+  });
+
+  it("opens the stored panel map and keeps the captured marks read-only", async () => {
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras=""
+      panels={[{ panel: "bonnet", state: "Scratches", microns: null }, { panel: "roof", state: null, microns: 210 }]} />);
+
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.getByText("Bonnet")).toBeTruthy();
+    expect(screen.getByText("Scratches")).toBeTruthy();
+    expect(screen.getByText("210 microns")).toBeTruthy();
+    expect(screen.queryByTestId("panel-bonnet")).toBeNull();
   });
 });

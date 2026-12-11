@@ -7,9 +7,11 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { CHECK_SUBMISSION } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { C, radius, useDesk } from "../tokens";
@@ -101,11 +103,17 @@ function MineSearch({ h }: { h: History }) {
 }
 
 function MineFilters({ h, scroll }: { h: History; scroll?: boolean }) {
+  const selected = h.chip === CHECK_SUBMISSION;
+  const needsCheck = h.counts[CHECK_SUBMISSION];
   return (
-    <View role="group" accessibilityLabel="Status" style={s.filters}>
-      <Chips scroll={scroll}>
-        {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
-      </Chips>
+    <View style={s.filterControls}>
+      <View role="group" accessibilityLabel="Submission status" style={s.filters}>
+        <Chips scroll={scroll}>
+          {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
+        </Chips>
+      </View>
+      {needsCheck || selected ? <Btn small kind="graphite" on={selected} icon="info" iconColor={selected ? C.void : C.amber}
+        label={`${CHECK_SUBMISSION} · ${needsCheck}`} onPress={() => h.setChip(selected ? "All" : CHECK_SUBMISSION)} testID="history-check-submissions" /> : null}
     </View>
   );
 }
@@ -145,8 +153,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const [sort, setSort] = useState<TableSort>();
   const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
   const columns: Col<Mine>[] = [
-    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw }) => (
-      <VehicleRowPreview photo={photo(raw)} title={titleOf(raw)} compact={compact} />
+    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw, needsCheck }) => (
+      <VehicleRowPreview photo={photo(raw)} title={titleOf(raw)} compact={compact}>
+        {needsCheck ? <SubmissionAttention /> : null}
+      </VehicleRowPreview>
     ) },
     ...vehicleIdentityColumns<Mine>(row => row.raw),
     { key: "submitted", label: "Submitted", width: 104, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
@@ -174,6 +184,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
                   { label: "Recorded value", value: rand(valuation(r)) },
                   { label: "Submitted", value: dayMonthYear(r.raw.created_at) },
                 ]} />
+                {r.needsCheck ? <SubmissionAttention /> : null}
               </VehicleBlock>
             )} />
           ) : (
@@ -313,8 +324,8 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
           <MineSearch h={h} />
           <MineFilters h={h} scroll />
           <View>
-            {h.shown.map(({ raw: r, status }) => (
-              <ListRow key={r.id} uri={photo(r)} name={titleOf(r)} line={[r.reference, r.mileage != null ? km(r.mileage) : null].filter(Boolean).join(" · ")}
+            {h.shown.map(({ raw: r, status, needsCheck }) => (
+              <ListRow key={r.id} uri={photo(r)} name={titleOf(r)} line={[r.reference, r.mileage != null ? km(r.mileage) : null, needsCheck ? CHECK_SUBMISSION : null].filter(Boolean).join(" · ")}
                 tag={status} tone={TONE[status]} amount={r.highest_cover_zar ? rand(r.highest_cover_zar) : "—"}
                 onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`} />
             ))}
@@ -340,6 +351,7 @@ export function HistoryRedesign() {
 }
 
 const s = StyleSheet.create({
+  filterControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 },
   filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },

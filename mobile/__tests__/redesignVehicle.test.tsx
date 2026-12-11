@@ -101,8 +101,8 @@ describe("recording an outcome", () => {
 
   it("describes a recorded outcome", () => {
     expect(recordedOutcome({ deal: { done: true, sale_price_zar: 338000, buyer: { kind: "cover", cover_id: "c1" } } }, covers as any))
-      .toEqual({ title: "Deal done · R 338 000", sub: "Sold to Sipho Ndlovu" });
-    expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No deal", sub: "Other" });
+      .toEqual({ title: "Deal Done · R 338 000", sub: "Sold to Sipho Ndlovu" });
+    expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No Deal Done", sub: "Other" });
   });
 });
 

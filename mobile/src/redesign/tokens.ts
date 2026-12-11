@@ -4,6 +4,7 @@
  * so the redesign is dark whatever the app's theme setting says.
  */
 import { Platform, useWindowDimensions } from "react-native";
+import { TRADEAPP_GREEN } from "@/src/theme/brand";
 
 /** Dealer portal palette, including accents for dialog actions. */
 export const C = {
@@ -22,8 +23,8 @@ export const C = {
   sky: "#90CAFF",
   reportGold: "#E9C17B",
   whatsapp: "#25D366",
-  /** Brand lime: inside the logo only. */
-  lime: "#B6FF00",
+  brandGreen: TRADEAPP_GREEN,
+  brandGreenMuted: "#4AAB8A",
   /** Desktop table heads and the darker strip under a block (desktop.css #0F1013). */
   head: "#0F1013",
   /** Tinted callouts: 12% amber (default), 12% green (ok). */

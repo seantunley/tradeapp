@@ -1,8 +1,8 @@
 /** Submissions (#480): rows, where each car stands in the live feed (#454), the chips and the search. */
 import { describe, expect, it } from "@jest/globals";
-import { feedLine, feedUntil, STATUS, statusOf } from "@/src/redesign/carStatus";
+import { feedLine, feedUntil, statusOf, submissionStatusOf, SUBMISSION_STATUS } from "@/src/redesign/carStatus";
 import { stageOf } from "@/src/redesign/vehicle/model";
-import { card, counts, feedStatus, pick, SHORT_STAGE } from "@/src/redesign/submissions/board";
+import { card, counts, feedStatus, pick } from "@/src/redesign/submissions/board";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-07T10:00:00Z");
@@ -32,13 +32,14 @@ describe("submissions rows", () => {
     expect(feedLine({})).toBe("");
   });
 
-  it("believes the server that a car takes no covers, and never calls an unvalued car ready to sell", () => {
+  it("keeps cars with no recorded outcome in progress even when off feed", () => {
     expect(feedStatus(card({ ...car, can_place_cover: false }), NOW)).toEqual({ label: "Off feed" });
     const none = card({ ...car, status: "declined" });
     expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", { label: "Off feed" }]);
-    expect(counts([none]).none).toBe(1);
-    expect(pick([none], "decide", "")).toEqual([]);
-    expect(SHORT_STAGE.decide).toBe("Your call"); // Get cover's list still reads it
+    expect(counts([none]).progress).toBe(1);
+    expect(counts([none]).check).toBe(1);
+    expect(pick([none], "check", "")).toEqual([none]);
+    expect(pick([none], "nodeal", "")).toEqual([]);
   });
 
   it("uses the list's thumbnail", () => {
@@ -46,33 +47,35 @@ describe("submissions rows", () => {
   });
 
   it("counts each chip and filters by chip and search", () => {
-    const cards = [car, { ...car, id: "s2", status: "pending", make_name: "BMW" }, { ...car, id: "s3", vin: null, deal: { done: false } }].map(card);
-    expect(counts(cards)).toEqual({ all: 3, decide: 1, waiting: 0, await: 1, done: 0, nodeal: 1, none: 0 });
-    expect(pick(cards, "await", "").map((c) => c.id)).toEqual(["s2"]);
+    const pending = { ...car, id: "s2", status: "pending", reference: "TA-2", license_number: "CA 456 789", make_name: "BMW", model_name: "X3" };
+    const cards = [car, pending, { ...car, id: "s3", vin: null, deal: { done: false } }].map(card);
+    expect(counts(cards)).toEqual({ all: 3, progress: 2, done: 0, nodeal: 1, check: 0 });
+    expect(pick(cards, "progress", "").map((c) => c.id)).toEqual(["s1", "s2"]);
     expect(pick(cards, "all", "bmw").map((c) => c.id)).toEqual(["s2"]);
     expect(pick(cards, "all", "hT12").length).toBe(2);
     for (const query of ["hilux", " tA-1 ", "cA123456", "CA 123 456"]) {
-      expect(pick(cards, "decide", query).map(c => c.id)).toEqual(["s1"]);
+      expect(pick(cards, "progress", query).map(c => c.id)).toEqual(["s1"]);
     }
   });
 
-  it("uses the total received and confirmed feed eligibility for the waiting badge without changing the deal stage", () => {
+  it("shows one in-progress state across the different active cover stages", () => {
     const pending = { ...car, status: "pending", can_place_cover: true, cover_count: 0, open_cover_count: 0 };
     const ready = { ...pending, status: "priced", cover_count: 2 };
     const cases = [
-      [pending, "Awaiting covers"],
-      [{ ...pending, can_place_cover: false }, "In progress"],
-      [{ ...pending, cover_count: undefined }, "In progress"],
-      [{ ...pending, status: "priced", cover_count: undefined }, "Ready to sell"],
-      [{ ...ready, open_cover_count: 1 }, "Ready to sell"],
-      [ready, "Ready to sell"],
-      [{ ...pending, status: "declined" }, "Check submission"],
-      [{ ...pending, deal: { done: true } }, "Deal done"],
-      [{ ...pending, deal: { done: false } }, "No deal"],
+      [pending, "In Progress"],
+      [{ ...pending, can_place_cover: false }, "In Progress"],
+      [{ ...pending, cover_count: undefined }, "In Progress"],
+      [{ ...pending, status: "priced", cover_count: undefined }, "In Progress"],
+      [{ ...ready, open_cover_count: 1 }, "In Progress"],
+      [ready, "In Progress"],
+      [{ ...pending, status: "declined" }, "In Progress"],
+      [{ ...pending, deal: { done: true } }, "Deal Done"],
+      [{ ...pending, deal: { done: false } }, "No Deal Done"],
     ] as const;
-    for (const [row, label] of cases) expect(STATUS[statusOf(row)].label).toBe(label);
-    expect(counts([card(pending), card(ready)]).waiting).toBe(1);
-    expect(pick([card(pending), card(ready)], "waiting", "Hilux")).toEqual([card(pending)]);
+    for (const [row, label] of cases) expect(SUBMISSION_STATUS[submissionStatusOf(row)].label).toBe(label);
+    expect(statusOf(pending)).toBe("waiting");
+    expect(statusOf(ready)).toBe("decide");
+    expect(pick([card(pending), card(ready)], "progress", "Hilux")).toEqual([card(pending), card(ready)]);
     expect(stageOf(pending)).toBe("await");
   });
 });
