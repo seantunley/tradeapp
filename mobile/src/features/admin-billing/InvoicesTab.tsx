@@ -162,8 +162,8 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
   const rows = list.data?.invoices ?? [];
 
   const columns: Column<Invoice>[] = [
-    { key: "number", label: "Invoice", flex: 1.2, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
-    { key: "payer", label: "Payer", flex: 1.3, sortValue: (r) => (names[r.payer] || r.payer).toLowerCase(), render: (r) => (
+    { key: "number", label: "Invoice", flex: 1.7, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
+    { key: "payer", label: "Payer", flex: 1.2, sortValue: (r) => (names[r.payer] || r.payer).toLowerCase(), render: (r) => (
       <Text style={{ color: c.text }} numberOfLines={1}>{names[r.payer] || r.payer}</Text>) },
     { key: "issued", label: "Issued", flex: 1, sortValue: (r) => r.issuing_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.issuing_date)}</Text> },
     { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.due_date)}</Text> },
