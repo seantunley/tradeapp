@@ -14,7 +14,7 @@ import { Sheet } from "../Sheet";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Empty, KV, Panel, Row, Rows, Tag } from "../ui";
-import { balance, invoiceStatus, type Account, type Invoice, type InvoiceDetail } from "./model";
+import { balance, invoiceStatus, paidOf, type Account, type Invoice, type InvoiceDetail } from "./model";
 import { useBillingAccount, type Invoices } from "./useBilling";
 
 /** Shown only while the account is on hold. */
@@ -45,7 +45,7 @@ const COLUMNS: Col<Invoice>[] = [
   { key: "issued", label: "Issued", flex: 1, sortValue: (i) => i.issuing_date, render: (i) => <Text style={[TYPE.textMd, { color: C.sand }]}>{dayMonthYear(i.issuing_date)}</Text> },
   { key: "due", label: "Due", flex: 1, sortValue: (i) => i.due_date, render: (i) => <Text style={[TYPE.textMd, { color: C.sand }]}>{dayMonthYear(i.due_date)}</Text> },
   { key: "total", label: "Total", flex: 1, align: "right", render: (i) => <Text style={[TYPE.textMd, { color: C.white }]}>{cents(i.total_cents)}</Text> },
-  { key: "paid", label: "Paid", flex: 1, align: "right", render: (i) => <Text style={[TYPE.textMd, { color: C.sand }]}>{cents(i.paid_cents ?? 0)}</Text> },
+  { key: "paid", label: "Paid", flex: 1, align: "right", render: (i) => <Text style={[TYPE.textMd, { color: C.sand }]}>{cents(paidOf(i))}</Text> },
   { key: "balance", label: "Balance", flex: 1, align: "right", render: (i) => <Text style={[TYPE.textMd, { color: C.white }]}>{cents(balance(i))}</Text> },
   { key: "status", label: "Status", width: 110, render: (i) => <StatusTag inv={i} /> },
 ];
@@ -77,7 +77,7 @@ export function BillingPanel({ account, invoices }: { account: Account; invoices
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[TYPE.textMd, { color: C.white }]}>{i.number || "Invoice"}</Text>
                     <Text style={[TYPE.textSm, { color: C.sand }]}>{`Issued ${dayMonthYear(i.issuing_date)} · Due ${dayMonthYear(i.due_date)}`}</Text>
-                    <Text style={[TYPE.textSm, { color: C.sand }]}>{`Total ${cents(i.total_cents)} · Paid ${cents(i.paid_cents ?? 0)}`}</Text>
+                    <Text style={[TYPE.textSm, { color: C.sand }]}>{`Total ${cents(i.total_cents)} · Paid ${cents(paidOf(i))}`}</Text>
                   </View>
                 )}
                 value={(
@@ -146,7 +146,7 @@ function InvoiceSheet({ invoice, load, onClose }: { invoice: Invoice | null; loa
             <Row compact label="Subtotal" value={cents(inv.subtotal_cents ?? 0)} />
             <Row compact label="VAT (15%)" value={cents(inv.vat_cents ?? 0)} />
             <Row compact label="Total" value={cents(inv.total_cents ?? 0)} />
-            <Row compact label="Paid" value={cents(inv.paid_cents ?? 0)} />
+            <Row compact label="Paid" value={cents(paidOf(inv))} />
             <Row compact label="Balance" value={cents(balance(inv))} testID="billing-sheet-balance" />
           </Rows>
         </View>

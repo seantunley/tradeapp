@@ -20,7 +20,9 @@ export type Account = {
 export const canSeeBilling = (u: User | null | undefined) =>
   u?.role === "dealer" && !!((u.is_manager ?? u.is_pricing_agent) || (u as User & { dealer_group_id?: string | null }).dealer_group_id || u.dealer_group);
 
-export const balance = (i: Invoice) => Math.max(0, (i.total_cents ?? 0) - (i.paid_cents ?? 0));
+/** What has been paid: all of it once the invoice is marked paid (in Lago, perhaps before every payment is recorded). */
+export const paidOf = (i: Invoice) => (i.state === "paid" ? Math.max(i.total_cents ?? 0, i.paid_cents ?? 0) : (i.paid_cents ?? 0));
+export const balance = (i: Invoice) => Math.max(0, (i.total_cents ?? 0) - paidOf(i));
 
 /** Paid, Overdue (open past its due date, the 7th, in SAST), Part paid, or Unpaid. */
 export function invoiceStatus(i: Invoice, today = sastDate(new Date())): { label: string; tone: "green" | "red" | "amber" | "dim" } {

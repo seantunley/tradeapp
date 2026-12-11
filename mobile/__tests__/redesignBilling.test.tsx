@@ -6,7 +6,7 @@ import React from "react";
 
 import { describeError } from "@/src/components/feedback/toast";
 import type { User } from "@/src/context/AuthContext";
-import { canSeeBilling, invoiceStatus, type Invoice } from "@/src/redesign/billing/model";
+import { balance, canSeeBilling, invoiceStatus, paidOf, type Invoice } from "@/src/redesign/billing/model";
 import { cents } from "@/src/redesign/format";
 import { ProfileRedesign } from "@/src/redesign/profile/ProfileRedesign";
 import { refusal } from "@/src/utils/authedPdf";
@@ -68,6 +68,8 @@ describe("billing model", () => {
     expect(invoiceStatus(invoice, "2026-12-08").label).toBe("Overdue");
     expect(invoiceStatus({ ...invoice, paid_cents: 0 }, "2026-12-07").label).toBe("Unpaid");
     expect(invoiceStatus({ ...invoice, state: "paid", paid_cents: 115000 }, "2026-12-30").label).toBe("Paid");
+    // marked paid in Lago before every payment was recorded here: paid in full, nothing owing
+    expect([paidOf({ ...invoice, state: "paid", paid_cents: 0 }), balance({ ...invoice, state: "paid", paid_cents: 0 })]).toEqual([115000, 0]);
   });
 
   it("is for managers and group managers only", () => {
