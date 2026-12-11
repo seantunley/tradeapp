@@ -88,7 +88,7 @@ function Desktop({ board, f, setF }: BoardView) {
     ) },
     ...vehicleIdentityColumns<Card>(c => c.raw, {
       referenceWidth: compact ? 126 : showFeedColumn ? 144 : 136,
-      plateWidth: compact ? 90 : 96,
+      plateWidth: 106,
     }),
     { key: "submitted", label: "Submitted", width: compact ? 96 : 104, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
       render: c => c.submitted.replace(/ /g, "\u00a0") },
