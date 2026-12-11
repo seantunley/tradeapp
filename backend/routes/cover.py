@@ -465,10 +465,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
     from core.deals import feed_until
+    from services.cartrust_ownership import history_arriving
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
+        # The Trust Report waits while the vehicle history is still arriving (#838); only the flag, no report data.
+        "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status")),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),

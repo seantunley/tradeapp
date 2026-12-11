@@ -167,6 +167,20 @@ describe("the covering dealer's car page (#621)", () => {
     }
   });
 
+  it("holds the Trust Report while the vehicle history is still arriving (#839 review)", async () => {
+    mockParams = { id: "c1", tab: "reports" };
+    await render(<Route />);
+    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+    expect(mockPdf).toHaveLength(0); // the link to the report shows the VIN reports instead
+    expect(screen.getByTestId("reports-sheet")).toBeTruthy();
+    const inSheet = screen.getByTestId("vin-open-trust-report");
+    expect(inSheet.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(within(inSheet).getByText("Trust Report in progress")).toBeTruthy();
+    await fireEvent.press(inSheet);
+    expect(mockPdf).toHaveLength(0);
+    expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {
     await open();
     await giveCover("251 000");

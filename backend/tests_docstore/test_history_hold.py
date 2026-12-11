@@ -45,3 +45,20 @@ def test_a_vin_ownership_order_is_in_progress_while_its_history_arrives():
     assert vin_order_view({**row, "ordered_at": ago(95)})["status"] == "completed"
     other = {**row, "report_type": "vin_history"}
     assert vin_order_view(other)["status"] == "completed"  # only the ownership report is held
+
+
+def test_a_dealer_cannot_open_a_vin_ownership_pdf_while_its_history_arrives(monkeypatch):
+    """#839 review: the PDF route holds it like the order view; an admin is not held."""
+    from test_api_core import auth, run
+
+    async def scenario(api, tokens, db):
+        await db.vin_report_orders.insert_one({"id": "vo-hold", "user_id": "ub", "report_type": "kredo_cartrust",
+                                               "status": "completed", "ordered_at": ago(5), "vin": "AHTKB3CD702614573",
+                                               "result_data": {"ownership_status": "no_record"}})
+        dealer = await api.get("/api/vin-reports/vo-hold/pdf", headers=auth(tokens["b"]))
+        admin = await api.get("/api/vin-reports/vo-hold/pdf", headers=auth(tokens["admin"]))
+        return dealer.status_code, dealer.json().get("detail"), admin.status_code
+
+    dealer, detail, admin = run(monkeypatch, scenario)
+    assert dealer == 409 and "still arriving" in detail
+    assert admin != 409
