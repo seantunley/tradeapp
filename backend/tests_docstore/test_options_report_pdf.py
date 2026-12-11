@@ -49,3 +49,16 @@ def test_ordered_on_the_vin_reports_page(report_type):
     out = text(_build_vin_report_pdf(order))
     check(out)
     assert "WBAJU0108N9K12345" in out
+
+
+def test_older_stored_option_shapes_still_print():
+    """#843 review: older VIN orders hold `factory_options` or `equipment`, with option_code/id and name/label."""
+    from pdf_documents.vin_report import _build_vin_report_pdf
+    for key, entry in (("factory_options", {"option_code": "S337A", "name": "M SPORT PACKAGE"}),
+                       ("equipment", {"id": "S6NR", "label": "Apple CarPlay preparation"})):
+        order = {"report_type": "bimmervin", "make": "BMW", "vin": "WBAJB1C50KB123456",
+                 "completed_at": "2026-09-01T10:00:00Z", "result_data": {key: [entry]}}
+        out = text(_build_vin_report_pdf(order))
+        assert "1 options fitted" in out, (key, out)
+        code = entry.get("option_code") or entry["id"]
+        assert code in out and (entry.get("name") or entry["label"]).split()[0].title() in out.title(), (key, out)

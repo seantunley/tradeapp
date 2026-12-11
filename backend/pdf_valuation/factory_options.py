@@ -50,8 +50,12 @@ def _readable(text: str) -> str:
 
 
 def _options(spec: dict) -> list[dict]:
-    opts = spec.get("options")
-    return [o for o in opts if isinstance(o, dict)] if isinstance(opts, list) else []
+    """The fitted options as {code, description}. Older stored VIN report orders hold them as `factory_options` or
+    `equipment`, with `option_code`/`id` and `name`/`label` (#843 review). Anything not a record is not an option."""
+    opts = next((v for k in ("options", "factory_options", "equipment") if isinstance(v := spec.get(k), list) and v), [])
+    return [{"code": next((o[k] for k in ("code", "option_code", "id") if o.get(k)), ""),
+             "description": next((o[k] for k in ("description", "name", "label") if o.get(k)), "")}
+            for o in opts if isinstance(o, dict)]
 
 
 def _spec_block(rows: list) -> list:
