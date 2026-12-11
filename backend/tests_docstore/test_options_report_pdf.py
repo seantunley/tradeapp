@@ -62,3 +62,16 @@ def test_older_stored_option_shapes_still_print():
         assert "1 options fitted" in out, (key, out)
         code = entry.get("option_code") or entry["id"]
         assert code in out and (entry.get("name") or entry["label"]).split()[0].title() in out.title(), (key, out)
+
+
+def test_older_vin_order_keeps_text_options_model_and_build_date():
+    """#843 re-review: a mixed list keeps the text-only option, and the BMW model and build date still print."""
+    from pdf_documents.vin_report import _build_vin_report_pdf
+    order = {"report_type": "bimmervin", "make": "BMW", "vin": "WBAJB1C50KB123456",
+             "completed_at": "2026-09-01T10:00:00Z",
+             "result_data": {"model": "X5", "series": "xDrive30d", "build_date": "2019-03-12",
+                             "options": [{"code": "S337A", "name": "M SPORT PACKAGE"}, "Heated rear seats", " "]}}
+    out = text(_build_vin_report_pdf(order))
+    assert "2 options fitted" in out, out
+    assert "Heated rear seats" in out and "S337A" in out, out
+    assert "X5 xDrive30d" in out and "12 Mar 2019" in out, out

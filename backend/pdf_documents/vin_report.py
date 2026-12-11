@@ -33,10 +33,22 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     from core.sast import sast_date
     from pdf_valuation.factory_options import OPTIONS_REPORTS, options_report_pdf
     if order.get("report_type") in OPTIONS_REPORTS:  # the Trust Report's design and options section (#840)
-        rd = order.get("result_data") or {}
+        rd = dict(order.get("result_data") or {})
+        # Older VIN orders (#843 review): a plain-text option is its description, with no code.
+        for k in ("options", "factory_options", "equipment"):
+            if isinstance(rd.get(k), list):
+                rd[k] = [{"code": "", "description": o.strip()} if isinstance(o, str) else o
+                         for o in rd[k] if not isinstance(o, str) or o.strip()]
+        build_rows = []
+        if OPTIONS_REPORTS[order["report_type"]] != "outvin":  # that block prints its own model and build date
+            build = rd.get("build_date") or rd.get("first_registration")
+            build_rows = [("Model", " ".join(str(x) for x in (rd.get("model"), rd.get("series"), rd.get("type_key"))
+                                             if x)),
+                          ("Build / first registration", sast_date(build, str(build)[:10]) if build else "")]
         return options_report_pdf(
             order["report_type"], rd, vehicle=str(order.get("make") or rd.get("make") or ""), vin=order.get("vin") or "",
-            reference="", report_date=sast_date(order.get("completed_at") or order.get("ordered_at")))
+            reference="", report_date=sast_date(order.get("completed_at") or order.get("ordered_at")),
+            build_rows=build_rows)
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm

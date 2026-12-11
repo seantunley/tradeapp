@@ -238,7 +238,7 @@ _TITLE = "Factory options report"
 
 
 def options_report_pdf(report_type: str, data: dict, *, vehicle: str, vin: str, reference: str, report_date: str,
-                       sample: bool = False) -> bytes:
+                       sample: bool = False, build_rows: list = ()) -> bytes:
     """A factory options report on its own, in the Trust Report's design (#840): the page bands, the vehicle, then
     the same grouped options section the Trust Report prints. Not sealed: it is a supplier lookup, not a TradeAPP
     report. CPU-bound: call it off the event loop."""
@@ -249,7 +249,7 @@ def options_report_pdf(report_type: str, data: dict, *, vehicle: str, vin: str, 
     buf = BytesIO()
     doc = page_doc(buf, f"{_TITLE} {reference or vin}", _TITLE)
     story: list = [page_title(_TITLE), Spacer(1, BLOCK_GAP),
-                   *_spec_block([("Vehicle", vehicle), ("VIN", vin), ("Reference", reference),
+                   *_spec_block([("Vehicle", vehicle), *build_rows, ("VIN", vin), ("Reference", reference),
                                  ("Report date", report_date)])]
     if sample:
         story += [Spacer(1, BLOCK_GAP), Paragraph("Sample data: this report was built for testing.", small)]
