@@ -4,7 +4,7 @@
  * Why TradeAPP. Public: App Store reviewers open it signed out.
  */
 import React, { useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
@@ -134,6 +134,7 @@ export function SupportContent({ embedded = false, onNavigate, vehicle }: { embe
   const wide = useWide() || embedded;
   const { user } = useAuth();
   const navigate = (path: "/privacy" | "/why") => { onNavigate?.(); router.push(path); };
+  const scroll = useRef<ScrollView>(null);
   const contact = (
     <View style={s.contactPage}>
       <View style={[s.columns, wide && s.columnsWide]}>
@@ -146,11 +147,12 @@ export function SupportContent({ embedded = false, onNavigate, vehicle }: { embe
       </View>
     </View>
   );
-  const body = <HelpCentre wide={wide} contact={contact} hours={CONTACT.hours} about={vehicle?.reference} />;
+  const body = <HelpCentre wide={wide} contact={contact} hours={CONTACT.hours} about={vehicle?.reference}
+    toTop={() => scroll.current?.scrollTo({ y: 0, animated: false })} />;
   if (embedded) return body;
   return (
     <SupportShell>
-      <ScrollRegion contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
+      <ScrollRegion ref={scroll} contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={[TYPE.displayMd, s.pageTitle]}>Help centre</Text>
         {body}
       </ScrollRegion>

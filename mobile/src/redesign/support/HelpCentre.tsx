@@ -138,8 +138,10 @@ function RailItem({ label, icon, count, selected, onPress, testID }: {
   );
 }
 
-export function HelpCentre({ wide, contact, hours, about }: {
+export function HelpCentre({ wide, contact, hours, about, toTop }: {
   wide: boolean; contact: ReactNode; hours: string; about?: string;
+  /** Native: scrolls the enclosing scroll region back to its top when the page changes. */
+  toTop?: () => void;
 }) {
   const [page, setPage] = useState<Page>({ kind: "home" });
   const [query, setQuery] = useState("");
@@ -149,8 +151,8 @@ export function HelpCentre({ wide, contact, hours, about }: {
   // A new page starts at its top, in the dialog and on the phone page alike (web: the View is a DOM node).
   const opened = useRef(false);
   useEffect(() => {
-    if (Platform.OS !== "web") return;
     if (!opened.current) { opened.current = true; return; }
+    if (Platform.OS !== "web") { toTop?.(); return; }
     // Scroll the dialog (or the page) that holds the help centre back to its top.
     let node = (top.current as unknown as HTMLElement | null)?.parentElement ?? null;
     while (node && !(node.scrollHeight > node.clientHeight && /(auto|scroll)/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
@@ -182,15 +184,7 @@ export function HelpCentre({ wide, contact, hours, about }: {
     </View>
   ) : page.kind === "guide" ? (
     <GuidePage index={page.index} onBack={() => go({ kind: "topic", topic: GUIDES[page.index].topic })} onContact={() => go({ kind: "contact" })} />
-  ) : page.kind === "contact" ? (
-    <View style={s.page} testID="help-contact">
-      <View style={s.lead}>
-        <Text accessibilityRole="header" style={s.title}>Contact support</Text>
-        <Text style={s.leadText}>Talk to our team on WhatsApp, by phone or by email, or send us feedback.</Text>
-      </View>
-      {contact}
-    </View>
-  ) : page.kind === "topic" ? (
+  ) : page.kind === "contact" ? null : page.kind === "topic" ? (
     <View style={s.page} testID="help-topic">
       <View style={s.lead}>
         <Text accessibilityRole="header" style={s.title}>{page.topic}</Text>
@@ -221,6 +215,19 @@ export function HelpCentre({ wide, contact, hours, about }: {
     </View>
   );
 
+  // Kept mounted while Help is open, hidden on other pages, so a feedback draft survives searching and switching
+  // topics. It resets when the vehicle changes (Feedback's key) or Help closes.
+  const onContact = !searching && page.kind === "contact";
+  const contactPage = (
+    <View style={[s.page, !onContact && s.hidden]} testID={onContact ? "help-contact" : undefined} aria-hidden={!onContact}>
+      <View style={s.lead}>
+        <Text accessibilityRole="header" style={s.title}>Contact support</Text>
+        <Text style={s.leadText}>Talk to our team on WhatsApp, by phone or by email, or send us feedback.</Text>
+      </View>
+      {contact}
+    </View>
+  );
+
   const searchBox = (
     <View style={s.search}>
       <View style={s.searchIcon} pointerEvents="none" aria-hidden><NavIcon name="search" size={19} color={C.sand} /></View>
@@ -244,6 +251,7 @@ export function HelpCentre({ wide, contact, hours, about }: {
           <Chip label="Contact support" on={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
         </View>
         {content}
+        {contactPage}
       </View>
     );
   }
@@ -263,6 +271,7 @@ export function HelpCentre({ wide, contact, hours, about }: {
       <View style={s.main}>
         {searchBox}
         {content}
+        {contactPage}
       </View>
     </View>
   );
@@ -283,6 +292,7 @@ const s = StyleSheet.create({
   main: { flex: 1, minWidth: 0, gap: 18 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   page: { gap: 22 },
+  hidden: { display: "none" },
   lead: { gap: 6 },
   title: { ...TYPE.displaySm, color: C.white },
   leadText: { ...TYPE.textMd, color: C.paper, maxWidth: 560 },

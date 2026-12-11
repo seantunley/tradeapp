@@ -57,6 +57,19 @@ describe("Support feedback", () => {
     expect(screen.getByText("How do I change my password?")).toBeTruthy();
   });
 
+  it("keeps a feedback draft while searching and switching topics (#824 review)", async () => {
+    await render(<SupportRedesign />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    await fireEvent.changeText(screen.getByTestId("feedback-text"), "Half-written idea");
+    await fireEvent.changeText(screen.getByTestId("faq-search"), "password");
+    await fireEvent.changeText(screen.getByTestId("faq-search"), "");
+    await fireEvent.press(screen.getByTestId("help-nav-home"));
+    expect(screen.queryByTestId("help-contact")).toBeNull();
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    expect(screen.getByTestId("help-contact")).toBeTruthy();
+    expect(screen.getByTestId("feedback-text").props.value).toBe("Half-written idea");
+  });
+
   it.each([false, true])("includes the vehicle only with consent (%s)", async include => {
     mockApiFetch.mockClear();
     await render(<SupportContent vehicle={{ reference: "TA-315", screen: "Submission details" }} />);

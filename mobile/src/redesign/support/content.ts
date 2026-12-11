@@ -25,7 +25,7 @@ export const GUIDES: readonly Guide[] = [
   ] },
   { topic: "Covers", title: "Compare covers and record the outcome", icon: "submissions", summary: "Choose any cover, or record what happened instead.", steps: [
     "Open the vehicle from My Valuations (Submissions on a phone).",
-    "Compare the covers. Each one shows the dealer and dealership, with Call and WhatsApp.",
+    "Compare the covers. Each one shows the dealer and dealership. On a computer, select Contact to call or WhatsApp them; on a phone, the Call and WhatsApp buttons are on the cover.",
     "Choose Deal Done and pick the buyer: any covering dealer, a dealer outside TradeAPP, or Kept for my stock.",
     "If nothing came of it, choose No Deal Done and give the reason.",
     "Made a mistake? Select Change outcome to open it again.",
@@ -62,7 +62,7 @@ export const FAQ: readonly Faq[] = [
   ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
   ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from submission, or from re-submission after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
   ["Covers", "Do I have to sell to the highest cover?", "No. Choose Deal Done and pick any covering dealer. You can also record a sale to a dealer outside TradeAPP, or keep the vehicle for your stock."],
-  ["Covers", "Can I contact the dealer who covered my car?", "Yes. Each cover on your vehicle shows the dealer's name and dealership, with Call and WhatsApp buttons."],
+  ["Covers", "Can I contact the dealer who covered my car?", "Yes. Each cover on your vehicle shows the dealer's name and dealership. On a computer, select Contact on the cover to call or WhatsApp them; on a phone, the Call and WhatsApp buttons are on the cover. A dealer with no phone number on file shows no contact buttons."],
   ["Covers", "Who can give cover?", "Dealers with Give cover permission can place covers. If you need access, check with your dealership manager."],
   ["Covers", "Where can I see new covers?", "Use Recent activity on Home, or the Trading desk if your dealership has it. Open the vehicle to review its covers."],
   ["Covers", "How do I hear about new vehicles to cover?", "In Give cover, save a search and switch on its alerts. Choose push, email or WhatsApp."],
