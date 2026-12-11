@@ -76,7 +76,7 @@ class Lago(FakeLago):
 def lago_invoice(lago_id="inv-1", payer="dlr-DA", *, issuing="2026-12-01", units=None, payment_status="pending",
                  status="finalized", updated="2026-12-01T00:05:00Z", total=11500, vat=1500, number="TRA-0001"):
     """Lago v1.57's invoice as its webhooks send it (V1::InvoiceSerializer with customer, billing periods and fees)."""
-    fees = [{"lago_id": "f-sub", "item": {"type": "subscription", "code": config.PLAN_CODE, "name": "TradeAPP monthly",
+    fees = [{"lago_id": "f-sub", "item": {"type": "subscription", "code": config.plan_code(payer), "name": "TradeAPP monthly",
                                           "invoice_display_name": config.SUBSCRIPTION_NAME},
              "units": "1.0", "amount_cents": 10000, "taxes_amount_cents": 1500, "precise_unit_amount": "100.0",
              "events_count": None, "from_date": "2026-11-01T00:00:00+02:00", "to_date": "2026-11-30T23:59:59+02:00"}]
@@ -189,7 +189,7 @@ def test_an_invoice_is_kept_trimmed_with_its_due_date_on_the_7th(monkeypatch):
         "id": "inv-1", "number": "TRA-0001", "payer": "dlr-DA", "type": "subscription", "currency": "ZAR",
         "period_from": "2026-10-31T22:00:00Z", "period_to": "2026-11-30T21:59:59Z", "issuing_date": "2026-12-01",
         "due_date": "2026-12-07", "subtotal_cents": 10000, "vat_cents": 1500, "total_cents": 11500,
-        "lines": [{"type": "subscription", "code": config.PLAN_CODE, "name": config.SUBSCRIPTION_NAME, "units": 1.0,
+        "lines": [{"type": "subscription", "code": config.plan_code("dlr-DA"), "name": config.SUBSCRIPTION_NAME, "units": 1.0,
                    "amount_cents": 10000, "vat_cents": 1500},
                   {"type": "charge", "code": "vin_report", "name": "VIN report", "units": 2.0, "amount_cents": 0, "vat_cents": 0},
                   {"type": "charge", "code": "trust_report", "name": "TradeAPP Trust Report", "units": 1.0, "amount_cents": 0,
