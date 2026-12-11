@@ -6,6 +6,7 @@ import FileText from "lucide-react-native/icons/file-text";
 import Plus from "lucide-react-native/icons/plus";
 import X from "lucide-react-native/icons/x";
 import { toast } from "@/src/components/feedback/toast";
+import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
@@ -72,6 +73,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
   const { c, s } = useAdminUi();
   const { data, error, reload } = useBillingRead<InvoiceDetail>(`/invoices/${encodeURIComponent(id)}`);
   const [paying, setPaying] = useState(false);
+  const pdf = useAdminPdfOpener(id);
   if (!data) {
     return <Card><EmptyState icon={FileText} title={error ? "Couldn't load the invoice" : "Loading invoice…"} detail={error?.message} /></Card>;
   }
@@ -79,7 +81,22 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
   const [label, tone] = stateBadge(inv.state);
   return (
     <Card testID="billing-invoice-panel" title={`Invoice ${inv.number || inv.id}`} description={names[inv.payer] || inv.payer}
-      actions={<Badge label={label} tone={tone} />}>
+      actions={(
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          {inv.pdf_at ? (
+            // Called in the click itself: the new tab is reserved before anything is awaited.
+            <Button testID="billing-invoice-pdf" icon={FileText} size="small" label={pdf.opening ? "Opening…" : "Tax invoice PDF"}
+              disabled={!!pdf.opening}
+              onPress={() => pdf.open("invoice", `/api/admin/billing/invoices/${encodeURIComponent(inv.id)}/pdf`, "Couldn't open the tax invoice")} />
+          ) : null}
+          <Badge label={label} tone={tone} />
+        </View>
+      )}>
+      {inv.pdf_error ? (
+        <Text testID="billing-invoice-pdf-error" style={{ color: c.danger, fontSize: 13, marginBottom: 10 }}>
+          {`The tax invoice PDF couldn't be built: ${inv.pdf_error}`}
+        </Text>
+      ) : null}
       <View style={{ gap: 14 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24 }}>
           <View><Text style={s.label}>Issued</Text><Text style={{ color: c.text }}>{day(inv.issuing_date)}</Text></View>

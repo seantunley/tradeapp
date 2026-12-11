@@ -19,6 +19,8 @@ export type Invoice = {
   id: string; number?: string; payer: string; issuing_date?: string; due_date?: string | null;
   period_from?: string | null; period_to?: string | null; subtotal_cents: number; vat_cents: number; total_cents: number;
   paid_cents?: number; state: InvoiceState; currency?: string; paid_at?: string | null;
+  /** The sealed tax invoice PDF (#864): when it was stored, or why it couldn't be built. */
+  pdf_at?: string | null; pdf_error?: string | null;
 };
 export type InvoiceLine = { name: string; units: number; amount_cents: number; vat_cents: number };
 export type Payment = { id: string; amount_cents: number; paid_on: string; reference: string; by?: string | null; at?: string | null };

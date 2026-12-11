@@ -28,6 +28,9 @@ const INVOICE = { id: "inv1", number: "TA-001", payer: "grp-g1", issuing_date: "
 
 let mockStatus: any;
 let mockStatusOff = false;
+let mockInvoiceExtra: Record<string, unknown> = {};
+const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
+jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
 const mockCalls: { path: string; method: string; body?: any }[] = [];
 
 jest.mock("@/src/api", () => ({
@@ -45,7 +48,7 @@ jest.mock("@/src/api", () => ({
     if (p === "/clients") return CLIENTS();
     if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
     if (p === "/invoices/inv1") {
-      return { invoice: { ...INVOICE, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
+      return { invoice: { ...INVOICE, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
     if (p === "/overdue") {
@@ -99,6 +102,7 @@ describe("cockpit Billing", () => {
     mockStatus = { enabled: true, last_pass_at: "2026-12-11T08:00:00Z", last_pass_ok: true, circuit: "closed", pending: 2, sent: 10,
       rejected_now: 0, last_reconciled_at: null };
     mockStatusOff = false;
+    mockInvoiceExtra = {};
     mockCalls.length = 0;
   });
   afterEach(() => {
@@ -160,6 +164,27 @@ describe("cockpit Billing", () => {
     await fireEvent.press(screen.getByTestId("billing-payment-confirm"));
     await waitFor(() => expect(calls("POST", "/invoices/inv1/payments")).toHaveLength(1));
     expect(calls("POST", "/invoices/inv1/payments")[0].body).toEqual({ amount_cents: 50025, paid_on: todaySast(), reference: "EFT 2" });
+    expect(screen.queryByTestId("billing-invoice-pdf")).toBeNull(); // no PDF stored yet
+  });
+
+  test("invoices: the stored tax invoice PDF opens in a new tab", async () => {
+    mockOpenPdf.mockClear();
+    mockInvoiceExtra = { pdf_at: "2026-12-01T06:00:00Z" };
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-pdf"));
+    await waitFor(() => expect(mockOpenPdf).toHaveBeenCalledTimes(1));
+    expect(mockOpenPdf.mock.calls[0][0]).toBe("/api/admin/billing/invoices/inv1/pdf");
+  });
+
+  test("invoices: a failed PDF build is shown with its reason", async () => {
+    mockInvoiceExtra = { pdf_error: "the totals don't add up" };
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
+    expect(await screen.findByText("The tax invoice PDF couldn't be built: the totals don't add up")).toBeTruthy();
+    expect(screen.queryByTestId("billing-invoice-pdf")).toBeNull();
   });
 
   test("overdue: suspending a payer is confirmed first", async () => {
