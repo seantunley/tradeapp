@@ -26,6 +26,14 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
     )
 
     report_type = order.get("type") or "report"
+    from pdf_valuation.factory_options import OPTIONS_REPORTS, options_report_pdf
+    if report_type in OPTIONS_REPORTS:  # the Trust Report's design and options section (#840)
+        return await asyncio.to_thread(
+            options_report_pdf, report_type, order.get("result_data") or {},
+            vehicle=" ".join(str(x) for x in (sub.get("year"), sub.get("make_name"),
+                                              model_label(sub.get("model_name"))) if x),
+            vin=order.get("vin") or sub.get("vin") or "", reference=sub.get("reference") or sub.get("id", "")[:8],
+            report_date=sast_date(order.get("delivered_at") or order.get("ordered_at")), sample=bool(order.get("mocked")))
     provider_map = {
         # White-label (RPT-15): the provider is never named on a TradeAPP document.
         "lightstone_verification": ("TradeAPP", rl_colors.HexColor("#111111"), rl_colors.HexColor("#8ec7ff")),
@@ -265,103 +273,6 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
             story.append(t_c)
         else:
             story.append(Paragraph("No claims recorded for this VIN.", body))
-
-    elif report_type == "bmw_options" and isinstance(data, dict):
-        # BMW factory-option list.
-        opts = data.get("options") or []
-        if data.get("report_date"):
-            story.append(Paragraph("SUMMARY", h_section))
-            story.append(Paragraph(f"Report date: {data.get('report_date')}", body))
-        if opts:
-            story.append(Paragraph(f"FACTORY OPTIONS ({len(opts)})", h_section))
-            for o in opts:
-                code = o.get("code") or ""
-                desc = o.get("description") or o.get("name") or ""
-                story.append(Paragraph(f"•&nbsp;&nbsp;<b>{code}</b> — {desc}", body))
-        elif not data.get("summary") and not data.get("sections"):
-            story.append(Paragraph("No factory options returned for this VIN.", body))
-
-    elif report_type == "mb_options" and isinstance(data, dict):
-        # Mercedes factory-option list (mbtools.com).
-        # Similar to bmw_options but we also surface the chassis / model /
-        # year / headunit summary because mbtools returns richer vehicle
-        # metadata than Bimmervin.
-        veh_bits = []
-        if data.get("series"):     veh_bits.append(f"Chassis W{data['series']}")
-        if data.get("year"):       veh_bits.append(str(data["year"]))
-        if data.get("fuel"):       veh_bits.append(data["fuel"])
-        if data.get("is_facelift"): veh_bits.append("Facelift")
-        if veh_bits:
-            story.append(Paragraph("SUMMARY", h_section))
-            story.append(Paragraph(" · ".join(veh_bits), body))
-            hu = data.get("headunit") or {}
-            hu_bits = []
-            if hu.get("generation"):
-                hu_bits.append(f"Head Unit: {hu['generation']}")
-            if hu.get("navi_region"):
-                hu_bits.append(f"Navi region: {hu['navi_region']}")
-            if hu_bits:
-                story.append(Paragraph(" · ".join(hu_bits), body))
-
-        opts = data.get("options") or []
-        if opts:
-            with_desc = sum(1 for o in opts if o.get("description"))
-            story.append(Paragraph(
-                f"FACTORY OPTIONS ({len(opts)} codes, {with_desc} with descriptions)",
-                h_section,
-            ))
-            for o in opts:
-                code = o.get("code") or ""
-                desc = o.get("description") or ""
-                if desc:
-                    story.append(Paragraph(f"•&nbsp;&nbsp;<b>{code}</b> — {desc}", body))
-                else:
-                    story.append(Paragraph(f"•&nbsp;&nbsp;<b>{code}</b>", body))
-        else:
-            story.append(Paragraph("No factory options returned for this VIN.", body))
-
-    elif report_type == "outvin_spec" and isinstance(data, dict):
-        # Outvin multi-make datacard — richer vehicle metadata than
-        # Bimmervin/mbtools. Show a header block with model / production
-        # date / power etc. before the option list.
-        veh_bits: list[str] = []
-        if data.get("make"):    veh_bits.append(str(data["make"]))
-        if data.get("model"):   veh_bits.append(str(data["model"]))
-        if data.get("production_date"): veh_bits.append(f"Built {data['production_date']}")
-        if veh_bits:
-            story.append(Paragraph("SUMMARY", h_section))
-            story.append(Paragraph(" · ".join(veh_bits), body))
-            eng_bits: list[str] = []
-            if data.get("engine_code"): eng_bits.append(f"Engine {data['engine_code']}")
-            if data.get("displacement"): eng_bits.append(f"{data['displacement']}L")
-            if data.get("power_kw"): eng_bits.append(f"{data['power_kw']}kW")
-            if data.get("fuel_type"): eng_bits.append(str(data["fuel_type"]))
-            if data.get("transmission"): eng_bits.append(str(data["transmission"]))
-            if data.get("drive_type"): eng_bits.append(str(data["drive_type"]).upper())
-            if eng_bits:
-                story.append(Paragraph(" · ".join(eng_bits), body))
-            trim_bits: list[str] = []
-            if data.get("colour"): trim_bits.append(f"Colour: {data['colour']}")
-            if data.get("interior"): trim_bits.append(f"Interior: {data['interior']}")
-            if trim_bits:
-                story.append(Paragraph(" · ".join(trim_bits), body))
-
-        opts = data.get("options") or []
-        if opts:
-            with_desc = sum(1 for o in opts if o.get("description"))
-            story.append(Paragraph(
-                f"FACTORY OPTIONS ({len(opts)} codes, {with_desc} with descriptions)",
-                h_section,
-            ))
-            for o in opts:
-                code = o.get("code") or ""
-                desc = o.get("description") or ""
-                if desc:
-                    story.append(Paragraph(f"•&nbsp;&nbsp;<b>{code}</b> — {desc}", body))
-                else:
-                    story.append(Paragraph(f"•&nbsp;&nbsp;<b>{code}</b>", body))
-        else:
-            story.append(Paragraph("No factory options returned for this VIN.", body))
 
     elif report_type == "porsche_vin" and isinstance(data, dict):
         # Porsche VIN Decode — rule-based (no vendor). Renders identity
