@@ -76,13 +76,13 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       rows.push({
         key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
         cta: ct?.status === "completed" ? "View" : ct?.status === "pending" ? "Ordered" : "Order",
-        disabled: ct?.status === "pending" || v.cartrustLoading,
+        disabled: ct?.status === "pending" || v.cartrustArriving || v.cartrustLoading,
         onPress: ct?.status === "completed" ? gate(() => setOwnershipOpen(true))
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
       });
     }
-    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Condition, tyre estimate and purchased reports",
-      cta: "Open", onPress: openTrustReport });
+    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: v.cartrustArriving ? "In progress: the vehicle history is still arriving" : "Condition, tyre estimate and purchased reports",
+      cta: v.cartrustArriving ? "In progress" : "Open", disabled: v.cartrustArriving, onPress: openTrustReport });
     return rows;
   }, [sub, v]);
 
@@ -90,7 +90,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   return {
     v, sub, covers, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
     needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, tab, setTab, market, reportRows,
-    trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false),
+    trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false), historyArriving: !!v.cartrustArriving,
     ownershipOpen: ownershipOpen && !!v.canOrderReports, closeOwnership: () => setOwnershipOpen(false),
     title: titleOf(sub),
     reference: sub?.reference ?? "",

@@ -25,7 +25,7 @@ from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
-REPORT_PDF_VERSION = "2026-12-07"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
+REPORT_PDF_VERSION = "2026-12-11"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).

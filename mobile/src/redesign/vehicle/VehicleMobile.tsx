@@ -24,6 +24,7 @@ import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
 import { feedLine, MyOffer, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { DealLogButton } from "./DealLog";
 import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
@@ -111,6 +112,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         </View>
         <View style={s.body}>
           <Timeline track={x.track} />
+          <View style={{ alignSelf: "flex-start" }}><DealLogButton sub={x.sub} /></View>
           <StateCallout x={x} />
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
           <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
@@ -145,7 +147,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           <Panel>
             <KV items={[...x.specs.map((sp) => [sp.k, sp.v] as [string, string]), ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : [])]} />
           </Panel>
-          <TrustReportButton block preview onPress={x.openTrustReport} testID="download-pdf" />
+          <TrustReportButton block preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
         </View>
       </ScrollView>
       {canClose && bar ? (
