@@ -51,6 +51,10 @@ export const PANELS: [string, string][] = [
 export const PANEL_STATES = ["Scratches", "Dents", "Resprayed", "Needs replacing"] as const;
 export type MarkedPanel = { panel: string; state: string | null; microns: number | null };
 
+export function photosOfMarkedPanels(photos: Record<string, string>, marks: MarkedPanel[]): Record<string, string> {
+  return Object.fromEntries(marks.flatMap(({ panel }) => photos[panel] ? [[panel, photos[panel]]] : []));
+}
+
 const panelName = (id: string) => PANELS.find(([k]) => k === id)?.[1] ?? id;
 /** "Canopy, Tow bar, Spotlights"; "None" when the car was submitted with none; "" for a car from before #631. */
 export function extrasText(sub: { extras_fitted?: string[] | null; extras_other?: string | null } | null | undefined): string {
