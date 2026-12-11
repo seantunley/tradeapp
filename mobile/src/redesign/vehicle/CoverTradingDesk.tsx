@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Constants from "expo-constants";
 
@@ -98,7 +99,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
           <Btn kind="graphite" icon="phone" iconColor={C.sky} label="Contact dealer" onPress={() => onContact(selected)} testID="desk-contact" />
         ) : null}
         {canDecide ? <>
-          <Btn kind="graphite" icon="info" iconColor={C.amber} label="No deal" disabled={updating} onPress={x.sheet.noDeal} testID="desk-no-deal" />
+          <Btn kind="graphite" icon="info" iconColor={C.amber} label={SUBMISSION_STATUS.nodeal.label} disabled={updating} onPress={x.sheet.noDeal} testID="desk-no-deal" />
           <Btn kind="graphite" icon="check" iconColor={C.green} label={canReview && selected ? `Review sale · ${coverDealerName(selected)} · ${rand(selected.price_zar)}` : "Review sale"}
             style={s.review} disabled={updating} testID="desk-review-sale" onPress={() => canReview && selected ? x.sheet.recordCover(selected) : x.sheet.record()} />
         </> : null}

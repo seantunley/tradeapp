@@ -37,6 +37,8 @@ describe("submissions rows", () => {
     const none = card({ ...car, status: "declined" });
     expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", { label: "Off feed" }]);
     expect(counts([none]).progress).toBe(1);
+    expect(counts([none]).check).toBe(1);
+    expect(pick([none], "check", "")).toEqual([none]);
     expect(pick([none], "nodeal", "")).toEqual([]);
   });
 
@@ -47,7 +49,7 @@ describe("submissions rows", () => {
   it("counts each chip and filters by chip and search", () => {
     const pending = { ...car, id: "s2", status: "pending", reference: "TA-2", license_number: "CA 456 789", make_name: "BMW", model_name: "X3" };
     const cards = [car, pending, { ...car, id: "s3", vin: null, deal: { done: false } }].map(card);
-    expect(counts(cards)).toEqual({ all: 3, progress: 2, done: 0, nodeal: 1 });
+    expect(counts(cards)).toEqual({ all: 3, progress: 2, done: 0, nodeal: 1, check: 0 });
     expect(pick(cards, "progress", "").map((c) => c.id)).toEqual(["s1", "s2"]);
     expect(pick(cards, "all", "bmw").map((c) => c.id)).toEqual(["s2"]);
     expect(pick(cards, "all", "hT12").length).toBe(2);

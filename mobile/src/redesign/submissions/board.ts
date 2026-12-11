@@ -1,14 +1,15 @@
 /** Submissions (#480, prototype app.js `vSubs`): the dealer's cars as table rows and phone rows, from /api/submissions/my. */
 import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
-import { feedUntil, statusOf, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
+import { feedUntil, needsSubmissionCheck, statusOf, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { dayMonthYear, km, rand, vehicleMatchesSearch } from "../format";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Filter = "all" | SubmissionStatus;
+type StatusFilter = "all" | SubmissionStatus;
+export type Filter = StatusFilter | "check";
 
-export const FILTERS: { key: Filter; label: string }[] = [
+export const FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "all", label: "All" },
   ...(["progress", "done", "nodeal"] as const).map(key => ({ key, label: SUBMISSION_STATUS[key].label })),
 ];
@@ -27,7 +28,7 @@ export function card(s: Row) {
   const sold = stage === "done" ? s.deal?.sale_price_zar : null;
   const values = carValues(s);
   return {
-    id: s.id as string, stage, status: submissionStatusOf(s), raw: s,
+    id: s.id as string, stage, status: submissionStatusOf(s), needsCheck: needsSubmissionCheck(s), raw: s,
     values, source: valueSource(values),
     title: titleOf(s),
     sub: [s.mileage != null ? km(s.mileage) : null, s.reference].filter(Boolean).join(" · "),
@@ -45,10 +46,16 @@ export function card(s: Row) {
 export type Card = ReturnType<typeof card>;
 
 /** How many cars each chip would show. */
-export const counts = (cards: Card[]) =>
-  Object.fromEntries(FILTERS.map((f) => [f.key, f.key === "all" ? cards.length : cards.filter((c) => c.status === f.key).length])) as Record<Filter, number>;
+export function counts(cards: Card[]): Record<Filter, number> {
+  const total = { all: cards.length, progress: 0, done: 0, nodeal: 0, check: 0 };
+  for (const car of cards) {
+    total[car.status]++;
+    if (car.needsCheck) total.check++;
+  }
+  return total;
+}
 
 /** The cars a chip and the search show. */
 export function pick(cards: Card[], f: Filter, q: string) {
-  return cards.filter(c => (f === "all" || c.status === f) && vehicleMatchesSearch(q, c.title, c.raw));
+  return cards.filter(c => (f === "check" ? c.needsCheck : f === "all" || c.status === f) && vehicleMatchesSearch(q, c.title, c.raw));
 }

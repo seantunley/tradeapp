@@ -11,13 +11,14 @@ import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Rows, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
-import { statusOf } from "../carStatus";
+import { CHECK_SUBMISSION, needsSubmissionCheck } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
@@ -87,7 +88,7 @@ const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
   { id: "progress", label: "In Progress" },
   { id: "give", label: "Give cover" },
   { id: "expiring", label: "Expiring soon" },
-  { id: "check", label: "Check submission" },
+  { id: "check", label: CHECK_SUBMISSION },
 ];
 const CARD_PAGE = 18;
 
@@ -98,7 +99,7 @@ function matches(filter: HomeFilter, row: Todo, now: number) {
     case "progress": return row.k === "call" || row.k === "mine";
     case "give": return row.k === "give";
     case "expiring": return inFilter("today", row, now);
-    case "check": return row.k === "mine" && statusOf(row.s) === "none";
+    case "check": return row.k === "mine" && needsSubmissionCheck(row.s);
   }
 }
 
@@ -146,6 +147,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
           {row.s.license_number ? <Plate small text={row.s.license_number} style={s.cardPlate} /> : null}
         </View>
         {note ? <Text style={s.cardMeta}>{note}</Text> : null}
+        {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
         <View style={s.desktopCardFooter}><HomeAction row={row} onPress={onPress} /></View>
       </View>
     </View>
@@ -176,7 +178,10 @@ function Desktop({ h }: { h: Home }) {
     { key: "car", label: "Vehicle", flex: 1.6, minWidth: 162, sortValue: row => titleOf(row.s), render: row => (
       <View style={s.worklistRow}>
         <Thumb uri={photo(row.s)} w={72} h={44} r={7} contain />
-        <View style={s.worklistDetails}><Text style={s.desktopCar}>{titleOf(row.s)}</Text></View>
+        <View style={s.worklistDetails}>
+          <Text style={s.desktopCar}>{titleOf(row.s)}</Text>
+          {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
+        </View>
       </View>
     ) },
     ...vehicleIdentityColumns<Todo>(row => row.s),
@@ -369,6 +374,7 @@ function PhoneCars({ h }: { h: Home }) {
                   <Text style={[sand, s.plateMeta]} numberOfLines={1}>{[t.s.reference, sub(t)].filter(Boolean).join(" · ")}</Text>
                   {t.s.license_number ? <Plate small text={t.s.license_number} /> : null}
                 </View>
+                {t.k === "mine" && needsSubmissionCheck(t.s) ? <SubmissionAttention /> : null}
               </View>
               <Text style={sand}>{feed(t)}</Text>
             </Pressable>

@@ -7,13 +7,14 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { SUBMISSION_STATUS } from "../carStatus";
+import { CHECK_SUBMISSION, SUBMISSION_STATUS } from "../carStatus";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { heading, TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
@@ -82,6 +83,7 @@ function Desktop({ board, f, setF }: BoardView) {
       <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
         {!showFeedColumn ? <FeedStatus car={c} now={now} /> : null}
         {!showStatusColumn ? <Tag {...SUBMISSION_STATUS[c.status]} /> : null}
+        {c.needsCheck ? <SubmissionAttention /> : null}
       </VehicleRowPreview>
     ) },
     ...vehicleIdentityColumns<Card>(c => c.raw, {
@@ -110,7 +112,7 @@ function Desktop({ board, f, setF }: BoardView) {
         <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
           filters={<>
             <Filters cards={cards} f={f} setF={setF} cut={cut} />
-            {vehicleLayout.layout === "grid" ? (
+            {vehicleLayout.layout === "grid" || !showFeedColumn ? (
               <>
                 <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
                   onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
@@ -137,6 +139,7 @@ function Desktop({ board, f, setF }: BoardView) {
                 { label: "Covers", value: c.covers },
                 { label: "Live feed", value: feed.date ? "Not live yet" : feed.label },
               ]} />
+              {c.needsCheck ? <SubmissionAttention /> : null}
             </VehicleBlock>
           );
         }} />
@@ -153,12 +156,16 @@ function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; se
   const more = cut ? "+" : "";
   return (
     <View style={s.filters}>
-      <View role="group" accessibilityLabel="Filter">
-        <Chips scroll={scroll}>
-          {FILTERS.map((o) => (
-            <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
-          ))}
-        </Chips>
+      <View style={s.filterControls}>
+        <View role="group" accessibilityLabel="Submission status" style={s.statusFilters}>
+          <Chips scroll={scroll}>
+            {FILTERS.map((o) => (
+              <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+            ))}
+          </Chips>
+        </View>
+        {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
+          label={`${CHECK_SUBMISSION} · ${n.check}${more}`} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
       </View>
       {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
     </View>
@@ -187,6 +194,7 @@ function Phone({ board, f, setF }: BoardView) {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.pname}>{c.title}</Text>
               <Text style={s.sand}>{c.sub}</Text>
+              {c.needsCheck ? <SubmissionAttention /> : null}
             </View>
             <View style={{ alignItems: "flex-end", gap: 4 }}>
               <Tag {...SUBMISSION_STATUS[c.status]} style={{ alignSelf: "flex-end" }} />
@@ -216,6 +224,8 @@ const s = StyleSheet.create({
   fig: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   openText: { fontSize: 16, lineHeight: 22 },
   filters: { flexShrink: 1, minWidth: 0 },
+  filterControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  statusFilters: { minWidth: 0, flexShrink: 1 },
   phoneHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
   loadError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },

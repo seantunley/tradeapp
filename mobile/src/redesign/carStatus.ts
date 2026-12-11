@@ -40,6 +40,12 @@ export function submissionStatusOf(s: { id?: string; deal?: { done?: boolean | n
   return "progress";
 }
 
+export const CHECK_SUBMISSION = "Check submission";
+
+export function needsSubmissionCheck(s: { status?: string | null; deal?: { done?: boolean | null } | null } | null | undefined) {
+  return s?.status === "declined" && submissionStatusOf(s) === "progress";
+}
+
 /** Internal cover workflow, used to work out actions and feed eligibility. */
 export type CarStatus = "await" | "decide" | "done" | "nodeal" | "none" | "waiting";
 export const statusOf = (s: Record<string, any>): CarStatus => {

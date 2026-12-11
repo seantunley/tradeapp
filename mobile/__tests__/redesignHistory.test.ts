@@ -34,8 +34,9 @@ describe("history", () => {
   });
   it("chips, counts and search over all time", () => {
     const v = view(ROWS, "all", "Deal Done", "", NOW);
-    expect(v.counts).toEqual({ All: 5, "In Progress": 3, "Deal Done": 1, "No Deal Done": 1 });
+    expect(v.counts).toEqual({ All: 5, "In Progress": 3, "Deal Done": 1, "No Deal Done": 1, "Check submission": 1 });
     expect(v.shown.map((r) => r.raw.id)).toEqual(["c"]);
+    expect(view(ROWS, "all", "Check submission", "", NOW).shown.map(row => row.raw.id)).toEqual(["d"]);
     expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
     expect(view(ROWS, "all", "All", "bmw", NOW).shown.map((r) => r.raw.id)).toEqual(["b"]);
   });

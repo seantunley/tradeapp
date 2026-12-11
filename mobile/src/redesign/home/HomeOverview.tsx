@@ -5,7 +5,7 @@ import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 
 import { parseTime, sastStartOfDay } from "@/src/utils/sast";
-import { statusOf, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
+import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { body, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { NavIcon, type IconName } from "../NavIcon";
@@ -15,13 +15,14 @@ import { C, radius } from "../tokens";
 import { Btn, Panel, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { activity, inFilter, month, when } from "./model";
-import type { Home } from "./useHome";
+import { COVER_READS, type Home } from "./useHome";
 
 const DAY = 86_400_000;
 const BORDER = "#3C4045";
 const PRIORITY_YELLOW = "#F4CE65";
 const marked = (value: number, partial: boolean) => partial ? `${value}+` : String(value);
 const received = (h: Home) => Object.values(h.data?.covers ?? {}).flat();
+const coverSample = `On up to ${COVER_READS} cars with covers to review`;
 
 export function HomeStats({ h }: { h: Home }) {
   if (!h.data) return null;
@@ -34,7 +35,7 @@ export function HomeStats({ h }: { h: Home }) {
     { label: "Vehicles with covers to review", value: marked(h.calls, mineCut), icon: "check" },
     { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
     ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
-    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: "On your submissions" },
+    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: coverSample },
     ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const, note: "By your account" }] : []),
     { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history", note: "From listed submissions" },
   ];
@@ -177,7 +178,7 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
       </PanelTitle>
       <View style={s.activityChart}>
         <View style={s.activityCopy}>
-          <Text style={s.small}>Received on your submissions</Text>
+          <Text style={s.small}>{coverSample}</Text>
           <Text style={s.statValue}>{marked(total, !!h.data?.unread || !!h.data?.mineCut)}</Text>
         </View>
         <View style={s.spark}>
@@ -204,7 +205,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
 }) {
   const router = useRouter();
   if (!h.data) return null;
-  const needsAttention = h.items.filter(row => row.k === "mine" && statusOf(row.s) === "none").length;
+  const needsAttention = h.items.filter(row => row.k === "mine" && needsSubmissionCheck(row.s)).length;
   const expiring = h.items.filter(row => inFilter("today", row, now)).length;
   const since = h.since;
   const fresh = since != null ? received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) > since).length : 0;

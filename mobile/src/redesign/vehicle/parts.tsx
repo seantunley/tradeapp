@@ -5,6 +5,7 @@
 import React, { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
@@ -93,7 +94,7 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.stage === "await") {
     return <Callout tone="dim" lead={x.statusBadge.label}>Covers show here as dealers place them. We’ll notify you when you receive one.</Callout>;
   }
-  return <Callout lead={x.statusBadge.label}>{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
+  return <Callout lead={x.statusBadge.label}>{[`Covers stay open until you record the outcome. Choose ${SUBMISSION_STATUS.done.label} or ${SUBMISSION_STATUS.nodeal.label} to record what happened.`, feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
 /** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal
@@ -202,7 +203,7 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
             onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
         </Labelled>
       </Sheet>
-      <Sheet open={which === "nodeal"} onClose={onClose} title="No deal" testID="nodeal-sheet" accent={C.amber} icon="info"
+      <Sheet open={which === "nodeal"} onClose={onClose} title={SUBMISSION_STATUS.nodeal.label} testID="nodeal-sheet" accent={C.amber} icon="info"
         actions={<>
           <Btn kind="warning" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />

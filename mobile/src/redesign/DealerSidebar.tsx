@@ -111,8 +111,9 @@ export function DealerSidebar() {
                   <CircleHelp size={17} color={C.paper} strokeWidth={1.6} aria-hidden />
                 </Pressable>
                 <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
-                  onPress={() => showDialog("settings")} style={({ hovered }) => [s.iconButton, hovered && s.hover]}>
-                  <Settings size={17} color={C.paper} strokeWidth={1.7} aria-hidden />
+                  aria-current={active === "vinReports" ? "location" : undefined} onPress={() => showDialog("settings")}
+                  style={({ hovered }) => [s.iconButton, active === "vinReports" ? s.selected : hovered && s.hover]}>
+                  <Settings size={17} color={active === "vinReports" ? C.brandGreenMuted : C.paper} strokeWidth={1.7} aria-hidden />
                 </Pressable>
               </>
             ) : (

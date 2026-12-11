@@ -11,6 +11,7 @@ import Check from "lucide-react-native/icons/check";
 import Svg, { Path } from "react-native-svg";
 import { DesktopValuation } from "../DesktopValuation";
 import { km } from "../format";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
@@ -94,6 +95,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>
             <Tag {...x.statusBadge} testID="vehicle-status" />
+            {x.needsCheck ? <SubmissionAttention /> : null}
             {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
           </View>
         </View>

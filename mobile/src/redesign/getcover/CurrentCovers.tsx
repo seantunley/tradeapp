@@ -3,10 +3,11 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
-import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
+import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { heading } from "../fonts";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
 import { ListSearch, ListToolbar } from "../ListToolbar";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
 import { Btn, Empty, Tag } from "../ui";
@@ -71,6 +72,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
     { key: "car", label: "Vehicle", flex: 2.8, minWidth: compact ? 136 : 300, sortValue: titleOf, render: car => (
       <VehicleRowPreview photo={photo(car)} title={titleOf(car)} compact={compact}>
         {compact ? <Status car={car} /> : null}
+        {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
       </VehicleRowPreview>
     ) },
     ...vehicleIdentityColumns<Submission>(car => car, { referenceWidth: compact ? 138 : 152 }),
@@ -114,6 +116,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
                 { label: "Covers", value: count(car) },
                 { label: "Highest cover", value: rand(highest(car)) },
               ]} />
+              {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
             </VehicleBlock>
           );
         }} />
