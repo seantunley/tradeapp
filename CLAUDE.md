@@ -52,7 +52,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Never set up a background auto-merge without the owner's "clear".
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
-- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Never delete branches.
+- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Don't delete branches when merging.
+- Branch cleanup happens only when the owner asks (11 Dec 2026, #820). It deletes only finished branches: those fully in `main`, or still at the exact commit their merged PR merged. It never deletes `main`, a branch an open PR uses (head or base), unmerged work, or commits pushed after a merge. Keep the list of names and tip commits in the private reports store so any branch can be restored.
 - **No extra CI run for independent changes on `main`** (owner, 8 Dec 2026). A PR whose CI passed on its reviewed head may merge on that run, without merging `main` in, only when all of these hold. Otherwise merge `main` in and re-run as usual.
   - **No shared files.** Compare `git diff --name-only <passed head>...origin/main` (what `main` gained) with `git diff --name-only origin/main...<passed head>` (the PR's own files). No file may be in both. This is only the first screen.
   - **Clearly independent.** `main`'s new changes can't interact with the PR. Qualifying examples: documentation that doesn't run, or web-app-only changes against a backend-only PR, with no shared contract.
