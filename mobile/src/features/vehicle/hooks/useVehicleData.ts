@@ -34,7 +34,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     setCoverOffersOpen,
     setPriceHistoryOpen,
     setCoverMeta,
-    cartrust,
     setCartrust,
   } = prev;
   const [cartrustLoading, setCartrustLoading] = useState(false);
@@ -186,26 +185,28 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [cartrustArriving, setCartrustArriving] = useState(false);
   const cartrustPrevRef = useRef<{ arriving?: boolean }>({});
   const cartrustSubId = sub?.id;
-  const loadCartrustStatus = useCallback(async () => {
-    if (!cartrustSubId) return;
-    try {
-      const r = await apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`);
-      const next = (r?.report as CartrustReport | null) || null;
-      const arriving = r?.arriving === true;
-      if (cartrustPrevRef.current.arriving && !arriving && next?.status === "completed") {
-        toast.success("Vehicle history ready", "The Trust Report and the ownership report are ready to open.");
-      }
-      cartrustPrevRef.current = { arriving };
-      setCartrustArriving(arriving);
-      setCartrust(next);
-    } catch {
-      // Silent — the polling loop will try again on the next tick.
+  // State is set only when the answer arrives, never synchronously inside an effect (react-hooks/set-state-in-effect).
+  const fetchCartrust = useCallback(
+    () => (cartrustSubId ? apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`) : Promise.resolve(null)),
+    [cartrustSubId]);
+  const applyCartrust = useCallback((r: any) => {
+    if (!r) return;
+    const next = (r.report as CartrustReport | null) || null;
+    const arriving = r.arriving === true;
+    if (cartrustPrevRef.current.arriving && !arriving && next?.status === "completed") {
+      toast.success("Vehicle history ready", "The Trust Report and the ownership report are ready to open.");
     }
-  }, [cartrustSubId]);
+    cartrustPrevRef.current = { arriving };
+    setCartrustArriving(arriving);
+    setCartrust(next);
+  }, []);
+  // Silent on failure: the polling loop tries again on the next tick.
+  const loadCartrustStatus = useCallback(() => fetchCartrust().then(applyCartrust).catch(() => {}), [fetchCartrust, applyCartrust]);
   useEffect(() => {
-    if (!sub?.id) return;
-    loadCartrustStatus();
-  }, [sub?.id, loadCartrustStatus]);
+    let live = true;
+    fetchCartrust().then((r) => { if (live) applyCartrust(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [fetchCartrust, applyCartrust]);
   useEffect(() => {
     if (!sub?.id) return;
     // Poll while the vehicle history is arriving (#838): every 30 s, at most ~92 minutes (the server stops holding
