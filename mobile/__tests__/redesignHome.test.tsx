@@ -233,7 +233,10 @@ describe("Home screen", () => {
     mockUser = { id: "u2", role: "dealer" };
     await render(<HomeRedesign />);
     await answer(0, 0);
-    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my"]);
+    expect(mockApiFetch.mock.calls.map(([path]) => path).sort()).toEqual([
+      "/api/dealer/recent-submissions-ticker?today=true&limit=50",
+      "/api/submissions/my",
+    ]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
   });
