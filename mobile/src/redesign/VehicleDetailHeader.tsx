@@ -23,7 +23,7 @@ export function VehicleDetailHeader({ back, report, actions, year, make, model, 
         {narrow ? actions : null}
       </View>
       <View style={[s.row, narrow && s.stack]}>
-        <View style={[s.identity, narrow && s.identityStack]}>
+        <View style={[s.identity, !narrow && s.identityWide]}>
           <View style={s.titleRow}>
             {logo ? (
               <View style={s.makeSlot} testID="vehicle-make-logo" aria-hidden>
@@ -49,8 +49,8 @@ const s = StyleSheet.create({
   navigation: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" },
   row: { flexDirection: "row", alignItems: "center", gap: 16 },
   stack: { flexDirection: "column", alignItems: "stretch", gap: 10 },
-  identity: { flex: 1, minWidth: 0, gap: 8 },
-  identityStack: { flex: 0 },
+  identity: { minWidth: 0, gap: 8 },
+  identityWide: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 14 },
   identityText: { minWidth: 0, flexShrink: 1, gap: 3 },
   title: { ...body(700), color: C.white, fontSize: 31, lineHeight: 34 },
