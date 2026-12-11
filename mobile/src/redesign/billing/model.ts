@@ -6,6 +6,8 @@ export type Invoice = {
   id: string; number?: string | null; issuing_date?: string | null; due_date?: string | null;
   subtotal_cents?: number; vat_cents?: number; total_cents?: number; paid_cents?: number;
   state?: "open" | "paid" | "void"; paid_at?: string | null;
+  /** Set once the sealed tax invoice PDF is stored (#864): only then is it offered for download. */
+  pdf_at?: string | null;
 };
 export type InvoiceLine = { name?: string | null; units?: number | null; amount_cents?: number | null; vat_cents?: number | null };
 export type InvoiceDetail = Invoice & { lines?: InvoiceLine[] };

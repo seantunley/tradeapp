@@ -2,8 +2,11 @@
  * Billing for managers (#887): the on-hold banner, and the dealership's invoices in Profile with each one's lines,
  * VAT and totals. The words about the hold and how to pay are the server's own (backend/billing/config.py).
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+
+import { toast } from "@/src/components/feedback/toast";
+import { openGuardedPdf } from "@/src/utils/guardedPdf";
 
 import { TYPE } from "../fonts";
 import { cents, dayMonthYear } from "../format";
@@ -104,9 +107,25 @@ function InvoiceSheet({ invoice, load, onClose }: { invoice: Invoice | null; loa
   }, [id, load]);
   const d = got?.id === id ? got?.detail : undefined;
   const inv = d ?? invoice;
+  const [busy, setBusy] = useState(false);
+  const open = useRef(id); // the invoice on screen now: a download for one closed or swapped meanwhile says nothing
+  useEffect(() => { open.current = id; }, [id]);
+  const download = () => {
+    if (!inv?.id || busy) return;
+    const was = inv.id;
+    const isCurrent = () => open.current === was;
+    setBusy(true);
+    // "download" on every platform: the phone gets the share sheet with the file, with no download grant needed.
+    openGuardedPdf(`/api/billing/invoices/${encodeURIComponent(was)}/pdf`, `TradeAPP_Tax_Invoice_${inv.number || was}.pdf`,
+      "download", { isCurrent, title: "Tax invoice" })
+      .catch((e) => { if (isCurrent()) toast.error("Couldn't download the invoice", e); })
+      .finally(() => setBusy(false));
+  };
   return (
-    // The invoice PDF isn't built yet: its "Download invoice" button goes in this sheet's `actions` once it is.
-    <Sheet open={!!invoice} onClose={onClose} title={inv?.number ? `Invoice ${inv.number}` : "Invoice"} testID="billing-sheet">
+    <Sheet open={!!invoice} onClose={onClose} title={inv?.number ? `Invoice ${inv.number}` : "Invoice"} testID="billing-sheet"
+      actions={inv?.pdf_at ? (
+        <Btn kind="primary" label={busy ? "Downloading…" : "Download invoice"} onPress={download} disabled={busy} testID="billing-download" />
+      ) : null}>
       {inv ? (
         <View style={{ gap: 14 }}>
           <KV items={[
