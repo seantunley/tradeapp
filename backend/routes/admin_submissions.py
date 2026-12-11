@@ -186,21 +186,17 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
 ADMIN_QUEUE_CAP = 4000
 
 
-async def _admin_bucket_snapshot():
-    """Use the same date rules as the dealer list, including legacy date fallbacks.
-    Only the small classification fields are read for counts, never thumbnails or report payloads.
-    """
-    from routes.submissions import _BUCKET_FIELDS
+async def _admin_bucket_snapshot(fields):
+    """Classify the bounded queue in page order. Counts-only callers request just the date fields."""
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
-    ids = {key: [] for key in counts}
-    rows = await db.submissions.find({}, _BUCKET_FIELDS).sort(
+    rows = await db.submissions.find({}, fields).sort(
         [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_list(ADMIN_QUEUE_CAP + 1)
-    for sub in rows[:ADMIN_QUEUE_CAP]:
-        bucket = compute_bucket(sub)
-        counts[bucket] += 1
-        if sub.get("id"):
-            ids[bucket].append(sub["id"])
-    return counts, ids, len(rows) > ADMIN_QUEUE_CAP
+    truncated = len(rows) > ADMIN_QUEUE_CAP
+    rows = rows[:ADMIN_QUEUE_CAP]
+    for sub in rows:
+        sub["bucket"] = compute_bucket(sub)
+        counts[sub["bucket"]] += 1
+    return counts, rows, truncated
 
 
 @router.get("/admin/submissions")
@@ -212,15 +208,27 @@ async def admin_list_submissions(
 ):
     """Page through the admin queue. Bucket counts cover the newest 4,000 submissions."""
     from core.cover_view import without_vendor_report
-    from routes.submissions import _LIST_FIELDS
-    counts, ids, counts_truncated = await _admin_bucket_snapshot()
+    from routes.submissions import _BUCKET_FIELDS, _LIST_FIELDS
     page_size = limit if limit is not None else ADMIN_QUEUE_CAP
-    is_filtered = bucket and bucket != "all"
-    query = {"id": {"$in": ids[bucket]}} if is_filtered else {}
-    subs = await db.submissions.find(query, _LIST_FIELDS).sort([("created_at", -1), ("id", 1)]).skip(offset).limit(
-        page_size + 1).to_list(page_size + 1)
-    truncated = len(subs) > page_size
-    subs = subs[:page_size]
+    is_filtered = bucket is not None and bucket != "all"
+    use_full_snapshot = limit is None and (offset == 0 or is_filtered)
+    counts, rows, counts_truncated = await _admin_bucket_snapshot(_LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
+    if is_filtered:
+        rows = [row for row in rows if row["bucket"] == bucket and row.get("id")]
+    if use_full_snapshot:
+        subs = rows[offset:offset + page_size]
+        truncated = counts_truncated and not is_filtered
+    elif is_filtered:
+        page_ids = [row["id"] for row in rows[offset:offset + page_size]]
+        records = await db.submissions.find({"id": {"$in": page_ids}}, _LIST_FIELDS).limit(page_size).to_list(page_size) if page_ids else []
+        by_id = {row["id"]: row for row in records}
+        subs = [by_id[sid] for sid in page_ids if sid in by_id]
+        truncated = len(rows) > offset + page_size
+    else:
+        subs = await db.submissions.find({}, _LIST_FIELDS).sort([("created_at", -1), ("id", 1)]).skip(offset).limit(
+            page_size + 1).to_list(page_size + 1)
+        truncated = len(subs) > page_size
+        subs = subs[:page_size]
     for sub in subs:
         without_vendor_report(sub)
         sub["bucket"] = compute_bucket(sub)
@@ -236,7 +244,8 @@ async def admin_list_submissions(
 @router.get("/admin/submissions/counts")
 async def admin_submission_counts(current: dict = Depends(require_admin)):
     """Count the admin queue using the same bounded window as the list."""
-    counts, _, truncated = await _admin_bucket_snapshot()
+    from routes.submissions import _BUCKET_FIELDS
+    counts, _, truncated = await _admin_bucket_snapshot(_BUCKET_FIELDS)
     return {"counts": counts, "counts_truncated": truncated}
 
 
