@@ -1,5 +1,6 @@
 /**
- * Support (app.js vSupport, desktop.css `.sup`): the questions with search on the left, Talk to us (WhatsApp, call,
+ * Support (app.js vSupport, desktop.css `.sup`): step-by-step guides and the questions, one search and topic filter
+ * for both (#823), on the left; Talk to us (WhatsApp, call,
  * email) and Send feedback (signed-in dealers, emailed to support) on the right, then Privacy policy and Why TradeAPP.
  * Public: App Store reviewers open it signed out.
  */
@@ -16,7 +17,7 @@ import { NavIcon, type IconName } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
 import { C, LAYOUT, radius } from "../tokens";
 import { Btn, Callout, Chip, Field, Toggle } from "../ui";
-import { CONTACT, FAQ, FAQ_TOPICS, matchesFaq, type FaqTopic } from "./content";
+import { CONTACT, FAQ, FAQ_TOPICS, GUIDES, matchesFaq, matchesGuide, type FaqTopic, type Guide } from "./content";
 import { SupportShell } from "./SupportShell";
 
 const FEEDBACK_LIMIT = 2000;
@@ -59,6 +60,32 @@ function Question({ question, answer, open, onPress, index }: {
         <NavIcon name={open ? "chevUp" : "down"} size={17} color={C.sand} />
       </Pressable>
       {open ? <Text style={s.answer}>{answer}</Text> : null}
+    </View>
+  );
+}
+
+function GuideCard({ guide, open, onPress, index, wide }: { guide: Guide; open: boolean; onPress: () => void; index: number; wide: boolean }) {
+  return (
+    <View style={[s.question, s.guide, wide && s.guideWide, open && s.questionOpen]}>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open}
+        testID={`guide-${index}`} style={({ hovered, pressed }) => [s.guideHead, (hovered || pressed) && s.hover]}>
+        <View style={s.contactIcon} aria-hidden><NavIcon name={guide.icon} size={16} color={C.paper} /></View>
+        <View style={s.contactCopy}>
+          <Text style={s.contactTitle}>{guide.title}</Text>
+          <Text style={s.small}>{guide.summary}</Text>
+        </View>
+        <NavIcon name={open ? "chevUp" : "down"} size={17} color={C.sand} />
+      </Pressable>
+      {open ? (
+        <View role="list" style={s.steps}>
+          {guide.steps.map((step, i) => (
+            <View key={step} role="listitem" style={s.step}>
+              <Text style={s.stepNumber}>{i + 1}</Text>
+              <Text style={s.stepText}>{step}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -151,14 +178,17 @@ export function SupportContent({ embedded = false, onNavigate, vehicle }: { embe
   const [query, setQuery] = useState("");
   const [topic, setTopic] = useState<FaqTopic | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  const [guideOpen, setGuideOpen] = useState<number | null>(null);
   const shown = FAQ.map((item, index) => ({ item, index }))
     .filter(({ item }) => (!topic || item[0] === topic) && matchesFaq(query, item));
+  const guides = GUIDES.map((guide, index) => ({ guide, index }))
+    .filter(({ guide }) => (!topic || guide.topic === topic) && matchesGuide(query, guide));
+  const results = shown.length + guides.length;
   const navigate = (path: "/privacy" | "/why") => { onNavigate?.(); router.push(path); };
   const body = (
     <View style={[s.columns, wide && s.columnsWide]}>
       <View style={[s.faq, wide && s.faqWide]}>
         <View style={s.searchArea}>
-          <Text accessibilityRole="header" style={s.sectionTitle}>Frequently asked questions</Text>
           <View style={s.search}>
             <View style={s.searchIcon} pointerEvents="none" aria-hidden><NavIcon name="search" size={19} color={C.sand} /></View>
             <Field ref={search} value={query} onChangeText={setQuery} placeholder="Search help" accessibilityLabel="Search help"
@@ -172,10 +202,20 @@ export function SupportContent({ embedded = false, onNavigate, vehicle }: { embe
             <Chip label="All topics" on={topic === null} onPress={() => setTopic(null)} />
             {FAQ_TOPICS.map(item => <Chip key={item} label={item} on={topic === item} onPress={() => setTopic(item)} />)}
           </View>
-          {query.trim() || topic ? <Text accessibilityLiveRegion="polite" style={s.small}>{`${shown.length} ${shown.length === 1 ? "answer" : "answers"}`}</Text> : null}
+          {query.trim() || topic ? <Text accessibilityLiveRegion="polite" style={s.small}>{`${results} ${results === 1 ? "result" : "results"}`}</Text> : null}
         </View>
+        {guides.length ? <View style={s.searchArea} testID="help-guides">
+          <Text accessibilityRole="header" style={s.sectionTitle}>Guides</Text>
+          <View style={[s.questionList, wide && s.guideGrid]}>
+            {guides.map(({ guide, index }) => (
+              <GuideCard key={guide.title} guide={guide} index={index} wide={wide}
+                open={guideOpen === index} onPress={() => setGuideOpen(previous => previous === index ? null : index)} />
+            ))}
+          </View>
+        </View> : null}
+        {shown.length ? <Text accessibilityRole="header" style={s.sectionTitle}>Frequently asked questions</Text> : null}
         <View style={s.questionList}>
-          {shown.length ? shown.map(({ item: [, question, answer], index }) => (
+          {results ? shown.map(({ item: [, question, answer], index }) => (
             <Question key={question} question={question} answer={answer} index={index}
               open={open === index} onPress={() => setOpen(previous => previous === index ? null : index)} />
           )) : (
@@ -228,6 +268,14 @@ const s = StyleSheet.create({
   clearSearch: { position: "absolute", right: 6, minWidth: 40, minHeight: 40, alignItems: "center", justifyContent: "center" },
   topics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   questionList: { gap: 7 },
+  guideGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start" },
+  guide: { minWidth: 0 },
+  guideWide: { flexGrow: 1, flexBasis: 300 },
+  guideHead: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 58, paddingHorizontal: 12, paddingVertical: 10 },
+  steps: { gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, borderTopWidth: 1, borderColor: C.mist },
+  step: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  stepNumber: { ...body(700), color: C.void, backgroundColor: C.paper, width: 20, height: 20, borderRadius: 10, fontSize: 12, lineHeight: 20, textAlign: "center", overflow: "hidden" },
+  stepText: { ...TYPE.textSm, color: C.paper, flex: 1 },
   question: { backgroundColor: C.head, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, overflow: "hidden" },
   questionOpen: { borderColor: C.fog },
   questionHead: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 49, paddingHorizontal: 14, paddingVertical: 9 },

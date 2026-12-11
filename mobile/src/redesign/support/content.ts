@@ -1,4 +1,7 @@
-/** Support's contact details and FAQ (#211). Contacts are today's (owner's decision, 3 December 2026): change them here. */
+/** Support's contact details, help guides and FAQ (#211, #823). Contacts are today's (owner's decision, 3 December 2026):
+ *  change them here. Every answer follows the app on main: check the screens before changing the wording. */
+import type { IconName } from "../NavIcon";
+
 export const CONTACT = {
   whatsapp: "27848819073", // country code, no "+"
   phone: "+27 84 881 9073",
@@ -10,22 +13,81 @@ export const FAQ_TOPICS = ["Getting started", "Covers", "Reports & values", "Acc
 export type FaqTopic = (typeof FAQ_TOPICS)[number];
 type Faq = readonly [topic: FaqTopic, question: string, answer: string];
 
-export const FAQ: readonly Faq[] = [
-  ["Covers", "How do covers work?", "Other dealers can give you a price for your vehicle. Open it under Current covers or Submissions to compare the offers and see who gave each one."],
-  ["Covers", "Does TradeAPP buy my vehicle?", "The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers, and record the deal outcome."],
-  ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from submission. Covers you receive stay open until you record the outcome."],
-  ["Covers", "Who can give cover?", "Dealers with Give cover permission can place covers. If you need access, check with your dealership manager."],
-  ["Covers", "Can I contact the dealer who covered my car?", "Open your submission and select Contact next to the cover. You can call or use WhatsApp before making a decision."],
-  ["Getting started", "How do I submit a vehicle?", "Open Get cover. Scan or upload the licence disc, or enter the plate and VIN. Check the vehicle details before completing the submission."],
-  ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft next to Current covers to continue your latest draft. Use Saved drafts to pick another vehicle."],
-  ["Covers", "Where can I see new covers?", "Open Alerts from the desktop sidebar or use Recent activity on Home. Open the vehicle to review its covers."],
-  ["Reports & values", "Where do I find the Trust Report?", "Open a vehicle in Give cover or Submissions and select Trust Report. In Give cover on the web, the preview includes download and print options."],
-  ["Reports & values", "Why are trade and retail values labelled as estimates?", "When TransUnion has no value and an estimate is available, TradeAPP marks it in amber. The estimate uses the M&M code, year and model."],
-  ["Account", "How do I reset my password?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
-  ["Account", "Where do I manage my profile or security?", "Select your dealership name on the desktop sidebar to open Profile. You can review your details and manage sign-in settings under Security."],
+/** Step-by-step guides, shown above the questions. */
+export type Guide = { topic: FaqTopic; title: string; summary: string; icon: IconName; steps: readonly string[] };
+
+export const GUIDES: readonly Guide[] = [
+  { topic: "Getting started", title: "Get cover on a vehicle", icon: "getCover", summary: "Submit a vehicle so other dealers can cover it.", steps: [
+    "Open Get cover.",
+    "Scan or upload the licence disc, or enter the plate and VIN.",
+    "Work through the steps: vehicle, service history and plans, condition and photos, then recon.",
+    "Check the details and submit. The vehicle is in the live feed for 14 days.",
+  ] },
+  { topic: "Covers", title: "Compare covers and record the outcome", icon: "submissions", summary: "Choose any cover, or record what happened instead.", steps: [
+    "Open the vehicle from My Valuations (Submissions on a phone).",
+    "Compare the covers. Each one shows the dealer and dealership, with Call and WhatsApp.",
+    "Choose Deal Done and pick the buyer: any covering dealer, a dealer outside TradeAPP, or Kept for my stock.",
+    "If nothing came of it, choose No Deal Done and give the reason.",
+    "Made a mistake? Select Change outcome to open it again.",
+  ] },
+  { topic: "Reports & values", title: "Record My Offer", icon: "key", summary: "Save your purchase offer to the customer.", steps: [
+    "Open the vehicle.",
+    "Enter My Offer, your purchase offer to the customer, and select Save.",
+    "Choose Trust Report + Offer to give the customer a sealed copy that includes it.",
+  ] },
+  { topic: "Reports & values", title: "Share a Trust Report", icon: "vinReports", summary: "Choose the right version for the customer or your file.", steps: [
+    "Open the vehicle and select Trust Report.",
+    "Choose Trust Report for the vehicle report alone, or Trust Report + Offer to add My Offer for the customer.",
+    "Choose Dealer File for your own records. It lists every cover received and is for internal use only.",
+    "Preview it, then print or download it. Every report is digitally sealed.",
+  ] },
+  { topic: "Covers", title: "Give cover on other dealers' vehicles", icon: "giveCover", summary: "Find vehicles in the live feed and price them.", steps: [
+    "Open Give cover and filter the live feed.",
+    "Open a vehicle to see its details, photos and Trust Report.",
+    "Enter your price to place a cover. You can change it while the vehicle is in the live feed.",
+    "Save a search and switch on alerts to hear about new matches by push, email or WhatsApp.",
+  ] },
+  { topic: "Covers", title: "Follow covers on the Trading desk", icon: "tradingDesk", summary: "Watch covers move as they happen, if your dealership has it.", steps: [
+    "Open Trading desk from the menu (More on a phone).",
+    "Our vehicles shows the covers on your dealership's vehicles; Other dealers' vehicles shows where your covers stand.",
+    "New covers, raises, reductions and declines appear as they happen. Select Show updates to add them to the list.",
+  ] },
 ];
 
+export const FAQ: readonly Faq[] = [
+  ["Getting started", "How do I submit a vehicle?", "Open Get cover. Scan or upload the licence disc, or enter the plate and VIN. Work through the steps and check the details before you submit."],
+  ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft to continue your latest draft. Use Saved drafts to pick another vehicle."],
+  ["Getting started", "Where do I find my vehicles?", "On a computer, open My Valuations in the menu; finished vehicles move to Valuation History. On a phone, use Submissions and History."],
+  ["Covers", "How do covers work?", "Other dealers give you a price, called a cover, for your vehicle. Open the vehicle to compare the covers and see who gave each one."],
+  ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
+  ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from submission, or from re-submission after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
+  ["Covers", "Do I have to sell to the highest cover?", "No. Choose Deal Done and pick any covering dealer. You can also record a sale to a dealer outside TradeAPP, or keep the vehicle for your stock."],
+  ["Covers", "Can I contact the dealer who covered my car?", "Yes. Each cover on your vehicle shows the dealer's name and dealership, with Call and WhatsApp buttons."],
+  ["Covers", "Who can give cover?", "Dealers with Give cover permission can place covers. If you need access, check with your dealership manager."],
+  ["Covers", "Where can I see new covers?", "Use Recent activity on Home, or the Trading desk if your dealership has it. Open the vehicle to review its covers."],
+  ["Covers", "How do I hear about new vehicles to cover?", "In Give cover, save a search and switch on its alerts. Choose push, email or WhatsApp."],
+  ["Covers", "What does Viewed before mean?", "It marks a vehicle in the cover feed that you have already opened."],
+  ["Reports & values", "Where do I find the Trust Report?", "Open your vehicle and select Trust Report, then choose a version. Covering dealers open it from the vehicle in Give cover."],
+  ["Reports & values", "Which Trust Report do I give the customer?", "Trust Report or Trust Report + Offer, which adds your My Offer. The Dealer File lists other dealers' names and cover prices, so keep it for internal use."],
+  ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. It appears only on Trust Report + Offer and the Dealer File."],
+  ["Reports & values", "Why are trade and retail values labelled as estimates?", "When TransUnion has no value and an estimate is available, TradeAPP marks it in amber. The estimate uses the M&M code, year and model."],
+  ["Reports & values", "What does Check submission mean?", "TradeAPP has declined this submission. Open the vehicle to check its details, or contact support."],
+  ["Reports & values", "Where are VIN reports?", "On a computer, select Settings at the bottom of the menu, then VIN reports. On a phone, open More, then VIN reports."],
+  ["Account", "How do I change my password?", "Open Profile, then Security, and select Change password. Enter your current password first. Afterwards every session ends, and you sign in again with the new password."],
+  ["Account", "I forgot my password. What now?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
+  ["Account", "Where do I manage my profile?", "On a computer, select your name at the bottom of the menu. On a phone, open More, then Profile."],
+  ["Account", "How does a colleague get an account?", "They select Request access on the sign-in screen. TradeAPP checks the request and sets up the account."],
+];
+
+function matches(query: string, text: string) {
+  const lower = text.toLowerCase();
+  return query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(word => lower.includes(word));
+}
+
 export function matchesFaq(query: string, [topic, question, answer]: Faq) {
-  const text = `${topic} ${question} ${answer}`.toLowerCase();
-  return query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).every(word => text.includes(word));
+  return matches(query, `${topic} ${question} ${answer}`);
+}
+
+export function matchesGuide(query: string, { topic, title, summary, steps }: Guide) {
+  return matches(query, `${topic} ${title} ${summary} ${steps.join(" ")}`);
 }
