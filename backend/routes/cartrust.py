@@ -24,6 +24,7 @@ from services.cartrust_ownership import derive_bounded, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
+from billing import capture as billing_capture
 from core import business_events
 from services import cartrust_files
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, trimmed_ack
@@ -775,7 +776,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
-                                "cartrust_unmatched_callbacks", report_ai.JOB, *cartrust_files.TABLES))
+                                "cartrust_unmatched_callbacks", report_ai.JOB, *cartrust_files.TABLES,
+                                *billing_capture.tables()))
 
     # The docs describe the callback as containing at minimum:
     #   { "vin": ..., "download_url": ..., "client_guid": ..., "status": ... }
@@ -800,11 +802,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     if client_guid:
         sub = await db.submissions.find_one(
             {"reports.kredo_cartrust.ack.client_guid": client_guid},
-            {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1},  # vin: fences
+            {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # vin: fences
+             "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1},  # who is charged, and who ordered (billing)
         )
         if not sub:
             vin_order = await db.vin_report_orders.find_one(
-                {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid}, {"_id": 0, "id": 1, "status": 1, "vin": 1}
+                {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid},
+                {"_id": 0, "id": 1, "status": 1, "vin": 1, "dealership_id": 1, "user_id": 1}
             )
     order_vin = typed_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
                           or (vin_order or {}).get("vin"))
@@ -950,6 +954,10 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
             applied += first.matched_count
+            if first.matched_count and fetched and ownership_status != "no_record":
+                # The report reached the dealer for the first time: charged now, with the completion (billing, #863).
+                await billing_capture.report("kredo_cartrust", client_guid, sub.get("dealership_id"),
+                                             {"id": ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_by_id")})
             if not first.matched_count and fetched:
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
@@ -978,6 +986,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             first = await db.vin_report_orders.update_one(
                 order_open, {"$set": {"result_data": result_data, **once, **order_stamp}})
             applied += first.matched_count
+            if first.matched_count and completed_ok and ownership_status != "no_record":  # charged with the completion
+                await billing_capture.report("kredo_cartrust", client_guid, vin_order.get("dealership_id"),
+                                             {"id": vin_order.get("user_id")})
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
                 first = await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(

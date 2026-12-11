@@ -1,0 +1,245 @@
+"""Sends TradeAPP's billing to Lago, off the request path. Its own state is in `billing_state` (the lease, counters and the
+reconciliation mark); the charges it sends are the `billing_charges` rows capture.py wrote.
+
+A pass, under a lease so only one server runs it at a time (renewed before every step that writes; lost, the pass stops):
+1. the catalogue (tax, metrics, plan) when an admin changed a price or it was never sent;
+2. customers and subscriptions of the started clients that need it (billing_clients.sync_pending), and their own prices;
+3. once a day, reconciliation: refused charges go back to pending (a few times), and the last two days' sent ones are sent
+   again, which Lago ignores unless it never got them;
+4. the pending charges of payers Lago knows, in batches, as events whose `transaction_id` is the charge's key (a repeat is
+   never counted twice). Lago's refusals are kept on the row, with its reason;
+5. subscriptions of stopped clients are ended, after their usage was sent (Lago invoices the days used).
+A call Lago couldn't answer ends the pass with the circuit open: nothing more is called until the next pass (later, and
+later again while it keeps failing), nothing is raised into the app, and no charge is lost: it stays pending."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from pymongo.errors import DuplicateKeyError
+
+import governance
+from core.db import db
+from core.util import now_utc
+
+from billing import capture, clients, config, items, provision
+from billing.client import BATCH_MAX, Lago, LagoError, LagoRefused
+
+logger = logging.getLogger(__name__)
+STATE, JOB = "billing_state", "billing"
+INTERVAL_S = 900  # the backstop: a charge wakes the loop itself, so an idle server (and its database) is left alone
+MAX_WAIT_S = 3600  # the longest wait after failed passes (doubling from INTERVAL_S)
+GATHER_S = 5  # after a wake-up, a moment for a burst of charges to arrive
+MAX_PAGES = 20  # at most 2,000 charges a pass; the rest wait for the next one
+RECONCILE_EVERY_S = 24 * 3600
+RESEND_DAYS = 2
+MAX_ATTEMPTS = 5  # a charge Lago refused is tried again daily this many times, then left for an admin
+LEASE_S = 600
+HOLDER = uuid.uuid4().hex  # this server, for the lease
+LOG_EVERY_S = 3600
+COUNTERS = ("sent", "duplicates", "rejected", "reconciled")
+STATUS = {"last_pass_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None}  # this server's reading
+_last_log = {"at": 0.0}
+
+
+class LeaseLost(Exception):
+    """Another server took the lease: this pass stops."""
+
+
+async def _lease() -> bool:
+    now = datetime.now(timezone.utc)
+    try:
+        await db[STATE].update_one(
+            {"_id": "lease", "$or": [{"until": {"$lt": now.isoformat()}}, {"holder": HOLDER}]},
+            {"$set": {"id": "lease", "holder": HOLDER, "until": (now + timedelta(seconds=LEASE_S)).isoformat()}},
+            upsert=True)
+    except DuplicateKeyError:  # the row exists and is someone else's, still valid
+        return False
+    return True
+
+
+async def _hold() -> None:
+    """Renew the lease before a step that writes or calls Lago, or stop the pass."""
+    if not await _lease():
+        raise LeaseLost()
+
+
+async def _release() -> None:
+    await db[STATE].update_one({"_id": "lease", "holder": HOLDER}, {"$set": {"until": ""}})
+
+
+async def counters() -> dict:
+    row = await db[STATE].find_one({"id": "counters"}, {"_id": 0}) or {}
+    return {k: row.get(k, 0) for k in COUNTERS}
+
+
+async def _count(**inc) -> None:
+    inc = {k: v for k, v in inc.items() if v}
+    if inc:
+        await db[STATE].update_one({"id": "counters"}, {"$inc": inc}, upsert=True)
+
+
+def _event(row: dict) -> dict:
+    """The Lago event for a charge. To the millisecond: Lago ignores events dated before the subscription started."""
+    return {"transaction_id": row["id"], "code": row["item"], "external_subscription_id": clients.sub_id(row["payer"]),
+            "timestamp": round(datetime.fromisoformat(row["at"]).timestamp(), 3),
+            "properties": {"dealership_id": row.get("dealership_id")}}
+
+
+async def _since(payer: str) -> str:
+    """When a new subscription starts: just before the payer's oldest unsent charge (else now), so Lago doesn't ignore it."""
+    first = await db[capture.CHARGES].find({"payer": payer, "status": "pending"}, {"_id": 0, "at": 1}).sort("at", 1).to_list(1)
+    start = datetime.fromisoformat(first[0]["at"]) if first else datetime.now(timezone.utc)
+    return (min(start, datetime.now(timezone.utc)) - timedelta(seconds=1)).astimezone(timezone.utc).isoformat(
+        timespec="seconds").replace("+00:00", "Z")
+
+
+async def _provision(lago: Lago, rec: dict, cat: dict) -> None:
+    """Customers and subscriptions of a started client. Lago refusing this client (its own prices need a licensed Lago, a
+    bad email) is kept on the client and doesn't stop the others."""
+    try:
+        payers = await clients.describe(rec)
+        synced, prices = list(rec.get("synced") or []), dict(rec.get("lago_prices") or {})
+        for p in payers:
+            await _hold()
+            digest = await provision.provision_payer(lago, {**rec, "lago_prices": prices}, p, cat,
+                                                     await _since(p["id"]) if p["id"] not in synced else "")
+            if p["id"] not in synced:
+                synced.append(p["id"])
+            if digest:
+                prices[p["id"]] = digest
+        await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
+            "synced": synced, "lago_prices": prices, "sync_pending": False, "lago_error": None, "synced_at": now_utc()}})
+    except LagoRefused as e:
+        await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {"lago_error": f"Lago refused: {e}"}})
+        logger.warning("billing: Lago refused to set up client %s (%s)", rec["id"], e)
+
+
+async def _end(lago: Lago, rec: dict) -> None:
+    """A stopped client's subscriptions end once its usage has been sent."""
+    try:
+        for pid in rec.get("synced") or []:
+            await _hold()
+            await provision.end_payer(lago, pid)
+        await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
+            "synced": [], "lago_prices": {}, "sync_pending": False, "lago_error": None}})
+    except LagoRefused as e:
+        await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {"lago_error": f"Lago refused: {e}"}})
+        logger.warning("billing: Lago refused to end client %s (%s)", rec["id"], e)
+
+
+async def _send(lago: Lago, payers: set[str]) -> None:
+    """The pending charges of payers Lago has a subscription for, oldest first, in batches. A payer without one waits."""
+    for _ in range(MAX_PAGES):
+        rows = await db[capture.CHARGES].find({"status": "pending", "payer": {"$in": sorted(payers)}}, {"_id": 0}) \
+            .sort("at", 1).to_list(BATCH_MAX)
+        if not rows:
+            return
+        await _hold()
+        new, seen, rejected = await lago.send_events([_event(r) for r in rows])
+        bad = {e["transaction_id"]: reason for e, reason in rejected}
+        now = now_utc()
+        await db[capture.CHARGES].update_many({"_id": {"$in": [r["id"] for r in rows if r["id"] not in bad]}, "status": "pending"},
+                                              {"$set": {"status": "sent", "sent_at": now}})
+        for tid, reason in bad.items():
+            await db[capture.CHARGES].update_one({"_id": tid}, {"$set": {"status": "rejected", "reason": reason, "last_at": now},
+                                                                 "$inc": {"attempts": 1}})
+        await _count(sent=new, duplicates=seen, rejected=len(bad))
+        if len(rows) < BATCH_MAX:
+            return
+
+
+async def _reconcile(lago: Lago, payers: set[str]) -> None:
+    """Once a day: charges Lago refused go back to pending (a few times), and the last RESEND_DAYS' sent charges are sent
+    again. Lago keeps one event per transaction_id, so only a charge it never got is new (counted as reconciled)."""
+    mark = await db[STATE].find_one({"id": "reconcile"}, {"_id": 0, "at": 1}) or {}
+    if not mark.get("at"):  # the first pass starts the day's clock: nothing is older than that yet
+        await db[STATE].update_one({"id": "reconcile"}, {"$set": {"at": now_utc()}}, upsert=True)
+        return
+    if datetime.now(timezone.utc) - datetime.fromisoformat(mark["at"]) < timedelta(seconds=RECONCILE_EVERY_S):
+        return
+    await db[capture.CHARGES].update_many({"status": "rejected", "attempts": {"$lt": MAX_ATTEMPTS}}, {"$set": {"status": "pending"}})
+    since = (datetime.now(timezone.utc) - timedelta(days=RESEND_DAYS)).isoformat()
+    # ponytail: one read of the last two days' charges (a few thousand at most); page it if volume ever needs it
+    rows = await db[capture.CHARGES].find({"status": "sent", "at": {"$gte": since}, "payer": {"$in": sorted(payers)}},
+                                          {"_id": 0}).sort("at", 1).to_list(10_000)
+    for i in range(0, len(rows), BATCH_MAX):
+        await _hold()
+        new, _, _ = await lago.send_events([_event(r) for r in rows[i:i + BATCH_MAX]])
+        await _count(reconciled=new)
+    await db[STATE].update_one({"id": "reconcile"}, {"$set": {"at": now_utc()}}, upsert=True)
+
+
+async def run_pass(lago: Lago) -> None:
+    """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour."""
+    STATUS["last_pass_at"] = governance.now_iso()
+    if not await _lease():
+        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)")
+        return
+    try:
+        plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1}) or {}
+        todo = await db[clients.COLL].find({"sync_pending": True}, {"_id": 0}).to_list(1000)
+        if plan.get("catalogue_dirty") or (todo and not plan.get("synced_at")):
+            cat = await items.current()
+            await _hold()
+            await provision.ensure_catalogue(lago, cat)
+            await db[items.SETTINGS].update_one({"id": "plan"}, {"$set": {"catalogue_dirty": False, "synced_at": now_utc()}}, upsert=True)
+            # Clients on their own prices follow the catalogue: all started ones are looked at again (idempotent).
+            await db[clients.COLL].update_many({"active": True}, {"$set": {"sync_pending": True}})
+            todo = await db[clients.COLL].find({"sync_pending": True}, {"_id": 0}).to_list(1000)
+        if todo:
+            cat = await items.current()
+            for rec in todo:
+                if rec.get("active"):
+                    await _provision(lago, rec, cat)
+        known = await db[clients.COLL].find({"synced.0": {"$exists": True}}, {"_id": 0, "id": 1, "synced": 1}).to_list(5000)
+        payers = {p for r in known for p in r["synced"]}
+        if payers:
+            await _reconcile(lago, payers)  # before the send, so a refused charge put back is sent in this pass
+            await _send(lago, payers)
+        for rec in todo:
+            if not rec.get("active") and rec.get("synced"):
+                await _end(lago, rec)
+        STATUS.update(last_pass_ok=True, circuit="closed", last_error=None)
+    except LeaseLost:
+        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server took over this pass)")
+    except Exception as e:  # noqa: BLE001 - never into the app; a LagoError opens the circuit until the next pass
+        # A LagoError's message is a status or an exception class (client.py), never a body or the key.
+        error, circuit = (f"LagoError: {e}", "open") if isinstance(e, LagoError) else (type(e).__name__, STATUS["circuit"])
+        STATUS.update(last_pass_ok=False, last_error=error, circuit=circuit)
+        if not _last_log["at"] or time.monotonic() - _last_log["at"] > LOG_EVERY_S:
+            _last_log["at"] = time.monotonic()
+            logger.warning("billing: pass failed (%s); tried again later", error)
+    finally:
+        await _release()
+
+
+async def loop() -> None:
+    """The one background loop: a pass, then wait for a charge or an admin's change (or the backstop). After a failed pass
+    it waits longer each time and ignores wake-ups, so a Lago that is down is not called for every charge."""
+    from core import economy, ops_jobs
+    wake, streak = asyncio.Event(), 0
+    capture.WAKE["fn"] = wake.set
+    while True:
+        wake.clear()
+        ops_jobs.start(JOB)
+        try:
+            with governance.system_actor("billing"):
+                async with Lago(config.api_url(), config.api_key()) as lago:
+                    await run_pass(lago)
+        except Exception as e:  # noqa: BLE001 - run_pass never raises; this keeps the loop alive whatever happens
+            STATUS.update(last_pass_ok=False, last_error=type(e).__name__)
+        streak = 0 if STATUS["last_pass_ok"] else min(streak + 1, 6)
+        wait = economy.interval(min(INTERVAL_S * 2 ** streak, MAX_WAIT_S))
+        ops_jobs.finish(JOB, wait, error=None if STATUS["last_pass_ok"] else STATUS["last_error"])
+        try:
+            if streak:
+                await asyncio.sleep(wait)
+            else:
+                await asyncio.wait_for(wake.wait(), wait)
+                await asyncio.sleep(GATHER_S)
+        except asyncio.TimeoutError:
+            pass
