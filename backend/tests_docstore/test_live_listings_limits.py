@@ -193,3 +193,16 @@ def test_a_webuycars_link_with_a_space_in_the_make_or_model_names_the_car():
     assert ll.names_vehicle(rows[1]["url"], "Land Rover", "Range Rover Sport")
     assert not ll.names_vehicle(rows[0]["url"], "Toyota", "Land Cruiser 70 Series")  # still another vehicle
     assert not ll.names_vehicle(rows[0]["url"], "Toyota", "Urban Cruiser")
+
+
+def test_a_longer_model_in_the_link_is_another_vehicle_both_ways():
+    """#868 review: segments are compared whole, so a model that merely starts with the one searched is another car."""
+    wbc = "https://www.webuycars.co.za/car-for-sale/Toyota/{}/S2"
+    at = "https://www.autotrader.co.za/car-for-sale/toyota/{}/x/1"
+    assert not ll.names_vehicle(wbc.format("Land%20Cruiser%2070%20Series"), "Toyota", "Land Cruiser")
+    assert not ll.names_vehicle(wbc.format("Land%20Cruiser"), "Toyota", "Land Cruiser 70 Series")
+    assert not ll.names_vehicle(at.format("corolla-cross"), "Toyota", "Corolla")
+    assert not ll.names_vehicle(at.format("corolla"), "Toyota", "Corolla Cross")
+    assert ll.names_vehicle(wbc.format("Land%20Cruiser%2070%20Series"), "Toyota", "Land Cruiser 70 Series")
+    assert ll.names_vehicle(wbc.format("Corolla%20Cross"), "Toyota", "Corolla Cross")
+    assert ll.names_vehicle(at.format("corolla-cross"), "Toyota", "Corolla Cross")

@@ -178,7 +178,12 @@ def names_vehicle(url: str, make: str, model: str) -> bool:
     /car-for-sale/toyota/corolla/..., /for-sale/used/2019-toyota-corolla/..., /car-for-sale/Toyota/Corolla/...):
     a result for another car, from a site that loosened the search, doesn't count. The path is decoded first: WeBuyCars
     writes a space as %20 (/car-for-sale/Toyota/Land%20Cruiser/...), and read raw that was "land-20cruiser", so every
-    advert for a make or model with a space in its name was dropped (#867)."""
+    advert for a make or model with a space in its name was dropped (#867). A /car-for-sale/<make>/<model>/ link (WeBuyCars,
+    AutoTrader) is compared segment by segment, so "Land Cruiser 70 Series" is not "Land Cruiser" and "Corolla Cross" is
+    not "Corolla" (#868 review); other sites' one-slug links keep the flattened check."""
+    segs = [s for s in unquote(urlsplit(url).path).split("/") if s]
+    if len(segs) >= 3 and segs[0].lower() == "car-for-sale":
+        return _slug(segs[1]) == _slug(make) and _slug(segs[2]) == _slug(model)
     path = "-" + re.sub(r"[^a-z0-9]+", "-", unquote(urlsplit(url).path).lower()) + "-"
     return f"-{_slug(make)}-{_slug(model)}-" in path
 
