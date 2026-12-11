@@ -57,7 +57,7 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
       onSelect={panel => { select(panel); if (photoIds.includes(panel)) setRequested(true); }} />
       : <PanelDiagram marks={marks} centered={!desk} />}
     <View style={s.readings}>
-      <Text accessibilityRole="header" style={s.heading}>{editedAt ? "Current body panel details" : "Recorded at submission"}</Text>
+      <Text accessibilityRole="header" style={s.heading}>{editedAt ? "Current body panel details" : "Recorded when the vehicle was added"}</Text>
       {editedAt ? <Text style={s.note}>Updated {dayMonthTime(editedAt)}</Text> : null}
       <PanelReadings marks={marks} empty={editedAt ? "No panels marked." : "No panels were marked during capture."} />
       {canView && !selected ? <Text style={s.note}>{desk ? "Click" : "Tap"} a panel with a camera pin to see its photo.</Text> : null}

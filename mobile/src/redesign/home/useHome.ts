@@ -117,9 +117,9 @@ export function useHome() {
     dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
     calls, gives,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
-    unreadLine: data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open Submissions to see them.` : null,
+    unreadLine: data?.unread ? `Covers on ${data.unread} of your cars couldn't be checked here. Open My Valuations to see them.` : null,
     /** The page's sub line, in parts: covers to review and the cover queue. */
-    reviewLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} with covers to review` : data.mineCut ? "Cars incomplete — open Submissions" : "No covers to review",
+    reviewLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} with covers to review` : data.mineCut ? "Cars incomplete — open My Valuations" : "No covers to review",
     waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",
   };
 }

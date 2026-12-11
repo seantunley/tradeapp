@@ -110,7 +110,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
         <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
-            <VehicleBlock photo={photo(car)} title={titleOf(car)} description={description(car)} plate={car.license_number} action="Open submission"
+            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
               titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[

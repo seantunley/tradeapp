@@ -131,7 +131,7 @@ export default function AssignSuppliersModal({
           ) : reconItems.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>
-                No reconditioning items captured on this submission.
+                No reconditioning items captured for this valuation.
               </Text>
             </View>
           ) : (

@@ -109,7 +109,7 @@ def add_header(ctx: PdfContext) -> None:
         archived_display = sast_date(archived_iso, str(archived_iso or ""))  # SAST (#671)
         banner(
             '<font name="Helvetica-Bold" size="9" color="#FFFFFF">'
-            "SUBMISSION EXPIRED — Snapshot of the record as it was at archival"
+            "VALUATION EXPIRED — Snapshot of the record as it was at archival"
             + (f" ({esc(archived_display)})" if archived_display else "")
             + ". The live valuation is no longer accessible; re-submit the vehicle for a fresh offer.</font>",
             rl_colors.HexColor("#B91C1C"),

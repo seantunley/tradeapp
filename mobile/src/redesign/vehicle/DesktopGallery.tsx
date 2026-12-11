@@ -43,7 +43,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
 }
 export function DesktopTimeline({ sub, now }: { sub: any; now: number }) {
   return <View style={[ds.panel, s.timeline]} testID="submission-timeline">
-    <Text style={ds.heading}>Submission timeline</Text>
+    <Text style={ds.heading}>Valuation timeline</Text>
     <View accessibilityRole="list" style={{ marginTop: 10 }}>
       {submissionTimeline(sub, now).map((step, i) => <View key={step.label} style={s.step} accessibilityLabel={`${step.label}: ${step.detail}`}>
         {i < 3 ? <View style={[s.connector, step.complete && { backgroundColor: "#4C9A63" }]} /> : null}

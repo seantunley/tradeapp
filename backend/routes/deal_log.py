@@ -19,7 +19,7 @@ async def get_deal_log(sub_id: str, current: dict = Depends(get_current_user)):
         raise HTTPException(403, "Only your dealership's managers can see the deal log.")
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub, write=False):
         raise HTTPException(403, "Only your dealership's managers can see the deal log.")
     return await deal_log(sub)

@@ -114,7 +114,7 @@ function Feedback({ vehicle }: { vehicle?: VehicleSupport }) {
               <Text style={s.small}>Include vehicle reference</Text>
             </View>
             <Text style={s.small}>{`${vehicle.reference} · ${vehicle.screen}`}</Text>
-          </View> : <Text style={s.small}>Include the vehicle reference if your feedback is about a submission.</Text>}
+          </View> : <Text style={s.small}>Include the vehicle reference if your feedback is about a valuation.</Text>}
           <Field value={fb.text} onChangeText={fb.setText} placeholder="What can we improve?" accessibilityLabel="What can we improve?"
             multiline maxLength={FEEDBACK_LIMIT} editable={!fb.sending} style={s.feedbackField} testID="feedback-text" />
           {fb.error ? <Text role="alert" style={s.errorText}>{fb.error}</Text> : null}

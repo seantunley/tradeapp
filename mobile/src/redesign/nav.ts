@@ -7,7 +7,7 @@ export type NavItem = { key: NavKey; label: string; icon: IconName; to: string }
 const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label, icon: key, to });
 const home = item("home", "Home", "/");
 const giveCover = item("giveCover", "Give cover", "/cover");
-const submissions = item("submissions", "Submissions", "/submissions");
+const submissions = item("submissions", "My Valuations", "/submissions");
 const history = item("history", "History", "/history");
 
 export const MENU: NavItem[] = [
