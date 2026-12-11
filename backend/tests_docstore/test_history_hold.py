@@ -62,3 +62,24 @@ def test_a_dealer_cannot_open_a_vin_ownership_pdf_while_its_history_arrives(monk
     dealer, detail, admin = run(monkeypatch, scenario)
     assert dealer == 409 and "still arriving" in detail
     assert admin != 409
+
+
+def test_give_cover_checks_only_whether_the_history_is_still_arriving(monkeypatch):
+    """#839 re-review: the small read an open Give cover page repeats; the car's own dealership is refused."""
+    from test_api_core import auth, run
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "reports.kredo_cartrust": {"status": "completed", "ordered_at": ago(5), "ownership_status": "no_record"}}})
+        path = "/api/cover/submissions/sub-b/history-arriving"
+        held = (await api.get(path, headers=auth(tokens["a"]))).json()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.ownership_status": "populated"}})
+        ready = (await api.get(path, headers=auth(tokens["a"]))).json()
+        own = (await api.get(path, headers=auth(tokens["b"]))).status_code
+        return held, ready, own
+
+    held, ready, own = run(monkeypatch, scenario)
+    assert held == {"history_arriving": True} and ready == {"history_arriving": False}
+    assert own == 403

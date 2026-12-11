@@ -181,6 +181,23 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it("lifts the hold on the open page when the history arrives, keeping the draft cover (#839 re-review)", async () => {
+    jest.useFakeTimers();
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await fireEvent.changeText(screen.getByTestId("cover-value"), "251000");
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      expect(gets().filter((p) => p.startsWith("/api/cover/submissions/c1"))).toEqual(["/api/cover/submissions/c1/history-arriving"]); // only the small read
+      await answer("/api/cover/submissions/c1/history-arriving", { history_arriving: false });
+      expect(screen.getByTestId("open-trust-report").props.accessibilityState?.disabled).not.toBe(true);
+      expect(screen.getByTestId("cover-value").props.value).toContain("251");
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(gets().filter((p) => p.startsWith("/api/cover/submissions/c1"))).toEqual([]); // ready: no more checks
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {
     await open();
     await giveCover("251 000");

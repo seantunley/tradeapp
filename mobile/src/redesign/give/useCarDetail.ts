@@ -52,6 +52,24 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     return () => { live = false; };
   }, [id, key, attempt]);
 
+  // While the Trust Report is held (#838), ask only "still arriving?" every 30 s on the focused page and lift the hold
+  // in place: the dealer's draft cover and the rest of the detail stay as they are (#839 review). The server's answer
+  // turns false at the latest 90 minutes after ordering, which ends the loop.
+  const heldKey = data?.historyArriving && data.key === key ? key : null;
+  useEffect(() => {
+    if (!heldKey || !id || !focused) return;
+    const generation = authGeneration();
+    const timer = setInterval(() => {
+      apiFetch(`/api/cover/submissions/${id}/history-arriving`)
+        .then((r: any) => {
+          if (r?.history_arriving !== false || generation !== authGeneration()) return;
+          setData((d) => (d && d.key === heldKey ? { ...d, historyArriving: false } : d));
+        })
+        .catch(() => {});
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [heldKey, id, focused]);
+
   const error = failed && failed.key === key ? failed.message : null;
   const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;

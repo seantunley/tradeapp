@@ -432,6 +432,26 @@ async def undo_decline_cover_submission(
     return {"status": "restored"}
 
 
+@router.get("/cover/submissions/{sub_id}/history-arriving")
+async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
+    Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
+    from services.cartrust_ownership import history_arriving
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
+        "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
+        "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.ownership_status": 1})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if await in_scope(current, sub):
+        raise HTTPException(403, "You cannot cover your own stock.")
+    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+            {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"))}
+
+
 @router.get("/cover/submissions/{sub_id}")
 async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
