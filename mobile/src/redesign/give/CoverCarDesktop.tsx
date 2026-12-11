@@ -116,11 +116,11 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
           {[identities, specs].map((rows, i) => (
             <View key={i} style={[s.specColumn, i === 0 ? s.identityColumn : [s.specDivider, s.equipmentColumn]]}>
               {rows.map(({ Icon, label, value, code, plate }) => (
-                <View key={label} style={[s.fact, plate && s.plateFact]}>
+                <View key={label} style={[s.fact, i === 1 && s.equipmentFact, plate && s.plateFact]}>
                   <Icon size={13} color={C.paper} aria-hidden />
-                  <Text style={s.factLabel}>{label}</Text>
+                  <Text style={[s.factLabel, i === 1 && s.equipmentLabel]}>{label}</Text>
                   {plate && typeof value === "string" && value ? <Plate small text={value} style={s.factPlate} /> : (
-                    <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
+                    <Text style={[s.factValue, i === 1 && s.equipmentValue, code && s.code]}>{value || "—"}</Text>
                   )}
                 </View>
               ))}
@@ -242,10 +242,13 @@ const s = StyleSheet.create({
   equipmentColumn: { flex: 0.87 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
   fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  equipmentFact: { flexWrap: "wrap", rowGap: 0 },
   plateFact: { alignItems: "center" },
   factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
   factLabel: { ...body(400), color: C.paper, fontSize: 14, lineHeight: 19, flexShrink: 0 },
   factValue: { ...body(500), color: C.white, fontSize: 14, lineHeight: 19, flex: 1, minWidth: 0, textAlign: "right" },
+  equipmentLabel: { flexShrink: 1 },
+  equipmentValue: { flexBasis: 70, flexShrink: 0 },
   code: { ...mono, letterSpacing: 0.3 },
   mileage: { flex: 1.15, alignItems: "flex-start", paddingLeft: 12, gap: 4 },
   mileageTitle: { flexDirection: "row", alignItems: "center", gap: 6 },
