@@ -1,0 +1,64 @@
+/**
+ * Billing reads for managers (#887). The account (on hold or not, what is outstanding) is a small read made when the
+ * screen gains focus and when the app comes back to the front (useScopedLoad), never on a timer. The invoice list is
+ * read once the billing section is first shown, and again only when the account's outstanding invoices change (a
+ * payment, a new invoice). An invoice's lines are read when it is opened, once each. Nothing is read for anyone else.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { useScopedLoad } from "../useScopedLoad";
+import { canSeeBilling, type Account, type Invoice, type InvoiceDetail } from "./model";
+
+/** null: not a manager, or billing is off on this server (its routes aren't there: 404). */
+export function useBillingAccount() {
+  const { user } = useAuth();
+  const allowed = canSeeBilling(user);
+  return useScopedLoad<Account | null>(async (signal) => {
+    if (!allowed) return null;
+    try {
+      return (await apiFetch("/api/billing/account", { signal })) as Account;
+    } catch (e: any) {
+      if (e?.status === 403 || e?.status === 404) return null;
+      throw e;
+    }
+  });
+}
+
+/** `stamp`: outstandingStamp of the account; the list waits for the account's first answer. */
+export function useInvoices(stamp: string | null) {
+  const [wanted, setWanted] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ rows: Invoice[] | null; error: boolean }>({ rows: null, error: false });
+  const details = useRef(new Map<string, Promise<InvoiceDetail>>());
+
+  useEffect(() => {
+    if (!wanted || stamp === null) return;
+    let live = true;
+    details.current.clear(); // amounts paid may have changed
+    apiFetch("/api/billing/invoices").then(
+      (r: any) => { if (live) setState({ rows: r?.invoices ?? [], error: false }); },
+      () => { if (live) setState((s) => ({ rows: s.rows, error: true })); },
+    );
+    return () => { live = false; };
+  }, [wanted, stamp, attempt]);
+
+  const detail = useCallback((id: string) => {
+    let p = details.current.get(id);
+    if (!p) {
+      p = apiFetch(`/api/billing/invoices/${encodeURIComponent(id)}`).then((r: any) => r.invoice as InvoiceDetail);
+      p.catch(() => details.current.delete(id)); // a failure is asked again next time
+      details.current.set(id, p);
+    }
+    return p;
+  }, []);
+
+  return {
+    ...state, detail,
+    show: useCallback(() => setWanted(true), []),
+    retry: useCallback(() => setAttempt((n) => n + 1), []),
+  };
+}
+
+export type Invoices = ReturnType<typeof useInvoices>;
