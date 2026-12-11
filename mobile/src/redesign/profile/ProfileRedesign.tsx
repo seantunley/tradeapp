@@ -1,31 +1,17 @@
-/**
- * Profile (app.js vProfile, desktop.css `.prof`): on the desktop the person and a section list on the left (each jumps
- * to its section; the rest open their page) beside the sections two across; on the phone the sections one under the
- * other. Editing, deleting the account and sharing the referral code reuse today's Profile (useProfile,
- * ProfileModals). The redesign is dark only (owner's decision): there is no Day/Night control here; the classic
- * Profile keeps its theme setting.
- */
-import React, { useRef } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useProfile, type ProfileVM } from "@/src/features/profile/useProfile";
 import { ProfileModals } from "@/src/features/profile/ProfileModals";
-import { useFeatures } from "@/src/utils/features";
 import { body, heading, TYPE } from "../fonts";
-import { Page } from "../Page";
-import { C, LAYOUT, useDesk } from "../tokens";
-import { Btn, Panel } from "../ui";
+import { Page, PageHead } from "../Page";
+import { C, useDesk } from "../tokens";
+import { Btn, Panel, TabsBar } from "../ui";
 import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
-import { cards, fullName, initials } from "./model";
+import { cards, fullName } from "./model";
 import { useDetails } from "./useDetails";
-
-/** The left list: a number jumps to that section; a path opens its page. */
-export const SECTIONS: [string, number | string][] = [
-  ["Contact", 0], ["Company invoice details", 1], ["Banking", 3], ["Security", 4], ["Notifications", 5], ["Your referral code", 6],
-  ["Recon suppliers", "/suppliers"], ["VIN reports", "/vin-reports"], ["Rewards", "/rewards"], ["Support", "/support"], ["Privacy policy", "/privacy"],
-];
 
 type V = ProfileVM & ReturnType<typeof useDetails>;
 
@@ -66,46 +52,35 @@ function Danger({ v }: { v: V }) {
   );
 }
 
-function Desktop({ v }: { v: V }) {
-  const features = useFeatures(); // no Rewards link while the module is off (#440)
-  const scroll = useRef<ScrollView>(null);
-  const at = useRef<number[]>([]);
-  const u = v.user!;
-  const list = sections(v);
-  const go = (to: number | string) => (typeof to === "string" ? v.router.push(to as never)
-    : scroll.current?.scrollTo({ y: at.current[Math.floor(to / 2)] ?? 0, animated: true })); // sections sit two to a row
-  const rows: React.ReactNode[][] = [];
-  for (let i = 0; i < list.length; i += 2) rows.push(list.slice(i, i + 2));
-  return (
-    <View style={s.prof}>
-      <View style={s.nav} role="navigation" accessibilityLabel="Profile sections">
-        <View style={s.who}>
-          <View style={s.avatar}><Text style={[body(600), { fontSize: 18, color: C.white }]}>{initials(u)}</Text></View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{fullName(u)}</Text>
-            <Text style={[TYPE.textSm, { color: C.sand }]}>{v.dealership?.name || u.dealership?.name || ""}</Text>
-          </View>
+const PROFILE_TABS = [
+  { key: "personal", label: "Personal details" },
+  { key: "dealership", label: "Dealership" },
+  { key: "preferences", label: "Preferences" },
+  { key: "security", label: "Security" },
+];
+
+function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
+  const [tab, setTab] = useState("personal");
+  const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
+  const identity = [fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ");
+  const contents = (
+    <>
+      {embedded ? <Text style={[TYPE.textMd, { color: C.sand }]}>{identity}</Text> : (
+        <PageHead title="Profile" sub={identity}
+        right={<Btn small label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />} />
+      )}
+      <TabsBar tabs={PROFILE_TABS} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
+      {tab === "personal" ? <View style={s.grid}><View style={s.cell}>{contact}</View><View style={s.cell}>{referral}</View></View> : null}
+      {tab === "dealership" ? (
+        <View style={s.grid}>
+          {[invoice, address, banking].map((section, index) => <View key={index} style={s.cell}>{section}</View>)}
         </View>
-        {SECTIONS.filter(([, to]) => features.rewards || to !== "/rewards").map(([label, to]) => (
-          <Pressable key={label} onPress={() => go(to)} testID={`profile-nav-${label}`} accessibilityRole="link"
-            style={({ hovered }: any) => [s.navLink, hovered && { backgroundColor: C.ink }]}>
-            {({ hovered }: any) => <Text style={[TYPE.textSm, { color: hovered ? C.white : C.sand }]}>{label}</Text>}
-          </Pressable>
-        ))}
-        <Btn block label="Sign out" onPress={v.handleLogout} style={{ marginTop: 12 }} testID="profile-sign-out" />
-      </View>
-      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 48 }}>
-        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white, marginBottom: 18 }]}>{fullName(u)}</Text>
-        {rows.map((row, r) => (
-          <View key={r} style={s.row} onLayout={(e) => { at.current[r] = e.nativeEvent.layout.y; }}>
-            {row.map((cell, j) => <View key={j} style={s.cell}>{cell}</View>)}
-            {row.length < 2 ? <View style={s.cell} /> : null}
-          </View>
-        ))}
-        <Danger v={v} />
-      </ScrollView>
-    </View>
+      ) : null}
+      {tab === "preferences" ? <View style={s.single}>{notifications}</View> : null}
+      {tab === "security" ? <View style={s.single}>{security}<Danger v={v} /></View> : null}
+    </>
   );
+  return embedded ? <View style={s.modal} testID="profile-desktop">{contents}</View> : <Page testID="profile-desktop">{contents}</Page>;
 }
 
 function Phone({ v }: { v: V }) {
@@ -120,31 +95,28 @@ function Phone({ v }: { v: V }) {
 }
 
 /** Remounted per user and acting dealership (review of #228): a switch closes the editor and loads afresh. */
-export function ProfileRedesign() {
+export function ProfileRedesign({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
-  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} />;
+  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} embedded={embedded} />;
 }
 
-function Screen({ acting }: { acting: string | null }) {
+function Screen({ acting, embedded }: { acting: string | null; embedded: boolean }) {
   const v: V = { ...useProfile({ details: false }), ...useDetails(acting) };
   const desk = useDesk();
   if (!v.user) return null;
   return (
     <>
-      {desk ? <Desktop v={v} /> : <Phone v={v} />}
+      {desk || embedded ? <Desktop v={v} embedded={embedded} /> : <Phone v={v} />}
       <ProfileModals view={v} />
     </>
   );
 }
 
 const s = StyleSheet.create({
-  prof: { flex: 1, minHeight: 0, flexDirection: "row", gap: 40, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, backgroundColor: C.void },
-  nav: { width: 220, gap: 2 },
-  who: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 14 },
-  avatar: { width: 56, height: 56, borderRadius: 28, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  navLink: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8 },
-  row: { flexDirection: "row", gap: 40 },
-  cell: { flex: 1, flexBasis: 0, minWidth: 0 },
+  grid: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 14 },
+  modal: { gap: 12 },
+  cell: { flexGrow: 1, flexBasis: 300, minWidth: 0 },
+  single: { maxWidth: 820, gap: 14 },
   refer: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 8 },
 });

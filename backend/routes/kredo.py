@@ -45,6 +45,7 @@ from core.config import logger
 from core.db import db
 from core.dealerships import _can_access_submission
 from core.util import now_utc
+from core.value_estimate import guide_inputs, guide_stale
 from services.kredo_support import _kredo_502
 
 
@@ -68,7 +69,7 @@ MV_RETRY_AFTER_S = (300, 3600, 86400)
 # What the background market-values fetch reads of the car (#555): what it sends, and the failures in a row that its
 # back-off counts (market_values.failures, #551/#571).
 _MV_FETCH_FIELDS = car_fields("mileage", "make_name", "model_name", "derivative_name", "year_of_production",
-                              "market_values.failures")
+                              "mm_code", "market_values.failures")  # mm_code: kept in the guide's inputs (#709 review)
 
 
 def _select_kredo_model_by_year(candidates: list[str], year: int) -> Optional[str]:
@@ -284,8 +285,10 @@ async def _ensure_market_values(sub: dict, *, background: bool = False) -> dict:
     can render them, and the endpoint the caller was serving stays fast.
     """
     existing = sub.get("market_values") or {}
-    # Already have a good snapshot.
-    if isinstance(existing, dict) and existing.get("status") == "ok":
+    # Already have a good snapshot. One priced (since #704) for details since corrected (make, model, derivative, year,
+    # mileage or M&M code) is fetched again: it is the car's estimate when TransUnion has no value, so it must be for
+    # this car. A snapshot from before #704 stays locked as it always was (core.value_estimate.guide_stale).
+    if isinstance(existing, dict) and existing.get("status") == "ok" and not guide_stale(sub, existing):
         return existing
 
     # If a fetch is currently in-flight (loading placeholder recently set),
@@ -368,7 +371,7 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
     (#551); `claimed_at`: the placeholder this fetch claimed."""
     sub = await db.submissions.find_one({"id": sub_id}, _MV_FETCH_FIELDS)
     if not sub:
-        return {"status": "error", "error": "Submission not found", "fetched_at": now_utc()}
+        return {"status": "error", "error": "Valuation not found", "fetched_at": now_utc()}
 
     mileage = sub.get("mileage") or 0
     try:
@@ -415,6 +418,7 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
             "resolved_model": k_model,
             "resolved_year": k_year,
             "resolved_derivative": k_derivative,
+            "inputs": guide_inputs(sub),  # the car's details it was priced for (#704: guide_current)
         }
     except ValueError as e:  # the vehicle couldn't be mapped to Kredo's vocabulary
         mv = {"status": "error", "error": str(e)[:240], "fetched_at": now_utc(), "unresolvable": True}

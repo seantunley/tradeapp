@@ -12,18 +12,18 @@
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
-export type Features = { rewards: boolean };
+export type Features = { rewards: boolean; tradingDesk: boolean };
 export type FeatureState = Features & { loaded: boolean };
 export const TTL_MS = 5 * 60_000;
 export const TIMEOUT_MS = 8_000;
 
-let state: FeatureState = { rewards: false, loaded: false };
+let state: FeatureState = { rewards: false, tradingDesk: false, loaded: false };
 let answeredAt = 0; // when the server last answered; 0: never, or the last check failed
 let loading: Promise<FeatureState> | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: FeatureState) {
-  if (next.rewards === state.rewards && next.loaded === state.loaded) return;
+  if (next.rewards === state.rewards && next.tradingDesk === state.tradingDesk && next.loaded === state.loaded) return;
   state = next; // a new object only on a change, as useSyncExternalStore needs
   listeners.forEach((l) => l());
 }
@@ -40,10 +40,10 @@ export function refreshFeatures(force = false): Promise<FeatureState> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const cfg = await res.json();
       answeredAt = Date.now();
-      publish({ rewards: cfg?.features?.rewards === true, loaded: true });
+      publish({ rewards: cfg?.features?.rewards === true, tradingDesk: cfg?.features?.trading_desk === true, loaded: true });
     } catch {
       answeredAt = 0;
-      publish({ rewards: false, loaded: true }); // fail closed
+      publish({ rewards: false, tradingDesk: false, loaded: true }); // fail closed
     } finally {
       clearTimeout(timer);
       loading = null;

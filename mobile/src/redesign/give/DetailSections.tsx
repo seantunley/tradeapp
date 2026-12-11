@@ -1,14 +1,15 @@
 /**
  * Give cover car detail sections (#6c): identity, mileage indicator, condition & service, recalls, recon, reports,
- * TransUnion values and live listings. Only what a cover agent may see (core/cover_view.py): no registration or
- * licence-disc dates, which the allowlist keeps from other dealerships.
+ * TransUnion values and live listings. Uses the cover detail view's approved registration and vehicle facts.
  */
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
 import { extrasText, panelsText } from "@/src/features/submit/options";
+import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
-import { body, heading, mono } from "../fonts";
+import { body, heading, mono, TYPE } from "../fonts";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C, useTokens } from "../tokens";
 import { Label, Panel, Row, Rows, Tag } from "../ui";
@@ -25,7 +26,20 @@ const SCALE = ["Fair", "Good", "Very good", "Excellent"];
 const PLAN: Record<string, string> = { active: "Active", expired: "Expired" };
 
 /** A detail section is the design system's Panel: a bordered ink block on desktop, a hairline section on the phone. */
-export function Section({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+export function Section({ title, right, children, compact, testID }: {
+  title: string; right?: React.ReactNode; children: React.ReactNode; compact?: boolean; testID?: string;
+}) {
+  if (compact) {
+    return (
+      <Panel style={s.compactPanel} testID={testID}>
+        <View style={s.compactHeader}>
+          <Text accessibilityRole="header" style={s.compactTitle}>{title}</Text>
+          {right}
+        </View>
+        {children}
+      </Panel>
+    );
+  }
   return <Panel title={title} right={right}>{children}</Panel>;
 }
 
@@ -33,7 +47,8 @@ const muted55 = (mode: string) => (mode === "dark" ? "rgba(244,244,242,0.55)" : 
 
 export function Identity({ sub, columns = 3 }: { sub: any; columns?: number }) {
   const t = useTokens();
-  const rows = [["VIN", sub?.vin], ["Engine no", sub?.engine_number], ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
+  const rows = [["Plate", sub?.license_number], ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
+    ["VIN", sub?.vin], ["Engine no", sub?.engine_number],
     ["Colour", sub?.colour], ["Gearbox · fuel", [transOf(sub), fuelOf(sub)].filter(Boolean).join(" · ")], ["Year", yearOf(sub)]];
   return (
     <Section title="Identity & licence" right={<Tag label="From licence disc" tone="neutral" />}>
@@ -82,13 +97,44 @@ export function MileageIndicator({ sub }: { sub: any }) {
   );
 }
 
-export function ConditionService({ sub }: { sub: any }) {
+export function ConditionService({ sub, compact }: { sub: any; compact?: boolean }) {
   const t = useTokens();
   const cond = conditionLabel(sub) ?? "—";
   const idx = SCALE.indexOf(cond);
   const rates = [["Cosmetic", sub?.cosmetic_condition], ["Interior", sub?.interior_condition],
     ["Mechanical", sub?.mechanical_condition], ["General", sub?.history_condition]];
   const plans = [sub?.factory_warranty_status, sub?.maintenance_plan_status ?? sub?.service_plan_status].map((p) => PLAN[p] ?? "—");
+  const details = [
+    ["Service history", serviceLabel(sub) ?? "—"],
+    ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
+    ["Warranty · plans", compact && plans.every(plan => plan === "—") ? "—" : plans.join(" · ")],
+    ["Extras fitted", extrasText(sub) || "—"],
+    ["Body panels", panelsText(sub) || "—"],
+  ];
+  if (compact) {
+    const summary = [
+      { label: "Overall condition", value: cond === "—" ? cond : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} /> },
+      ...details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans")
+        .map(([label, value]) => ({ label, value })),
+    ];
+    return (
+      <Section title="Condition & service" compact>
+        <Rows>
+          {summary.map(({ label, value }) => <Row compact key={label} label={label} value={value} />)}
+        </Rows>
+        {rates.some(([, value]) => value != null) ? (
+          <View style={s.compactRates}>
+            {rates.map(([label, value]) => value == null ? null : (
+              <View key={label} style={s.compactRate}>
+                <Text style={s.compactLabel}>{label}</Text>
+                <Text style={s.compactValue}>{`${value}/10`}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </Section>
+    );
+  }
   return (
     <Section title="Condition & service">
       <View style={[s.overall, { borderColor: t.text }]}>
@@ -110,9 +156,7 @@ export function ConditionService({ sub }: { sub: any }) {
         ))}
       </View>
       <View style={{ marginTop: 10 }}>
-        {[["Service history", serviceLabel(sub) ?? "—"], ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
-          ["Warranty · plans", plans.join(" · ")],
-          ["Extras fitted", extrasText(sub) || "—"], ["Body panels", panelsText(sub) || "—"]].map(([k, v]) => ( // #631
+        {details.map(([k, v]) => (
           <View key={k} style={[s.kv, { borderBottomColor: t.divider }]}>
             <Text style={[body(400), s.l13, { color: t.muted }]}>{k}</Text>
             <Text style={[body(500), s.l13, { color: t.text, textAlign: "right", flexShrink: 1 }]}>{v}</Text>
@@ -124,13 +168,13 @@ export function ConditionService({ sub }: { sub: any }) {
 }
 
 /** Stored AI recalls rundown. Running it is for the owning dealer (SD-7); a cover agent sees a result if one exists. */
-export function Recalls({ sub }: { sub: any }) {
+export function Recalls({ sub, compact }: { sub: any; compact?: boolean }) {
   const t = useTokens();
   const vi = sub?.vehicle_insights;
   const groups = vi ? [["Recalls", (vi.recalls ?? []).map((r: any) => r.title)], ["Common issues", (vi.common_issues ?? []).map((r: any) => r.title)],
     ["Before you buy", vi.buying_checklist ?? []]].filter(([, items]) => (items as string[]).length) as [string, string[]][] : [];
   return (
-    <Section title="Recalls & known issues">
+    <Section title="Recalls & known issues" compact={compact}>
       {groups.length ? (
         <View style={{ gap: 12 }}>
           {groups.map(([k, items]) => (
@@ -155,18 +199,20 @@ export function Recalls({ sub }: { sub: any }) {
   );
 }
 
-export function Recon({ sub }: { sub: any }) {
+export function Recon({ sub, compact }: { sub: any; compact?: boolean }) {
   const t = useTokens();
   const items: any[] = sub?.reconditioning_items ?? [];
   const total = reconTotal(sub);
   return (
-    <Section title="Reconditioning estimate" right={<Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text>}>
+    <Section title="Reconditioning estimate" compact={compact}
+      right={!compact ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text> : undefined}>
       {items.length ? items.map((r, i) => (
         <View key={i} style={[s.kv, { borderBottomColor: t.divider }]}>
-          <Text style={[body(400), s.l13, { color: t.text }]}>{r?.category}{r?.area || (r?.label && r.label !== r.category) ? <Text style={{ color: t.muted }}>{` · ${r.area || r.label}`}</Text> : null}</Text>
+          <Text style={[body(400), s.l13, { color: t.text, flexShrink: 1 }]}>{r?.category}{r?.area || (r?.label && r.label !== r.category) ? <Text style={{ color: t.muted }}>{` · ${r.area || r.label}`}</Text> : null}</Text>
           <Text style={[body(500), s.l13, { color: t.text }]}>{rand(Number(r?.amount_zar) || 0)}</Text>
         </View>
       )) : <Text style={[body(400), s.l13, { color: t.muted }]}>No reconditioning listed.</Text>}
+      {compact ? <Row compact label="Estimated total" value={<Text style={s.compactTotal}>{rand(total)}</Text>} /> : null}
     </Section>
   );
 }
@@ -189,14 +235,16 @@ export function Reports({ reports }: { reports: any[] }) {
 
 /** The TransUnion strip: the logo, then the M&M code, list price, trade and retail values. */
 export function TuValues({ sub }: { sub: any }) {
+  const v = carValues(sub); // TransUnion's, or the estimate, labelled as one (#704)
   const rows: [string, string, boolean][] = [["M&M code", sub?.tu_values_mm_code ?? "—", true], ["New list price", rand(sub?.tu_values_list_price), false],
-    ["Trade value", rand(sub?.tu_values_trade), false], ["Retail value", rand(sub?.tu_values_retail), false]];
+    [valueLabel("trade", v.estimate), rand(v.trade), false], [valueLabel("retail", v.estimate), rand(v.retail), false]];
   return (
     <Panel>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <TransUnionLogo height={20} color={C.white} />
         <Text style={[body(400), s.l13, { color: C.sand }]}>{sub?.tu_values_fetched_at ? `Vehicle values · updated ${dayMonth(sub.tu_values_fetched_at)}` : "Vehicle values"}</Text>
       </View>
+      {v.estimate ? <View style={{ marginTop: 8, zIndex: 2 }} testID="tu-values-estimate"><EstimateTag answered={v.answered} /></View> : null}
       <Rows>
         {rows.map(([k, v, code]) => (
           <Row key={k} label={k} value={<Text style={code ? [mono, { fontSize: 18, lineHeight: 24, color: C.white }] : [heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{v}</Text>} />
@@ -214,16 +262,16 @@ export const LOGOS: Record<string, number> = {
 
 /** The live listing counts and prices, each by its site's logo. Read only: no listing link is approved for cover
  *  agents yet (review #234). */
-export function Listings({ sites }: { sites: SiteSummary[] }) {
+export function Listings({ sites, compact }: { sites: SiteSummary[]; compact?: boolean }) {
   return (
-    <Section title="Live listings">
-      <View style={{ gap: 8 }}>
+    <Section title="Live listings" compact={compact}>
+      <View style={compact ? undefined : { gap: 8 }}>
         {sites.map((x) => (
-          <View key={x.site} style={s.site}>
-            <Image source={LOGOS[x.site]} style={s.logo} resizeMode="cover" accessibilityIgnoresInvertColors />
+          <View key={x.site} style={compact ? s.compactSite : s.site}>
+            <Image source={LOGOS[x.site]} style={compact ? [s.logo, s.compactLogo] : s.logo} resizeMode="cover" accessibilityIgnoresInvertColors />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
-              <Text style={[body(400), s.l13, { color: C.sand }]}>
+              <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }, compact && s.l13]}>{x.label}</Text>
+              <Text style={[body(400), compact ? s.l12 : s.l13, { color: C.sand }]}>
                 {x.loading ? "Looking…" : x.count != null ? `${countText(x)}${x.price ? ` · median ${randK(x.price)}` : ""}` : "No figures yet"}
               </Text>
             </View>
@@ -234,16 +282,29 @@ export function Listings({ sites }: { sites: SiteSummary[] }) {
   );
 }
 
-export const facts = (sub: any, closes: string) => [
-  ["Trade", rand(sub?.tu_values_trade)], ["Retail", rand(sub?.tu_values_retail)],
-  ["Recon est.", rand(reconTotal(sub))], ["Closes", closes || "—"],
-];
+export const facts = (sub: any, closes: string) => {
+  const v = carValues(sub); // the estimate, when it stands in, is labelled as one (#704)
+  return [
+    [v.estimate ? "Est. trade" : "Trade", rand(v.trade)], [v.estimate ? "Est. retail" : "Retail", rand(v.retail)],
+    ["Recon est.", rand(reconTotal(sub))], ["Closes", closes || "—"],
+  ];
+};
 
 export { km };
 
 const s = StyleSheet.create({
+  compactPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 6, flex: 1 },
+  compactHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 7 },
+  compactTitle: { ...body(700), color: C.white, fontSize: 17, lineHeight: 22, flexShrink: 1 },
+  compactLabel: { ...TYPE.textXs, color: C.paper },
+  compactValue: { ...body(600), color: C.white, fontSize: 16, lineHeight: 23 },
+  compactTotal: { ...body(700), color: C.white, fontSize: 18, lineHeight: 24 },
+  compactRates: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
+  compactRate: { flexGrow: 1, padding: 6, borderWidth: 1, borderColor: C.mist, borderRadius: 6 },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
+  compactSite: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
+  compactLogo: { width: 30, height: 30, borderRadius: 6 },
   grid: { flexDirection: "row", flexWrap: "wrap" },
   l12: { fontSize: 12, lineHeight: 18 },
   l13: { fontSize: 14, lineHeight: 21 },

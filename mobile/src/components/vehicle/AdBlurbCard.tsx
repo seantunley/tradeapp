@@ -15,10 +15,10 @@ import React, { useState } from "react";
 import {
   View,
   Text,
-  ActivityIndicator,
   Platform,
   Share,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
@@ -90,7 +90,7 @@ export default function AdBlurbCard({
       }
     >
       {loading ? (
-        <ActivityIndicator size="small" color={colors.text} />
+        <TradeAppLoading size="small" color={colors.text} />
       ) : (
         <>
           <Ionicons

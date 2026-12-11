@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, ScrollView, Image, TextInput, Modal, Pressable, Animated } from "react-native";
+import { View, Text, ScrollView, Image, TextInput, Modal, Pressable, Animated } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";

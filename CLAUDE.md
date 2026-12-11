@@ -155,18 +155,18 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - The 30-day archive (`ARCHIVE_AFTER_DAYS`) is unchanged. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 
-### Buy-in lock (7 Dec 2026, #463, PR #465)
-- On a done deal, a buy-in that was never entered can still be added once.
-- A recorded buy-in is locked: the server refuses changes (409) and screens show it read-only ("Locked: the deal is done"). "Change outcome" unlocks it.
+### Dealer buy-in (11 Dec 2026, PR #819)
+- Dealers record My Offer on the vehicle page. Dealers no longer record a buy-in.
+- The API keeps historical buy-in values and their existing lock for compatibility. The remaining dealer profit displays and PDF are being retired under #833.
 
 ### Outcome storage (3 Dec 2026, #211)
 - Deal done = `done: true`, `sold: true`, `sale_price_zar` (agreed), `deal.buyer` {kind cover | outside | stock, `cover_id`}.
 - No deal = `done: false` + `deal.no_deal_reason`.
-- My buy-in = `purchase_price_zar`, kept whatever the outcome. Admin stats unchanged.
+- My Offer = `deal.dealer_offer_zar`. Historical buy-in = `deal.purchase_price_zar`, retained on existing deals. Dealers do not enter it when recording an outcome.
 
 ### TradeAPP Trust Report (7 Dec 2026, #489, #491, PR #492)
 - The valuation PDF is the "TradeAPP Trust Report" everywhere: the document, its filename and the app's buttons.
-- It never prints "My offer", cover offers or summaries of them. Photos stay.
+- The standard Trust Report and the Give Cover copy contain vehicle information and photos. The submitting dealership can also choose **Trust Report + Offer** for the customer or **Dealer File** for internal use (11 Dec 2026, #817). Both can include the recorded My Offer, which is separate from the actual buy-in. If the dealer skips the offer, its section is omitted. The cover schedule appears only in the Dealer File, which is marked internal on every page.
 - Every report is digitally sealed when built (`core/pdf_seal.py`). Production needs a CA-issued document-signing certificate; development uses a self-signed one from `backend/scripts/make_pdf_seal.py`.
 - It fails closed: a configured but unusable certificate stops the report; the commercial service never builds an unsealed one; a hosted non-commercial server needs a certificate or `PDF_SEAL_ALLOW_UNSIGNED=true`.
 - Supplier data is printed only through the cleaner in `services/cartrust_ownership` (`_json_sections`, `cell`, `person_text`), never straight into a Paragraph. Add sentinel tests (`test_trust_report_privacy.py`) for any new path. Known side effect: engine numbers are hidden in ownership tables (#498).

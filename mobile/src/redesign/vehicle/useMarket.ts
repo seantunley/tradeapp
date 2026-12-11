@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
-import { applyFilters, defaultFilters, summarise } from "@/src/components/vehicle/LiveListingsResults";
+import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
 import { siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 
 export const SITES: { site: ListingsSite; label: string }[] = [
@@ -12,19 +12,28 @@ export const SITES: { site: ListingsSite; label: string }[] = [
 ];
 
 /** `unstated`: how many of the `count` exact matches leave a generation, drive or body unstated (#519 review).
- *  `close`: same trim, this car's year, but its engine size, fuel or gearbox isn't stated (#662). */
+ *  `close`: same trim, this car's year, but its engine size, fuel or gearbox isn't stated (#662).
+ *  `similar`: another trim of this model with the same engine, fuel and gearbox, this car's year (#712). */
 export type SiteSummary = {
   site: ListingsSite; label: string; price: number | null; count: number | null; unstated?: number | null;
-  close?: number | null; loading: boolean;
+  close?: number | null; similar?: number | null; other?: { n: number; from: number; to: number } | null; year?: number | null;
+  loading: boolean;
 };
-type Found = { price: number | null; count: number | null; unstated: number | null; close: number | null };
+type Found = { price: number | null; count: number | null; unstated: number | null; close: number | null; similar: number | null;
+  other: { n: number; from: number; to: number } | null; year: number | null };
 
 /** A site's count as a car card says it: "3 exact matches", or "0 exact · 16 close" when none is exact but some
- *  are close (#662, owner's choice): never a bare 0 while close adverts exist. */
+ *  are close (#662, owner's choice), with "· 40 similar" for other trims of this model with the same engine, fuel and
+ *  gearbox (#712): never a bare 0 while adverts to compare with exist. */
 export function countText(x: SiteSummary): string {
   const n = x.count ?? 0;
-  if (!n && x.close) return `0 exact · ${x.close} close`;
-  return `${n} exact match${n === 1 ? "" : "es"}`;
+  const similar = x.similar ? `${x.similar} similar` : "";
+  // none for this car's year, but exact ones from other years: "0 exact for 2025 · 8 exact in 2022–2024" (#718)
+  const other = !n && x.other ? `${x.other.n} exact in ${yearSpan(x.other)}` : "";
+  if (!n && (x.close || similar || other)) {
+    return [x.year && other ? `0 exact for ${x.year}` : "0 exact", x.close ? `${x.close} close` : "", similar, other].filter(Boolean).join(" · ");
+  }
+  return [`${n} exact match${n === 1 ? "" : "es"}`, similar].filter(Boolean).join(" · "); // similar is said beside exact too
 }
 
 /** Same criteria as the listings popup: the derivative's production years, fuel and gearbox, and the car itself
@@ -65,14 +74,19 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           const close = all ? applyFilters(all, { ...year, match: "wider" }).length - (rows?.length ?? 0) : null;
           const s = rows ? summarise(rows) : null;
           const unstated = rows ? rows.filter((l: any) => l.unconfirmed?.length).length : null;
-          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close });
+          // Similar (#712): other trims of this model with the same engine, fuel and gearbox, beyond the close ones.
+          const similar = all ? applyFilters(all, { ...year, match: "similar" }).length - applyFilters(all, { ...year, match: "wider" }).length : null;
+          // Exact adverts of other years (#718): said when this car's own year has none.
+          const carYear = sub?.year_of_production ?? sub?.year ?? null;
+          const other = all ? otherYears(all, carYear) : null;
+          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
         })
-        .catch(() => live && put(site, { price: null, count: null, unstated: null, close: null }));
+        .catch(() => live && put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }));
     }
     return () => { live = false; };
     // the vehicle's identity is folded into subId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, subId]);
   const mine = found.id === subId ? found.sites : {};
-  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null }), loading: !(site in mine) }));
+  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: !(site in mine) }));
 }

@@ -26,9 +26,11 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
+import json
 from core.car_name import car_name
 import uuid
 from collections import Counter
+from contextlib import nullcontext
 
 from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
@@ -45,11 +47,15 @@ from core.config import logger
 from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
-from core import business_events, cover_view, live_changes
+from core import business_events, cover_activity, cover_view, live_changes
 import docstore
-from core.tenancy import dealership_scope, in_scope, owns, write_guard
+from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
+from core.dealerships import ALL_REFUSED
 from core.notifications import send_push_gated
+from core.stored_documents import submissions_with_trust_report
 from core.util import now_utc
+from core.desk_cover_activity import cover_activity as desk_offer_activity
+from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
 
 router = APIRouter()
@@ -119,9 +125,22 @@ _LIST_FIELDS = {
     "cosmetic_condition": 1, "interior_condition": 1, "history_condition": 1, "overall_condition": 1,
     # the TransUnion values the car's detail already shows a cover agent: Give cover's Trade and Retail columns (#615)
     "tu_values_trade": 1, "tu_values_retail": 1,
+    # read for the car's current values as its owner sees them (#704, cover_view._current_values): the estimate when
+    # TransUnion has none, and whether TransUnion's latest answer superseded its stored price. The row gets neither the
+    # guide nor the answer, only the values.
+    "market_values": 1, "tu_values_attempt": 1, "tu_values_fetched_at": 1, "mm_code": 1,
     # read for core.deals.open_for_cover only; list_card keeps none of them
     "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1,
+    "tu_values_mm_code": 1, **dict.fromkeys(PLATE_INPUT_FIELDS, 1),
 }
+
+
+def _plate_for_cover(sub: dict) -> dict:
+    """Expose the registration on Give Cover; keep the barcode and other disc fields private."""
+    plate = _extract_plate_from_license_disk(sub)
+    if not plate or (len(plate.replace("-", "")) >= 9 and plate.replace("-", "").isdigit()):
+        return {}
+    return {"license_number": plate}
 
 
 def _open_for_cover_query(not_dealerships: list) -> dict:
@@ -156,12 +175,14 @@ async def _list_cards(subs: list) -> dict:
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
+    with_report = await submissions_with_trust_report(sub_ids)
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
     return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
                                               "open_until": feed_until(s)}),
-                      "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]]} for s in subs}
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]],
+                      "has_trust_report": s["id"] in with_report} for s in subs}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
@@ -264,23 +285,44 @@ async def list_declined_cover_submissions(
 
 
 @router.get("/cover/submissions")
-async def list_cover_submissions(visit: bool = False, current: dict = Depends(require_pricing_agent)):
-    """List submissions available for a pricing agent to price. `visit=1` (Give cover opened) records the visit;
-    `last_visit_at` is the one before it, for "New since your last visit" (#211).
+async def list_cover_submissions(visit: bool = False, worklist: bool = False,
+                                 current: dict = Depends(require_pricing_agent)):
+    """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
+    `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
 
-    Rules: status in {pending, priced}, not a draft, and NOT owned by
+    """
+    result = await _available_cover_submissions(visit, current)
+    work = result["submissions"]
+    if worklist and work:
+        viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
+            {"user_id": current["id"], "dealership_id": await visible_dealerships(current),
+             "submission_id": {"$in": [card["id"] for card in work]}},
+            {"_id": 0, "submission_id": 1},
+        ).to_list(None)}
+        for card in work:
+            card["viewed_before"] = card["id"] in viewed
+    return result
+
+
+async def _available_cover_submissions(visit: bool, current: dict):
+    """Rules: status in {pending, priced}, not a draft, and NOT owned by
     this agent's dealership (they can't cover their own stock). Any
     submissions this agent has explicitly declined (via swipe-to-decline)
     are also hidden — unless they've placed a cover on it since (in
     which case the decline is auto-cleared server-side).
     """
+    return await cover_queue(current, visit=visit)
+
+
+async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False):
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
+    order = [("created_at", 1), ("id", 1)] if desk else [("created_at", -1)]
     cursor = db.submissions.find(
         _open_for_cover_query(my_dealerships),
         _LIST_FIELDS,
-    ).sort("created_at", -1)
+    ).sort(order)
     subs = await cursor.to_list(WAITING_CAP + 1)
-    truncated = len(subs) > WAITING_CAP  # more live cars than the newest WAITING_CAP read: the client says so
+    truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
     # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
@@ -303,9 +345,12 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
     declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")}
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
+    offer_fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1}
+    if desk:
+        offer_fields.update(agent_dealership_id=1, history=1, last_price_change=1, original_price_zar=1, declined_at=1)
     my_covers = await db.cover_offers.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
-        {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1},
+        offer_fields,
     ).to_list(len(ids) or 1)
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
     filtered: list = []
@@ -321,7 +366,7 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
         if c:
-            if sid in declined_ids:
+            if sid in declined_ids and not desk:
                 # Auto-clear a lingering decline for a now-covered sub.
                 try:
                     await db.cover_declines.delete_one(
@@ -338,6 +383,8 @@ async def list_cover_submissions(visit: bool = False, current: dict = Depends(re
             continue
         # Allowlisted fields, and the stored thumbnail if it is an allowed image.
         filtered.append({**cards[sid], "my_cover": None})
+    if desk:  # feed preview never updates visits or decline records
+        return {"submissions": redo + filtered, "truncated": truncated}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
         {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
@@ -356,7 +403,7 @@ async def decline_cover_submission(
     decline (see list_cover_submissions above)."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot decline your own stock.")
     await db.cover_declines.update_one(
@@ -385,11 +432,31 @@ async def undo_decline_cover_submission(
     return {"status": "restored"}
 
 
+@router.get("/cover/submissions/{sub_id}/history-arriving")
+async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
+    Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
+    from services.cartrust_ownership import history_arriving
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
+        "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
+        "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.ownership_status": 1})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if await in_scope(current, sub):
+        raise HTTPException(403, "You cannot cover your own stock.")
+    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+            {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"))}
+
+
 @router.get("/cover/submissions/{sub_id}")
 async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     my_cover = await db.cover_offers.find_one(
@@ -418,9 +485,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
     from core.deals import feed_until
+    from services.cartrust_ownership import history_arriving
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
-        "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **(links or {})},
+        "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
+        "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
+        # The Trust Report waits while the vehicle history is still arriving (#838); only the flag, no report data.
+        "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status")),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),
@@ -430,12 +502,12 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
 MAX_SAVED_CARS = 300  # cars one agent can keep saved for later (routes/saved_cars.py, #687)
 
 
-async def coverable_car(current: dict, sub_id: str) -> Optional[dict]:
+async def coverable_car(current: dict, sub_id: str, *, projection: Optional[dict] = None) -> Optional[dict]:
     """The car, when this cover agent may see it as the cover page does (GET /cover/submissions/{id}): someone else's
     car still taking covers, or one they already covered. None for anything else (no such car, their own stock, out
     of the live feed with no cover from them), and the caller says the same thing for each: nothing about the record
     leaks. Used where a write must not reach a car the agent can't see (#687)."""
-    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK if projection is None else projection)
     if not sub or await in_scope(current, sub):
         return None
     if open_for_cover(sub):
@@ -444,10 +516,33 @@ async def coverable_car(current: dict, sub_id: str) -> Optional[dict]:
     return sub if mine else None
 
 
+@router.put("/cover/views/{sub_id}")
+async def record_cover_view(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Record an opened Give cover detail for this user and acting dealership."""
+    if current.get("view_all"):
+        raise HTTPException(400, ALL_REFUSED)
+    dealership_id = await visible_dealerships(current)
+    if not dealership_id:
+        raise HTTPException(403, "A dealership is required.")
+    if await coverable_car(current, sub_id) is None:
+        raise HTTPException(404, "Car not found")
+    # The docstore primary key makes repeat opens (including concurrent opens) idempotent.
+    identity = json.dumps([current["id"], dealership_id, sub_id], separators=(",", ":"))
+    view_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
+    try:
+        await db.cover_vehicle_views.insert_one({
+            "_id": view_id, "id": view_id, "user_id": current["id"], "dealership_id": dealership_id,
+            "submission_id": sub_id, "viewed_at": now_utc(),
+        })
+    except DuplicateKeyError:
+        pass
+    return {"viewed": True}
+
+
 COVER_MIN_ZAR = 1_000          # below this is a typing slip, not an offer on a car
 COVER_MAX_ZAR = 100_000_000    # above this is one too
 COVER_NOTE_MAX = 1_000
-COVER_HISTORY_CAP = 50         # earlier versions kept on a cover (#443 review)
+COVER_HISTORY_CAP = cover_activity.COVER_HISTORY_CAP  # earlier versions kept on a cover (#443 review)
 
 # What placing and declining a cover read of the car: access, its deal state and its name for the push (#555).
 _CAR_CHECK = car_fields(*DEAL, *TITLE)
@@ -485,7 +580,7 @@ async def place_cover_offer(
         )
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
@@ -495,8 +590,6 @@ async def place_cover_offer(
     from core.deals import open_for_cover
     if not open_for_cover(sub):
         raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
-    now = datetime.now(timezone.utc)
-    now_iso = now.isoformat()
     note = (payload.note or "").strip() or None
     # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
     # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
@@ -510,6 +603,8 @@ async def place_cover_offer(
             if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
                 raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
+            # Stamp the version in the locked write order, even when requests waited for the lock.
+            now_iso = now_utc()
             if existing:
                 if existing.get("status") in ("accepted", "closed"):
                     raise HTTPException(409, "This car's outcome has been recorded, so your cover can't change.")
@@ -528,18 +623,27 @@ async def place_cover_offer(
                 # ponytail: the newest COVER_HISTORY_CAP versions kept on the cover; an archive when the full record
                 # is needed (#364).
                 prev_history = prev_history[-COVER_HISTORY_CAP:]
+                was_price = existing.get("price_zar")
+                # A stored price may be a whole number or not. True is not a price.
+                had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
+                activity = {}
+                if not existing.get("original_price_zar") or not existing.get("last_price_change"):
+                    placement, previous_change, _ = desk_offer_activity(existing)
+                    if placement and placement["amount"] is not None:
+                        activity["original_price_zar"] = placement["amount"]
+                    if previous_change:
+                        activity["last_price_change"] = previous_change
+                if had_price and price != was_price:
+                    activity["last_price_change"] = {"at": now_iso, "previous": was_price, "amount": price}
                 res = await db.cover_offers.update_one(
                     {"id": existing["id"], "updated_at": existing.get("updated_at"), "status": existing.get("status")},
                     {"$set": {"price_zar": price, "note": note, "status": "active",
-                              "updated_at": now_iso, "history": prev_history},
+                              "updated_at": now_iso, "history": prev_history, **activity},
                      # A renewed cover is no longer expired (#232 review), nor a re-priced one declined (#442).
                      "$unset": {"expired_at": "", "declined_at": "", "declined_by": ""}},
                 )
                 if not res.modified_count:
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
-                was_price = existing.get("price_zar")
-                # a stored price may be a whole number or not (CoverOffer.price_zar is a float); True is not a price
-                had_price = isinstance(was_price, (int, float)) and not isinstance(was_price, bool)
                 moved = ("raised" if had_price and price > was_price
                          else "reduced" if had_price and price < was_price else "renewed")
                 await business_events.emit(
@@ -556,7 +660,7 @@ async def place_cover_offer(
                     who = (info.get("first_name") or "A dealer") + (f" · {company}" if company else "")
                     await notify_outbox.enqueue(f"cover-repriced:{existing['id']}:{now_iso}", "push", [car["dealer_id"]], {
                         "title": "New price on a cover you declined",
-                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your submission'}",
+                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your vehicle'}",
                         "action_url": f"/vehicle/{sub_id}", "pref": "cover_offer_received"})
             else:
                 cover_id = str(uuid.uuid4())
@@ -566,6 +670,7 @@ async def place_cover_offer(
                     "agent_user_id": current["id"],
                     "agent_dealership_id": current.get("dealership_id"),
                     "price_zar": price,
+                    "original_price_zar": price,
                     "note": note,
                     "status": "active",
                     "created_at": now_iso,
@@ -594,7 +699,7 @@ async def place_cover_offer(
             try:
                 await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                     "title": "Cover reduced",
-                    "message": f"A cover on {sub.get('reference') or 'your submission'} was reduced from R{was:,} to R{price:,}",
+                    "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
@@ -621,7 +726,7 @@ async def place_cover_offer(
             "cover_offer_received",
             data={
                 "title": "New Cover Offer",
-                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your submission'}",
+                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
                 "action_url": f"/vehicle/{sub_id}",
             },
         )
@@ -661,14 +766,14 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
             "limit": GIVEN_CAP}
 
 
-async def _given_rows(my_covers: list, standing_only: bool) -> list:
+async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships: frozenset = frozenset()) -> list:
     """Each cover with its car's allowlisted card (another dealership's car), newest first; a hard-deleted car is
     skipped. `standing_only`: also skip a car whose deal is no longer open (Given; the history keeps them)."""
     if not my_covers:
         return []
     sub_ids = [c["submission_id"] for c in my_covers if c.get("submission_id")]
     subs = await db.submissions.find(
-        {"id": {"$in": sub_ids}},
+        {"id": {"$in": sub_ids}, **({"dealership_id": {"$nin": list(exclude_dealerships)}} if exclude_dealerships else {})},
         _LIST_FIELDS,
     ).to_list(len(sub_ids) or 1)
     subs_by_id = {s["id"]: s for s in subs}
@@ -717,7 +822,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
                                  "enable manager access.")
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
     async with write_guard(sub.get("dealership_id"), current):
@@ -759,14 +864,15 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
 
 
 @router.get("/submissions/{sub_id}/covers")
-async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_current_user)):
-    """List covers on a submission. Visible to (a) the submission owner's
+async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_current_user), activity: bool = False):
+    """List covers on a submission. Owners and admins can request activity=1 for submission-wide offer times.
+    Visible to (a) the submission owner's
     dealership, (b) admins, (c) the pricing agent who placed each cover.
     Not visible to other pricing agents to prevent price scanning.
     """
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealership_id": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     is_admin = current.get("role") == "admin"
     is_owner = await owns(current, sub)
     if not (is_admin or is_owner):
@@ -778,16 +884,11 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             )
             return {"covers": [own] if own else []}
         raise HTTPException(403, "Not authorised.")
-    # Open covers first (active: the ones the owner can act on; covers have no timer, #454), then the rest, highest
-    # first within each, at most 100 in all: declined or closed covers never crowd an open one out of the list.
-    # `counts` says how many are open and how many there are in all (#443 review).
-    open_ = await db.cover_offers.find({"submission_id": sub_id, "status": "active"}, {"_id": 0}).sort(
-        "price_zar", -1).to_list(1000)  # one cover per dealer on a car
-    shown = {c["id"] for c in open_[:100]}
-    rest = [c for c in await db.cover_offers.find({"submission_id": sub_id}, {"_id": 0}).sort("price_zar", -1)
-            .to_list(100 + len(shown)) if c["id"] not in shown]
-    covers = open_[:100] + rest[:max(0, 100 - len(shown))]
-    counts = {"open": len(open_), "all": await db.cover_offers.count_documents({"submission_id": sub_id})}
+    # The desk gets its rows and times from the same snapshot. Other callers keep the ordinary covers read.
+    if activity:
+        await docstore.prepare(db, ["cover_offers"])
+    async with docstore.transaction(db, isolation="repeatable_read") if activity else nullcontext():
+        covers, counts, activity_summary = await _cover_book(sub_id, activity)
     # Enrich with agent name + WhatsApp phone from the user record.
     agent_ids = list({c["agent_user_id"] for c in covers})
     agents = {}
@@ -845,7 +946,38 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     pics = {uid: (await user_photos.links(uid, sub_id, sign, ("profile_pic",))).get("profile_pic") for uid in agent_ids}
     for c in covers:
         c["agent_profile_pic"] = c["agent_profile_pic"] or pics.get(c["agent_user_id"])
-    return {"covers": covers, "counts": counts}
+    return {"covers": covers, "counts": counts, **({"activity": activity_summary} if activity else {})}
+
+
+async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
+    """At most 100 covers, open first and highest within each group."""
+    query = {"submission_id": sub_id}
+    active = {**query, "status": "active"}
+    covers = await db.cover_offers.find(active, {"_id": 0}).sort("price_zar", -1).to_list(100)
+    open_count = len(covers) if len(covers) < 100 else await db.cover_offers.count_documents(active)
+    if len(covers) < 100:
+        # A cover may have closed between reads in the ordinary (non-snapshot) list.
+        covers += await db.cover_offers.find({**query, "status": {"$ne": "active"},
+                                             "id": {"$nin": [c["id"] for c in covers]}}, {"_id": 0}).sort(
+            "price_zar", -1).to_list(100 - len(covers))
+    counts = {"open": open_count, "all": await db.cover_offers.count_documents(query)}
+    if not activity:
+        return covers, counts, None
+
+    summary = cover_activity.ActivitySummary()
+    for cover in covers:
+        revision, uncertain = cover_activity.latest_revision(cover)
+        cover["price_revision"] = revision
+        cover["price_history_incomplete"] = uncertain
+        summary.add(cover, revision, uncertain)
+    truncated = counts["all"] > len(covers)
+    if truncated:
+        async for cover in db.cover_offers.find(
+            {**query, "id": {"$nin": [c["id"] for c in covers]}}, cover_activity.PROJECTION,
+        ):
+            revision, uncertain = cover_activity.latest_revision(cover)
+            summary.add(cover, revision, uncertain)
+    return covers, counts, summary.result(truncated)
 
 
 

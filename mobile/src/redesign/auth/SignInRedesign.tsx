@@ -17,9 +17,10 @@ import { C } from "../tokens";
 import { Btn, Field, PasswordField } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
 import { SecondStepRedesign } from "./SecondStepRedesign";
+import { SIGN_IN_PHOTO } from "./AccessLayout";
 
 /** The prototype's sign-in photo (app.js vSignin: hilux), sized for the web (#622). */
-export const SIGN_IN_PHOTO = require("@/assets/images/stock/hilux-white.jpg");
+export { SIGN_IN_PHOTO } from "./AccessLayout";
 
 function useSignIn() {
   const { login, passkeyLogin, notice } = useAuth();

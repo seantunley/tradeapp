@@ -2,8 +2,9 @@
 import { describe, expect, it } from "@jest/globals";
 import { rand, randK, signed } from "@/src/redesign/format";
 import { hidesTabBar } from "@/src/redesign/nav";
+import { coverEvents, offerAge } from "@/src/redesign/vehicle/coverActivity";
 import {
-  bestCoverId, buyerOptions, buyInLocked, conditionLabel, coverResult, feedBanner, openCovers, outcomeBody, recordedOutcome,
+  bestCoverId, buyerOptions, conditionLabel, coverResult, feedBanner, mmCodeOf, openCovers, outcomeBody, recordedOutcome, stripItems,
   resolveDraft, stageOf, versus,
 } from "@/src/redesign/vehicle/model";
 
@@ -11,6 +12,32 @@ const covers = [
   { id: "c2", price_zar: 331500, agent_name: "Annelie van Wyk", updated_at: "2026-12-01T10:00:00Z" },
   { id: "c1", price_zar: 338000, agent_name: "Sipho Ndlovu" },
 ];
+
+describe("cover timeline", () => {
+  it("separates original placement, actual price changes and same-price updates", () => {
+    const original = "2026-12-10T12:00:00Z";
+    const raised = "2026-12-10T12:18:00Z";
+    const renewed = "2026-12-10T12:25:00Z";
+    const reduced = "2026-12-10T12:48:00Z";
+    const changes = coverEvents([{
+      id: "cover", price_zar: 459000, created_at: original, updated_at: reduced,
+      history: [{ price_zar: 450000, at: original }, { price_zar: 462000, at: raised }, { price_zar: 462000, at: renewed }],
+    }]);
+    expect(changes.map(({ kind, amount, previous }) => [kind, amount, previous])).toEqual([
+      ["reduced", 459000, 462000], ["raised", 462000, 450000], ["placed", 450000, null],
+    ]);
+    expect(offerAge(changes[0].at, Date.parse("2026-12-10T13:00:00Z"))).toBe("12 min ago");
+  });
+
+  it("leaves the original price unknown if retained history starts after placement", () => {
+    const changes = coverEvents([{
+      id: "limited", price_zar: 500000, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-09T10:00:00Z",
+      history: [{ price_zar: 485000, at: "2026-12-08T10:00:00Z" }],
+    }]);
+    expect(changes.find(change => change.kind === "placed")?.amount).toBeNull();
+    expect(changes.find(change => change.kind === "raised")?.previous).toBe(485000);
+  });
+});
 
 describe("formats", () => {
   it("writes money and differences the design's way", () => {
@@ -56,6 +83,14 @@ describe("recording an outcome", () => {
     expect(resolveDraft({ outcome: "nodeal", buyer: null, final: null, reason: null }, options).canSave).toBe(false);
   });
 
+  it("invalidates a selected legacy cover once a version appears", () => {
+    const draft = { outcome: "done" as const, buyer: "c1", final: 338000, reason: null, version: null };
+    expect(resolveDraft(draft, options).canSave).toBe(true);
+    const revised = buyerOptions(covers.map(c => c.id === "c1"
+      ? { ...c, price_zar: 340000, updated_at: "2026-12-01T12:00:00Z" } : c));
+    expect(resolveDraft(draft, revised)).toMatchObject({ canSave: false, stale: true, final: null });
+  });
+
   it("sends deal done as a sale to the buyer, and no deal with its reason", () => {
     expect(outcomeBody({ outcome: "done", buyer: "c2", final: 330000, reason: null }, options)).toEqual({
       done: true, sold: true, sale_price_zar: 330000, buyer: { kind: "cover", cover_id: "c2", expected_price_zar: 331500, expected_version: "2026-12-01T10:00:00Z" } });
@@ -66,8 +101,8 @@ describe("recording an outcome", () => {
 
   it("describes a recorded outcome", () => {
     expect(recordedOutcome({ deal: { done: true, sale_price_zar: 338000, buyer: { kind: "cover", cover_id: "c1" } } }, covers as any))
-      .toEqual({ title: "Deal done · R 338 000", sub: "Sold to Sipho Ndlovu" });
-    expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No deal", sub: "Other" });
+      .toEqual({ title: "Deal Done · R 338 000", sub: "Sold to Sipho Ndlovu" });
+    expect(recordedOutcome({ deal: { done: false, no_deal_reason: "Other" } }, [])).toEqual({ title: "No Deal Done", sub: "Other" });
   });
 });
 
@@ -91,7 +126,7 @@ describe("covers received", () => {
   });
 });
 
-describe("a closed deal's covers and buy-in (#462, #463)", () => {
+describe("a closed deal's covers (#462)", () => {
   const bought = { id: "a", price_zar: 338000, status: "accepted" };
   const other = { id: "b", price_zar: 322000, status: "closed" };
   const declined = { id: "c", price_zar: 300000, status: "declined" };
@@ -122,13 +157,6 @@ describe("a closed deal's covers and buy-in (#462, #463)", () => {
     expect(bestCoverId(covers as any, { done: false })).toBeNull();
     expect(bestCoverId(covers as any, { done: null })).toBe("s"); // reopened
   });
-
-  it("locks a recorded buy-in once the deal is done", () => {
-    expect(buyInLocked({ done: true, purchase_price_zar: 300000 })).toBe(true);
-    expect(buyInLocked({ done: true, purchase_price_zar: null })).toBe(false); // not entered yet: may be added
-    expect(buyInLocked({ done: false, purchase_price_zar: 300000 })).toBe(false);
-    expect(buyInLocked({ done: null, purchase_price_zar: 300000 })).toBe(false); // outcome reopened
-  });
 });
 
 describe("phone tab bar", () => {
@@ -137,5 +165,38 @@ describe("phone tab bar", () => {
     expect(hidesTabBar("/cover/abc")).toBe(false); // the covering dealer's car page keeps it, as the prototype does (#621)
     expect(hidesTabBar("/cover")).toBe(false);
     expect(hidesTabBar("/")).toBe(false);
+  });
+});
+
+describe("details strip M&M code (#707, #708 review)", () => {
+  const NO_PRICE = { at: "2026-12-09T08:00:00Z", result_code: "MSG039", trade: null, retail: null, list_price: null, key: "new" };
+
+  it("is the car's own catalogue code first: who the car is now", () => {
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", mm_code: "5020560" })).toBe("5020560");
+    expect(mmCodeOf({ mm_code: 5020560 })).toBe("5020560");
+  });
+
+  it("falls back to TransUnion's code only while no newer answer superseded it", () => {
+    expect(mmCodeOf({ tu_values_mm_code: "64027891" })).toBe("64027891"); // an older car without its own code
+    // corrected details: TransUnion's newer answer had no price, so its older code is history, never this car's
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", tu_values_fetched_at: "2026-12-01T00:00:00Z", tu_values_trade: 250000,
+                      tu_values_attempt: NO_PRICE })).toBeNull();
+    expect(mmCodeOf({ tu_values_mm_code: "64027891", mm_code: "5020560", tu_values_attempt: NO_PRICE })).toBe("5020560");
+  });
+
+  it("is never a placeholder or a non-scalar", () => {
+    for (const bad of ["", " ", "[]", "0", null, undefined, {}, [], NaN, true]) {
+      expect(mmCodeOf({ mm_code: bad, tu_values_mm_code: bad })).toBeNull();
+    }
+    expect(mmCodeOf(null)).toBeNull();
+  });
+
+  it("the strip shows the M&M code where Body type was, and never Body type", () => {
+    const specs = [{ k: "Transmission", v: "Automatic" }, { k: "Condition", v: "Excellent" }];
+    const items = stripItems(specs, { vin: "WBA00000000000001", body_type: "SUV", mm_code: "5020560" });
+    expect(items.map((i) => i.k)).toEqual(["Transmission", "VIN", "M&M code"]);
+    expect(items.find((i) => i.k === "M&M code")).toEqual({ k: "M&M code", v: "5020560", mono: true });
+    expect(items.some((i) => i.k === "Body type" || i.v === "SUV")).toBe(false);
+    expect(stripItems(specs, { body_type: "SUV" }).map((i) => i.k)).toEqual(["Transmission"]); // no code, no row
   });
 });

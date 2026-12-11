@@ -54,7 +54,7 @@ async def get_live_listings(
         sub = await db.submissions.find_one({"id": submission_id},
                                             car_fields(*DEAL, "mm_code", "make_name", "model_name", "derivative_name"))
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         if not await _can_access_submission(sub, current):
             raise HTTPException(403, "Not authorized")
         # Saved for re-checking only by the car's own dealership (or an admin): its make and model are chosen by the

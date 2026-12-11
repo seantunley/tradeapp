@@ -7,7 +7,8 @@
  * opening. Previous / Next's queue lives here, so it still loads once per user and dealership, not per car.
  */
 import React, { useEffect } from "react";
-import { View, ActivityIndicator, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
@@ -16,18 +17,18 @@ import { useScopeKey } from "@/src/redesign/useScopeKey";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 export default function CoverDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tab, from } = useLocalSearchParams<{ id: string; tab?: string; from?: string }>();
   const { user } = useAuth();
   if (!user || !id) return null; // a cold link waits for the account: nothing is read or redirected before it
-  if (user.role !== "admin") return <CoverOpening id={id} />;
+  if (user.role !== "admin") return <CoverOpening id={id} reportsTab={tab === "reports"} fromDesk={from === "trading-desk"} />;
   return <AdminRedirect id={id} />;
 }
 
-function CoverOpening({ id }: { id: string }) {
+function CoverOpening({ id, reportsTab, fromDesk }: { id: string; reportsTab: boolean; fromDesk: boolean }) {
   const scope = useScopeKey();
   const queue = useQueue(scope);
   const opening = `${scope}|${id}`; // a change remounts the page; so does A after B (B's page replaced A's)
-  return <CoverCar key={opening} id={id} opening={opening} queue={queue} />;
+  return <CoverCar key={`${opening}|${reportsTab}`} id={id} opening={opening} queue={queue} openReportsOnLoad={reportsTab} fromDesk={fromDesk} />;
 }
 
 function AdminRedirect({ id }: { id?: string }) {
@@ -39,7 +40,7 @@ function AdminRedirect({ id }: { id?: string }) {
   }, [id, router]);
   return (
     <View style={[styles.center, { backgroundColor: colors.bg }]}>
-      <ActivityIndicator color={colors.primary} />
+      <TradeAppLoading color={colors.primary} />
     </View>
   );
 }

@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ScrollView, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, ScrollView, TextInput } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { webDesktopStyles } from "@/src/features/profile/styles";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
@@ -201,7 +202,7 @@ export function InvoiceDetailsCard({ view }: { view: ProfileVM }) {
                   testID="profile-invoice-save-web"
                 >
                   {invoiceSaving ? (
-                    <ActivityIndicator size="small" color="#0D0F11" />
+                    <TradeAppLoading size="small" color="#0D0F11" />
                   ) : (
                     <Text style={webDesktopStyles.primaryBtnWhiteText}>Save</Text>
                   )}

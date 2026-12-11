@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import BrandLogo from "@/src/components/BrandLogo";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
@@ -61,7 +62,7 @@ export function MobileHeader({ view }: { view: VehicleDetailView }) {
         {isAdmin ? (
           <TouchableOpacity testID="delete-vehicle-button" onPress={handleDelete} disabled={deleting} style={styles.deleteBtn}>
             {deleting ? (
-              <ActivityIndicator color={colors.danger} size="small" />
+              <TradeAppLoading color={colors.danger} size="small" />
             ) : (
               <Ionicons name="trash-outline" size={22} color={colors.danger} />
             )}

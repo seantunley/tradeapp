@@ -4,7 +4,7 @@
  */
 import { parseTime, sastMonth } from "@/src/utils/sast";
 import { carName } from "@/src/utils/carName";
-import { feedUntil, STATUS, statusOf } from "../carStatus";
+import { feedUntil, statusOf, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { ago, rand } from "../format";
 import { titleOf, type Cover } from "../vehicle/model";
 
@@ -36,14 +36,24 @@ export function coverRange(s: Row, covers: Cover[] | undefined) {
 export type Todo =
   | { k: "call"; id: string; at: number | null; s: Row; isNew: boolean }
   | { k: "mine"; id: string; at: number | null; s: Row }
+  | { k: "given"; id: string; at: number | null; s: Row }
   | { k: "give"; id: string; at: number | null; s: Row; declined: number | null };
 
 /** A car of yours still open: no outcome yet (not a deal done, not no deal). Owner, 8 December 2026: Home lists every
  *  one of them, covers or not. */
-export const isOpenCar = (s: Row) => { const st = statusOf(s); return st !== "done" && st !== "nodeal"; };
+export const isOpenCar = (s: Row) => submissionStatusOf(s) === "progress";
 
-/** What a car of yours without covers to choose from is waiting for: covers, a valuation, or nothing (no value). */
-export const mineLabel = (s: Row) => (statusOf(s) === "decide" ? "Waiting for covers" : STATUS[statusOf(s)].label);
+export const mineLabel = (s: Row) => SUBMISSION_STATUS[submissionStatusOf(s)].label;
+
+export function worklistStatus(row: Todo): { label: string; tone: "green" | "amber" | "dim" | "white" | "line" } {
+  if (row.k === "call" || row.k === "mine") return SUBMISSION_STATUS[submissionStatusOf(row.s)];
+  if (row.k === "given") return { label: "Cover placed", tone: "green" };
+  if (row.declined != null) return { label: "Cover declined", tone: "amber" };
+  const count = openCount(row.s);
+  if (count > 0) return { label: `${count} cover${count === 1 ? "" : "s"} placed`, tone: "green" };
+  if (row.s.viewed_before === true) return { label: "Viewed before", tone: "dim" };
+  return { label: "Cover needed", tone: "amber" };
+}
 
 /** A car of yours's covers as counted: open ones, none open of some given (declined or withdrawn), or none yet. */
 export function coversLine(s: Row) {
@@ -58,39 +68,47 @@ const ownFeedAt = (s: Row) => (s.can_place_cover === false ? null : feedUntil(s)
 
 /** Where a row's car stands in the live feed now: "in", "out", or "unknown" (no date and no word from the server). */
 export function feedState(t: { k: string; at: number | null; s: Row }, now = Date.now()): "in" | "out" | "unknown" {
-  if (t.k !== "give" && t.s.can_place_cover === false) return "out";
+  if (t.s.can_place_cover === false) return "out";
   if (t.at == null) return "unknown";
   return t.at > now ? "in" : "out";
 }
 
 /**
  * The home list: first the cars whose owner declined your cover (the queue lists them, #460/#464: give another price),
- * then soonest first: your cars ready to sell, your other open cars (no covers yet, or awaiting a valuation), both by
- * when they leave the live feed, and cars waiting for your cover (by when they stop taking covers). Each car once.
+ * then soonest first: your cars with covers to choose and your other open cars, both by
+ * when they leave the live feed, and cars waiting for your cover (by when they stop taking covers). Cars with a
+ * standing cover you've given follow the actionable rows. Each car appears once.
  */
-export function todo(mine: Row[], queue: Row[], covers: Record<string, Cover[]>, since: number | null): Todo[] {
+export function todo(mine: Row[], queue: Row[], covers: Record<string, Cover[]>, since: number | null, standing: Row[] = []): Todo[] {
   const open = (s: Row) => { const t = Date.parse(s.open_until ?? ""); return Number.isNaN(t) ? null : t; };
   const ready = readyCars(mine);
   const calls: Todo[] = ready.map((s) => ({ k: "call", id: s.id, at: ownFeedAt(s), s,
     isNew: since != null && (covers[s.id] ?? []).some((c) => Date.parse(c.created_at ?? "") > since) }));
   const readyIds = new Set(ready.map((s) => s.id));
   const mines: Todo[] = mine.filter((s) => isOpenCar(s) && !readyIds.has(s.id)).map((s) => ({ k: "mine", id: s.id, at: ownFeedAt(s), s }));
-  const seen = new Set<string>();
-  const gives: Todo[] = queue.filter((s) => !seen.has(s.id) && !!seen.add(s.id))
+  const seen = new Set<string>(mine.map(s => s.id));
+  const newCar = (s: Row) => {
+    if (seen.has(s.id)) return false;
+    seen.add(s.id);
+    return true;
+  };
+  const given: Todo[] = standing.filter(newCar).map(s => ({ k: "given", id: s.id, at: open(s), s }));
+  const gives: Todo[] = queue.filter(newCar)
     .map((s) => ({ k: "give", id: s.id, at: open(s), s, declined: s.my_cover?.status === "declined" ? (s.my_cover.price_zar as number) : null }));
   const first = (t: Todo) => (t.k === "give" && t.declined != null ? 0 : 1);
-  return [...calls, ...mines, ...gives].sort((a, b) => first(a) - first(b) || (a.at ?? Infinity) - (b.at ?? Infinity));
+  const actionable = [...calls, ...mines, ...gives].sort((a, b) => first(a) - first(b) || (a.at ?? Infinity) - (b.at ?? Infinity));
+  return [...actionable, ...given];
 }
 
 export type TodoFilter = "all" | "call" | "give" | "today";
 export const TODO_FILTERS: { key: TodoFilter; label: string; agent?: boolean }[] = [
-  { key: "all", label: "All" }, { key: "call", label: "Ready to sell" },
+  { key: "all", label: "All" }, { key: "call", label: "Review covers" },
   { key: "give", label: "Give cover", agent: true }, { key: "today", label: "Leaving the feed within 24h" },
 ];
 /** "today": any car on the list, yours or one you can cover, still in the live feed and leaving it within 24 hours
  *  (exactly 24 counts). */
 export const inFilter = (f: TodoFilter, t: Todo, now = Date.now()) =>
-  f === "all" || (f === "today" ? feedState(t, now) === "in" && t.at! - now <= DAY : t.k === f);
+  f === "all" || (f === "today" ? t.k !== "given" && feedState(t, now) === "in" && t.at! - now <= DAY : t.k === f);
 
 /** Covers that came in on your cars since the last visit, newest car first and highest cover first in each. */
 export function sinceList(mine: Row[], covers: Record<string, Cover[]>, since: number | null) {
@@ -100,18 +118,26 @@ export function sinceList(mine: Row[], covers: Record<string, Cover[]>, since: n
     .filter((g) => g.fresh.length);
 }
 
-export type Activity = { at: number; text: string; value: string; to: string };
+export type Activity = {
+  id: string; at: number; kind: "cover" | "outcome" | "queue"; vehicle: Row; text: string; value: string; to: string;
+};
 
 /** The six newest things that happened: covers on your cars, covers you gave (the full record, `all=1`), new cars in
  * the queue (not the ones whose owner declined your cover: those are covers you gave). */
-export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, now = Date.now()): Activity[] {
+export function activity(mine: Row[], queue: Row[], given: Row[], covers: Record<string, Cover[]>, now = Date.now(), limit = 6): Activity[] {
   const short = (s: Row) => carName(null, s.make_name, s.model_name);
   const items: Activity[] = [
-    ...mine.flatMap((s) => (covers[s.id] ?? []).map((c) => ({ at: Date.parse(c.created_at ?? ""), text: `${c.agent_name || "A dealer"} covered your ${short(s)}`, value: rand(c.price_zar), to: `/covers/${s.id}` }))),
-    ...given.map((s) => ({ at: Date.parse(s.my_cover?.created_at ?? ""), text: `You covered the ${short(s)}`, value: rand(s.my_cover?.price_zar), to: `/cover/${s.id}` })),
-    ...queue.filter((s) => !s.my_cover).map((s) => ({ at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
+    ...mine.flatMap((s) => (covers[s.id] ?? []).map((c) => ({ id: `received:${s.id}:${c.id}`, kind: "cover" as const, vehicle: s,
+      at: Date.parse(c.created_at ?? ""), text: `${c.agent_name || "A dealer"} covered your ${short(s)}`, value: rand(c.price_zar), to: `/covers/${s.id}` }))),
+    ...given.map((s) => ({ id: `given:${s.my_cover?.id ?? s.id}`, kind: "cover" as const, vehicle: s,
+      at: Date.parse(s.my_cover?.created_at ?? ""), text: `You covered the ${short(s)}`, value: rand(s.my_cover?.price_zar), to: `/cover/${s.id}` })),
+    ...queue.filter((s) => !s.my_cover).map((s) => ({ id: `queue:${s.id}`, kind: "queue" as const, vehicle: s,
+      at: Date.parse(s.created_at ?? ""), text: `New in the queue: ${titleOf(s)}`, value: "", to: `/cover/${s.id}` })),
+    ...mine.filter(s => typeof s.deal?.done === "boolean").map(s => ({ id: `outcome:${s.id}`, kind: "outcome" as const, vehicle: s,
+      at: Date.parse(s.deal.sold_at ?? s.deal.purchased_at ?? s.deal.updated_at ?? ""),
+      text: mineLabel(s), value: s.deal.done ? rand(s.deal.sale_price_zar) : "", to: `/vehicle/${s.id}` })),
   ];
-  return items.filter((x) => !Number.isNaN(x.at) && x.at <= now).sort((a, b) => b.at - a.at).slice(0, 6);
+  return items.filter((x) => !Number.isNaN(x.at) && x.at <= now).sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
 /** "2h ago" for an activity line. */

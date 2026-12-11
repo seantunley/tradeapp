@@ -21,7 +21,7 @@ const CHANNELS: Channel[] = ["Push", "Email", "WhatsApp"];
 
 export type Ping = { s: Saved; car: GiveCar } | null;
 
-export function SaveSearch({ g, onPing }: { g: Give; onPing?: (p: Ping) => void }) {
+export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: (p: Ping) => void; showChips?: boolean }) {
   const desk = useDesk();
   const sv = g.saved;
   const [form, setForm] = useState<{ name: string; channels: Channel[] } | null>(null);
@@ -36,8 +36,9 @@ export function SaveSearch({ g, onPing }: { g: Give; onPing?: (p: Ping) => void 
   };
   return (
     <>
-      <Btn small label="Save this search" onPress={() => setForm({ name: autoName(g.f), channels: ["Push"] })} testID="save-search" />
-      {sv.rows?.length ? (
+      <Btn small kind={desk ? "graphite" : "ghost"} label={desk ? "Save search" : "Save this search"} icon={desk ? "bookmark" : undefined}
+        style={desk ? s.saveButton : undefined} onPress={() => setForm({ name: autoName(g.f), channels: ["Push"] })} testID="save-search" />
+      {showChips && sv.rows?.length ? (
         <>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Saved searches</Text>
           {sv.rows.map((x) => (
@@ -46,9 +47,9 @@ export function SaveSearch({ g, onPing }: { g: Give; onPing?: (p: Ping) => void 
           ))}
         </>
       ) : null}
-      <Sheet open={!!form} onClose={() => setForm(null)} title="Save this search" testID="save-sheet"
+      <Sheet open={!!form} onClose={() => setForm(null)} title="Save this search" testID="save-sheet" accent={C.sky} icon="bookmark"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label="Save" onPress={save} disabled={!sv.canSave} testID="saved-save" />
+          <Btn kind="info" block={!desk} style={btn} label="Save" onPress={save} disabled={!sv.canSave} testID="saved-save" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={() => setForm(null)} />
         </>}>
         {form ? (
@@ -118,6 +119,7 @@ export function PingCard({ ping, onView, onClose }: { ping: Ping; onView: (c: Gi
 }
 
 const s = StyleSheet.create({
+  saveButton: { borderRadius: 7 },
   del: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   ping: { position: "absolute", top: 70, right: 24, width: 370, maxWidth: "92%", padding: 14, borderRadius: 14, borderWidth: 1, borderColor: C.mist, backgroundColor: C.slate,
     flexDirection: "row", gap: 12, zIndex: 10 },

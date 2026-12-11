@@ -1,0 +1,132 @@
+"""Dealer desk authorization and activity through the production read and write routes."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from test_api_core import URL, auth, run
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via npm run test:backend)")
+
+
+def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.setenv("TRADING_DESK_DEALERSHIPS", "DB")
+
+    async def scenario(api, tokens, db):
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_info": {"first_name": "Ann", "last_name": "A"}}})
+        assert (await api.get("/api/trading-desk/access", headers=a)).json() == {"receiving": False, "giving": False}
+        assert (await api.get("/api/trading-desk/access", headers=b)).json() == {"receiving": True, "giving": False}
+        assert (await api.get("/api/trading-desk/receiving", headers=a)).status_code == 404
+        assert (await api.get("/api/trading-desk/giving", headers=b)).status_code == 403
+        assert (await api.get("/api/trading-desk/receiving")).status_code == 401
+
+        ago = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        # Put the eventual latest revision outside the comparison's top 100.
+        await db.cover_offers.insert_many([
+            {"id": f"older-{i}", "submission_id": "sub-b", "agent_user_id": f"agent-{i}", "agent_dealership_id": "DA",
+             "price_zar": 500000 + i, "created_at": ago, "updated_at": ago, "status": "active"} for i in range(102)
+        ])
+        await db.submissions.insert_one({"id": "listed", "dealer_id": "ub", "status": "pending", "created_at": ago})
+        path = "/api/submissions/sub-b/covers"
+        for amount in (425000, 435000):
+            assert (await api.post(path, headers=a, json={"price_zar": amount})).status_code == 200
+        first = (await api.get("/api/trading-desk/receiving?limit=1", headers=b)).json()
+        car = first["submissions"][0]
+        assert car["id"] == "sub-b" and car["open_cover_count"] == 103
+        assert car["top"]["amount"] == 500101
+        assert car["latest_placement"]["amount"] == 425000
+        change = car["latest_revision"]
+        assert (change["dealer"], change["agent"], change["previous"], change["amount"]) == ("A Motors", "Ann A", 425000, 435000)
+        assert car["latest"] == change and car["activity_complete"]
+        next_page = (await api.get("/api/trading-desk/receiving", params=first["next"], headers=b)).json()
+        assert [row["id"] for row in next_page["submissions"]] == ["listed"]
+        assert next_page["submissions"][0]["listed_at"] and next_page["submissions"][0]["latest"] is None
+
+        assert (await api.post(path, headers=a, json={"price_zar": 435000})).status_code == 200
+        # A long sequence of same-price renewals can roll the old versions out of retention.
+        await db.cover_offers.update_one({"id": change["cover_id"]}, {"$set": {"history": []}})
+        renewed = (await api.get("/api/trading-desk/receiving?limit=1", headers=b)).json()["submissions"][0]
+        assert renewed["latest_revision"] == change and renewed["latest_placement"]["amount"] == 425000
+
+    run(monkeypatch, scenario)
+
+
+def test_giving_keeps_standing_covers_after_expiry_and_only_shows_the_callers_amount(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "true")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+
+    async def scenario(api, tokens, db):
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})
+        placed = datetime.now(timezone.utc) - timedelta(hours=1)
+        expired = (datetime.now(timezone.utc) - timedelta(days=16)).isoformat()
+        await db.submissions.insert_many([
+            {"id": "ended", "dealer_id": "ub", "dealership_id": "DB", "created_at": expired, "status": "priced", "make_name": "Toyota"},
+            {"id": "unknown", "dealer_id": "ub", "dealership_id": "DB", "status": "priced", "make_name": "BMW"},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": "mine-ended", "submission_id": "ended", "agent_user_id": "ua", "agent_dealership_id": "DA", "status": "active", "price_zar": 495000, "created_at": placed.isoformat()},
+            {"id": "mine-unknown", "submission_id": "unknown", "agent_user_id": "ua", "agent_dealership_id": "DA", "status": "active", "price_zar": 250000, "created_at": placed.isoformat()},
+            {"id": "competitor", "submission_id": "sub-b", "agent_user_id": "other-agent", "agent_dealership_id": "other-dealer", "status": "active", "price_zar": 717171, "created_at": placed.isoformat()},
+        ])
+        first = (await api.get("/api/trading-desk/giving?limit=1", headers=a)).json()
+        assert first["submissions"][0]["id"] == "sub-b" and first["submissions"][0]["my_cover"] is None
+        response = await api.get("/api/trading-desk/giving", params=first["next"], headers=a)
+        assert [row["id"] for row in response.json()["submissions"]] == ["unknown", "ended"]
+        lookup = {row["id"]: row for row in response.json()["submissions"]}
+        assert lookup["unknown"]["open_until"] is None and lookup["unknown"]["can_place_cover"] is None
+        assert lookup["ended"]["my_cover"]["price_zar"] == 495000 and lookup["ended"]["can_place_cover"] is False
+        other = await api.get("/api/trading-desk/giving", headers=b)
+        assert not other.json()["submissions"]
+        assert all(secret not in response.text + str(first) for secret in ("717171", "other-agent", "competitor"))
+        assert (await db.users.find_one({"id": "ua"})).get("cover_visit_at") is None
+        assert await db.cover_offers.count_documents({}) == 3
+
+    run(monkeypatch, scenario)
+
+
+def test_rollout_and_feed_reads_follow_the_acting_dealership(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.setenv("TRADING_DESK_DEALERSHIPS", "DA,DB")
+
+    from test_dealer_groups import acting, with_group
+
+    async def scenario(api, tokens, db, group):
+        from routes import trading_desk
+        monkeypatch.setattr(trading_desk, "MY_CAP", 1)
+        now = datetime.now(timezone.utc).isoformat()
+        await db.submissions.update_many({}, {"$set": {"created_at": now}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.cover_offers.insert_one({"id": "across-branches", "submission_id": "sub-c", "agent_user_id": "ua",
+            "agent_dealership_id": "DB", "status": "active", "price_zar": 330000, "created_at": now})
+        home, branch, all_branches = (acting(tokens["a"], key) for key in ("DA", "DB", "all"))
+        receiving = "/api/trading-desk/receiving"
+        giving = "/api/trading-desk/giving"
+        assert (await api.get(receiving, headers=home)).json()["submissions"][0]["id"] == "sub-a"
+        assert (await api.get(receiving, headers=branch)).json()["submissions"][0]["id"] == "sub-b"
+        assert (await api.get(receiving, headers=all_branches)).json()["truncated"] is True
+        assert (await api.get(giving, headers=home)).json()["submissions"] == []
+        assert (await api.get(giving, headers=branch)).json()["submissions"][0]["my_cover"]["price_zar"] == 330000
+        await db.cover_offers.insert_one({"id": "former-branch", "submission_id": "sub-c", "agent_user_id": "ua",
+            "agent_dealership_id": "removed-branch", "status": "active", "price_zar": 222222, "created_at": now})
+        for path in (giving, "/api/trading-desk/deadlines?all=1"):
+            response = await api.get(path, headers=all_branches)
+            assert response.status_code == 200 and "330000" in response.text and "222222" not in response.text
+        assert (await api.get("/api/trading-desk/deadlines?all=1", headers=home)).json()["submissions"] == []
+        monkeypatch.setenv("TRADING_DESK_DEALERSHIPS", "DB")
+        assert (await api.get(receiving, headers=all_branches)).status_code == 404
+        assert (await api.get(receiving, headers=branch)).status_code == 200
+        monkeypatch.delenv("TRADING_DESK_ENABLED")
+        assert (await api.get(receiving, headers=branch)).status_code == 404
+
+    with_group(monkeypatch, scenario)
+
+
+def test_unknown_versions_cannot_create_a_desk_price_change():
+    from core.desk_cover_activity import cover_activity
+
+    placed = "2026-12-01T10:00:00Z"
+    _, change, complete = cover_activity({"created_at": placed, "updated_at": "2026-12-03T10:00:00Z",
+        "price_zar": 435000, "history": [{"at": placed, "price_zar": 425000}, None]})
+    assert change is None and not complete

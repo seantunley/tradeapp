@@ -1,11 +1,13 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, SectionList, RefreshControl, ActivityIndicator, Modal, ScrollView, TextInput, Switch, Platform, KeyboardAvoidingView } from "react-native";
+import { View, Text, SectionList, RefreshControl, Modal, ScrollView, TextInput, Switch, Platform, KeyboardAvoidingView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import BrandLogo from "@/src/components/BrandLogo";
 import { useDealers } from "@/src/features/dealers/useDealers";
+import { emptyDealershipForm } from "@/src/features/dealers/hooks/useDealersData";
 import { DealersBody } from "@/src/features/dealers/sections/DealersBody";
 import { DealerGroupsModal } from "@/src/features/dealers/sections/DealerGroupsModal";
 import { useState } from "react";
@@ -47,10 +49,7 @@ export default function Dealers() {
             testID="dealers-new-dealership-btn"
             onPress={() => {
               setNewDealershipError(null);
-              setNewDealershipForm({
-                name: "", address: "", company_reg_no: "", vat_no: "",
-                accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
-              });
+              setNewDealershipForm(emptyDealershipForm());
               setCreatingDealership(true);
             }}
             style={[

@@ -53,7 +53,7 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
   const t = useTokens();
   const now = useNow();
   const insets = useSafeAreaInsets();
-  const d = useCarDetail(car?.id ?? null, session);
+  const d = useCarDetail(car?.id ?? null, session, true);
   const market = useMarket(d.sub, !!d.sub);
   const title = car ? carName(yearOf(car), car.make_name, car.model_name, car.derivative_name) : "";
   const closes = car ? timeLeft(car, now) : "";

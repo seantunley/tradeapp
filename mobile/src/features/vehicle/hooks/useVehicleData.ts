@@ -4,7 +4,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
-import { type KredoHistory, type CoverOffer, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
+import { type KredoHistory, type CoverOffer, type CoverActivitySummary, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
 import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal";
@@ -34,7 +34,6 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     setCoverOffersOpen,
     setPriceHistoryOpen,
     setCoverMeta,
-    cartrust,
     setCartrust,
   } = prev;
   const [cartrustLoading, setCartrustLoading] = useState(false);
@@ -60,6 +59,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   };
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [totalCoverOffers, setTotalCoverOffers] = useState<number | null>(null);
   // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
   // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
   // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
@@ -116,6 +116,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (id) {
       setSub(null);
       setCoverOffers([]);
+      setTotalCoverOffers(null);
       setCoverOffersOpen(false);
       setPriceHistoryOpen(false);
       setLoadError(null);
@@ -130,15 +131,20 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // view change above already reset the error and expired flags); a manual reload resets them first (loadSub).
   const flight = useRef<AbortController | null>(null);
   // (State is set only in the .then callbacks, as in the media effect above: the lint counts an async body as synchronous.)
-  const readSub = useCallback((): Promise<void> => {
+  const readSub = useCallback((): Promise<boolean> => {
     flight.current?.abort();
     mediaFlight.current?.abort();
-    if (!id) return Promise.resolve();
+    if (!id) return Promise.resolve(false);
     const c = new AbortController();
     flight.current = c;
     return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal }).then(
-      (r: any) => { if (!c.signal.aborted) applySub(r?.submission); },
-      (e: any) => { if (!c.signal.aborted) failSub(e); },
+      (r: any) => {
+        if (c.signal.aborted) return false;
+        if (!r?.submission) { failSub(new Error("The vehicle response was empty.")); return false; }
+        applySub(r.submission);
+        return true;
+      },
+      (e: any) => { if (!c.signal.aborted) failSub(e); return false; },
     );
   }, [id, applySub, failSub]);
   const loadSub = useCallback(() => {
@@ -173,73 +179,83 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin, sub?.id, sub?.vin]);
-  // Load CarTrust status on mount (dealer + admin), then poll while
-  // either the report itself OR the NaTIS ownership feed is still
-  // pending. When the NaTIS query flips from pending → populated we
-  // pop a one-shot success alert so the dealer knows the disc-owner
-  // data has landed and the tile now has more to show.
-  const cartrustPrevRef = useRef<{ status?: string; ownership?: string }>({});
+  // Load CarTrust status on mount (dealer + admin), then poll the small status read while the report is pending or
+  // its vehicle history is still arriving (#838: no report opens until then). When it has all arrived, a one-shot
+  // toast says the reports are ready.
+  const [cartrustArriving, setCartrustArriving] = useState(false);
+  const cartrustPrevRef = useRef<{ arriving?: boolean }>({});
   const cartrustSubId = sub?.id;
-  const loadCartrustStatus = useCallback(async () => {
-    if (!cartrustSubId) return;
-    try {
-      const r = await apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`);
-      const next = (r?.report as CartrustReport | null) || null;
-      // Detect NaTIS pending → populated transition.
-      const prev = cartrustPrevRef.current;
-      const wasPending = prev.status === "completed" && prev.ownership === "pending";
-      const nowPopulated =
-        next?.status === "completed" && next?.ownership_status === "populated";
-      if (wasPending && nowPopulated) {
-        toast.success("Ownership history ready", "The registered owner history for this VIN is in. Open the ownership report to see it.");
-      }
-      cartrustPrevRef.current = {
-        status: next?.status,
-        ownership: next?.ownership_status || undefined,
-      };
-      setCartrust(next);
-    } catch {
-      // Silent — the polling loop will try again on the next tick.
+  // State is set only when the answer arrives, never synchronously inside an effect (react-hooks/set-state-in-effect).
+  const fetchCartrust = useCallback(
+    () => (cartrustSubId ? apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`) : Promise.resolve(null)),
+    [cartrustSubId]);
+  const applyCartrust = useCallback((r: any) => {
+    if (!r) return;
+    const next = (r.report as CartrustReport | null) || null;
+    const arriving = r.arriving === true;
+    if (cartrustPrevRef.current.arriving && !arriving && next?.status === "completed") {
+      toast.success("Vehicle history ready", "The Trust Report and the ownership report are ready to open.");
     }
-  }, [cartrustSubId]);
+    cartrustPrevRef.current = { arriving };
+    setCartrustArriving(arriving);
+    setCartrust(next);
+  }, []);
+  // Silent on failure: the polling loop tries again on the next tick.
+  const loadCartrustStatus = useCallback(() => fetchCartrust().then(applyCartrust).catch(() => {}), [fetchCartrust, applyCartrust]);
+  useEffect(() => {
+    let live = true;
+    fetchCartrust().then((r) => { if (live) applyCartrust(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [fetchCartrust, applyCartrust]);
   useEffect(() => {
     if (!sub?.id) return;
-    loadCartrustStatus();
-  }, [sub?.id, loadCartrustStatus]);
-  useEffect(() => {
-    if (!sub?.id) return;
-    // Keep polling while the report itself is still processing OR
-    // (report done but NaTIS owners feed is still pending). Once
-    // both are settled we stop the timer to avoid unnecessary calls.
-    const stillPending =
-      cartrust?.status === "pending" ||
-      (cartrust?.status === "completed" && cartrust?.ownership_status === "pending");
-    if (!stillPending) return;
-    // Poll every 8 s for at most 15 minutes, then stop (APP-14: it polled for as long as the screen stayed
-    // open). Reopening the vehicle checks again.
+    // Poll while the vehicle history is arriving (#838): every 30 s, at most ~92 minutes (the server stops holding
+    // the reports 90 minutes after ordering), never for as long as the screen stays open (APP-14).
+    if (!cartrustArriving) return;
     let polls = 0;
     const t = setInterval(() => {
       polls += 1;
-      if (polls > 112) return clearInterval(t);
+      if (polls > 185) return clearInterval(t);
       loadCartrustStatus();
-    }, 8000);
+    }, 30000);
     return () => clearInterval(t);
-  }, [sub?.id, cartrust?.status, cartrust?.ownership_status, loadCartrustStatus]);
+  }, [sub?.id, cartrustArriving, loadCartrustStatus]);
   // Load Cover Offers received on this submission — backend gates the
   // response so pricing agents / other dealers get [] here.
   const coverSubId = sub?.id;
-  const loadCoverOffers = useCallback(async () => {
-    if (!coverSubId) return;
+  const coverFlight = useRef<AbortController | null>(null);
+  const coverScope = `${view}|${coverSubId ?? ""}`;
+  const activityScope = useRef<string | null>(null);
+  const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null } | null>(null);
+  const loadCoverOffers = useCallback(async (withActivity = false) => {
+    if (!coverSubId) return false;
+    // After opening the desk, subsequent reloads for this car (including a sale conflict) keep the same payload.
+    if (withActivity) activityScope.current = coverScope;
+    const query = activityScope.current === coverScope ? "?activity=1" : "";
+    coverFlight.current?.abort();
+    const request = new AbortController();
+    coverFlight.current = request;
     try {
-      const r = await apiFetch(`/api/submissions/${coverSubId}/covers`);
+      const r = await apiFetch(`/api/submissions/${coverSubId}/covers${query}`, { signal: request.signal });
+      if (request.signal.aborted) return false;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
-    } catch {
-      // 403s expected for non-owners; ignore.
+      setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null });
+      setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
+      return true;
+    } catch (error: any) {
+      if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) {
+        setCoverOffers([]);
+        setActivitySnapshot(null);
+        setTotalCoverOffers(null);
+      }
+      return false;
     }
-  }, [coverSubId]);
+  }, [coverScope, coverSubId, setCoverOffers]);
   useEffect(() => {
-    loadCoverOffers();
-  }, [loadCoverOffers]);
+    let active = true;
+    queueMicrotask(() => { if (active) void loadCoverOffers(); });
+    return () => { active = false; coverFlight.current?.abort(); };
+  }, [loadCoverOffers, scope]);
   // Cover-mode: pull my own cover from the cover endpoint.
   const loadCoverMeta = useCallback(async () => {
     if (!coverSubId || !isCoverMode) return;
@@ -266,9 +282,11 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
         body: JSON.stringify({ submission_id: sub.id }),
       });
       setCartrust((r?.report as CartrustReport | null) || null);
+      cartrustPrevRef.current = { arriving: true };
+      setCartrustArriving(true);  // just ordered: arriving until the poll says otherwise (#838)
       const msg =
-        "Ownership report ordered. It can take " +
-        "a few minutes. The report card will update automatically when it's ready.";
+        "Ownership report ordered. It is usually ready within 90 minutes. The Trust Report and the report card " +
+        "update automatically when it's ready.";
       toast.success("Ownership report ordered", msg);
     } catch (e: any) {
       toast.error("Couldn't order the ownership report", e, "Could not place the order.");
@@ -279,6 +297,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
 
   return {
     cartrustLoading,
+    cartrustArriving,
     setCartrustLoading,
     fetchKredoHistory,
     loadError,
@@ -291,6 +310,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     loadCartrustStatus,
     coverSubId,
     loadCoverOffers,
+    coverActivity: activitySnapshot?.scope === coverScope ? activitySnapshot.summary : null,
+    totalCoverOffers,
     loadCoverMeta,
     orderCartrust,
   };

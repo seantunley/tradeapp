@@ -8,10 +8,14 @@ import { VIN_RULE } from "@/src/utils/vin";
 
 type Call = { path: string; init?: { method?: string; body?: string } };
 let mockCalls: Call[] = [];
+let failMakeList = false;
 const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
   mockCalls.push({ path, init });
   if (path === "/api/vin-reports/mine") return { orders: [] };
-  if (path === "/api/vin-reports/makes") return { makes: ["Volkswagen"] };
+  if (path === "/api/vin-reports/makes") {
+    if (failMakeList) throw new Error("Make list unavailable");
+    return { makes: ["Volkswagen"] };
+  }
   if (path.startsWith("/api/vin-reports/available")) return { reports: [{ id: "vin_history", label: "Accident & Claim History", blurb: "Claims linked to the VIN." }] };
   if (path === "/api/vin-reports/order") return { order: { id: "o1", status: "pending" } };
   throw new Error(`unexpected ${path}`);
@@ -33,7 +37,7 @@ jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
   const pass = ({ children }: { children?: React.ReactNode }) => React.createElement(View, null, children);
-  return { Page: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null };
+  return { Page: pass, PageControls: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null };
 });
 jest.mock("@/src/redesign/submit/controls", () => {
   const { Pressable } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -53,9 +57,27 @@ async function ready() {
   await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
 }
 
-beforeEach(() => { mockCalls = []; });
+beforeEach(() => { mockCalls = []; failMakeList = false; });
 
 describe("VIN reports order: the VIN as typed (#457, review on #499)", () => {
+  it("recovers a failed make list with the entered details intact", async () => {
+    failMakeList = true;
+    await render(<VinReportsRedesign />);
+    await fireEvent.changeText(screen.getByTestId("vin-input"), "WVWZZZ6RZEY000125");
+    await fireEvent.changeText(screen.getByTestId("vin-plate"), "CA 315 000");
+    await fireEvent.changeText(screen.getByTestId("vin-km"), "45000");
+    await waitFor(() => expect(screen.getByText("Couldn’t load vehicle makes.")).toBeTruthy());
+    failMakeList = false;
+    await fireEvent.press(screen.getByTestId("vin-makes-retry"));
+    await fireEvent.press(await screen.findByTestId("vin-make"));
+    expect(screen.getByTestId("vin-input").props.value).toBe("WVWZZZ6RZEY000125");
+    expect(screen.getByTestId("vin-plate").props.value).toBe("CA 315 000");
+    expect(screen.getByTestId("vin-km").props.value).toBe("45 000");
+    await screen.findByTestId("vin-report-vin_history");
+    await fireEvent.press(screen.getByTestId("vin-order"));
+    expect(JSON.parse(orders()[0].init!.body!).vin).toBe("WVWZZZ6RZEY000125");
+  });
+
   it("a pasted VIN with a non-ASCII letter orders nothing and shows the rule under the VIN box", async () => {
     await ready();
     await fireEvent.changeText(screen.getByTestId("vin-input"), "WVWZZZ1KZAW0000ß");

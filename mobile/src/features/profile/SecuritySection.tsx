@@ -4,7 +4,8 @@
  *  retried), and ends every other session after a change: this device keeps going with the token it returns. */
 import { sastDay } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, TextInput, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, TextInput, StyleSheet } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch, keepSession as keepToken } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
@@ -82,7 +83,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
     return (
       <View style={s.section}>
         <Text style={s.title}>Sign-in security</Text>
-        {error ? <Text style={s.error}>{error}</Text> : <ActivityIndicator color={colors.textSecondary} />}
+        {error ? <Text style={s.error}>{error}</Text> : <TradeAppLoading color={colors.textSecondary} />}
       </View>
     );
   }

@@ -304,6 +304,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
             reason="Deleted by an admin",
             related=[("report_orders", {"submission_id": sub_id}), ("cover_offers", {"submission_id": sub_id}),
                      ("cover_declines", {"submission_id": sub_id}), ("saved_cars", {"submission_id": sub_id}),
+                     ("cover_vehicle_views", {"submission_id": sub_id}),
                      ("stock_items", {"submission_id": sub_id}),
                      ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id}),
                      ("market_estimate_history", {"submission_id": sub_id})],

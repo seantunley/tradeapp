@@ -38,10 +38,10 @@ import {
   Text,
   Pressable,
   Image,
-  ActivityIndicator,
   StyleSheet,
   Platform,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { previousLine, type TuPrevious } from "@/src/features/vehicle/tuAnswer";
 import { parseTime, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
@@ -142,7 +142,7 @@ const _noteFor = (state: TuValuesCardState, error?: string | null): NoteSpec | n
     case "not_in_catalogue":
       return {
         icon: "document-text-outline",
-        text: "TransUnion doesn't have market values for this VIN or plate. Please double-check the VIN/plate are correct, or contact support.",
+        text: "TransUnion couldn't match this VIN and registration to a vehicle. Check both against the licence disc, or contact support.",
       };
     case "error":
       return {
@@ -240,7 +240,7 @@ export function TuValuesCard({
             testID={`${prefix}-refresh`}
           >
             {state === "loading" ? (
-              <ActivityIndicator size="small" color="#F5F5F5" />
+              <TradeAppLoading size="small" color="#F5F5F5" />
             ) : (
               <>
                 <Ionicons name="refresh-outline" size={14} color="#F5F5F5" />
@@ -272,7 +272,7 @@ export function TuValuesCard({
       ) : note ? (
         <View style={styles.statusNote} testID={`${prefix}-status-note`}>
           {note.spinner ? (
-            <ActivityIndicator size="small" color="#B5B8BE" />
+            <TradeAppLoading size="small" color="#B5B8BE" />
           ) : (
             <Ionicons
               name={note.icon}

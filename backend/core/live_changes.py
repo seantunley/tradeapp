@@ -2,7 +2,7 @@
 
 Scoped: a write bumps the audiences it concerns, never one business-wide count. `d:<dealership>` for the dealership's
 own cars and covers (the car's owner, the cover's agent; before and after the write), `queue` for cars that are or
-were open for cover (every cover agent may see those), and admins see `all`. A caller's version covers only its own
+were open for cover (every cover agent may see those), `u:<user>` for private view history, and admins see `all`. A caller's version covers only its own
 audiences and is opaque: a digest of their counts under a per-process salt, never a readable count.
 
 Who the caller is, without a database read: every request that authenticates normally (core.auth) leaves the user's
@@ -25,7 +25,7 @@ import secrets
 import time
 from collections import OrderedDict
 
-WATCHED = frozenset({"submissions", "cover_offers", "cover_declines"})
+WATCHED = frozenset({"submissions", "cover_offers", "cover_declines", "cover_vehicle_views"})
 PROFILE_TTL_S = 15 * 60
 PROFILE_MAX = 5000
 
@@ -50,6 +50,8 @@ def _open(doc: dict) -> bool:
 
 def scopes_of_write(collection: str, before: dict | None, after: dict | None) -> set[str]:
     """The audiences a write to a watched collection concerns, before and after it."""
+    if collection == "cover_vehicle_views":
+        return {f"u:{d['user_id']}" for d in (before, after) if d and d.get("user_id")}
     out = {"all"}
     # A cover holds its agent's dealership; the car owner's is signalled by the cover route itself (routes/cover.py).
     for doc in (before or {}, after or {}):
@@ -72,7 +74,7 @@ def scopes_of_user(user: dict) -> frozenset:
     ids = set(user.get("dealership_ids") or []) | {user.get("home_dealership_id"), user.get("dealership_id")}
     out = {f"d:{d}" for d in ids if d}
     if user.get("is_cover_agent", user.get("is_pricing_agent")):
-        out.add("queue")
+        out.update(("queue", f"u:{user['id']}"))
     return frozenset(out)
 
 

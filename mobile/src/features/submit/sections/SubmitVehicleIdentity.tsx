@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { sastLocaleString } from "@/src/utils/sast";
@@ -63,7 +64,7 @@ export function SubmitVehicleIdentity({ view }: { view: SubmitVehicleVM }) {
                     {drafts.length} saved draft{drafts.length === 1 ? "" : "s"}
                   </Text>
                 </View>
-                {draftsLoading ? <ActivityIndicator size="small" color={colors.text} /> : null}
+                {draftsLoading ? <TradeAppLoading size="small" color={colors.text} /> : null}
               </View>
               <View style={styles.inlineDraftsList}>
                 {drafts.slice(0, 5).map((d) => (

@@ -5,7 +5,8 @@
 // -----------------------------------------------------------------------------
 import { modelLabel } from "@/src/utils/carName";
 import React from "react";
-import { View, Text, Pressable, StyleSheet, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, StyleSheet, TextInput } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -87,7 +88,7 @@ export function DeclineModal({
               disabled={declining}
             >
               {declining ? (
-                <ActivityIndicator color={colors.onPrimary} />
+                <TradeAppLoading color={colors.onPrimary} />
               ) : (
                 <Text style={styles.reportModalConfirmText}>Confirm Decline</Text>
               )}
