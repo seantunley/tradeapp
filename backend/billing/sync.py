@@ -182,7 +182,7 @@ async def run_pass(lago: Lago) -> None:
     try:
         plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1, "metric_ids": 1}) or {}
         todo = await db[clients.COLL].find({"sync_pending": True}, {"_id": 0}).to_list(1000)
-        if plan.get("catalogue_dirty") or (todo and not plan.get("synced_at")):
+        if plan.get("catalogue_dirty") or (todo and not plan.get("metric_ids")):  # metric ids are needed for every payer plan
             cat = await items.current()
             await _hold()
             ids = await provision.ensure_catalogue(lago, cat)
