@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { SUBMISSION_STATUS } from "../carStatus";
 import { ago, rand, signed } from "../format";
 import { body, heading } from "../fonts";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
@@ -76,7 +77,7 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
         ) : null}
         {x.state === "done" ? (
           <View style={[s.result, { borderColor: t.text, gap: 12 }]}>
-            <Tag label="Deal done" />
+            <Tag {...SUBMISSION_STATUS.done} />
             <Text style={[heading(600), { fontSize: 32, lineHeight: 32, color: t.text }]}>{x.doneTitle}</Text>
             <Text style={[body(400), { fontSize: 15, lineHeight: 23.25, color: t.text }]}>{x.doneWho}</Text>
             <View style={{ flexDirection: "row", gap: 10 }}>
@@ -93,7 +94,7 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
         {x.state === "nodeal" ? (
           <View style={[s.result, { borderColor: t.divider, flexDirection: "row", alignItems: "center", gap: 12 }]}>
             <View style={{ flex: 1 }}>
-              <Text style={[heading(600), { fontSize: 24, color: t.text }]}>No deal</Text>
+              <Text style={[heading(600), { fontSize: 24, color: t.text }]}>{SUBMISSION_STATUS.nodeal.label}</Text>
               <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text65 }]}>{x.reason}</Text>
             </View>
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} testID="undo" /> : null}

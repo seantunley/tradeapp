@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { STATUS } from "../carStatus";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { heading, TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
@@ -81,7 +81,7 @@ function Desktop({ board, f, setF }: BoardView) {
     { key: "car", label: "Vehicle", minWidth: compact ? 136 : 280, sortValue: c => c.title, render: (c) => (
       <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
         {!showFeedColumn ? <FeedStatus car={c} now={now} /> : null}
-        {!showStatusColumn ? <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> : null}
+        {!showStatusColumn ? <Tag {...SUBMISSION_STATUS[c.status]} /> : null}
       </VehicleRowPreview>
     ) },
     ...vehicleIdentityColumns<Card>(c => c.raw, {
@@ -95,7 +95,7 @@ function Desktop({ board, f, setF }: BoardView) {
     { key: "covers", label: "Covers", width: 58, align: "center", sortValue: c => c.covers, render: c => fig(c.covers) },
     { key: "top", label: "Highest cover", width: 110, align: "right", sortValue: c => c.topValue, render: c => fig(c.top) },
     { key: "feed", label: "Live feed", width: 100, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    { key: "status", label: "Status", width: 132, sortValue: c => STATUS[c.stage].label, render: c => <Tag large label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} /> },
+    { key: "status", label: "Status", width: 132, sortValue: c => SUBMISSION_STATUS[c.status].label, render: c => <Tag large {...SUBMISSION_STATUS[c.status]} /> },
     { key: "open", label: "", width: 80, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
   ];
   const rows = sortTableRows(pick(cards, f, q), columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
@@ -129,7 +129,7 @@ function Desktop({ board, f, setF }: BoardView) {
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
             <VehicleBlock photo={c.thumbnail} title={c.title} description={description} plate={c.raw.license_number} action="Open submission"
-              titleBadge={<Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} />}
+              titleBadge={<Tag {...SUBMISSION_STATUS[c.status]} />}
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
               onPress={() => open(c)} testID={`subs-block-${c.id}`}>
               <VehicleBlockStats items={[
@@ -155,7 +155,7 @@ function Filters({ cards, f, setF, cut, scroll }: { cards: Card[]; f: Filter; se
     <View style={s.filters}>
       <View role="group" accessibilityLabel="Filter">
         <Chips scroll={scroll}>
-          {FILTERS.filter(o => (o.key !== "none" && o.key !== "waiting") || n[o.key] || f === o.key).map((o) => (
+          {FILTERS.map((o) => (
             <Chip key={o.key} label={`${o.label} · ${n[o.key]}${more}`} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
           ))}
         </Chips>
@@ -189,7 +189,7 @@ function Phone({ board, f, setF }: BoardView) {
               <Text style={s.sand}>{c.sub}</Text>
             </View>
             <View style={{ alignItems: "flex-end", gap: 4 }}>
-              <Tag label={STATUS[c.stage].label} tone={STATUS[c.stage].tone} style={{ alignSelf: "flex-end" }} />
+              <Tag {...SUBMISSION_STATUS[c.status]} style={{ alignSelf: "flex-end" }} />
               <Text style={s.pamt}>{c.amount}</Text>
             </View>
           </Pressable>

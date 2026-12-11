@@ -38,11 +38,11 @@ function Thumb({ uri, w, h, r, contain }: { uri?: string | null; w: number; h: n
   );
 }
 
-/** The sub line under the dealership's name shows ready-to-sell cars, the queue and submissions in progress. */
+/** The sub line under the dealership's name shows covers to review and covers to give. */
 function SubLine({ h }: { h: Home }) {
   return (
     <Text style={[TYPE.textMd, { color: C.sand }]} testID="home-sub">
-      <Text style={{ color: h.ready ? C.green : C.sand }}>{h.readyLine}</Text>
+      <Text style={{ color: h.calls ? C.green : C.sand }}>{h.reviewLine}</Text>
       {h.waitLine ? ` · ${h.waitLine}` : ""}
     </Text>
   );
@@ -80,12 +80,11 @@ function NewBanner({ h }: { h: Home }) {
   );
 }
 
-type HomeFilter = "all" | "ready" | "waiting" | "progress" | "give" | "expiring" | "check";
+type HomeFilter = "all" | "ready" | "progress" | "give" | "expiring" | "check";
 const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "ready", label: "Ready to sell" },
-  { id: "waiting", label: "Awaiting covers" },
-  { id: "progress", label: "In progress" },
+  { id: "ready", label: "Review covers" },
+  { id: "progress", label: "In Progress" },
   { id: "give", label: "Give cover" },
   { id: "expiring", label: "Expiring soon" },
   { id: "check", label: "Check submission" },
@@ -95,9 +94,8 @@ const CARD_PAGE = 18;
 function matches(filter: HomeFilter, row: Todo, now: number) {
   switch (filter) {
     case "all": return true;
-    case "ready": return (row.k === "call" || row.k === "mine") && statusOf(row.s) === "decide";
-    case "waiting": return row.k === "mine" && statusOf(row.s) === "waiting";
-    case "progress": return row.k === "mine" && statusOf(row.s) === "await";
+    case "ready": return row.k === "call";
+    case "progress": return row.k === "call" || row.k === "mine";
     case "give": return row.k === "give";
     case "expiring": return inFilter("today", row, now);
     case "check": return row.k === "mine" && statusOf(row.s) === "none";
@@ -248,7 +246,7 @@ function Desktop({ h }: { h: Home }) {
               </View>
               <Chips>
                 {filters.map(item => {
-                  if ((item.id === "check" || item.id === "expiring" || item.id === "waiting") && !item.count && filter !== item.id) return null;
+                  if ((item.id === "check" || item.id === "expiring") && !item.count && filter !== item.id) return null;
                   return <Chip key={item.id} label={h.data ? `${item.label} · ${item.count}` : item.label} on={filter === item.id} onPress={() => chooseFilter(item.id)}
                     testID={`home-f-${item.id === "ready" ? "call" : item.id}`} />;
                 })}

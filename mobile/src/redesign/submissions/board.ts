@@ -1,20 +1,16 @@
 /** Submissions (#480, prototype app.js `vSubs`): the dealer's cars as table rows and phone rows, from /api/submissions/my. */
 import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
-import { feedUntil, STATUS, statusOf, type CarStatus } from "../carStatus";
+import { feedUntil, statusOf, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { dayMonthYear, km, rand, vehicleMatchesSearch } from "../format";
 import { feedCountdown } from "../vehicle/desktopModel";
-import { titleOf, type Stage } from "../vehicle/model";
+import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Filter = "all" | CarStatus;
+export type Filter = "all" | SubmissionStatus;
 
-/** Short stage names, for Get cover's list of current cars. */
-export const SHORT_STAGE: Record<Stage, string> = { await: STATUS.await.label, decide: "Your call", done: "Done", nodeal: "No deal" };
-
-/** The filter chips, with Check submission only shown when relevant. */
 export const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
-  ...(["decide", "waiting", "await", "done", "nodeal", "none"] as CarStatus[]).map((k) => ({ key: k, label: STATUS[k].label })),
+  ...(["progress", "done", "nodeal"] as const).map(key => ({ key, label: SUBMISSION_STATUS[key].label })),
 ];
 
 export function feedStatus(c: Card, now: number): { label: string; date?: string } {
@@ -31,7 +27,7 @@ export function card(s: Row) {
   const sold = stage === "done" ? s.deal?.sale_price_zar : null;
   const values = carValues(s);
   return {
-    id: s.id as string, stage, raw: s,
+    id: s.id as string, stage, status: submissionStatusOf(s), raw: s,
     values, source: valueSource(values),
     title: titleOf(s),
     sub: [s.mileage != null ? km(s.mileage) : null, s.reference].filter(Boolean).join(" · "),
@@ -50,9 +46,9 @@ export type Card = ReturnType<typeof card>;
 
 /** How many cars each chip would show. */
 export const counts = (cards: Card[]) =>
-  Object.fromEntries(FILTERS.map((f) => [f.key, f.key === "all" ? cards.length : cards.filter((c) => c.stage === f.key).length])) as Record<Filter, number>;
+  Object.fromEntries(FILTERS.map((f) => [f.key, f.key === "all" ? cards.length : cards.filter((c) => c.status === f.key).length])) as Record<Filter, number>;
 
 /** The cars a chip and the search show. */
 export function pick(cards: Card[], f: Filter, q: string) {
-  return cards.filter(c => (f === "all" || c.stage === f) && vehicleMatchesSearch(q, c.title, c.raw));
+  return cards.filter(c => (f === "all" || c.status === f) && vehicleMatchesSearch(q, c.title, c.raw));
 }

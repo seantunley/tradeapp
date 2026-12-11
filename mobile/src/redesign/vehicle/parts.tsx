@@ -81,19 +81,19 @@ export function StatusCell({ c, deal }: { c: Cover; deal: any }) {
   return <Text testID={st.result ? `cover-result-${c.id}` : undefined} style={[TYPE.textSm, { color: C[st.tone], textAlign: "right" }]}>{st.text}</Text>;
 }
 
-/** The state callout (app.js vCar `state`): awaiting a valuation, ready to sell, sold or no deal. */
+/** The submission state and its next action or recorded outcome. */
 export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.committed) {
     const deal = x.sub?.deal ?? {};
     const price = deal.sale_price_zar ?? deal.purchase_price_zar;
     const when = deal.sold_at || deal.updated_at;
-    if (deal.done !== true) return <Callout tone="dim" lead="No deal">{[x.committed.sub, when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
-    return <Callout tone="ok" lead={`${x.committed.sub}${price ? ` for ${rand(price)}` : ""}`}>{when ? dayMonthYear(when) : undefined}</Callout>;
+    if (deal.done !== true) return <Callout tone="dim" lead={x.statusBadge.label}>{[x.committed.sub, when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
+    return <Callout tone="ok" lead={x.statusBadge.label}>{[x.committed.sub + (price ? ` for ${rand(price)}` : ""), when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
   }
   if (x.stage === "await") {
-    return <Callout tone="dim" lead="Submission in progress">Covers show here as dealers place them. We’ll notify you when you receive one.</Callout>;
+    return <Callout tone="dim" lead={x.statusBadge.label}>Covers show here as dealers place them. We’ll notify you when you receive one.</Callout>;
   }
-  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
+  return <Callout lead={x.statusBadge.label}>{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
 /** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal

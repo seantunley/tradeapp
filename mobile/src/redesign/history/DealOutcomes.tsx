@@ -1,5 +1,5 @@
 /**
- * Deal outcomes (#627): the dealership's cars from the last 90 days, by outcome (Pending, Deal done, No deal), with
+ * Deal outcomes (#627): the dealership's cars from the last 90 days, by submission status, with
  * the deal-done share of the answered ones. The prototype has no such screen, so it is built like History (app.js
  * vHistory, histTable, histList): a sand "‹ History" link, the title, the summary line with its split bar, the bucket
  * chips, then a table that fits the window on the desktop and a list on the phone. Opened from History.
@@ -13,6 +13,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, plateMatches, rand, signed } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
@@ -36,9 +37,8 @@ type Report = {
   period_days: number; counts: Record<Bucket, number>; percentages: { deal_done: number; no_deal: number };
 } & Record<Bucket, OutcomeRow[]>;
 
-export const BUCKETS: { key: Bucket; label: string; tone: "dim" | "green" | "line" }[] = [
-  { key: "pending", label: "Pending", tone: "dim" }, { key: "deal_done", label: "Deal done", tone: "green" }, { key: "no_deal", label: "No deal", tone: "line" },
-];
+const BUCKET_STATUS = { pending: SUBMISSION_STATUS.progress, deal_done: SUBMISSION_STATUS.done, no_deal: SUBMISSION_STATUS.nodeal } as const;
+export const BUCKETS = ["pending", "deal_done", "no_deal"] as const;
 const isBucket = (v: unknown): v is Bucket => v === "pending" || v === "deal_done" || v === "no_deal";
 
 /** The summary line: how many have an outcome, and the split (pending cars are not counted). */
@@ -61,14 +61,13 @@ function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r:
   );
 }
 
-function outcomeStatus(row: OutcomeRow, bucket: Bucket) {
-  if (row.auto_expired) return { label: "Auto-expired", tone: "amber" as const };
-  const b = BUCKETS.find((x) => x.key === bucket)!;
-  return { label: bucket === "deal_done" && row.sold ? "Sold" : b.label, tone: b.tone };
-}
-
 function OutcomeTag({ row, bucket, large }: { row: OutcomeRow; bucket: Bucket; large?: boolean }) {
-  return <Tag large={large} {...outcomeStatus(row, bucket)} />;
+  return (
+    <View style={s.outcomeStatus}>
+      <Tag large={large} {...BUCKET_STATUS[bucket]} />
+      {row.auto_expired ? <Text style={s.expired}>Auto-expired</Text> : null}
+    </View>
+  );
 }
 
 function DesktopVehicles({ rows, bucket, open, empty, filters }: {
@@ -87,7 +86,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
     { key: "priced", label: "Recorded", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
     { key: "fig", label: amountLabel, width: 120, align: "right", sortValue: row => bucket === "deal_done" ? row.profit_zar : row.price,
       render: row => <Text style={s.fig}>{outcomeFigure(row, bucket)}</Text> },
-    { key: "out", label: "Outcome", width: 116, sortValue: row => outcomeStatus(row, bucket).label, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
+    { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
   ];
   const term = query.trim().toLowerCase();
   const matching = rows.filter(row => !term || [titleOf(row), row.reference].join(" ").toLowerCase().includes(term) || plateMatches(row.license_number, term));
@@ -175,8 +174,8 @@ function Screen() {
   const filters = (
     <View role="group" accessibilityLabel="Outcome" style={s.filters}>
       <Chips scroll={!desk}>
-        {BUCKETS.map(b => (
-          <Chip key={b.key} label={`${b.label} · ${r?.counts[b.key] ?? 0}`} on={bucket === b.key} onPress={() => setBucket(b.key)} testID={`bucket-pill-${b.key}`} />
+        {BUCKETS.map(key => (
+          <Chip key={key} label={`${BUCKET_STATUS[key].label} · ${r?.counts[key] ?? 0}`} on={bucket === key} onPress={() => setBucket(key)} testID={`bucket-pill-${key}`} />
         ))}
       </Chips>
     </View>
@@ -230,6 +229,8 @@ export function DealOutcomesRedesign() {
 }
 
 const s = StyleSheet.create({
+  outcomeStatus: { alignItems: "flex-start", gap: 2 },
+  expired: { ...TYPE.textXs, color: C.amber },
   filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },

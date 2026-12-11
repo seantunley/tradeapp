@@ -5,7 +5,7 @@ import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 
 import { parseTime, sastStartOfDay } from "@/src/utils/sast";
-import { statusOf, type CarStatus } from "../carStatus";
+import { statusOf, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { body, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { NavIcon, type IconName } from "../NavIcon";
@@ -27,14 +27,14 @@ export function HomeStats({ h }: { h: Home }) {
   if (!h.data) return null;
   const { mine, given, mineCut, queueCut, givenCut } = h.data;
   const totals = month(mine, given, new Date(h.now));
-  const progress = h.items.filter(row => row.k === "mine" && statusOf(row.s) === "await").length;
+  const progress = mine.filter(row => submissionStatusOf(row) === "progress").length;
   const today = sastStartOfDay(new Date(h.now)).getTime();
   const receivedToday = received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) >= today).length;
   const stats: { label: string; value: string; icon: IconName; note?: string }[] = [
-    { label: "Ready to sell", value: marked(h.ready, mineCut), icon: "check", note: `${marked(h.calls, mineCut)} with open covers` },
+    { label: "Vehicles with covers to review", value: marked(h.calls, mineCut), icon: "check" },
     { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
     ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
-    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: "On ready-to-sell cars" },
+    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: "On your submissions" },
     ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const, note: "By your account" }] : []),
     { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history", note: "From listed submissions" },
   ];
@@ -97,24 +97,22 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
 function Pipeline({ h, now }: { h: Home; now: number }) {
   const router = useRouter();
   const [period, setPeriod] = useState<string | null>("30");
-  const [selectedStatus, setSelectedStatus] = useState<CarStatus | null>(null);
-  const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
-    && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
+  const [selectedStatus, setSelectedStatus] = useState<SubmissionStatus | null>(null);
+  const own = (h.data?.mine ?? []).filter(row => period !== "30" || (parseTime(row.created_at)?.getTime() ?? 0) >= now - 30 * DAY);
   const series = [
-    { key: "decide", label: "Ready to sell", color: "#91D1B3" },
-    { key: "waiting", label: "Awaiting covers", color: C.brandGreenMuted },
-    { key: "await", label: "In progress", color: "#30795E" },
-    { key: "none", label: "Check submissions", color: C.amber },
+    { key: "progress", label: SUBMISSION_STATUS.progress.label, color: C.brandGreenMuted },
+    { key: "done", label: SUBMISSION_STATUS.done.label, color: "#91D1B3" },
+    { key: "nodeal", label: SUBMISSION_STATUS.nodeal.label, color: C.amber },
   ] as const;
-  const categories = series.map(part => ({ ...part, rows: own.filter(row => statusOf(row.s) === part.key) }));
+  const categories = series.map(part => ({ ...part, rows: own.filter(row => submissionStatusOf(row) === part.key) }));
   const selected = categories.find(part => part.key === selectedStatus);
   const partial = !!h.data?.mineCut;
   const circumference = 2 * Math.PI * 47;
   let offset = 0;
   return (
     <Panel style={s.panel} testID="home-pipeline">
-      <PanelTitle title="Open vehicles by status">
-        <SelectBox label="Pipeline period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All open cars" }]}
+      <PanelTitle title="Submissions by status">
+        <SelectBox label="Submission period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All listed" }]}
           onChange={value => { if (value) setPeriod(value); }} />
       </PanelTitle>
       <View style={s.pipeline}>
@@ -147,11 +145,11 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
         </View>
       </View>
       {partial ? <Text style={s.small}>Percentages are of vehicles shown. Older submissions may be outside this list.</Text> : null}
-      <Sheet open={!!selected} title={selected?.label ?? "Open vehicles"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
-        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All open cars"} · ${selected?.rows.length ?? 0} shown`}</Text>
-        {selected?.rows.map(({ id, s: vehicle }) => <Btn key={id} small kind="graphite" label={titleOf(vehicle)}
+      <Sheet open={!!selected} title={selected?.label ?? "Submissions"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
+        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All listed submissions"} · ${selected?.rows.length ?? 0} shown`}</Text>
+        {selected?.rows.map(vehicle => <Btn key={vehicle.id} small kind="graphite" label={titleOf(vehicle)}
           accessibilityLabel={`Open ${titleOf(vehicle)} ${vehicle.reference ?? ""}`.trim()}
-          onPress={() => { setSelectedStatus(null); router.push(`/vehicle/${id}` as never); }} />)}
+          onPress={() => { setSelectedStatus(null); router.push(`/vehicle/${vehicle.id}` as never); }} />)}
       </Sheet>
     </Panel>
   );
@@ -179,7 +177,7 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
       </PanelTitle>
       <View style={s.activityChart}>
         <View style={s.activityCopy}>
-          <Text style={s.small}>Received on ready-to-sell cars</Text>
+          <Text style={s.small}>Received on your submissions</Text>
           <Text style={s.statValue}>{marked(total, !!h.data?.unread || !!h.data?.mineCut)}</Text>
         </View>
         <View style={s.spark}>
@@ -214,7 +212,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
   if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles leaving the feed within 24h", count: expiring,
     icon: "clock", color: PRIORITY_YELLOW, background: "rgba(244,206,101,0.14)", action: onExpiring });
   if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
-    hint: fresh ? "See the offers received since your last visit" : "Review offers on vehicles ready to sell",
+    hint: fresh ? "See the offers received since your last visit" : "Review offers on your vehicles",
     icon: "giveCover", color: C.green, background: C.greenTint, action: fresh ? () => { onNavigate?.(); router.push("/since"); } : onReady });
   if (needsAttention) priorities.push({ label: "Check submissions", hint: "Open vehicles that need a follow-up", count: needsAttention,
     icon: "submissions", color: C.paper, background: C.slate, action: onCheck });

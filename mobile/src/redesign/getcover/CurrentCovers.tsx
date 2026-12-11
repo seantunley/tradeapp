@@ -3,7 +3,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
-import { STATUS, statusOf } from "../carStatus";
+import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { heading } from "../fonts";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
 import { ListSearch, ListToolbar } from "../ListToolbar";
@@ -12,7 +12,7 @@ import { C } from "../tokens";
 import { Btn, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useScopedLoad } from "../useScopedLoad";
-import { stageOf, titleOf } from "../vehicle/model";
+import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
@@ -42,7 +42,7 @@ const description = (car: Submission) => [
 ].filter(Boolean).join(" · ");
 const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
-const coverStatus = (car: Submission) => STATUS[statusOf(car)];
+const coverStatus = (car: Submission) => SUBMISSION_STATUS[submissionStatusOf(car)];
 
 function Status({ car, centered }: { car: Submission; centered?: boolean }) {
   return <Tag large {...coverStatus(car)} style={centered ? s.centeredStatus : undefined} />;
@@ -61,7 +61,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   const { data, error, loading, reload } = useScopedLoad(async signal => {
     const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my", { signal });
     const submissions = Array.isArray(mine) ? mine : mine?.submissions ?? [];
-    return submissions.filter(car => !car.retracted && (stageOf(car) === "await" || stageOf(car) === "decide"));
+    return submissions.filter(car => !car.retracted && submissionStatusOf(car) === "progress");
   }, { watch: true });
   const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));

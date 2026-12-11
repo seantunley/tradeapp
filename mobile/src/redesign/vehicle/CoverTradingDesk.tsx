@@ -106,7 +106,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
       <View style={s.toolbar}>
         <View style={s.identity}>
           <Text style={s.vehicle}>{x.title}</Text>
-          <Text style={s.label}>{[x.reference, x.committed ? x.stageLabel : feed].filter(Boolean).join(" · ")}</Text>
+          <Text style={s.label}>{[x.reference, x.committed ? x.statusBadge.label : feed].filter(Boolean).join(" · ")}</Text>
         </View>
         <View style={s.sync}>
           <View style={s.syncStatus} role="status" testID="desk-sync-status">

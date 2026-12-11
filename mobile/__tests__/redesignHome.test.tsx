@@ -51,10 +51,10 @@ describe("Home model", () => {
     // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
     expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
     expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
-    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Ready to sell");
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("In Progress");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
-    expect(mineLabel(nv[0].s)).toBe("Check submission");
+    expect(mineLabel(nv[0].s)).toBe("In Progress");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
@@ -140,9 +140,9 @@ describe("Home screen", () => {
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
-    expect(screen.queryByText("No cars ready to sell")).toBeNull();
+    expect(screen.queryByText("No covers to review")).toBeNull();
     await answer(2, 0);
-    expect(screen.getByText("2 cars ready to sell")).toBeTruthy();
+    expect(screen.getByText("2 cars with covers to review")).toBeTruthy();
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
   });
 
@@ -187,7 +187,7 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/Awaiting covers · None yet/)).toBeTruthy();
+    expect(screen.getByText(/In Progress · None yet/)).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h

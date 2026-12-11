@@ -3,11 +3,11 @@
  * CSV, worked out from /api/history.
  */
 import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
-import { STATUS } from "../carStatus";
+import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Status = (typeof STATUS)[Exclude<keyof typeof STATUS, "waiting">]["label"];
+export type Status = (typeof SUBMISSION_STATUS)[keyof typeof SUBMISSION_STATUS]["label"];
 export type Timeframe = "this" | "last" | "3m" | "year" | "all";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
@@ -15,20 +15,17 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: "year", label: "This year" }, { key: "all", label: "All time" },
 ];
 
-export const CHIPS = ["All", STATUS.decide.label, STATUS.await.label, STATUS.done.label, STATUS.nodeal.label, STATUS.none.label] as const;
+export const CHIPS = ["All", SUBMISSION_STATUS.progress.label, SUBMISSION_STATUS.done.label, SUBMISSION_STATUS.nodeal.label] as const;
 export type Chip = (typeof CHIPS)[number];
 
-/** The status tag's colour (prototype `histTable`): green once sold, amber while it's your call, mist while it waits. */
-export const TONE: Record<Status, "green" | "amber" | "dim" | "line"> = {
-  "Deal done": "green", "Ready to sell": "amber", "In progress": "dim", "No deal": "line", "Check submission": "line",
-};
+export const TONE = Object.fromEntries(
+  Object.values(SUBMISSION_STATUS).map(({ label, tone }) => [label, tone]),
+) as Record<Status, (typeof SUBMISSION_STATUS)[keyof typeof SUBMISSION_STATUS]["tone"]>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function statusOf(s: Row): Status {
-  if (s?.deal?.done === true) return "Deal done";
-  if (s?.deal?.done === false) return "No deal";
-  return s?.status === "priced" ? STATUS.decide.label : s?.status === "declined" ? STATUS.none.label : STATUS.await.label;
+  return SUBMISSION_STATUS[submissionStatusOf(s)].label;
 }
 
 const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;
@@ -73,7 +70,7 @@ export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Dat
   const shown = inTime
     .filter((r) => inChip(chip, r.status))
     .filter((r) => !t || [titleOf(r.raw), r.raw.reference, r.raw.vin].join(" ").toLowerCase().includes(t));
-  const done = inTime.filter((r) => r.status === "Deal done").length;
+  const done = inTime.filter(r => r.status === SUBMISSION_STATUS.done.label).length;
   return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
 }
 
