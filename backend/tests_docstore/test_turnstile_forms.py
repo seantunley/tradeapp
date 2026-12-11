@@ -4,6 +4,7 @@ one in core/turnstile.py, which the public valuation also uses."""
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
 from test_api_core import URL, run
 
@@ -128,7 +129,9 @@ def test_the_bypass_token_works_only_outside_production(monkeypatch):
     assert r == {"test": 200, "calls": 0, "production": 403}
 
 
-def test_production_without_a_secret_refuses_the_web_but_not_the_phone(monkeypatch):
+def test_without_a_secret_sign_in_stays_open_and_the_valuation_form_stays_closed(monkeypatch):
+    # Hosted development runs APP_ENV=production with no secret yet: switching the check on must not lock dealers out
+    # of the web app. Sign-in forms ask for the check only once the secret is set; the public form keeps failing closed.
     from core import turnstile
     monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "")
     monkeypatch.setattr(turnstile, "IS_PRODUCTION", True)
@@ -136,9 +139,11 @@ def test_production_without_a_secret_refuses_the_web_but_not_the_phone(monkeypat
     async def scenario(api, tokens, db):
         web = await api.post("/api/auth/login", headers=WEB, json=LOGIN)
         phone = await api.post("/api/auth/login", json=LOGIN)
-        return web.status_code, web.json()["detail"], phone.status_code
+        with pytest.raises(HTTPException) as refused:
+            await turnstile.verify(None, "1.2.3.4", turnstile.ACTION_PUBLIC_VALUATION)
+        return web.status_code, phone.status_code, refused.value.status_code
 
-    assert run(monkeypatch, scenario) == (503, "This form is temporarily unavailable. Please try again later.", 200)
+    assert run(monkeypatch, scenario) == (200, 200, 503)
 
 
 def test_a_broken_check_is_a_plain_message_not_a_stack(monkeypatch):

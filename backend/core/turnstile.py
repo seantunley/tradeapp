@@ -119,6 +119,13 @@ async def require_for_web(request: Request, action: str) -> None:
     phone app, which can't make one, is let through. Call it before any work on the form."""
     if not is_web_request(request):
         return
+    if not TURNSTILE_SECRET:
+        # Unlike the public valuation form, sign-in doesn't fail closed here: a server switched on before its secret is
+        # set would lock every dealer out of the web app. This is no weaker than before the check existed, and the
+        # error below shows in the logs on every sign-in until the secret is set.
+        if IS_PRODUCTION:
+            logger.error("TURNSTILE_SECRET is not set: sign-in forms run without the security check")
+        return
     import governance
     try:
         await verify(request.headers.get(TOKEN_HEADER), governance.request_ip(request) or "unknown", action)
