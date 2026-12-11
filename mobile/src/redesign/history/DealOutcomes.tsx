@@ -27,6 +27,7 @@ import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { VehicleListName } from "../VehicleListName";
 
 export type OutcomeRow = {
   id: string; reference?: string; license_number?: string | null; make_name?: string; model_name?: string; derivative_name?: string; year?: number; mileage?: number;
@@ -80,7 +81,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
   const amountLabel = bucket === "deal_done" ? "Profit" : "Recorded value";
   const columns: Col<OutcomeRow>[] = [
     { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: titleOf, render: row => (
-      <VehicleRowPreview photo={row.front_photo} title={titleOf(row)} compact={compact} />
+      <VehicleRowPreview photo={row.front_photo} vehicle={row} compact={compact} />
     ) },
     ...vehicleIdentityColumns<OutcomeRow>(row => row),
     { key: "priced", label: "Recorded", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
@@ -201,7 +202,7 @@ function Screen() {
             style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
             <Thumb uri={x.front_photo} w={72} h={72} r={radius.thumbLg} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.pname}>{titleOf(x)}</Text>
+              <VehicleListName vehicle={x} small />
               <Text style={s.sand}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>
             </View>
             <View style={{ alignItems: "flex-end", gap: 4 }}>
