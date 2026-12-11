@@ -178,3 +178,18 @@ def test_figures_only_in_formats_that_cannot_be_misread():
     assert ll._year(2019.5) is None and ll._year("2019/20") is None
     assert ll.names_vehicle(CAR + "1", "Toyota", "Corolla") and not ll.names_vehicle(CAR + "1", "Toyota", "Auris")
     assert ll.names_vehicle("https://www.autotrader.co.za/car-for-sale/mercedes-benz/c-class/x/1", "Mercedes-Benz", "C-Class")
+
+
+def test_a_webuycars_link_with_a_space_in_the_make_or_model_names_the_car():
+    """#867: WeBuyCars links carry the make and model with the space percent-encoded. Read raw, "Land%20Cruiser" was
+    "land-20cruiser", and all 17 Land Cruisers on the development check were dropped as another vehicle."""
+    rows, _ = ll.parse_webuycars({"data": [
+        {"Make": "Toyota", "Model": "Land Cruiser", "StockNumber": "S1", "Year": 2019, "Variant": "200 V8 4.5d Vx-R Auto",
+         "Price": 999900, "Mileage": 70000},
+        {"Make": "Land Rover", "Model": "Range Rover Sport", "StockNumber": "S2", "Year": 2020, "Variant": "SDV6 HSE",
+         "Price": 899900, "Mileage": 60000}]})
+    assert "Land%20Cruiser" in rows[0]["url"] and "Land%20Rover" in rows[1]["url"]
+    assert ll.names_vehicle(rows[0]["url"], "Toyota", "Land Cruiser")
+    assert ll.names_vehicle(rows[1]["url"], "Land Rover", "Range Rover Sport")
+    assert not ll.names_vehicle(rows[0]["url"], "Toyota", "Land Cruiser 70 Series")  # still another vehicle
+    assert not ll.names_vehicle(rows[0]["url"], "Toyota", "Urban Cruiser")

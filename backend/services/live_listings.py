@@ -26,7 +26,7 @@ import re
 import statistics
 import time
 from collections import Counter, OrderedDict
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from core.car_name import model_label
 from services import live_listings_net as net
@@ -176,8 +176,10 @@ def criteria_verified(listing: dict, c: Criteria) -> bool:
 def names_vehicle(url: str, make: str, model: str) -> bool:
     """The advert's own link names the make and model we searched (each site's links carry them:
     /car-for-sale/toyota/corolla/..., /for-sale/used/2019-toyota-corolla/..., /car-for-sale/Toyota/Corolla/...):
-    a result for another car, from a site that loosened the search, doesn't count."""
-    path = "-" + re.sub(r"[^a-z0-9]+", "-", urlsplit(url).path.lower()) + "-"
+    a result for another car, from a site that loosened the search, doesn't count. The path is decoded first: WeBuyCars
+    writes a space as %20 (/car-for-sale/Toyota/Land%20Cruiser/...), and read raw that was "land-20cruiser", so every
+    advert for a make or model with a space in its name was dropped (#867)."""
+    path = "-" + re.sub(r"[^a-z0-9]+", "-", unquote(urlsplit(url).path).lower()) + "-"
     return f"-{_slug(make)}-{_slug(model)}-" in path
 
 
@@ -603,8 +605,11 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
             best = (site_make, site_model)
     if best:
         return best
-    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", model_label(sub.get(k))).split()).title()
-                             for k in ("make_name", "model_name"))
+    # A model naming two ("LAND CRUISER / LEXUS") is the one the derivative names, as the app reads it (#867): without
+    # the derivative it stayed whole, and no site has a "Land Cruiser / Lexus".
+    labels = (model_label(sub.get("make_name")),
+              model_label(sub.get("model_name"), sub.get("derivative_name"), sub.get("make_name")))
+    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", s).split()).title() for s in labels)
     return make_name, model_name
 
 
