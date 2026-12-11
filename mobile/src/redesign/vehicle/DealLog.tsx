@@ -51,7 +51,7 @@ function DealLogSheet({ subId, onClose }: { subId: string; onClose: () => void }
   const { entries, error } = state;
   return <Sheet open onClose={onClose} title="Deal log" width={920} icon="history" testID="deal-log-sheet"
     actions={<Btn small label="Close" onPress={onClose} />}>
-    <Text style={s.intro}>Everything recorded on this vehicle, from submission until now: who, what, and on which device. Times are SAST.</Text>
+    <Text style={s.intro}>Every change to this vehicle since it was submitted, with who made it and on which device.</Text>
     {error ? <Text style={[s.intro, { color: C.red }]}>{error}</Text>
       : !entries ? <ActivityIndicator color={C.white} style={{ marginVertical: 24 }} />
       : !entries.length ? <Text style={s.intro}>Nothing has been recorded yet.</Text>
