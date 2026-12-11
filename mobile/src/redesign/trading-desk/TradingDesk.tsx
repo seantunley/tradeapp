@@ -19,6 +19,7 @@ import { C, LAYOUT, radius, useDesk } from "../tokens";
 import { Btn, Empty, TabsBar } from "../ui";
 import { useChangeWatch } from "../useChangeWatch";
 import { useNow } from "../useNow";
+import { VehicleListName } from "../VehicleListName";
 import { offerAge } from "../vehicle/coverActivity";
 import { detailTime } from "../vehicle/desktopModel";
 import { deadlineGroup, deskDestination, deskPanes, deskTitle, givingValues, holdOrder, paneLabel, type DeskCar, type DeskEvent, type Pane, type Sort } from "./model";
@@ -78,7 +79,6 @@ function GivingFacts({ car, now }: { car: DeskCar; now: number }) {
 
 function DeskRow({ car, pane, now, setNode, onRead, onOpen }: { car: DeskCar; pane: Pane; now: number;
   setNode: (node: View | null) => void; onRead: () => void; onOpen: () => void }) {
-  const title = deskTitle(car);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const details = [car.reference, car.mileage != null ? km(car.mileage) : null, pane === "giving" && car.dealership_province].filter(Boolean);
@@ -90,7 +90,7 @@ function DeskRow({ car, pane, now, setNode, onRead, onOpen }: { car: DeskCar; pa
         {car.thumbnail ? <Image source={{ uri: car.thumbnail }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <Hatch />}
       </View>
       <View style={s.rowText}>
-        <Text style={s.car}>{title}</Text>
+        <VehicleListName vehicle={car} small />
         {details.length ? <Text style={s.caption}>{details.join(" · ")}</Text> : null}
         {pane === "receiving" ? <ReceivingFacts car={car} now={now} /> : <GivingFacts car={car} now={now} />}
       </View>
@@ -242,7 +242,6 @@ const s = StyleSheet.create({
   focus: { backgroundColor: C.greenTint },
   photo: { width: 72, height: 48, borderRadius: radius.nav, backgroundColor: C.head, overflow: "hidden" },
   rowText: { flex: 1, minWidth: 0, gap: 3 },
-  car: { ...body(700), fontSize: 16, lineHeight: 21, color: C.white },
   caption: { ...TYPE.textSm, color: C.paper },
   amountLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 9, rowGap: 2 },
   amount: { ...heading(700), fontSize: 21, lineHeight: 24, color: C.white },

@@ -23,7 +23,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
-import { DealerPrices, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { feedLine, MyOffer, OutcomeSheets, StateCallout, Timeline } from "./parts";
 import { DealLogButton } from "./DealLog";
 import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -130,7 +130,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
               ))}
             </View>
           ) : null}
-          <Panel title="Offer and buy-in"><DealerPrices x={x} /></Panel>
+          <Panel title="My Offer"><MyOffer x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>

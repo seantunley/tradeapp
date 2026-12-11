@@ -19,7 +19,7 @@ import { useOutcomeSheet } from "./useOutcomeSheet";
 const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "OWN" };
 const SUB: Record<string, string> = {
   kredo_vin_history: "Accident and claim records for this VIN",
-  kredo_cartrust: "Ownership, finance and microdot",
+  kredo_cartrust: "Registered ownership history",
 };
 
 function usePriceDraft(saved: number | null, persist: (amount: number | null) => Promise<boolean>) {
@@ -51,10 +51,10 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const [tab, setTab] = useState<TabKey>("market");
   const market = useMarket(sub, desk || tab === "market");
   const [trustReportOpen, setTrustReportOpen] = useState(false);
+  const [ownershipOpen, setOwnershipOpen] = useState(false);
   const deal = sub?.deal ?? {};
   const savedOffer: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? null;
   const offer = usePriceDraft(savedOffer, outcome.saveOffer);
-  const buyIn = usePriceDraft(deal.purchase_price_zar ?? null, outcome.saveBuyIn);
   const openTrustReport = () => setTrustReportOpen(true);
 
   const reportRows: ReportRow[] = useMemo(() => {
@@ -75,9 +75,9 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       const ct = v.cartrust;
       rows.push({
         key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
-        cta: ct?.status === "completed" ? "Open" : ct?.status === "pending" ? "Ordered" : "Order",
+        cta: ct?.status === "completed" ? "View" : ct?.status === "pending" ? "Ordered" : "Order",
         disabled: ct?.status === "pending" || v.cartrustLoading,
-        onPress: ct?.status === "completed" ? gate(v.openCartrust)
+        onPress: ct?.status === "completed" ? gate(() => setOwnershipOpen(true))
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
       });
     }
@@ -91,6 +91,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
     v, sub, covers, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
     needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, tab, setTab, market, reportRows,
     trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false),
+    ownershipOpen: ownershipOpen && !!v.canOrderReports, closeOwnership: () => setOwnershipOpen(false),
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),
@@ -112,7 +113,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       { k: "Service history", v: serviceLabel(sub) || "—" },
       { k: "Province", v: sub?.dealership_province || "—" },
     ],
-    buyIn, offer,
+    offer,
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
     openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
   };

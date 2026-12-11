@@ -14,10 +14,12 @@ import type { CarouselPhoto } from "@/src/components/PhotoCarousel";
 import { LiveListingsResults, type ListingsStyles } from "@/src/components/vehicle/LiveListingsResults";
 import ReportResultBody from "@/src/components/vehicle/ReportResultBody";
 import { SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import type { CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
-import { Btn, Chip, Chips } from "../ui";
+import { Btn, Chip, Chips, Row, Rows } from "../ui";
+import { CARTRUST, reportLines } from "../vin/model";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 /** The Car Feed palette under the names the shared report and listings content reads. */
@@ -88,6 +90,26 @@ export function ReportSheet({ report, car, vin, onClose, onOpenPdf }: {
         <Text style={sand}>{[car, vin].filter(Boolean).join(" · ")}</Text>
         {report?.result_data ? <ReportResultBody data={report.result_data} skin={{ colors: FEED_COLORS, styles: reportStyles }} />
           : <Text style={sand}>This report was ordered but its result isn&apos;t attached yet.</Text>}
+      </View>
+    </Sheet>
+  );
+}
+
+export function OwnershipHistorySheet({ report, car, vin, onClose }: {
+  report: CartrustReport | null; car: string; vin?: string | null; onClose: () => void;
+}) {
+  const { blocks, notes } = reportLines({ report_type: CARTRUST, result_data: report });
+  return (
+    <Sheet open onClose={onClose} title="Ownership history" testID="ownership-history-sheet" accent={C.sky} icon="vinReports"
+      actions={<Btn block label="Close" onPress={onClose} testID="close-ownership-history" />}>
+      <View style={{ gap: 12 }}>
+        <Text style={sand}>{[car, vin].filter(Boolean).join(" · ")}</Text>
+        {blocks.map((block, i) => (
+          <Rows key={i}>{block.rows.map(([label, value], j) => (
+            <Row key={j} label={label} value={<Text style={reportStyles.reportRowValue}>{value}</Text>} />
+          ))}</Rows>
+        ))}
+        {notes.map(note => <Text key={note} style={sand}>{note}</Text>)}
       </View>
     </Sheet>
   );

@@ -5,6 +5,11 @@ const group = (n: number) => Math.round(Math.abs(n)).toString().replace(/\B(?=(\
 
 export const rand = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? "—" : `${n < 0 ? "−" : ""}R ${group(n)}`);
 
+export function reconRand(n: number) {
+  const [rands, cents] = n.toFixed(2).split(".");
+  return cents === "00" ? rand(Number(rands)) : `${rand(Number(rands))}.${cents}`;
+}
+
 export const randK = (n: number) => `R ${Math.round(n / 1000)}k`;
 
 export const km = (n: number | null | undefined) => (n == null ? "—" : `${group(n)} km`);

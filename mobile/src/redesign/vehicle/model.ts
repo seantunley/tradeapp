@@ -218,9 +218,6 @@ export function coverResult(c: Cover, deal: any): { bought: boolean; text: strin
   return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
 }
 
-/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
-export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
-
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {
   const deal = sub?.deal || {};

@@ -50,6 +50,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "submission.declined": ("Submissions", "TradeAPP declined to price a car"),
     "submission.deleted": ("Submissions", "An admin moved a submission to the trash"),
     "submission.deal_recorded": ("Submissions", "The owner recorded the car's outcome"),
+    "submission.condition_updated": ("Submissions", "The submitting dealership updated condition or reconditioning"),
     "stock.transferred": ("Stock", "A car was moved into stock"),
     "stock.returned": ("Stock", "A car was moved out of stock"),
     "stock.sold": ("Stock", "A stock car was marked sold"),
@@ -107,7 +108,7 @@ SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
     "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
-    "account.deleted", "auth.password_reset",
+    "account.deleted", "auth.password_reset", "submission.condition_updated",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
 })
 
