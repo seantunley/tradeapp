@@ -1,0 +1,50 @@
+"""#840: a factory options report, ordered on a car or on the VIN reports page, is printed in the Trust Report's design
+with its grouped options section; no supplier is named."""
+import asyncio
+import io
+import os
+import re
+
+import pytest
+
+for _k, _v in (("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only"), ("DB_NAME", "unused"),
+               ("DATABASE_URL", "postgresql://unused")):
+    os.environ.setdefault(_k, _v)
+
+OPTIONS = [{"code": "a1kab0", "description": "WITH REAR MUDFLAPS"}, {"code": "S430A", "description": "LEATHER SEATS"},
+           {"code": "S6NSA", "description": "NAVIGATION SYSTEM PROFESSIONAL"}, {"code": "U001", "description": ""}]
+SUPPLIERS = re.compile(r"outvin|bimmer|mbtools|kredo|cartrust|vendor|provider", re.I)
+
+
+def text(pdf: bytes) -> str:
+    import pdfplumber
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        return "\n".join(re.sub(r"[ \t]+", " ", p.extract_text() or "") for p in doc.pages)
+
+
+def check(out: str) -> None:
+    assert "Factory options report" in out and "Page 1 of 1" in out
+    assert "4 options fitted" in out  # three named, one code with no description
+    assert "Exterior (1)" in out and "With Rear Mudflaps a1kab0" in out
+    assert "Fitted, no description from the manufacturer (1): U001" in out
+    assert not SUPPLIERS.search(out), SUPPLIERS.search(out)
+
+
+@pytest.mark.parametrize("report_type", ["bmw_options", "mb_options", "outvin_spec"])
+def test_ordered_on_a_car(report_type):
+    from pdf_documents.report import _build_report_pdf
+    sub = {"reference": "TA-000003", "year": 2021, "make_name": "BMW", "model_name": "X5", "vin": "WBAJU0108N9K12345"}
+    order = {"type": report_type, "vin": sub["vin"], "delivered_at": "2026-12-11T10:00:00Z",
+             "result_data": {"make": "BMW", "series": "223", "options": OPTIONS}}
+    out = text(asyncio.run(_build_report_pdf(sub, order)))
+    check(out)
+    assert "TA-000003" in out and "2021 BMW X5" in out
+
+
+def test_ordered_on_the_vin_reports_page():
+    from pdf_documents.vin_report import _build_vin_report_pdf
+    order = {"report_type": "outvin", "make": "BMW", "vin": "WBAJU0108N9K12345", "completed_at": "2026-12-11T10:00:00Z",
+             "result_data": {"status": "ok", "make": "BMW", "model": "X5 xDrive30d", "options": OPTIONS}}
+    out = text(_build_vin_report_pdf(order))
+    check(out)
+    assert "WBAJU0108N9K12345" in out and "X5 xDrive30d" in out

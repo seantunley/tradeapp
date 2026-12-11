@@ -30,6 +30,13 @@ def _build_vin_report_pdf(order: dict) -> bytes:
         3. Body — vendor-specific structured tables (claims list for
            Kredo; factory-option tables for Bimmervin/MBTools/Outvin)
     """
+    from core.sast import sast_date
+    from pdf_valuation.factory_options import OPTIONS_REPORTS, options_report_pdf
+    if order.get("report_type") in OPTIONS_REPORTS:  # the Trust Report's design and options section (#840)
+        rd = order.get("result_data") or {}
+        return options_report_pdf(
+            order["report_type"], rd, vehicle=str(order.get("make") or rd.get("make") or ""), vin=order.get("vin") or "",
+            reference="", report_date=sast_date(order.get("completed_at") or order.get("ordered_at")))
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import mm
