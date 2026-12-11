@@ -116,7 +116,7 @@ No DNS movement in development. The HA proposal in [ha-target.md](ha-target.md) 
 | --- | --- |
 | Worker | tradeapp-test |
 | Public entry | https://tradeapp-test.infrastructure-040.workers.dev |
-| Account | infrastructure-040 Workers subdomain; infrastructure account infrastructure@tradeapp.co.za |
+| Account | infrastructure-040 Workers subdomain |
 | Version | v12 / 59b3c574-e9db-495b-bf90-f23cf7ab42de |
 | Deployment | efb84d1a-8c93-40db-bbea-3e6b87b4ef6e; 100% development traffic |
 | Previous rollback | e2f3755b-b43f-444b-9aac-25453829e6df |
