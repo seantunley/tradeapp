@@ -1,13 +1,23 @@
 import { describe, expect, it } from "@jest/globals";
-import { coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
+import { coverChange, coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
 describe("vehicle detail mockup data", () => {
   it("uses open covers only and the current positive trade value for the gauge", () => {
     const covers = [{ id: "a", price_zar: 435000 }, { id: "b", price_zar: 425000 }, { id: "c", price_zar: 410000 }, { id: "d", price_zar: 900000, status: "expired" }];
-    expect(coverPosition(covers, 420000)?.percent.toFixed(1)).toBe("0.8");
+    expect(coverPosition(covers, 420000)?.percent.toFixed(1)).toBe("3.6");
+    expect(coverPosition([{ id: "a", price_zar: 265000 }, { id: "b", price_zar: 260000 }], 284318)?.percent.toFixed(1)).toBe("-6.8");
     expect(coverPosition(covers, null)).toBeNull();
     expect(coverPosition(covers, 0)).toBeNull();
     expect(coverPosition([], 420000)).toBeNull();
     expect(coverPosition([{ id: "bad", price_zar: NaN }], 420000)).toBeNull();
+  });
+  it("shows only proven revisions and distinguishes a new cover from a renewal", () => {
+    const created_at = "2026-12-11T06:00:00Z", at = "2026-12-11T07:00:00Z";
+    const row = { id: "a", price_zar: 265000, created_at, updated_at: "2026-12-11T08:00:00Z" };
+    expect(coverChange({ ...row, updated_at: created_at })).toBe("New");
+    expect(coverChange({ ...row, price_history_incomplete: false })).toBe("Unchanged");
+    expect(coverChange({ ...row, price_history_incomplete: true })).toBeNull();
+    expect(coverChange({ ...row, price_revision: { at, from_zar: 260000, to_zar: 265000 } })).toBe(5000);
+    expect(coverChange({ ...row, price_revision: { at, from_zar: 267000, to_zar: 265000 } })).toBe(-2000);
   });
   it("formats stored UTC timestamps in SAST, including timestamps without a zone", () => {
     expect(detailTime("2026-12-02T07:14:00")).toBe("02 Dec 2026, 09:14");

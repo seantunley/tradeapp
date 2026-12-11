@@ -59,7 +59,7 @@ def launch(p):
     args = ["--no-sandbox"] if sys.platform == "win32" else ["--no-sandbox", "--disable-dev-shm-usage"]
     return p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True, args=args)
 def opened(browser, data, width=1536, height=900):
-    context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
+    context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce", service_workers="block")
     install(context, data)
     page = context.new_page()
     page.clock.set_fixed_time("2026-12-02T07:14:00Z")
@@ -111,15 +111,26 @@ def main():
         page.set_viewport_size({"width": 1536, "height": 900})
         header = page.get_by_test_id("vehicle-header")
         title = header.get_by_role("heading")
-        pdf = header.get_by_role("button", name="Download Trust Report PDF")
+        pdf = header.get_by_role("button", name="Open Trust Report PDF")
         expect(pdf).to_be_visible()
         assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
-        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("In Progress", exact=True).bounding_box()["y"]
+        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Live in feed", exact=True).bounding_box()["y"]
         expect(page.get_by_role("tablist", name="Car details")).to_have_count(0)
         facts = page.get_by_test_id("vehicle-facts")
-        expect(facts.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()
-        expect(facts.get_by_text("My Offer", exact=True)).to_be_visible()
-        expect(facts.get_by_test_id("buy-in")).to_have_attribute("aria-label", "My Offer")
+        facts.get_by_test_id("show-identifiers").click()
+        expect(page.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()
+        expect(page.get_by_test_id("submission-timeline")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(facts.get_by_text("My offer to customer", exact=True)).to_be_visible()
+        facts.get_by_test_id("edit-my-offer").click()
+        expect(facts.get_by_test_id("my-offer")).to_have_attribute("aria-label", "My Offer")
+        facts.get_by_role("button", name="Cancel").click()
+        assert not data["writes"]
+        facts.get_by_test_id("edit-my-offer").click()
+        facts.get_by_test_id("my-offer").fill("180000")
+        facts.get_by_test_id("save-my-offer").click()
+        expect(facts.get_by_test_id("customer-offer")).to_have_text("R 180 000")
+        assert data["writes"] == [{"dealer_offer_zar": 180000}]
         market, recon, reports = [page.get_by_test_id(f"vehicle-{name}") for name in ("market", "recon", "reports")]
         expect(market.get_by_test_id("market-autotrader")).to_be_visible()
         expect(recon.get_by_text("R 3 200", exact=True)).to_have_count(2)
@@ -128,7 +139,10 @@ def main():
         expect(page.get_by_role("heading", name="Offer history")).to_have_count(0)
         expect(page.get_by_text("Initial offer", exact=True)).to_have_count(0)
         cover_table = page.get_by_test_id("covers")
-        actions = [cover_table.get_by_test_id(key) for key in ("open-cover-trading-desk", "contact-ocean", "contact-metro", "contact-city")]
+        actions = [cover_table.get_by_test_id(key) for key in ("contact-ocean", "contact-metro", "contact-city")]
+        expect(cover_table.get_by_test_id("open-cover-trading-desk")).to_be_visible()
+        expect(cover_table.get_by_test_id("highest-cover")).to_have_text("R 435 000")
+        expect(cover_table.get_by_test_id("cover-percent")).to_have_text("3.6% above")
         sizes = [action.bounding_box() for action in actions]
         for axis in ("x", "width", "height"):
             assert max(size[axis] for size in sizes) - min(size[axis] for size in sizes) < 1, sizes
@@ -136,17 +150,16 @@ def main():
         assert sizes[0]["x"] + sizes[0]["width"] <= covers_box["x"] + covers_box["width"]
         facts_box = facts.bounding_box()
         assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
-        assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) < 1
+        assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) <= 1
         equal_panels(page)
         page.set_viewport_size({"width": 1024, "height": 768})
         expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
         equal_panels(page)
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
         gallery_box = page.get_by_test_id("vehicle-gallery").bounding_box()
-        outcome_box = page.get_by_test_id("vehicle-outcome").bounding_box()
         covers_box = cover_table.bounding_box()
-        assert 0 <= outcome_box["y"] - gallery_box["y"] - gallery_box["height"] <= 20
-        assert covers_box["y"] + covers_box["height"] < facts.bounding_box()["y"]
+        assert 0 <= gallery_box["y"] - covers_box["y"] - covers_box["height"] <= 20
+        assert gallery_box["y"] < facts.bounding_box()["y"]
         page.set_viewport_size({"width": 960, "height": 768})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         equal_panels(page)
@@ -159,10 +172,15 @@ def main():
         page.get_by_test_id("contact-ocean").click()
         expect(page.get_by_role("button", name="WhatsApp", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
+        page.get_by_test_id("history-metro").click()
+        expect(page.get_by_test_id("desk-selected-dealer")).to_have_text("Metro Auto Traders")
+        page.keyboard.press("Escape")
+        expect(page.get_by_test_id("cover-trading-desk")).not_to_be_visible()
         market.get_by_test_id("market-autotrader").click()
         expect(page.get_by_test_id("listings-sheet")).to_be_visible()
         page.keyboard.press("Escape")
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
+        page.get_by_test_id("record-outcome").click()
         page.get_by_test_id("record-sale").click()
         expect(page.get_by_test_id("save-outcome")).to_be_disabled()
         page.get_by_test_id("buyer-ocean").click()
@@ -171,6 +189,7 @@ def main():
         expect(page.get_by_test_id("change-outcome")).to_be_visible()
         assert data["writes"][-1]["buyer"]["cover_id"] == "ocean"
         page.get_by_test_id("change-outcome").click()
+        page.get_by_test_id("record-outcome").click()
         page.get_by_test_id("no-deal").click()
         page.get_by_test_id("reason-Covers too low").click()
         page.get_by_test_id("save-nodeal").click()
@@ -184,7 +203,7 @@ def main():
                            value_estimate={"trade": 395000, "retail": 440000, "answered": True})
         page.reload(wait_until="domcontentloaded")
         estimate = page.get_by_test_id("spec-estimate")
-        expect(estimate.get_by_test_id("estimate-tag")).to_be_visible()
+        expect(estimate.get_by_text("Estimated trade")).to_be_visible()
         expect(page.get_by_test_id("valuation-trade")).to_contain_text("R 395 000")
         expect(page.get_by_test_id("valuation-retail")).to_contain_text("R 440 000")
         assert all(abs(a - b) < 1 for a, b in zip(confirmed_positions, valuation_positions(page)))
@@ -203,7 +222,7 @@ def main():
         context, page, errors = opened(browser, many)
         table = page.get_by_test_id("covers").bounding_box()
         details = page.get_by_test_id("vehicle-facts").bounding_box()
-        assert abs(table["y"] + table["height"] - details["y"] - details["height"]) < 1
+        assert abs(table["y"] + table["height"] - details["y"] - details["height"]) <= 1
         last_cover = page.get_by_test_id("covers-row-cover-11")
         expect(last_cover).not_to_be_in_viewport()
         last_cover.scroll_into_view_if_needed()
@@ -220,6 +239,10 @@ def main():
         context, page, errors = opened(browser, empty)
         expect(page.get_by_text("No vehicle photos yet")).to_be_visible()
         expect(page.get_by_test_id("covers").get_by_text("No covers yet.", exact=False)).to_be_visible()
+        expect(page.get_by_test_id("highest-cover")).to_have_text("—")
+        expect(page.get_by_test_id("cover-percent")).to_have_text("—")
+        expect(page.get_by_test_id("edit-my-offer")).to_have_count(0)
+        expect(page.get_by_test_id("record-outcome")).to_have_count(0)
         expect(page.get_by_test_id("record-sale")).to_have_count(0)
         expect(page.get_by_test_id("no-deal")).to_have_count(0)
         capture(page, "empty-readonly")

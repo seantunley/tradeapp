@@ -50,6 +50,7 @@ jest.mock("@/src/redesign/Page", () => {
   return { Page: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null, PhoneHead: () => null };
 });
 
+jest.mock("@/src/redesign/useReduceMotion", () => ({ useReduceMotion: () => true }));
 const { VehicleRedesign } = require("@/src/redesign/vehicle/VehicleRedesign");
 
 const FUTURE = "2099-01-01T00:00:00Z", PAST = "2020-01-01T00:00:00Z";
@@ -142,11 +143,53 @@ it("refreshes the open trading desk and invalidates a manager's review of the ol
   expect(patches()).toHaveLength(0);
 });
 
+async function chooseOutcome(id: "record-sale" | "no-deal") {
+  if (mockDesk) await fireEvent.press(screen.getByTestId("record-outcome"));
+  await fireEvent.press(screen.getAllByTestId(id)[0]);
+}
+
+it("keeps the customer offer separate from the highest open cover and displays real changes", async () => {
+  const v = view({ deal: { dealer_offer_zar: 180000 }, covers: [
+    { ...covers[0], price_zar: 265000, price_revision: { at: covers[0].updated_at, from_zar: 260000, to_zar: 265000 } },
+    { ...covers[1], price_zar: 250000, price_revision: { at: covers[1].updated_at, from_zar: 252000, to_zar: 250000 } },
+    { id: "closed", status: "expired", price_zar: 395000 },
+  ] });
+  v.sub.tu_values_trade = null;
+  v.sub.tu_values_retail = null;
+  v.sub.value_estimate = { trade: 284318, retail: 295063, answered: true };
+  await render(<VehicleRedesign view={v} />);
+  expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
+  expect(screen.getByTestId("cover-percent")).toHaveTextContent("6.8% below");
+  expect(screen.getByText("vs estimated trade")).toBeTruthy();
+  expect(screen.getByText("+R 5 000")).toBeTruthy();
+  expect(screen.getByText("−R 2 000")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("covers-sort-amount"));
+  expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
+  await fireEvent.press(screen.getByTestId("edit-my-offer"));
+  await fireEvent.changeText(screen.getByTestId("my-offer"), "200000");
+  await fireEvent.press(screen.getByText("Cancel"));
+  expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 180 000");
+  expect(patches()).toHaveLength(0);
+});
+
+it("does not position a cover against a missing reference or a closed deal", async () => {
+  const v = view();
+  v.sub.tu_values_trade = null;
+  const result = await render(<VehicleRedesign view={v} />);
+  expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
+  expect(screen.getByTestId("cover-percent")).toHaveTextContent("—");
+  await result.rerender(<VehicleRedesign view={view({ covers: [] })} />);
+  expect(screen.getByTestId("highest-cover")).toHaveTextContent("—");
+  await result.rerender(<VehicleRedesign view={view({ deal: { done: false } })} />);
+  expect(screen.queryByTestId("cover-gauge")).toBeNull();
+  expect(screen.queryByTestId("record-outcome")).toBeNull();
+});
+
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
   it("Deal done, a buyer chosen, a changed price, then a resize both ways: the dialog, buyer and price are kept", async () => {
     const v = view();
     const r = await render(<VehicleRedesign view={v} />);
-    await fireEvent.press(screen.getByTestId("record-sale"));
+    await chooseOutcome("record-sale");
     await fireEvent.press(screen.getByTestId("buyer-b"));
     await fireEvent.changeText(screen.getByTestId("agreed-price"), "299 000");
     mockDesk = false;
@@ -162,7 +205,7 @@ describe("My car: a resize keeps the outcome dialog and its draft (#506 review)"
   it("No deal with a reason chosen survives a resize", async () => {
     const v = view();
     const r = await render(<VehicleRedesign view={v} />);
-    await fireEvent.press(screen.getByTestId("no-deal"));
+    await chooseOutcome("no-deal");
     await fireEvent.press(screen.getByTestId("reason-Covers too low"));
     mockDesk = false;
     await r.rerender(<VehicleRedesign view={v} />);
@@ -173,7 +216,7 @@ describe("My car: a resize keeps the outcome dialog and its draft (#506 review)"
   it("a save in flight during a resize is sent once and closes the dialog when it answers", async () => {
     const v = view();
     const r = await render(<VehicleRedesign view={v} />);
-    await fireEvent.press(screen.getByTestId("record-sale"));
+    await chooseOutcome("record-sale");
     await fireEvent.press(screen.getByTestId("buyer-a"));
     await fireEvent.press(screen.getByTestId("save-outcome")); // the PATCH is answered below
     await act(async () => {});
@@ -198,7 +241,7 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     await render(<VehicleRedesign view={view()} />);
     expect(screen.queryByTestId("sell-to-a")).toBeNull();
     expect(screen.queryByTestId("decline-cover-a")).toBeNull();
-    await fireEvent.press(screen.getAllByTestId("record-sale")[0]);
+    await chooseOutcome("record-sale");
     expect(screen.getByText("Choose who bought it")).toBeTruthy();
     expect(screen.getByTestId("save-outcome")).toBeDisabled();
     await fireEvent.press(screen.getByTestId("buyer-b"));
@@ -207,7 +250,8 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 
   it("a done deal shows only My Offer, and no cover can be sold to or declined", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, dealer_offer_zar: 270000, purchase_price_zar: 280000, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } } })} />);
-    expect(screen.getByTestId("my-offer").props.value).toBe("270 000");
+    if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 270 000");
+    else expect(screen.getByTestId("my-offer").props.value).toBe("270 000");
     expect(screen.queryByText("Buy-in")).toBeNull();
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
     expect(screen.queryByTestId("sell-to-b")).toBeNull();
@@ -217,13 +261,14 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 
   it("leaves My Offer empty when only the purchase price is recorded", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
-    expect(screen.getByTestId("my-offer").props.value).toBe("");
+    if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
+    else expect(screen.getByTestId("my-offer").props.value).toBe("");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
 
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
-    await fireEvent.press(screen.getAllByTestId("record-sale")[0]);
+    await chooseOutcome("record-sale");
     expect(screen.getByTestId("buyer-a")).toBeTruthy();
     expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
   });
@@ -233,7 +278,9 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.queryByTestId("sell-to-a")).toBeNull();
     expect(screen.queryByTestId("decline-cover-a")).toBeNull();
     expect(screen.queryByTestId("record-sale")).toBeNull();
-    expect(screen.getByTestId("my-offer").props.editable).toBe(false);
+    expect(screen.queryByTestId("record-outcome")).toBeNull();
+    expect(screen.queryByTestId("edit-my-offer")).toBeNull();
+    if (!desk) expect(screen.getByTestId("my-offer").props.editable).toBe(false);
   });
 });
 
@@ -271,6 +318,6 @@ describe("Trust Report purchase offer", () => {
     await r.rerender(<VehicleRedesign view={view({ deal: saved })} />);
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation-dealer-file.pdf");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
-    expect(screen.getByTestId("my-offer").props.value).toBe("262 500");
+    expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 262 500");
   });
 });

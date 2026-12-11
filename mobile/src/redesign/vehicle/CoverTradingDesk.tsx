@@ -35,12 +35,12 @@ function AgentName({ cover }: { cover: Cover }) {
   return agent ? <Text style={s.label} testID={`desk-agent-${cover.id}`}>{agent}</Text> : null;
 }
 
-export function CoverTradingDesk({ x, open, now, onClose, onContact }: {
-  x: VehicleScreen; open: boolean; now: number; onClose: () => void; onContact: (cover: Cover) => void;
+export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCoverId }: {
+  x: VehicleScreen; open: boolean; now: number; onClose: () => void; onContact: (cover: Cover) => void; initialCoverId?: string;
 }) {
   const { width, height } = useWindowDimensions();
   const split = width >= 1070;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialCoverId ?? null);
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const [activityLimit, setActivityLimit] = useState(ACTIVITY_PAGE);
   const [sync, setSync] = useState<{ busy: boolean; last: string | null; message: string | null }>({ busy: false, last: null, message: null });
