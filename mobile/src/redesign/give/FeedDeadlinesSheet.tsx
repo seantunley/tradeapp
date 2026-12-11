@@ -17,6 +17,7 @@ import { Btn, Callout, Chip, Chips, Empty, Tag } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { VehicleListName } from "../VehicleListName";
 import { deadlineRows, duration, loadFeedDeadlines, type DeadlineGroup, type DeadlineRow } from "./feedDeadlines";
+import { giveVehicleIdentity } from "./filters";
 import { carTitle } from "./OpenCar";
 import { detailTime } from "../vehicle/desktopModel";
 
@@ -61,7 +62,7 @@ function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected:
           {car.thumbnail ? <Image source={{ uri: car.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
         </View>
         <View style={s.carText}>
-          <VehicleListName vehicle={car} small />
+          <VehicleListName vehicle={giveVehicleIdentity(car)} small />
           <Text style={s.label}>{[car.reference, car.dealership_province].filter(Boolean).join(" · ")}</Text>
         </View>
       </View>

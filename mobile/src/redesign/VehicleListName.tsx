@@ -1,5 +1,5 @@
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, Text, View } from "react-native";
 
 import { makeLogo } from "@/src/data/makeLogos";
 import { carNameParts } from "@/src/utils/carName";
@@ -42,7 +42,7 @@ const s = StyleSheet.create({
   badge: { width: 38, height: 38, flexShrink: 0, alignItems: "center", justifyContent: "center", backgroundColor: C.slate,
     borderWidth: 1, borderColor: C.fog, borderRadius: radius.thumb },
   smallBadge: { width: 28, height: 28, borderRadius: 6 },
-  logo: { width: 27, height: 27, filter: "drop-shadow(0 0 1px rgba(233,228,220,0.45))" },
+  logo: { width: 27, height: 27, ...(Platform.OS === "web" ? { filter: "drop-shadow(0 0 1px rgba(233,228,220,0.45))" } : {}) },
   smallLogo: { width: 20, height: 20 },
   lines: { minWidth: 0, flexShrink: 1, gap: 2 },
   primary: { ...body(700), fontSize: 17, lineHeight: 21, color: C.white },

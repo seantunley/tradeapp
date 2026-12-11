@@ -16,7 +16,7 @@ import { NavIcon, type IconName } from "../NavIcon";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { VehicleListName } from "../VehicleListName";
-import { REPORT_FILTERS, timeLeft, type GiveCar } from "./filters";
+import { giveVehicleIdentity, REPORT_FILTERS, timeLeft, type GiveCar } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
@@ -50,7 +50,7 @@ function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["ope
             style={[s.li, i < g.res.length - 1 && s.rule]}>
             <View style={s.th}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <VehicleListName vehicle={c} small />
+              <VehicleListName vehicle={giveVehicleIdentity(c)} small />
               <Text style={[TYPE.textSm, { color: C.sand }]}>{[km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
               {tag ? <Text style={[TYPE.textSm, { color: tag.tone === "green" ? C.green : C.sand }]}>{tag.label}{takesCovers(c) ? "" : " · no longer in the live feed"}</Text> : null}
               {c.has_trust_report === true ? <TrustReportBadge /> : null}
