@@ -91,9 +91,10 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
   );
 }
 
-export function ReconTab({ items, condition, service, extras, panels, unseen, compact, owner, panelsEditedAt }: {
+export function ReconTab({ items, condition, service, extras, panels, unseen, compact, owner, panelsEditedAt, photoIds, photoSubId }: {
   items: any[]; condition: string | null; service: string | null; extras: string;
   panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; panelsEditedAt?: string;
+  photoIds?: string[]; photoSubId?: string;
 }) {
   const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
   const long = (v: string) => <Text style={[s.longValue, compact && s.compactText]}>{v || "—"}</Text>;
@@ -102,7 +103,8 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
       <Row compact={compact} label="Overall" value={condition || "—"} />
       <Row compact={compact} label="Service history" value={service || "—"} />
       <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" />
-      <BodyPanels compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt} />
+      <BodyPanels compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
+        photoIds={photoIds} photoSubId={photoSubId} />
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
         return (
@@ -168,8 +170,8 @@ export function HistoryTab({ history }: { history: any[] }) {
 
 export function VehicleRecon({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
   const [editing, setEditing] = useState(false);
-  const owner = x.sub?.id && !x.sub.retracted && !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer)
-    ? { id: x.sub.id, setSub: x.v.setSub } : undefined;
+  const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
+  const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub } : undefined;
   return <>
     {owner ? <View style={s.reconActions}>
       <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>
@@ -177,7 +179,8 @@ export function VehicleRecon({ x, compact }: { x: VehicleScreen; compact?: boole
     </View> : null}
     <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
       service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
-      panels={x.sub?.marked_panels} unseen={x.sub?.unseen} owner={owner} panelsEditedAt={x.sub?.body_panels_edited_at} />
+      panels={x.sub?.marked_panels} unseen={x.sub?.unseen} owner={owner} panelsEditedAt={x.sub?.body_panels_edited_at}
+      photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     {editing && owner ? <EditConditionSheet owner={owner} onClose={() => setEditing(false)} /> : null}
   </>;
 }

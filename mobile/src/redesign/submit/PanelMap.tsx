@@ -4,15 +4,17 @@
  * is separate from the real, focusable panel buttons. All existing panel IDs and their stored values are unchanged.
  */
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, RadialGradient, Stop, Path, Rect, G, Text as SvgText } from "react-native-svg";
 
 import { type MarkedPanel, PANEL_STATES, PANELS } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading, TYPE } from "../fonts";
+import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
-import { Field, Row, Rows, Sec } from "../ui";
+import { Btn, Field, Row, Rows, Sec } from "../ui";
 import { Box, Pill, PillRow } from "./controls";
 import { digits } from "./model";
 
@@ -266,16 +268,56 @@ export function PanelReadings({ marks, empty = "No panels marked yet" }: { marks
   );
 }
 
-export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
-  return <PanelEditor marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk} />;
-}
-
-export function PanelEditor({ marks, setMarks, desk }: {
-  marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean;
+export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels = [], centered }: {
+  marks: MarkedPanel[]; selected: string | null; onSelect: (panel: string) => void; photoPanels?: string[]; centered?: boolean;
 }) {
-  const [sel, setSel] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
+  return <PanelDiagram marks={marks} selected={selected} hovered={hovered} focused={focused} centered={centered}>
+    {PANELS.map(([id, label]) => {
+      const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
+      const mark = marks.find(panel => panel.panel === id);
+      const photo = photoPanels.includes(id);
+      const on = selected === id;
+      return <Pressable key={id} onPress={() => onSelect(id)} testID={`panel-${id}`} accessibilityRole="button"
+        accessibilityLabel={`${label}${mark?.state ? `: ${mark.state.toLowerCase()}` : ""}${photo ? ", photo attached" : ""}`}
+        accessibilityHint={mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
+        accessibilityState={{ selected: on }} aria-pressed={on}
+        onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered(value => value === id ? null : value)}
+        onFocus={() => setFocused(id)} onBlur={() => setFocused(value => value === id ? null : value)}
+        style={[s.pn, { left: x, top: y, width: w, height: h }]}>
+        {photo ? <View pointerEvents="none" style={s.photoPin}><NavIcon name="camera" size={11} color={C.white} /></View> : null}
+      </Pressable>;
+    })}
+  </PanelDiagram>;
+}
+
+export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
+  const touch = isTouchScreen();
+  const photos = vm.panelPhotos ?? {};
+  return <PanelEditor marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
+    photoPanels={vm.markedPanels.filter(({ panel }) => !!photos[panel]).map(({ panel }) => panel)}
+    attachment={(panel, name) => {
+      const uri = photos[panel];
+      return <View style={s.attachment}>
+        <Text style={s.photoLabel}>Panel photo <Text style={s.optional}>(optional)</Text></Text>
+        {uri ? <Image source={{ uri }} resizeMode="contain" style={s.stagedPhoto} accessibilityLabel={`Photo of ${name}`} /> : null}
+        <View style={s.photoActions}>
+          <Btn small kind="graphite" icon={touch ? "camera" : "gallery"}
+            label={uri ? "Replace photo" : "Add photo"} onPress={() => vm.pickPanelPhoto(panel)} testID="add-panel-photo" />
+          {touch ? <Btn small kind="graphite" icon="gallery" label="Choose from gallery"
+            onPress={() => vm.pickPanelPhoto(panel, "gallery")} /> : null}
+          {uri ? <Btn small kind="graphite" label="Remove photo" onPress={() => vm.removePanelPhoto(panel)} /> : null}
+        </View>
+      </View>;
+    }} />;
+}
+
+export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels }: {
+  marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean;
+  attachment?: (panel: string, name: string) => React.ReactNode; photoPanels?: string[];
+}) {
+  const [sel, setSel] = useState<string | null>(null);
   const tap = desk ? "Click" : "Tap";
   const of = (id: string) => marks.find((p) => p.panel === id);
   /** Change one panel; a panel left with no damage and no reading isn't marked. Kept in PANELS's order. */
@@ -292,22 +334,7 @@ export function PanelEditor({ marks, setMarks, desk }: {
       <Sec title="Body panels" style={{ marginTop: 0 }}
         right={<Text style={[TYPE.textSm, { color: C.sand }]}>{tap} a panel to mark damage or a paint-meter reading</Text>} />
       <View style={[s.dmg, !desk && s.dmgPhone]} testID="panel-map">
-        <PanelDiagram marks={marks} selected={sel} hovered={hovered} focused={focused} centered={!desk}>
-          {PANELS.map(([id, label]) => {
-            const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
-            const mark = of(id);
-            const on = sel === id;
-            return (
-              <Pressable key={id} onPress={() => setSel(id)} testID={`panel-${id}`} accessibilityRole="button"
-                accessibilityLabel={`${label}${mark?.state ? `: ${mark.state.toLowerCase()}` : ""}`}
-                accessibilityHint={mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
-                accessibilityState={{ selected: on }} aria-pressed={on}
-                onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered((v) => v === id ? null : v)}
-                onFocus={() => setFocused(id)} onBlur={() => setFocused((v) => v === id ? null : v)}
-                style={[s.pn, { left: x, top: y, width: w, height: h }]} />
-            );
-          })}
-        </PanelDiagram>
+        <InteractivePanelDiagram marks={marks} selected={sel} onSelect={setSel} photoPanels={photoPanels} centered={!desk} />
         <View style={s.ed}>
           {sel ? (
             <>
@@ -323,6 +350,7 @@ export function PanelEditor({ marks, setMarks, desk }: {
                   testID="panel-microns"
                   onChangeText={(v) => set(sel, { microns: digits(v) ? Math.min(MICRONS_MAX, Number(digits(v))) || null : null })} />
               </Box>
+              {cur && name ? attachment?.(sel, name) : null}
             </>
           ) : (
             <>
@@ -351,6 +379,13 @@ const s = StyleSheet.create({
   sideLabel: { ...TYPE.textSm, color: C.sand, position: "absolute", top: 182, width: 16, textAlign: "center", fontSize: 11, fontWeight: "600" },
   carPhone: { alignSelf: "center" },
   pn: { position: "absolute", backgroundColor: "transparent" },
+  photoPin: { position: "absolute", top: 3, right: 3, width: 18, height: 18, borderRadius: 9,
+    borderWidth: 1, borderColor: C.sky, backgroundColor: C.ink, alignItems: "center", justifyContent: "center" },
+  attachment: { gap: 7, paddingTop: 10, borderTopWidth: 1, borderColor: C.mist },
+  photoLabel: { ...body(700), fontSize: 14, color: C.white },
+  optional: { ...body(400), color: C.sand },
+  stagedPhoto: { height: 145, width: 216, maxWidth: "100%", borderRadius: 8, backgroundColor: C.void },
+  photoActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   ed: { flex: 1, minWidth: 0, gap: 12 },
   reading: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 16 },

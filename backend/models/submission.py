@@ -1,9 +1,10 @@
 """The submission form the app sends (validated on arrival)."""
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
 # order). Covering dealers see them (core/cover_view.py).
@@ -61,6 +62,25 @@ def clean_panels(value) -> list[dict]:
         if state or microns:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
     return [seen[k] for k in PANELS if k in seen]
+
+
+def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
+    """One optional uploaded image per marked panel. Never fetch a dealer-supplied URL."""
+    from core.media_safety import check_image_value
+
+    if not isinstance(value, dict):
+        raise ValueError("Panel photos must be keyed by panel.")
+    marked = {mark["panel"] for mark in marks}
+    for panel, photo in value.items():
+        if panel not in marked:
+            raise ValueError("A panel photo must belong to a marked panel.")
+        check_image_value(photo, "Panel photo")
+        if not isinstance(photo, str) or not (
+            re.match(r"^data:image/(jpeg|png|webp);base64,", photo)
+            or (allow_upload and re.fullmatch(r"upload:[0-9a-f]{32}", photo))
+        ):
+            raise ValueError("Choose a JPEG, PNG or WebP photo for the panel.")
+    return value
 
 
 class VehicleSubmission(BaseModel):
@@ -153,6 +173,12 @@ class VehicleSubmission(BaseModel):
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None
     marked_panels: list[dict] = []
+    panel_photos: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _panel_photos(self):
+        clean_panel_photos(self.panel_photos, [] if self.unseen else self.marked_panels, allow_upload=True)
+        return self
 
     @field_validator("extras_fitted", mode="before")
     @classmethod
