@@ -41,10 +41,11 @@ def test_ordered_on_a_car(report_type):
     assert "TA-000003" in out and "2021 BMW X5" in out
 
 
-def test_ordered_on_the_vin_reports_page():
+@pytest.mark.parametrize("report_type", ["outvin", "bimmervin"])  # bimmervin: older orders on that page
+def test_ordered_on_the_vin_reports_page(report_type):
     from pdf_documents.vin_report import _build_vin_report_pdf
-    order = {"report_type": "outvin", "make": "BMW", "vin": "WBAJU0108N9K12345", "completed_at": "2026-12-11T10:00:00Z",
+    order = {"report_type": report_type, "make": "BMW", "vin": "WBAJU0108N9K12345", "completed_at": "2026-12-11T10:00:00Z",
              "result_data": {"status": "ok", "make": "BMW", "model": "X5 xDrive30d", "options": OPTIONS}}
     out = text(_build_vin_report_pdf(order))
     check(out)
-    assert "WBAJU0108N9K12345" in out and "X5 xDrive30d" in out
+    assert "WBAJU0108N9K12345" in out

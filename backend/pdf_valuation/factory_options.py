@@ -228,7 +228,8 @@ def add_factory_options(ctx: PdfContext) -> None:
 
 # Ordered reports that are factory options, by the order's type: on a car (report_orders.type) or on the VIN reports
 # page (vin_report_orders.report_type).
-OPTIONS_REPORTS = {"bmw_options": "bimmer", "mb_options": "mb", "outvin_spec": "outvin", "outvin": "outvin"}
+OPTIONS_REPORTS = {"bmw_options": "bimmer", "mb_options": "mb", "outvin_spec": "outvin", "outvin": "outvin",
+                   "bimmervin": "bimmer", "mbtools": "mb"}  # the last two: older VIN reports page orders
 _TITLE = "Factory options report"
 
 
