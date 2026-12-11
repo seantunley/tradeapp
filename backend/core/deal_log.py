@@ -62,6 +62,9 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "unseen": ("Vehicle unseen", _BOOL),
     "photos": ("Photos", _NONE),
     "reconditioning_items": ("Recon items", _NONE),
+    "extras_fitted": ("Extras fitted", _NONE),
+    "extras_other": ("Other extras", _TEXT),
+    "marked_panels": ("Body panels", _NONE),
     "reconditioning_total_zar": ("Recon total", _ZAR),
     "stock_number": ("Stock number", _TEXT),
     "list_until": ("In the live feed until", _DATE),
@@ -83,6 +86,7 @@ _QUIET = {
     "license_disk_info", "deal", "status", "submitted_at", "priced_at", "priced_by", "price", "price_source",
     "price_notes", "market_analysis", "vehicle_insights", "ad_blurb", "dealer_offer", "variant_manufacture_range",
     "registered_after_discontinued", "transferred_to_stock_at", "transferred_to_stock_by", "stock_item_id",
+    "condition_revision", "condition_edited_at", "body_panels_edited_at",
 }
 DEAL_FIELDS: dict[str, tuple[str, str]] = {
     "dealer_offer_zar": ("My Offer", _ZAR),
