@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 import docstore
-from core.auth import get_current_user, require_admin
+from core.auth import get_current_user, is_manager, require_admin
 from core.db import db
 
 from billing import config, invoices, notices, suspension
@@ -143,6 +143,8 @@ def _dealer_payers(user: dict) -> list[str]:
     dealerships and the group itself."""
     if user.get("role") != "dealer":
         raise HTTPException(403, "For dealers only.")
+    if not (is_manager(user) or user.get("dealer_group_id")):  # owner, 11 Dec 2026: billing is for managers only
+        raise HTTPException(403, "Billing is for managers only.")
     ids = user.get("dealership_ids") or [user.get("dealership_id")]
     out = [f"dlr-{d}" for d in ids if d]
     if user.get("dealer_group_id") and user.get("dealership_ids"):

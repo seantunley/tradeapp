@@ -431,6 +431,8 @@ def test_a_held_dealership_can_view_but_not_submit_order_cover_or_download(monke
             "view car": await api.get("/api/submissions/sub-a", headers=h),
             "list cars": await api.get("/api/submissions/my", headers=h),
             "own invoice details": await api.get("/api/my-dealership/invoice-details.pdf", headers=h),
+            "record outcome": await api.patch("/api/submissions/sub-a/deal", headers=h, json={"dealer_offer_zar": 250000}),
+            "decline a cover on own car": await api.post("/api/submissions/sub-a/covers/c-1/decline", headers=h, json={}),
             "other dealer orders": await api.post("/api/vin-reports/order", headers=auth(tokens["b"]), json=PORSCHE),
         }
         return {k: (r.status_code, r.json().get("detail") if r.headers.get("content-type", "").startswith("application/json") else None)
@@ -442,6 +444,8 @@ def test_a_held_dealership_can_view_but_not_submit_order_cover_or_download(monke
     assert {k: out[k] for k in blocked} == {k: (402, config.HOLD_MESSAGE) for k in blocked}
     assert out["view car"][0] == 200 and out["list cars"][0] == 200
     assert out["own invoice details"][0] != 402 and out["other dealer orders"][0] == 200
+    # Closing off a car already loaded stays open (owner, 11 Dec 2026).
+    assert out["record outcome"][0] != 402 and out["decline a cover on own car"][0] != 402
     assert "Lago" not in config.HOLD_MESSAGE
 
 
@@ -496,7 +500,10 @@ def test_dealers_see_only_their_own_invoices_and_hold(monkeypatch):
             {"type": "charge", "code": "vin_report", "name": "VIN report", "units": 1.0, "amount_cents": 2500, "vat_cents": 375}]}})
         await db.billing_holds.insert_one({"id": "dlr-DB", "active": True, "reason": "unpaid", "since": RECENT})
         a, b = auth(tokens["a"]), auth(tokens["b"])
-        return {"a list": [i["id"] for i in (await api.get("/api/billing/invoices", headers=a)).json()["invoices"]],
+        not_manager = [(await api.get(p, headers=a)).status_code for p in ("/api/billing/invoices", "/api/billing/invoices/inv-a",
+                                                                            "/api/billing/account")]
+        await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_manager": True}})  # managers only (owner, 11 Dec)
+        return {"not manager": not_manager, "a list": [i["id"] for i in (await api.get("/api/billing/invoices", headers=a)).json()["invoices"]],
                 "a own": (await api.get("/api/billing/invoices/inv-a", headers=a)).json()["invoice"],
                 "a other": (await api.get("/api/billing/invoices/inv-b", headers=a)).status_code,
                 "a group": (await api.get("/api/billing/invoices/inv-g", headers=a)).status_code,
@@ -507,6 +514,7 @@ def test_dealers_see_only_their_own_invoices_and_hold(monkeypatch):
                 "anonymous": (await api.get("/api/billing/invoices")).status_code}
 
     out = with_app(monkeypatch, scenario)
+    assert out["not manager"] == [403, 403, 403]
     assert out["a list"] == ["inv-a"] and out["a other"] == out["a group"] == out["a void"] == 404
     assert out["a own"]["lines"] == [{"name": "VIN report", "units": 1.0, "amount_cents": 2500, "vat_cents": 375}]
     assert "payer" not in out["a own"] and "lago_status" not in out["a own"]

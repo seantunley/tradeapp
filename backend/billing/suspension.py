@@ -24,9 +24,11 @@ COLL = "billing_holds"
 TTL_S = 60
 _held: dict = {}  # dealership id -> (when read, on hold)
 
-# Writes a held dealership can't make: submitting and changing cars (their reports, covers, condition, deal), photo
+# Writes a held dealership can't make: submitting and changing cars (their reports, covers, condition), photo
 # uploads and scan links (both part of submitting), report orders and paid lookups, and covers given or declined.
 _WRITES = re.compile(r"/api/(submissions|photo-uploads|scan-links|vin-reports|kredo|cover/submissions)(/|$)")
+# Closing off a car already loaded stays open (owner, 11 Dec 2026): recording the outcome or My Offer, and declining a cover.
+_CLOSE_OFF = re.compile(r"/api/submissions/[^/]+/(deal|covers/[^/]+/decline)")
 # Downloads it can't make: every PDF (a path ending in .pdf, or /pdf[/<id>]), except its own invoice details.
 _PDF = re.compile(r".*(\.pdf|/pdf(/[^/]+)?)$")
 _ALLOWED_PDFS = frozenset({"/api/my-dealership/invoice-details.pdf"})
@@ -40,7 +42,7 @@ def blocked(method: str, path: str) -> bool:
     """Is this a request a held dealership may not make?"""
     if method in ("GET", "HEAD"):
         return bool(_PDF.fullmatch(path)) and path not in _ALLOWED_PDFS
-    return method in ("POST", "PUT", "PATCH", "DELETE") and bool(_WRITES.match(path))
+    return method in ("POST", "PUT", "PATCH", "DELETE") and bool(_WRITES.match(path)) and not _CLOSE_OFF.fullmatch(path)
 
 
 async def payer_dealerships(payer: str) -> list[str]:
