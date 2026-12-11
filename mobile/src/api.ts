@@ -4,6 +4,7 @@ import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+import { apiTarget, clock, configureClientPerformance, PERF_ENABLED, recordPerf } from "@/src/utils/clientPerformance";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
@@ -59,6 +60,13 @@ configureErrorReports(async (body, sameSession) => {
   const res = await fetch(`${BASE_URL}/api/client-errors`, init);
   if (!res.ok) throw Object.assign(new Error(`Error report refused (HTTP ${res.status})`), { status: res.status });
 }, Platform.OS, authGeneration);
+
+configureClientPerformance(async (events, generation, signal) => {
+  const init = await withSession({ method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events }) });
+  if (generation !== authGeneration() || signal.aborted) return;
+  if (!(init.headers as Record<string, string>)["Authorization"] && !COOKIE_SESSION) return;
+  await fetch(`${BASE_URL}/api/operations/client-performance`, init);
+});
 
 // Called when the server rejects the session (401) mid-use, so the app returns to the login screen
 // instead of every call failing. Registered by AuthProvider.
@@ -127,21 +135,28 @@ export async function apiFetch(path: string, { generation, ...options }: Request
   // Nothing fails silently (#290): a request that got no answer, or a server error, is reported to the server's
   // System log whatever the calling screen does with it. Never the body or the query string.
   const action = `${(options.method || "GET").toUpperCase()} ${path.split("?")[0]}`;
+  const target = PERF_ENABLED && signedIn && !writing ? apiTarget(path) : null;
+  const start = target ? clock() : 0;
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}${path}`, init);
   } catch (e: any) {
     // the report belongs to the session the request was sent with, even if someone else has signed in since
+    if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
     if (e?.name !== "AbortError") reportError("request", e, { action, status: 0, session: asked });
     throw e;
   }
-  const text = await res.text();
+  const text = await res.text().catch((e) => {
+    if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
+    throw e;
+  });
   let data: any = null;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
     data = { raw: text };
   }
+  if (target) recordPerf("api", target, "network", res.ok ? "ok" : res.status >= 500 ? "failed" : "refused", start, asked, res.status);
   if (!res.ok) {
     // Only the session this request was sent under can be ended by its 401: a late 401 from an old session must
     // never sign out whoever is signed in now.

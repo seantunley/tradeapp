@@ -12,6 +12,7 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
+import { measurePhase } from "@/src/utils/performancePhases";
 import { readyCars, todo, type Row } from "./model";
 
 /** Giving cover needs cover-agent access; anyone else sees why instead of a queue they can't open. */
@@ -62,6 +63,10 @@ export const COVER_READS = 12;
  * ponytail: paged reads for a month's count; an aggregate endpoint if an agent gives thousands of covers a month. */
 const GIVEN_PAGES = 5;
 export async function givenThisMonth(signal: AbortSignal, now: Date) {
+  return measurePhase("cover_history", "optional", signal, () => readMonthlyCovers(signal, now));
+}
+
+async function readMonthlyCovers(signal: AbortSignal, now: Date) {
   const start = sastMonthStart(sastMonth(now)).getTime(); // 00:00 SAST on the 1st (#671)
   const rows: Row[] = [];
   const seen = new Set<string>();

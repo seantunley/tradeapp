@@ -25,6 +25,7 @@ import { VehicleRowPreview } from "../VehicleRowPreview";
 import { VehicleListName } from "../VehicleListName";
 import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
 type BoardView = { board: Board; f: Filter; setF: (f: Filter) => void };
 
@@ -211,6 +212,7 @@ function Phone({ board, f, setF }: BoardView) {
 
 export function SubmissionsRedesign() {
   const b = useBoard();
+  useScreenPerformance("submissions", b.hasData, !!b.error);
   const desk = useDesk();
   const [f, setF] = useState<Filter>("all");
   return desk

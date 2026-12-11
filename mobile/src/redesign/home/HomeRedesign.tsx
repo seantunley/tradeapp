@@ -1,5 +1,7 @@
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { MeasuredImage } from "@/src/components/MeasuredImage";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
@@ -35,7 +37,7 @@ const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 function Thumb({ uri, w, h, r, contain }: { uri?: string | null; w: number; h: number; r: number; contain?: boolean }) {
   return (
     <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={contain ? "contain" : "cover"} accessibilityIgnoresInvertColors aria-hidden /> : null}
+      {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={contain ? "contain" : "cover"} accessibilityIgnoresInvertColors aria-hidden /> : null}
     </View>
   );
 }
@@ -130,7 +132,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   return (
     <View style={[s.desktopCard, { width }]} testID={`home-card-${row.id}`}>
       <View style={s.desktopPhoto} testID={`home-photo-${row.id}`}>
-        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
+        {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : <Hatch />}
         <View style={s.photoTags}>
           {state === "in" || state === "out" ? (
             <View style={s.timeBadge}><NavIcon name="clock" size={13} color={C.amber} />
@@ -393,6 +395,7 @@ function PhoneCars({ h }: { h: Home }) {
 
 export function HomeRedesign() {
   const h = useHome();
+  useScreenPerformance("home", !!h.data, !!h.error);
   return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
 }
 
