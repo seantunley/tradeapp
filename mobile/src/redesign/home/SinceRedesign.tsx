@@ -14,6 +14,7 @@ import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { Btn, Chips, Chip, Empty, Tag } from "../ui";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
+import { VehicleListName } from "../VehicleListName";
 import { coverPlace, titleOf } from "../vehicle/model";
 import { activity, sinceList, type Activity } from "./model";
 import { useHome, type Home } from "./useHome";
@@ -28,7 +29,7 @@ function RecentActivity({ h }: { h: Home }) {
   const open = (event: Activity) => router.push(event.to as never);
   const columns: Col<Activity>[] = [
     { key: "vehicle", label: "Vehicle", flex: 1.5, minWidth: 140, sortValue: ({ vehicle }) => titleOf(vehicle), render: ({ vehicle }) => (
-      <Text style={[TYPE.displaySm, { fontSize: 17, lineHeight: 21, color: C.white }]}>{titleOf(vehicle)}</Text>
+      <VehicleListName vehicle={vehicle} small />
     ) },
     ...vehicleIdentityColumns<Activity>(event => event.vehicle),
     { key: "activity", label: "Activity", flex: 1.6, minWidth: 140, sortValue: event => event.text, render: event => event.text },
@@ -78,7 +79,7 @@ export function SinceRedesign() {
               <Pressable onPress={() => router.push(`/vehicle/${car.id}` as never)} accessibilityRole="link" style={s.head}>
                 <View style={s.thumb}>{photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}</View>
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.white }]}>{titleOf(car)}</Text>
+                  <VehicleListName vehicle={car} small />
                   <Text style={sand}>{[car.reference, `${fresh.length} new of ${all.length}`, `highest ${rand(top)}`].filter(Boolean).join(" · ")}</Text>
                 </View>
               </Pressable>

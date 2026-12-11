@@ -22,6 +22,7 @@ import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VehicleRowPreview } from "../VehicleRowPreview";
+import { VehicleListName } from "../VehicleListName";
 import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 
@@ -80,7 +81,7 @@ function Desktop({ board, f, setF }: BoardView) {
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", minWidth: compact ? 136 : 280, sortValue: c => c.title, render: (c) => (
-      <VehicleRowPreview photo={c.thumbnail} title={c.title} compact={compact}>
+      <VehicleRowPreview photo={c.thumbnail} vehicle={c.raw} compact={compact}>
         {!showFeedColumn ? <FeedStatus car={c} now={now} /> : null}
         {!showStatusColumn ? <Tag {...SUBMISSION_STATUS[c.status]} /> : null}
         {c.needsCheck ? <SubmissionAttention /> : null}
@@ -192,7 +193,7 @@ function Phone({ board, f, setF }: BoardView) {
             style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
             <Thumb uri={c.thumbnail} w={72} h={72} r={radius.thumbLg} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.pname}>{c.title}</Text>
+              <VehicleListName vehicle={c.raw} small />
               <Text style={s.sand}>{c.sub}</Text>
               {c.needsCheck ? <SubmissionAttention /> : null}
             </View>
@@ -231,6 +232,5 @@ const s = StyleSheet.create({
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
   errorText: { ...TYPE.textMd, color: C.amber, flex: 1, minWidth: 0 },
   prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
-  pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
   pamt: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
 });

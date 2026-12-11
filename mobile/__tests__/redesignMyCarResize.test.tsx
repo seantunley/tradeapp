@@ -1,7 +1,7 @@
 /**
  * Review on #506: the outcome dialog, its draft and a save in flight survive a resize that swaps the desktop and phone
  * layouts (the dialog state lives in useVehicleScreen, above the switch). Also rechecks #465 in both layouts: a done
- * deal locks a recorded buy-in, a closed deal offers no Sell to or Decline, a dealer who can't edit sees no outcome
+ * deal shows My Offer, a closed deal offers no Sell to or Decline, a dealer who can't edit sees no outcome
  * actions, and off the live feed the open covers can still be sold to (covers never expire, #454).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
@@ -69,6 +69,39 @@ function view(over: { deal?: object; feed_until?: string; canEdit?: boolean; cov
 const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
 beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; });
+
+it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("opens only the ownership history from the $layout report list", async ({ desk }) => {
+  mockDesk = desk;
+  const base = view();
+  const openCartrust = jest.fn();
+  const model = {
+    ...base, sub: { ...base.sub, vin: "WVWZZZ1KZAW000001" }, canOrderReports: true, openCartrust,
+    cartrust: { status: "completed", ownership_status: "populated", ownership_summary: { count: 3, complete: false,
+      timeline: [
+        { kind: "current", name: "N. Dlamini", date_iso: "2025-09-11", email: "private@example.test" },
+        { kind: "previous", name: "T. Jacobs", date_iso: "2023-04-05" },
+        { kind: "previous", date_iso: "2022-03-01" },
+      ] }, finance: "Private finance details", pdf_url: "https://example.test/report.pdf" },
+  };
+  const rendered = await render(<VehicleRedesign view={model} />);
+  if (!desk) await fireEvent.press(screen.getByTestId("tab-reports"));
+  await fireEvent.press(screen.getByLabelText("View: Ownership report"));
+  const history = within(screen.getByTestId("ownership-history-sheet"));
+  expect(history.getByText("Ownership history")).toBeTruthy();
+  expect(history.getByText("At least 3")).toBeTruthy();
+  expect(history.getByText("Current owner")).toBeTruthy();
+  expect(history.getByText("N. Dlamini · 11 Sep 2025")).toBeTruthy();
+  expect(history.getByText("T. Jacobs · 5 Apr 2023")).toBeTruthy();
+  expect(history.getByText("1 Mar 2022")).toBeTruthy();
+  expect(history.queryByText(/PDF|finance|private@example/)).toBeNull();
+  expect(openCartrust).not.toHaveBeenCalled();
+
+  await rendered.rerender(<VehicleRedesign view={{ ...model, cartrust: { status: "completed", ownership_status: "no_record" } }} />);
+  expect(screen.getByText("No ownership record returned.")).toBeTruthy();
+  expect(screen.queryByText(/N\. Dlamini/)).toBeNull();
+  await fireEvent.press(screen.getByTestId("close-ownership-history"));
+  expect(screen.queryByTestId("ownership-history-sheet")).toBeNull();
+});
 
 it("refreshes the open trading desk and invalidates a manager's review of the old cover", async () => {
   const placedAt = "2026-12-01T09:10:00Z";
@@ -172,22 +205,20 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
   });
 
-  it("a done deal: a recorded buy-in is locked, and no cover can be sold to or declined", async () => {
+  it("a done deal shows only My Offer, and no cover can be sold to or declined", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, dealer_offer_zar: 270000, purchase_price_zar: 280000, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } } })} />);
-    expect(screen.getByTestId("buy-in-locked")).toBeTruthy();
-    expect(within(screen.getByTestId("buy-in-locked")).getByText("R 280 000")).toBeTruthy();
     expect(screen.getByTestId("my-offer").props.value).toBe("270 000");
-    expect(screen.getByText("Locked: the deal is done")).toBeTruthy();
-    expect(screen.queryByTestId("buy-in")).toBeNull();
+    expect(screen.queryByText("Buy-in")).toBeNull();
+    expect(screen.queryByLabelText("Buy-in")).toBeNull();
     expect(screen.queryByTestId("sell-to-b")).toBeNull();
     expect(screen.queryByTestId("decline-cover-b")).toBeNull();
     expect(screen.getByTestId("cover-result-a").props.children).toBe("Bought for R 310 000");
   });
 
-  it("a done deal with no buy-in yet: it can still be added", async () => {
-    await render(<VehicleRedesign view={view({ deal: { done: true, buyer: { kind: "stock", cover_id: null } } })} />);
-    expect(screen.queryByTestId("buy-in-locked")).toBeNull();
-    expect(screen.getByTestId("buy-in")).toBeTruthy();
+  it("leaves My Offer empty when only the purchase price is recorded", async () => {
+    await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
+    expect(screen.getByTestId("my-offer").props.value).toBe("");
+    expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
 
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
@@ -197,12 +228,12 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
   });
 
-  it("a dealer who can't record outcomes sees no outcome actions and can't change the buy-in", async () => {
+  it("a dealer who can't record outcomes sees no outcome actions and can't change My Offer", async () => {
     await render(<VehicleRedesign view={view({ canEdit: false })} />);
     expect(screen.queryByTestId("sell-to-a")).toBeNull();
     expect(screen.queryByTestId("decline-cover-a")).toBeNull();
     expect(screen.queryByTestId("record-sale")).toBeNull();
-    expect(screen.getByTestId("buy-in").props.editable).toBe(false);
+    expect(screen.getByTestId("my-offer").props.editable).toBe(false);
   });
 });
 
@@ -223,7 +254,7 @@ describe("Trust Report purchase offer", () => {
     expect(patches()).toHaveLength(0);
   });
 
-  it("saves only the purchase offer from the prompt while keeping a recorded buy-in locked", async () => {
+  it("saves only the purchase offer from the prompt when a buy-in is already recorded", async () => {
     const deal = { done: true, purchase_price_zar: 280000 };
     const v = view({ deal });
     const r = await render(<VehicleRedesign view={v} />);
@@ -239,7 +270,7 @@ describe("Trust Report purchase offer", () => {
     await act(async () => { patch.resolve({ deal: saved }); });
     await r.rerender(<VehicleRedesign view={view({ deal: saved })} />);
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation-dealer-file.pdf");
-    expect(within(screen.getByTestId("buy-in-locked")).getByText("R 280 000")).toBeTruthy();
+    expect(screen.queryByLabelText("Buy-in")).toBeNull();
     expect(screen.getByTestId("my-offer").props.value).toBe("262 500");
   });
 });
