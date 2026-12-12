@@ -1,0 +1,116 @@
+# Billing on Lago
+
+Issue #862. Built in five PRs:
+
+| PR | What it adds | Status |
+|---|---|---|
+| #870 | Prices, clients and payers, charge capture, the sync to Lago | In review |
+| #878 | Invoices from Lago, manual payments, reminders, holds, billing emails | In review |
+| #893 | The sealed tax invoice PDF, stored and sent | In review |
+| #888 | Dealer screens: Billing in Profile, the on-hold state | In review |
+| #890 | Admin screens: Billing in the cockpit | In review |
+| this PR | This document and the rule change in `CLAUDE.md` | In review |
+
+Nothing here is on `main` until those PRs merge. Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before.
+
+## 1. What the owner decided (11 December 2026)
+
+| Topic | Decision |
+|---|---|
+| Subscription | One monthly subscription per payer, amount set by an admin. Pro-rata by day when a client starts or stops mid-month. |
+| Billable items | History reports (ownership, accident and claims, service), VIN reports, and the TradeAPP Trust Report. Flexible: each item can be switched on or off and priced by an admin. |
+| Trust Report | Charged once per car: the first full Trust Report built for the car's own dealership. Later downloads, the other versions, and the covering dealers' copy are free. |
+| Who pays | Set per client: a dealer group pays for all its dealerships, or each dealership pays for itself. A dealership in no group pays for itself. |
+| Prices | Set in the admin cockpit, per item and for the subscription, with per-client prices if needed. No price is fixed in code. |
+| VAT | 15%, tax invoices with TradeAPP's and the client's VAT numbers. |
+| Terms | Issued on the 1st, due on the 7th. Reminders on the 7th and the 14th. On hold 14 days after the due date (the 21st). |
+| On hold | Users can sign in and view everything, their invoices included, and still record an outcome or My Offer and decline a cover. They can't submit or change cars, order reports, give cover, or download reports and PDFs. |
+| Invoices in the app | Dealership and group managers only. |
+| Invoice PDF | Built by TradeAPP from Lago's figures, in TradeAPP's design, digitally sealed. |
+| Emails | The client's billing email and the dealership's managers; the owner gets payments, overdue accounts and a daily summary. Sent now through the current email sender, and moved onto the communication layer (#866) when it is built. |
+| Late charges | A charge Lago could not put on its month's invoice goes on the next invoice. |
+| Part payments | Tracked in TradeAPP; Lago is marked paid once the invoice is settled. |
+| Lago hosting | Railway, development and testing only for now. Backups and failover come with production. |
+| Later | Xero bank-feed matching, payment gateways. |
+
+## 2. How it fits together
+
+```mermaid
+flowchart LR
+    app["TradeAPP app<br/>web and phone"] --> api["TradeAPP API<br/>(Railway)"]
+    api -- "charge row, same write<br/>as the delivery" --> db[("Postgres<br/>billing_* tables")]
+    db --> sync["Sync loop<br/>(one server, lease)"]
+    sync -- "customers, plans,<br/>usage events" --> lago["Lago<br/>(own Railway project)"]
+    lago -- "signed invoice webhooks<br/>via Cloudflare" --> api
+    api --> jobs["Billing jobs loop<br/>(one server, lease)"]
+    jobs -- "mark paid" --> lago
+    jobs --> pdf["Tax invoice PDF<br/>sealed, stored in R2"]
+    jobs --> mail["Email outbox"]
+```
+
+**Lago** holds each payer's plan, subscription and prices, adds up the month's usage, works out pro-rata and VAT, numbers the invoice, and issues it. **TradeAPP** records what is billable, sends it to Lago, keeps a small copy of each invoice, draws the PDF, takes payments, sends the emails, and decides who is on hold. The app never talks to Lago.
+
+## 3. Charges
+
+`billing/capture.py`. When a billable action succeeds, the route writes one `billing_charges` row, keyed so the same action is one charge however often it is recorded:
+
+| Action | Key | Where it is recorded |
+|---|---|---|
+| A history report, factory-options report or VIN decode delivered to a dealer | `report:<order id>` | The write that marks the order delivered, in the same transaction (`routes/vehicle_reports.py`, `routes/vin_reports.py`, `routes/kredo_vin_history.py`) |
+| The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
+| The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
+
+No row is written for an admin's order, a failed order, an item that is switched off, or a dealership whose client has not been started. Which item a report is comes from its order type (`items.REPORT_ITEM`); anything not listed is a VIN report.
+
+## 4. Sending to Lago
+
+`billing/sync.py`, `billing/provision.py`, `billing/client.py`. A background loop, under a lease so only one server runs each pass:
+
+1. The catalogue: VAT and one billable metric per item, when a price changed or was never sent.
+2. Each started client's payers: a Lago customer, its own plan (`tradeapp_monthly__<payer id>`, holding that payer's prices) and a subscription (`sub-<payer id>`, calendar months, in arrears). Payers have their own plans because Lago's plan overrides need a paid Lago licence.
+3. Once a day, reconciliation: refused charges are tried again (up to 5 times), and the last 2 days' sent charges are sent again; Lago ignores repeats.
+4. Pending charges, in batches of 100, as usage events whose transaction id is the charge key.
+5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used.
+
+A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while Lago keeps failing. If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
+
+## 5. Invoices, payments and holds
+
+`billing/webhooks.py`, `billing/invoices.py`, `billing/dunning.py`, `billing/suspension.py`, `billing/api.py`.
+
+- **Invoices arrive** by Lago's webhook at `/api/billing/lago/webhook`, through Cloudflare. Each delivery is checked against its HMAC signature (`LAGO_WEBHOOK_HMAC_KEY`) and processed once. TradeAPP keeps one small `billing_invoices` row per invoice: number, payer, period, lines, subtotal, VAT, total, due date, state and paid amount. A webhook that leaves a field out (the payment-status one has no billing period) leaves the stored value as it was. Lago retries each delivery on its own, so a payment update can arrive before `invoice.created`: that invoice waits as "incomplete" (no month-end check, no PDF) until `invoice.created` fills in what it lacks, keeping the newer state, or the jobs loop reads the invoice from Lago once (`GET /invoices/:id`). Only Lago answering that it has no such invoice (404) lets it be checked without a period; a key or permission refusal keeps it incomplete, shows on the admin Billing page and is tried again next pass. Periods are stored in Lago's UTC and printed as SAST dates. The screens read only these rows, never Lago.
+- **Month-end check.** Free Lago bills an event only into a period that is still open. After each invoice, TradeAPP counts its own charges for that payer and period against the invoice; any missing are sent again as new events, billed on the next invoice, and the owner is told.
+- **Payments.** An admin records amount, date and reference. Paid in full, the invoice is marked paid and any hold for it is lifted at once; the jobs loop then marks it paid in Lago. Part payments are kept in TradeAPP only, because Lago's payments API needs a licence. Xero matching will record payments the same way later.
+- **Daily jobs, from 08:00 SAST:** the reminder on the due date and 7 days later, the hold 14 days after the due date, and the owner's summary. Each step happens once per invoice, so a lifted hold is not put back the next day.
+- **Holds** are one `billing_holds` row per payer. A group payer's hold covers all its dealerships. The check runs where every signed-in request already passes (`core/auth.py`), only for the blocked kinds of request, and reads at most once per dealership a minute.
+
+## 6. Tax invoice PDF
+
+`billing/invoice_docs.py`, `pdf_documents/tax_invoice.py`. The jobs loop builds each new invoice's PDF once, 20 per pass, off the request path, seals it like the Trust Report (`core/pdf_seal.py`), and stores it through `core/storage.py` (private R2, or the database without R2) in its own `billing_invoice_pdfs` table. The invoice row only gets `pdf_at`. Then the client's "invoice issued" email goes out. An invoice whose numbers don't add up is never drawn: it is marked with the reason, and the owner is told. Without `BILLING_SELLER` no tax invoice is built; the owner is told once and the invoices wait.
+
+## 7. Screens
+
+- **Dealer** (`mobile/src/redesign/billing/`): Billing in Profile for managers, with each invoice, its lines and payments, what is still due, how to pay, and "Download invoice". A held account sees a hold notice on Home and in Profile saying why and how to pay.
+- **Admin** (`mobile/src/features/admin-billing/`): Billing in the cockpit, with Prices, Clients and payers, Invoices (filters, one invoice with its PDF, recording payments), and Overdue and holds (suspend and reinstate), plus the Lago sync status and "Sync now".
+
+## 8. Settings
+
+All in the host's variables (`backend/.env.example` lists them):
+
+| Setting | What it is |
+|---|---|
+| `BILLING_ENABLED` | `true` to switch billing on |
+| `LAGO_API_URL`, `LAGO_API_KEY` | Lago's https address and API key (secret) |
+| `LAGO_WEBHOOK_HMAC_KEY` | Lago's webhook signing key (secret); without it every delivery is refused |
+| `BILLING_WEBHOOK_URL` | The public address Lago sends invoices to |
+| `BILLING_ADMIN_EMAIL` | Where the owner's billing emails go |
+| `BILLING_PAYMENT_DETAILS` | How to pay, shown on screens and emails |
+| `BILLING_SELLER` | TradeAPP's legal name, VAT number, registration number and address, for the tax invoice |
+
+## 9. Speed, cost and reliability
+
+- **No Lago call on a dealer's request.** Capture is one indexed lookup and one insert inside the request's own transaction; everything else runs in the background.
+- **Idle costs nothing extra.** The loops wake on a charge, a webhook or an admin's payment; otherwise the sync runs hourly and the jobs loop once a day (sooner only while Lago still has to be told something), so the database can sleep.
+- **Small reads.** Invoice lists leave out lines; PDFs live in their own table and in R2; prices, payers and holds are cached per server for 60 seconds and cleared at once when an admin changes them.
+- **Nothing lost, nothing doubled.** Charges, webhook deliveries, emails and daily steps are each keyed; Lago outages only delay sending.
+- **Lago itself** runs in its own Railway project (API, worker, clock, web screen, Postgres, Redis), about USD 14 a month idle. Development only: production needs Lago's database backups to R2, a restore drill and health alerts before real billing starts.
