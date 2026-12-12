@@ -21,7 +21,7 @@ USER = {"id": "mock-owner", "role": "dealer", "email": "mock@example.test", "nam
 SUB = {"id": "mock-car", "dealer_id": "mock-owner", "dealership_id": "mock-dealer", "reference": "TA-02418", "status": "priced", "price": 420000, "year": 2022, "year_registered": 2022, "make_name": "BMW", "model_name": "320d", "derivative_name": "", "mileage": 48200, "transmission": "Automatic", "fuel_type": "Diesel", "colour": "Silver", "service_history": "Full Service History with Agents", "dealership_province": "Western Cape", "created_at": "2026-12-02T07:14:00Z", "priced_at": "2026-12-02T07:16:00Z", "feed_until": "2026-12-02T13:38:00Z", "tu_values_fetched_at": "2026-12-02T07:16:00Z", "tu_values_trade": 420000, "tu_values_retail": 465000, "report_orders": [], "price_history": [], "reconditioning_items": [], "deal": {}}
 COVERS = [
     {"id": "ocean", "price_zar": 435000, "agent_name": "Ocean View Motors", "agent_dealership_name": "Ocean View Motors", "updated_at": "2026-12-02T07:27:00Z"},
-    {"id": "metro", "price_zar": 425000, "agent_name": "Metro Auto Traders", "agent_dealership_name": "Metro Auto Traders", "updated_at": "2026-12-02T07:11:00Z"},
+    {"id": "metro", "price_zar": 425000, "agent_name": "Thabo Nkosi", "agent_dealership_name": "Metro Auto Traders", "updated_at": "2026-12-02T07:11:00Z"},
     {"id": "city", "price_zar": 410000, "agent_name": "City Wheels", "agent_dealership_name": "City Wheels", "updated_at": "2026-12-02T06:56:00Z"},
 ]
 for c in COVERS:
@@ -164,8 +164,8 @@ def main():
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         equal_panels(page)
         page.set_viewport_size({"width": 1536, "height": 900})
-        page.get_by_test_id("vehicle-thumb-front").click()
-        expect(page.get_by_test_id("vehicle-thumb-front")).to_have_attribute("aria-pressed", "true")
+        page.get_by_role("button", name="Next photo").click()
+        expect(page.get_by_role("button", name="Enlarge Front photo")).to_be_visible()
         page.get_by_test_id("vehicle-hero").click()
         expect(page.get_by_test_id("photos-sheet")).to_be_visible()
         page.keyboard.press("Escape")

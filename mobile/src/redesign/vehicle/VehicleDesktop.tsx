@@ -113,7 +113,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader modelInTitle testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
         make={x.sub?.make_name} model={x.sub?.model_name} derivative={x.sub?.derivative_name}
-        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to Submissions"}</Text></Pressable>}
+        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
         report={null}
         actions={<View style={ds.headerActions}>
           <TrustReportButton simple preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />

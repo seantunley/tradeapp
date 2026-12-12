@@ -40,7 +40,7 @@ function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
     </View>
     <View style={s.metric}>
       <Text style={ds.text}>{label}</Text>
-      <Text testID="cover-percent" style={[s.figure, large && s.big, { color: !value ? D.muted : value.percent < 0 ? D.amber : D.green }]}>{comparison}</Text>
+      <Text testID="cover-percent" style={[s.figure, large && s.big, { color: !value ? D.muted : Math.abs(value.percent) > 5 ? D.amber : D.green }]}>{comparison}</Text>
     </View>
   </View>;
 }
@@ -92,7 +92,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
     { key: "dealer", label: "Dealer", style: ds.dealer, value: coverDealerName },
     { key: "amount", label: "Cover", style: ds.amount, value: (c: Cover) => c.price_zar },
     { key: "change", label: "Change", style: ds.versus, value: (c: Cover) => {
-      const change = coverChange(c);
+      const change = coverChange(c, now);
       return typeof change === "number" ? change : null;
     } },
     { key: "updated", label: "Updated", style: ds.updated, value: (c: Cover) => sortDate(c.updated_at || c.created_at) },
@@ -122,11 +122,13 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
         <ScrollRegion style={{ maxHeight: large ? 246 : 216 }} role="rowgroup" testID="cover-comparison-scroll">
           {covers.map(c => {
             const status = coverStatus(c, x.sub?.deal);
-            const change = coverChange(c);
+            const change = coverChange(c, now);
             const dealer = coverDealerName(c);
+            const agent = coverAgentName(c);
             return <View key={c.id} role="row" style={[ds.tableRow, large && s.tallRow]} testID={`covers-row-${c.id}`}>
               <View role="cell" style={[ds.cell, ds.dealer]}>
                 <Text style={cell}>{dealer}</Text>
+                {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
                 {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
               </View>
               <View role="cell" style={[ds.cell, ds.amount]}><Text style={[cell, body(700)]}>{rand(c.price_zar)}</Text></View>
@@ -135,7 +137,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
                   {typeof change === "number" ? signed(change) : change ?? "—"}
                 </Text>
               </View>
-              <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={cell}>{coverTime(c)}</Text></View>
+              <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={cell}>{coverTime(c, now)}</Text></View>
               <View role="cell" style={[ds.cell, s.actions]}>
                 <Pressable accessibilityRole="button" disabled={!c.agent_phone?.trim()} onPress={() => setContactId(c.id)}
                   testID={`contact-${c.id}`} accessibilityLabel={c.agent_phone?.trim() ? `Contact ${dealer}` : `No phone on file for ${dealer}`} style={s.action}>

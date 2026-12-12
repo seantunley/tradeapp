@@ -1,4 +1,4 @@
-import { parseTime, sastParts } from "@/src/utils/sast";
+import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
 import { isOpen, type Cover } from "./model";
 const pad = (n: number) => String(n).padStart(2, "0");
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -8,11 +8,14 @@ export function detailTime(value?: string | null) {
   const d = sastParts(date);
   return `${pad(d.day)} ${months[d.month]} ${d.year}, ${pad(d.hours)}:${pad(d.minutes)}`;
 }
-export function coverTime(c: Cover) {
-  const date = parseTime(c.updated_at || c.created_at);
+/** "10:11" today, "9 Dec, 10:11" on any other day: covers stay open for days. */
+export function coverTime(c: Cover, now: number) {
+  const value = c.updated_at || c.created_at;
+  const date = parseTime(value);
   if (!date || !Number.isFinite(date.getTime())) return "—";
   const d = sastParts(date);
-  return `${pad(d.hours)}:${pad(d.minutes)}`;
+  const time = `${pad(d.hours)}:${pad(d.minutes)}`;
+  return sastDay(value) === sastDay(now) ? time : `${d.day} ${months[d.month]}, ${time}`;
 }
 export function feedCountdown(until: string | null | undefined, now: number, format: "remaining" | "open-for-cover" = "remaining") {
   const time = parseTime(until)?.getTime();
@@ -30,8 +33,8 @@ export function coverPosition(covers: Cover[], trade?: number | null) {
   return { highest, percent: (highest / trade - 1) * 100 };
 }
 
-/** The API keeps the last true revision across same-price renewals. A gap is never a new cover. */
-export function coverChange(c: Cover) {
+/** The API keeps the last true revision across same-price renewals. A gap is never a new cover. "New" is today's only. */
+export function coverChange(c: Cover, now: number) {
   if (c.price_history_incomplete) return null;
   const revision = c.price_revision;
   if (revision) {
@@ -41,7 +44,7 @@ export function coverChange(c: Cover) {
   const placed = parseTime(c.created_at)?.getTime();
   const updated = parseTime(c.updated_at)?.getTime();
   if (placed == null || updated == null || !Number.isFinite(placed) || updated < placed) return null;
-  if (placed === updated) return "New";
+  if (placed === updated) return sastDay(placed) === sastDay(now) ? "New" : "Unchanged";
   return c.price_history_incomplete === false ? "Unchanged" : null;
 }
 export function submissionTimeline(sub: any, now: number) {

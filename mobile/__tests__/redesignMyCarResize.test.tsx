@@ -161,6 +161,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
   expect(screen.getByTestId("cover-percent")).toHaveTextContent("6.8% below");
   expect(screen.getByText("vs estimated trade")).toBeTruthy();
+  expect(screen.getByText("Back to My Valuations")).toBeTruthy();
   expect(screen.getByText("+R 5 000")).toBeTruthy();
   expect(screen.getByText("−R 2 000")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("covers-sort-amount"));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { coverChange, coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
+import { coverChange as coverChangeAt, coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
 describe("vehicle detail mockup data", () => {
   it("uses open covers only and the current positive trade value for the gauge", () => {
     const covers = [{ id: "a", price_zar: 435000 }, { id: "b", price_zar: 425000 }, { id: "c", price_zar: 410000 }, { id: "d", price_zar: 900000, status: "expired" }];
@@ -13,7 +13,9 @@ describe("vehicle detail mockup data", () => {
   it("shows only proven revisions and distinguishes a new cover from a renewal", () => {
     const created_at = "2026-12-11T06:00:00Z", at = "2026-12-11T07:00:00Z";
     const row = { id: "a", price_zar: 265000, created_at, updated_at: "2026-12-11T08:00:00Z" };
+    const now = Date.parse("2026-12-11T20:00:00Z"), coverChange = (c: any) => coverChangeAt(c, now);
     expect(coverChange({ ...row, updated_at: created_at })).toBe("New");
+    expect(coverChangeAt({ ...row, updated_at: created_at }, now + 3 * 3600000)).toBe("Unchanged"); // 01:00 SAST the next day
     expect(coverChange({ ...row, price_history_incomplete: false })).toBe("Unchanged");
     expect(coverChange({ ...row, price_history_incomplete: true })).toBeNull();
     expect(coverChange({ ...row, price_revision: { at, from_zar: 260000, to_zar: 265000 } })).toBe(5000);
@@ -21,7 +23,9 @@ describe("vehicle detail mockup data", () => {
   });
   it("formats stored UTC timestamps in SAST, including timestamps without a zone", () => {
     expect(detailTime("2026-12-02T07:14:00")).toBe("02 Dec 2026, 09:14");
-    expect(coverTime({ id: "a", price_zar: 1, updated_at: "2026-12-02T07:27:00Z" })).toBe("09:27");
+    const cover = { id: "a", price_zar: 1, updated_at: "2026-12-02T07:27:00Z" };
+    expect(coverTime(cover, Date.parse("2026-12-02T21:00:00Z"))).toBe("09:27");
+    expect(coverTime(cover, Date.parse("2026-12-02T23:00:00Z"))).toBe("2 Dec, 09:27"); // 01:00 SAST the next day
     expect(detailTime("invalid")).toBe("—");
   });
   it("never shows a negative timer or invents an expiry", () => {
