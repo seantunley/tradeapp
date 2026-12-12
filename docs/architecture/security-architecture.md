@@ -123,7 +123,7 @@ JWT claims are not proof of current role or membership: reload the account, home
 | PDF_SEAL_P12_BASE64 / PDF_SEAL_PASSWORD | PDF signing cert and key | Approved replacement certificate; preserve old verification chain |
 | TRADEAPP_ORIGIN_SECRET | Worker-origin authentication | Coordinate both sides, verify direct origin negative test |
 | R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | Bucket-scoped credentials | Rotate separately from field key |
-| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key |
+| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key. On web sign in, request access and forgot password the check runs every time and the server refuses a form without its token; its box is drawn only when a click is needed (#929) |
 
 AES-GCM uses random 12-byte nonce, authenticated context field/object name, version and key identifier; see core/field_crypto.py for encoding. A stolen DB/bucket credential is different from application-server compromise, which may include keys. Do not claim every DB field or historical row is encrypted; verify migrations and backup copies. Never commit a key or secret hash as a substitute for escrow.
 
@@ -169,3 +169,4 @@ Detailed provider configuration and observations belong in the private operating
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |
