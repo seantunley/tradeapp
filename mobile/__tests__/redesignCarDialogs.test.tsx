@@ -57,8 +57,15 @@ describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
     expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Next photo"));
     expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("vehicle-thumb-front"));
+    await fireEvent.press(screen.getByLabelText("Previous photo"));               // arrows on the photo, no thumbnails (#874)
     expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
+    expect(screen.getByText("Front · 2 / 3")).toBeTruthy();
+  });
+
+  it("a single photo shows its name, with no count and no arrows (#874)", async () => {
+    await render(<DesktopGallery sub={{ photos: { rear: "https://example.test/rear.jpg" } }} />);
+    expect(screen.getByText("Rear")).toBeTruthy();
+    expect(screen.queryByLabelText("Next photo")).toBeNull();
   });
 
   it("photos: every photo with its label", async () => {
