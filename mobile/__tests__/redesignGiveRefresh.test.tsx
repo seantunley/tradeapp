@@ -16,7 +16,8 @@ let mockFocus: () => void = () => {};
 let mockDesktop = false;
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesktop }));
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init) }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
+let mockWatch: (version: string | null) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockWatch) => { mockWatch = fn; } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/give/useSaved", () => ({ useSaved: () => ({}) })); // saved searches load on their own (redesignSaved tests)
@@ -55,6 +56,28 @@ beforeEach(() => {
 });
 
 describe("Give cover refresh", () => {
+  it("skips only a matching three-list poll, still records visits and catches a mid-load write", async () => {
+    await renderHook(() => useGiveCover());
+    const settle = async (versions: (string | null)[]) => {
+      const batch = mockReplies.splice(0);
+      expect(batch).toHaveLength(3);
+      await act(async () => { batch.forEach((r, i) => r.resolve({ ...lists("x")[i], change_version: versions[i] })); });
+    };
+    await act(async () => mockWatch("e1.aa"));
+    await settle(["e1.aa", "e1.aa", "e1.aa"]);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    await act(() => mockFocus());
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&visit=1");
+    await act(async () => mockWatch("e1.bb"));
+    await settle(["e1.bb", "e1.aa", "e1.bb"]);
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1");
+    await settle(["e1.bb", "e1.bb", null]);
+    await act(async () => mockWatch("e1.bb"));
+    await settle(["e1.bb", "e1.bb", "e1.bb"]);
+    await act(async () => mockWatch("e1.cc"));
+    await settle(["e1.cc", "e1.cc", "e1.cc"]);
+  });
+
   it("combines saved waiting and given cars on desktop, then drops them on dealership switch", async () => {
     mockDesktop = true;
     const { result, rerender } = await renderHook(() => useGiveCover());

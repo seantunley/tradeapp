@@ -284,6 +284,8 @@ def _doc_id(doc: dict) -> Optional[str]:
 def _entry(collection: str, op: str, **fields) -> dict:
     actor = _actor()
     return {
+        # written redacted, so start-up's re-redaction of older entries has nothing to do here (scrub_history, #934)
+        **({SCRUBBED: True} if collection in SCRUB_COLLECTIONS else {}),
         "id": str(uuid.uuid4()),
         "at": now_iso(),
         "event": f"{collection}.{op}",
@@ -306,7 +308,7 @@ def _changes(before: dict, after: dict) -> dict:
     return sanitize({k: [before.get(k), after.get(k)] for k in sorted(keys) if before.get(k) != after.get(k)})
 
 
-SCRUBBED = "sec03_scrubbed"
+SCRUBBED, SCRUB_COLLECTIONS = "sec03_scrubbed", ("users", "dealerships")
 
 
 async def scrub_history(db) -> int:
@@ -318,7 +320,7 @@ async def scrub_history(db) -> int:
     they are, unmarked, for the next start."""
     from core import audit_integrity
     done = 0
-    query = {"collection": {"$in": ["users", "dealerships"]}, SCRUBBED: {"$exists": False}}
+    query = {"collection": {"$in": list(SCRUB_COLLECTIONS)}, SCRUBBED: {"$exists": False}}
     entries = await db[AUDIT_COLLECTION].find(query, {"_id": 0, "id": 1, "changes": 1, "document": 1}).to_list(None)
     if not entries:
         return 0

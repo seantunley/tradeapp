@@ -26,11 +26,16 @@ export async function loadGive(signal: AbortSignal, visit: boolean) {
     cut[k] = all[i]?.truncated ? all[i].limit ?? null : null;
   });
   // The cars this user saved for later (#687), with the cars: always the signed-in user's, in this same scoped load.
-  return { lists, cut, updatedAt: Date.now(), lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
+  const first = all[0]?.change_version;
+  const version = typeof first === "string" && all.every(r => r?.change_version === first) ? first : null;
+  return { lists, cut, version, updatedAt: Date.now(), lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
 }
 
 export function useGiveCover() {
-  const { data, error, loading, reload } = useScopedLoad(loadGive, { watch: true }); // a new car shows without a refresh (#332)
+  // Skip matching poll notifications only. Focus must still record the visit and reread saved cars.
+  const { data, error, loading, reload } = useScopedLoad(loadGive, {
+    watch: true, clearOnDenied: true, versionOf: result => result.version,
+  });
   const lists = data?.lists;
   const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");

@@ -6,8 +6,8 @@
  * - The version is "<epoch>.<digest>", opaque and scoped to this account's own dealership(s) and, for cover agents,
  *   the cover queue (backend core/live_changes). `null`: no signal for this session yet; the lists rely on their own
  *   reload on focus.
- * - The first reading reloads once: a change committed between a list's own load and that reading is never missed.
- *   A new epoch (a restart, or another server) also reloads once.
+ * - The first reading of each server epoch notifies every subscriber. A list can skip the reload if its own
+ *   read began at that version. A change between the read and the first poll still triggers a reload.
  * - One watcher for every screen, polling only while something is subscribed, the app is in the foreground and the
  *   page visible. Bound to the session (authGeneration): an answer for another sign-in is dropped.
  */
@@ -47,7 +47,8 @@ export function changed(seen: Seen, version: unknown): boolean {
   return before !== m[2];
 }
 
-const subscribers = new Set<{ change: () => void; health: (healthy: boolean) => void }>();
+type OnChange = (version: string | null) => void;
+const subscribers = new Set<{ change: OnChange; health: (healthy: boolean) => void; recoverNull: boolean; checked?: number }>();
 let seen: Seen = fresh();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
@@ -78,7 +79,13 @@ async function tick() {
         if (g === authGeneration() && mine === visit && subscribers.size) {
           const healthy = typeof r?.version === "string" && /^[0-9a-f]+\.[0-9a-f]+$/.test(r.version);
           subscribers.forEach(subscriber => subscriber.health(healthy));
-          if (changed(seen, r?.version)) subscribers.forEach(subscriber => subscriber.change());
+          const notify = changed(seen, r?.version);
+          subscribers.forEach(subscriber => {
+            // A visit write can invalidate the session copy before the very first poll. Re-establish it once.
+            const initialNull = subscriber.recoverNull && subscriber.checked !== g && r?.version === null;
+            if (healthy || r?.version === null) subscriber.checked = g;
+            if (notify || initialNull) subscriber.change(r.version);
+          });
         }
       } catch {
         // offline or signed out: the next tick tries again; the screens report their own load errors
@@ -102,12 +109,12 @@ export function resetChangeWatch() {
   running = false;
 }
 
-export function useChangeWatch(onChange: () => void, on = true, onHealth?: (healthy: boolean) => void) {
+export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (healthy: boolean) => void, recoverNull = false) {
   const latest = useRef({ onChange, onHealth });
   useEffect(() => { latest.current = { onChange, onHealth }; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
-    const subscriber = { change: () => latest.current.onChange(), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
+    const subscriber = { recoverNull, change: (v: string | null) => latest.current.onChange(v), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
     subscribers.add(subscriber);
     schedule();
     return () => {
@@ -120,5 +127,5 @@ export function useChangeWatch(onChange: () => void, on = true, onHealth?: (heal
         visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
-  }, [on]));
+  }, [on, recoverNull]));
 }
