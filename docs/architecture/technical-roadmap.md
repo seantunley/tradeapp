@@ -1,5 +1,7 @@
 # Technical debt, decisions and roadmap
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -61,7 +63,7 @@ These are documentation verification items, not newly opened GitHub issues or fi
 
 | Item | Status at 2026-12-09 | Closure requirement |
 | --- | --- | --- |
-| DOC-DB | Live development catalog verified: 77 tables, 342 indexes, 84 triggers; 6 h retained history | Confirm runtime least-privilege role and TLS, independent backups and restore |
+| DOC-DB | Historical catalog inspected; detailed evidence private | Confirm runtime least-privilege role and TLS, independent backups and restore |
 | DOC-EDGE | Worker v12 deployed source verified, EU destination corroborated | Zone permission, actual WAF/settings, R2 bucket/lifecycle/access, negative origin verification |
 | DOC-DR | Recovery dependency and drill runbook documented | Approved independent DB/object backups, escrow, measured drill and RPO/RTO |
 | DOC-OPS | Schema v5 and lifecycle/threshold/control contracts reviewed | Verify separate operations store, actual thresholds/retention, alerts and watchdog exercise |
@@ -69,7 +71,7 @@ These are documentation verification items, not newly opened GitHub issues or fi
 | DOC-CFG | Provider names and source defaults recorded, values withheld | Private configuration manifest and recovery custody, never secrets in Git |
 | DOC-PERF | Source limits/consistency boundaries documented | Repeatable traces and load curves on representative synthetic fixture |
 | DOC-HA | Current single-replica and process-local risks documented | Shared signal/threat coordination, tested writer fencing, failure domains and failover |
-| DOC-ENT | Billing removal and entitlement proposals distinguished | Owner selects entitlement/billing design and approval tests before production |
+| DOC-ENT | Billing removal and entitlement proposals distinguished | Reconcile current Lago implementation with canonical billing PR #908 |
 | DOC-GOV | Manual doc standard and index present | Implement separate governance specification, test gate and require status check |
 
 ```mermaid
@@ -87,24 +89,6 @@ flowchart LR
 
 Proposed sequencing, not approved implementation tickets: first ensure recoverability and verifiable trust boundaries, then establish workload measurements and independent monitoring, then evaluate multi-replica/HA readiness. In parallel implement documentation governance so changes do not invalidate this evidence silently. For each item record accountable owner, actual issue/PR, acceptance test, measured result, deployment revision and residual risk. Do not equate roadmap text with a newly created issue or commitment to a date. Do not infer current production state from development observations. Historical HA documents remain historical decision evidence; actual provider snapshot and current source contracts supersede outdated status statements.
 
-## Corrected evidence status and governance dependency
-
-The earlier DOC-DB and DOC-EDGE rows describe the initial backlog. They are not current
-claims that no live evidence exists: the dated
-[Neon catalog](neon-live-catalog-2026-12-09.md) and
-[Cloudflare observation](cloudflare-live-configuration-2026-12-09.md) now record partial
-provider evidence. Remaining work is direct EU R2 management/lifecycle verification,
-zone access, runtime settings and an actual coordinated restore drill. Preserve both
-the historical observation and its limits; do not overwrite evidence dates in a source PR.
-
-Documentation governance is proposed under issue #790, depending on the unmerged
-architecture library #766. Its deterministic checks, registry and renderer do not make
-source-depth acceptance or protected merge settings automatic. The
-[review matrix](../documentation-review-status.md) identifies per-reference gaps, while
-the [activation procedure](../documentation-runbook.md#deployment-and-recovery) records
-the exact owner-authorized settings and fixture evidence still needed. None of these
-governance steps deploy application behavior or certify production recovery readiness.
-
 ## Revision history
 
 | Date | Version | Change |
@@ -112,4 +96,3 @@ governance steps deploy application behavior or certify production recovery read
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
-| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

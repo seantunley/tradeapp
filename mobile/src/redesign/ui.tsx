@@ -31,15 +31,16 @@ type BtnProps = {
   onPress?: () => void;
   /**
    * `.btn.primary` white fill; `.btn.ghost` white outline; `.btn.danger` red outline; `link` the underlined text link
-   * (`.link`). `secondary` is the old name for ghost.
+   * (`.link`). `graphite` is for raised secondary actions. `secondary` is the old name for ghost.
    */
-  kind?: "primary" | "ghost" | "danger" | "link" | "secondary";
+  kind?: "primary" | "ghost" | "danger" | "link" | "secondary" | "graphite" | keyof typeof buttonAccents;
   /** `.btn.sm`: 40 high on the phone, 32 on desktop. */
   small?: boolean;
   /** `.btn.block`: full width. */
   block?: boolean;
   /** A 22px line icon before the label (16 on small buttons). */
   icon?: IconName;
+  iconColor?: string;
   disabled?: boolean;
   /** Old prop: a font size. The Eight Sizes Rule sets the size now, so it is ignored. */
   size?: number;
@@ -49,13 +50,20 @@ type BtnProps = {
   on?: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  expanded?: boolean;
 };
 
-/** `.btn`: a full pill, 52 high on the phone and 40 on desktop. Hover: primary turns sand, ghost takes an 8% wash. */
-export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabled, style, textStyle, on, testID, accessibilityLabel }: BtnProps) {
+const buttonAccents = {
+  success: C.green, warning: C.amber, info: C.sky, report: C.reportGold,
+};
+
+/** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
+export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel, expanded }: BtnProps) {
   const desk = useDesk();
   const link = kind === "link";
-  const filled = kind === "primary" || on;
+  const accent = buttonAccents[kind as keyof typeof buttonAccents];
+  const filled = kind === "primary" || !!accent || on;
+  const graphite = kind === "graphite" && !filled;
   const ink = filled ? C.void : kind === "danger" ? C.red : C.white;
   const size = small || desk ? 14 : 16;
   const pieces = typeof label === "string" || Array.isArray(label) ? (Array.isArray(label) ? label : [label]) : null;
@@ -66,15 +74,26 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
       testID={testID}
       accessibilityRole="button" // an action, even when it looks like a link: Enter and Space press it
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: !!disabled, selected: on }}
-      style={({ hovered, pressed }: any) => [
+      accessibilityState={{ disabled: !!disabled, selected: on, expanded }}
+      aria-expanded={expanded}
+      style={({ hovered, pressed, focused }: any) => [
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
-          borderColor: kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white,
-          backgroundColor: filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent",
+          borderColor: accent ?? (kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white),
+          backgroundColor: accent ?? (filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent"),
           transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
         }],
+        graphite && [s.graphite, webOnly({
+          backgroundImage: `linear-gradient(180deg, ${hovered && !disabled ? C.washGlyph : C.wash}, ${C.ink})`,
+          boxShadow: pressed ? `inset 0 1px 3px ${C.void}` : `inset 0 1px 0 ${C.washGlyph}, 0 2px 0 ${C.void}`,
+          outline: focused ? `1px solid ${C.green}` : "none", outlineOffset: 2,
+        })],
+        accent && webOnly({
+          backgroundImage: `linear-gradient(180deg, rgba(255,255,255,${hovered ? 0.38 : 0.24}), transparent)`,
+          boxShadow: pressed ? "inset 0 1px 3px #0005" : "inset 0 1px 0 #fff6, 0 2px 3px #0005",
+          outline: focused ? `1px solid ${accent}` : "none", outlineOffset: 3,
+        }),
         block && { alignSelf: "stretch" },
         { opacity: disabled ? 0.4 : 1 },
         webOnly({ cursor: disabled ? "not-allowed" : "pointer" }),
@@ -83,7 +102,7 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, disabl
     >
       {({ hovered }: any) => (
         <>
-          {icon ? <NavIcon name={icon} size={small || desk ? 16 : 22} color={ink} /> : null}
+          {icon ? <NavIcon name={icon} size={small || desk ? 16 : 22} color={iconColor ?? ink} /> : null}
           {pieces
             ? pieces.map((piece, i) => (
               <Text key={i} style={[body(600), { fontSize: size, lineHeight: size * 1.25, color: ink },
@@ -117,9 +136,9 @@ export function TextLink({ label, onPress, size: asked = 16, testID, style }: { 
 }
 
 /** `.back`: a sand "‹ Label" link above a page title; white on hover. */
-export function Back({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+export function Back({ label, onPress, testID, compact }: { label: string; onPress: () => void; testID?: string; compact?: boolean }) {
   return (
-    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" style={s.back}>
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" style={[s.back, compact && s.backCompact]} hitSlop={compact ? 6 : undefined}>
       {({ hovered }: any) => (
         <>
           <NavIcon name="back" size={16} color={hovered ? C.white : C.sand} />
@@ -166,15 +185,18 @@ export function Seg({ options, value, onChange, testID }: {
 }
 
 /** `.toggle`: a 52 by 30 switch; mist with a sand knob, white with a void knob when on. */
-export function Toggle({ value, onChange, label, testID }: { value: boolean; onChange: (v: boolean) => void; label: string; testID?: string }) {
+export function Toggle({ value, onChange, label, testID, disabled }: {
+  value: boolean; onChange: (v: boolean) => void; label: string; testID?: string; disabled?: boolean;
+}) {
   const reduce = useReduceMotion();
   const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
     Animated.timing(x, { toValue: value ? 1 : 0, duration: reduce ? 0 : MOTION.veil, easing: ease, useNativeDriver: !web }).start();
   }, [value, reduce, x]);
   return (
-    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value}
-      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }]}>
+    <Pressable onPress={() => onChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }} aria-checked={value}
+      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }, disabled && { opacity: 0.5 }]}>
       <Animated.View style={[s.knob, { backgroundColor: value ? C.void : C.sand, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </Pressable>
   );
@@ -199,7 +221,10 @@ export function nextTab(keys: string[], current: string, key: string): string | 
 /** `.tabsbar{overflow-x:auto;scrollbar-width:none}`: tabs wider than a phone scroll in their own row, never clipped. */
 const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
 
-export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void; label?: string; testID?: string }) {
+export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
+  tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void;
+  label?: string; testID?: string; segmented?: boolean;
+}) {
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -211,15 +236,17 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
   return (
-    <View style={[s.tabsbar, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
+    <View style={[s.tabsbar, segmented && s.segmented, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={[s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
-            <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
+            style={segmented ? [s.segment, on && { backgroundColor: C.white }] : [s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
+            <Text style={[body(600), segmented
+              ? { fontSize: 13, lineHeight: 18, color: on ? C.void : C.white }
+              : { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
         );
       })}
@@ -232,23 +259,30 @@ export function TabsBar({ tabs, value, onChange, label, testID }: { tabs: { key:
 type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
-export function Tag({ label, tone = "white", style }: { label: string; tone?: TagTone; style?: StyleProp<ViewStyle> }) {
+export function Tag({ label, tone = "white", style, large, wrap, testID }: {
+  label: string; tone?: TagTone; style?: StyleProp<ViewStyle>; large?: boolean; wrap?: boolean; testID?: string;
+}) {
   const desk = useDesk();
   const tn = tone === "accent" ? "white" : tone === "neutral" ? "dim" : tone;
   const bg = { white: C.white, dim: C.mist, amber: C.amber, green: C.green, red: C.red, line: "transparent" }[tn];
   return (
-    <View style={[s.tag, { height: desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, style]}>
-      <Text numberOfLines={1} style={[TYPE.textXs, { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
+    <View testID={testID} style={[s.tag, { height: large ? 30 : desk ? 24 : 26, backgroundColor: bg }, tn === "line" && s.tagLine, wrap && s.tagWrap, style]}>
+      <Text numberOfLines={wrap ? undefined : 1} style={[large ? [TYPE.textSm, body(600)] : TYPE.textXs, wrap && s.tagWrapText,
+        { color: tn === "dim" || tn === "line" ? C.white : C.void }]}>{label}</Text>
     </View>
   );
 }
 
-/** `.plate`: the licence plate, outlined in white like a real one: Antonio 600, tracked 0.08em; `small` is 22 high. */
+/** Registration badge with a raised plate face and recessed mounting screws. */
 export function Plate({ text, small, style }: { text: string; small?: boolean; style?: StyleProp<ViewStyle> }) {
-  const size = small ? 14 : 16;
+  const size = small ? 13 : 16;
   return (
-    <View style={[s.plate, { height: small ? 22 : 26 }, style]}>
-      <Text numberOfLines={1} style={[heading(600), { fontSize: size, lineHeight: size * 1.2, letterSpacing: size * 0.08, color: C.white }]}>{text}</Text>
+    <View style={[s.plate, style]} testID="vehicle-number-plate">
+      <View style={[s.plateFace, { minHeight: small ? 19 : 24 }]}>
+        <View style={s.plateScrew} aria-hidden />
+        <Text numberOfLines={1} style={[s.plateText, { fontSize: size, lineHeight: size + 3 }]}>{text}</Text>
+        <View style={s.plateScrew} aria-hidden />
+      </View>
     </View>
   );
 }
@@ -279,13 +313,15 @@ const FieldInfo = createContext<{ label: string; labelId: string; noteId?: strin
  * named by the label (aria-labelledby on the web, the accessibility label on iOS and Android) and described by the
  * hint or error (aria-describedby); an error marks it invalid and is announced when it appears.
  */
-export function Labelled({ label, hint, error, children, style }: { label: string; hint?: string; error?: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+export function Labelled({ label, hint, error, children, style, labelStyle }: {
+  label: string; hint?: string; error?: string; children: React.ReactNode; style?: StyleProp<ViewStyle>; labelStyle?: StyleProp<TextStyle>;
+}) {
   const [id] = useState(() => `field-${++seq}`);
   const note = error || hint;
   return (
     <FieldInfo.Provider value={{ label, labelId: `${id}-label`, noteId: note ? `${id}-note` : undefined, error }}>
       <View style={[{ gap: 6, minWidth: 0 }, style]}>
-        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>
+        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }, labelStyle]}>{label}</Text>
         {children}
         {note ? (
           <Text nativeID={`${id}-note`} role={error ? "alert" : undefined} accessibilityLiveRegion={error ? "polite" : "none"}
@@ -312,7 +348,7 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   const info = useContext(FieldInfo);
   const [focus, setFocus] = useState(false);
   const invalid = !!(bad || info?.error);
-  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.mist }];
+  const box = [s.input, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, borderColor: invalid ? C.red : focus ? C.white : C.fog }];
   // The visible label names the field; a field given its own name keeps it (and never two names at once).
   const own = props.accessibilityLabel;
   const named = info ? (Platform.OS === "web"
@@ -418,19 +454,21 @@ export function Rows({ children, style }: { children: React.ReactNode; style?: S
 }
 
 /** `.rows > li`: a key on the left (sand) and a value on the right, 14 apart; or any children. */
-export function Row({ label, value, children, onPress, testID }: { label?: React.ReactNode; value?: React.ReactNode; children?: React.ReactNode; onPress?: () => void; testID?: string }) {
+export function Row({ label, value, children, onPress, testID, compact }: {
+  label?: React.ReactNode; value?: React.ReactNode; children?: React.ReactNode; onPress?: () => void; testID?: string; compact?: boolean;
+}) {
   const inner = children ?? (
     <>
-      {typeof label === "string" ? <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{label}</Text> : label}
-      {typeof value === "string" || typeof value === "number" ? <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"], flexShrink: 0 }]}>{value}</Text> : value}
+      {typeof label === "string" ? <Text style={[compact ? TYPE.textSm : TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{label}</Text> : label}
+      {typeof value === "string" || typeof value === "number" ? <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"], flexShrink: 0 }, compact && s.rowValueCompact]}>{value}</Text> : value}
     </>
   );
   if (onPress) {
     return (
-      <Pressable onPress={onPress} testID={testID} style={({ hovered }: any) => [s.row, hovered && { opacity: 0.85 }]}>{inner}</Pressable>
+      <Pressable onPress={onPress} testID={testID} style={({ hovered }: any) => [s.row, compact && s.rowCompact, hovered && { opacity: 0.85 }]}>{inner}</Pressable>
     );
   }
-  return <View style={s.row} testID={testID}>{inner}</View>;
+  return <View style={[s.row, compact && s.rowCompact]} testID={testID}>{inner}</View>;
 }
 
 /** `.kv`: key and value pairs in two columns, a 14 sand key over a 16 value; `mono` values in tracked Antonio 18. */
@@ -472,9 +510,11 @@ export function Empty({ text, children, testID }: { text: string; children?: Rea
 
 const s = StyleSheet.create({
   btn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderWidth: 1.5, borderRadius: radius.pill },
+  graphite: { backgroundColor: C.slate, borderWidth: 1, borderColor: C.fog, borderRadius: radius.nav },
   link: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, alignSelf: "flex-start" },
   linkText: { textDecorationLine: "underline", ...({ textUnderlineOffset: 4 } as object) },
   back: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, alignSelf: "flex-start" },
+  backCompact: { paddingVertical: 1 },
   chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.pill },
   chipOn: { backgroundColor: C.white, borderColor: C.white },
   chips: { flexDirection: "row", gap: 8 },
@@ -484,9 +524,19 @@ const s = StyleSheet.create({
   knob: { width: 22, height: 22, borderRadius: 11 },
   tabsbar: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
   tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, flexShrink: 0 }, // no -1 overlap: the row clips (as the prototype's)
+  segmented: { alignSelf: "flex-start", maxWidth: "100%", borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 2, backgroundColor: C.slate, gap: 2 },
+  segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 5, alignItems: "center" },
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },
+  tagWrap: { height: "auto", minHeight: 24, paddingVertical: 4, flexShrink: 1, borderRadius: radius.nav },
+  tagWrapText: { flexShrink: 1 },
   tagLine: { borderWidth: 1.5, borderColor: C.mist },
-  plate: { alignSelf: "flex-start", justifyContent: "center", paddingHorizontal: 9, borderWidth: 1.5, borderColor: C.white, borderRadius: radius.plate },
+  plate: { alignSelf: "flex-start", maxWidth: "100%", paddingTop: 1, paddingHorizontal: 1, paddingBottom: 2, borderWidth: 1,
+    borderColor: C.fog, borderBottomColor: C.void, borderRadius: radius.plate + 1, backgroundColor: C.void },
+  plateFace: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4,
+    borderWidth: 1, borderColor: C.sand, borderTopColor: C.white, borderBottomColor: C.dusk, borderRadius: radius.plate - 1, backgroundColor: C.paper },
+  plateScrew: { width: 4, height: 4, borderRadius: 2, borderBottomWidth: 1, borderBottomColor: C.white, backgroundColor: C.fog },
+  plateText: { ...heading(700), flexShrink: 1, letterSpacing: 0.8, color: C.ink, textShadowColor: C.white,
+    textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 0 },
   input: { backgroundColor: C.ink, borderWidth: 1.5, paddingHorizontal: 14 },
   inputText: { fontSize: 16, color: C.white },
   prefixed: { flexDirection: "row", alignItems: "center" },
@@ -495,6 +545,8 @@ const s = StyleSheet.create({
   panelHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 },
   rowLine: { borderBottomWidth: 1, borderBottomColor: C.mist },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 14 },
+  rowCompact: { gap: 8, paddingVertical: 7 },
+  rowValueCompact: { fontSize: 14, lineHeight: 21, flexShrink: 1, textAlign: "right" },
   kv: { flexDirection: "row", flexWrap: "wrap", rowGap: 14, columnGap: 20 },
   kvCell: { width: "47%", flexGrow: 1, minWidth: 0 },
   sec: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 },

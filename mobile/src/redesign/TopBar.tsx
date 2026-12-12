@@ -3,14 +3,16 @@
  * 14px label in dusk; white on hover; the current page white with a 2px white underline), then Help and the profile
  * button. It spans the window, in the 40px gutter.
  */
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
 import { Link, usePathname } from "expo-router";
 
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
+import { useTradingDeskAccess } from "./trading-desk/access";
 import { body } from "./fonts";
+import { useDealerDialog, VehicleSupportContext } from "./dealerDialogContext";
 import { MENU, activeKey, shownWith } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { C, LAYOUT, useDesk } from "./tokens";
@@ -43,10 +45,17 @@ const initials = (u: User | null) => {
 export function HeaderActions() {
   const desk = useDesk();
   const { user } = useAuth();
+  const showDialog = useDealerDialog();
+  const vehicleHelp = useContext(VehicleSupportContext)?.open;
   const h = desk ? 36 : 44;
   return (
     <View style={s.actions}>
-      <HoverLink href="/support" accessibilityLabel="Help and FAQs"
+      {showDialog || vehicleHelp ? (
+        <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help and FAQs" onPress={() => showDialog ? showDialog("help") : vehicleHelp?.()}
+          style={({ hovered }) => [s.pill, { height: h, paddingHorizontal: 12 }, hovered && { borderColor: C.sand }]}>
+          <NavIcon name="help" size={22} color={C.white} /><Text style={[body(600), s.small]}>Help</Text>
+        </Pressable>
+      ) : <HoverLink href="/support" accessibilityLabel="Help and FAQs"
         style={(hover) => [s.pill, { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
         {() => (
           <>
@@ -54,10 +63,17 @@ export function HeaderActions() {
             <Text style={[body(600), s.small]}>Help</Text>
           </>
         )}
-      </HoverLink>
-      <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, hover && { borderColor: C.sand }]}>
-        {() => <Text style={[body(600), s.small]}>{initials(user)}</Text>}
-      </HoverLink>
+      </HoverLink>}
+      {showDialog ? (
+        <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Profile" onPress={() => showDialog("profile")}
+          style={({ hovered }) => [s.round, { width: h, height: h }, hovered && { borderColor: C.sand }]}>
+          <Text style={[body(600), s.small]}>{initials(user)}</Text>
+        </Pressable>
+      ) : (
+        <HoverLink href="/profile" accessibilityLabel="Profile" style={(hover) => [s.round, { width: h, height: h }, hover && { borderColor: C.sand }]}>
+          {() => <Text style={[body(600), s.small]}>{initials(user)}</Text>}
+        </HoverLink>
+      )}
     </View>
   );
 }
@@ -80,12 +96,13 @@ function HoverLink({ href, style, children, ...rest }: {
 export function TopBar() {
   const active = activeKey(usePathname() || "/");
   const features = useFeatures();
+  const deskAccess = useTradingDeskAccess();
   return (
     <View style={s.wrap} testID="web-top-nav">
       <View style={s.bar}>
         <Logo height={26} />
         <View style={s.menu} accessibilityRole="menubar">
-          {shownWith(MENU, features).map((i) => {
+          {shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving }).map((i) => {
             const on = i.key === active;
             return (
               <HoverLink key={i.key} href={i.to} testID={`web-nav-${i.key}`} accessibilityState={{ selected: on }}

@@ -1,9 +1,6 @@
 """Deterministic, source-aware baseline remediation queue. No model or app execution."""
 import argparse
-import json
-import os
 from pathlib import Path
-import urllib.request
 from common import Git, Invalid, registry, digest, dump, matches, SECTIONS
 from quality import check_document, check_links
 
@@ -61,54 +58,11 @@ def issue_body(item):
     ])
 
 
-def request(path, token, method="GET", body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request("https://api.github.com/repos/" + REPO + path, data=data, method=method,
-        headers={"Authorization":"Bearer " + token, "Accept":"application/vnd.github+json",
-                 "Content-Type":"application/json", "User-Agent":"TradeAPP-documentation-remediation"})
-    with urllib.request.urlopen(req, timeout=20) as response:
-        return json.load(response)
-
-
-def publish(queue, token, limit=3):
-    if os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF") != "refs/heads/main" or os.environ.get("GITHUB_EVENT_NAME") not in ("schedule", "workflow_dispatch"):
-        raise Invalid("issue publication restricted to trusted main schedule/manual workflow")
-    if not token or not 1 <= limit <= 3:
-        raise Invalid("missing token or invalid bounded publication limit")
-    existing = {}
-    for page in range(1, 101):
-        rows = request("/issues?state=all&per_page=100&page=" + str(page), token)
-        if not isinstance(rows, list):
-            raise Invalid("invalid issue listing")
-        for row in rows:
-            if row.get("pull_request"):
-                continue
-            body = row.get("body") or ""
-            for item in queue:
-                if MARKER + item["id"] + " -->" in body:
-                    existing[item["id"]] = {"number":row["number"], "state":row["state"]}
-        if len(rows) < 100:
-            break
-    else:
-        raise Invalid("issue pagination exceeded safe bound; no publication")
-    created = []
-    for item in queue:
-        if item["id"] in existing or len(created) >= limit:
-            continue
-        row = request("/issues", token, "POST", {"title":"Documentation remediation: " + Path(item["document"]).stem,
-                                                "body":issue_body(item)})
-        created.append(row["number"])
-    return {"created":created, "existing":len(existing),
-            "closed_but_still_baseline":[v["number"] for v in existing.values() if v["state"] == "closed"],
-            "remaining":len(queue)}
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".")
     parser.add_argument("--head", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     try:
         git = Git(args.repo)
@@ -116,9 +70,8 @@ if __name__ == "__main__":
         queue = plan(git, ref)
         Path(args.output).write_text(dump(queue), encoding="utf-8")
         print("Baseline reference queue: " + str(len(queue)))
-        if args.publish:
-            if git.run("rev-parse", "HEAD").decode().strip() != ref:
-                raise Invalid("publication requires exact checked-out main revision")
-            print(dump(publish(queue, os.environ.get("GH_TOKEN", ""))))
+        for item in queue:
+            print("- " + item["document"] + ": " + str(len(item["structural_gaps"])) +
+                  " structural gaps; independent source review required")
     except (Invalid, OSError, ValueError, KeyError):
         raise SystemExit("Documentation remediation failed; inspect trusted runner. No raw payload emitted.")

@@ -7,73 +7,122 @@ import { carName } from "@/src/utils/carName";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
+import Fuel from "lucide-react-native/icons/fuel";
+import Settings2 from "lucide-react-native/icons/settings-2";
+import CarFront from "lucide-react-native/icons/car-front";
+import Palette from "lucide-react-native/icons/palette";
+import Gauge from "lucide-react-native/icons/gauge";
+import Wrench from "lucide-react-native/icons/wrench";
+import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
+import Maximize from "lucide-react-native/icons/maximize";
 
-import { extrasText, panelsText } from "@/src/features/submit/options";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
-import { rand } from "../format";
+import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
+import { km, rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { C } from "../tokens";
-import { Btn, Callout, TextLink } from "../ui";
-import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { C, LAYOUT } from "../tokens";
+import { Btn, Callout, Plate } from "../ui";
+import { serviceLabel } from "../vehicle/model";
 import { CoverBox, CoverField } from "./CoverBox";
+import { CoverConfirmation } from "./CoverConfirmation";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
-import { useCarDetail, type CarDetail } from "./useCarDetail";
+import { useCarDetail, type CarDetail, type CoverDraft } from "./useCarDetail";
 import type { Tab } from "./useGiveCover";
 import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { reconTotal, takesCovers } from "./view";
 
 export const carTitle = (c: GiveCar | null) => (c ? carName(yearOf(c), c.make_name, c.model_name, c.derivative_name) : "");
 
-/** exGallery: the photo with Previous and Next, "1 of 3 · Front Quarter", and a thumbnail for each photo. */
-export function Gallery({ sub, title, height, thumbs = true, flat }: { sub: any; title: string; height: number; thumbs?: boolean; flat?: boolean }) {
-  const box = [s.photo, { height }, flat && { borderRadius: 0 }];
-  const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label })).filter((p) => p.uri);
+const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
+  PHOTO_ORDER.flatMap(p => {
+    const uri = resolvePhoto(photos, p.key, p.fallback);
+    return uri ? [{ uri, label: p.label }] : [];
+  });
+
+/** Previous and Next, the current photo's name, and selectable thumbnails. */
+export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview }: {
+  sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; fill?: boolean; thumbs?: boolean; flat?: boolean;
+  preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
+}) {
+  const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
+  const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
+  const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
   const nav = (d: number) => setI((at + d + list.length) % list.length);
+  const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
+    <Pressable onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
+      <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />
+    </Pressable>
+  );
+  const start = Math.max(0, Math.min(list.length - 5, at - 2));
+  const thumbnails = (from: number, to: number) => list.slice(from, to).map((p, k) => {
+    const index = k + from;
+    return (
+      <Pressable key={p.label} onPress={() => list.length === 1 && preview ? preview.setOpen(true) : setI(index)}
+        accessibilityRole="button" accessibilityLabel={`Photo ${index + 1}: ${p.label}`}
+        aria-current={index === at} style={({ hovered }: any) => [
+          s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
+          index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
+        ]}>
+        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+      </Pressable>
+    );
+  });
   return (
-    <View style={{ gap: 8 }}>
+    <View style={[{ gap: preview ? 6 : 8 }, fill && s.grow]}>
       <View style={box}>
-        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`${title}, ${cur.label}`} />
-        {list.length > 1 ? (
+        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "contain" : "cover"}
+          accessibilityLabel={`${title}, ${cur.label}`} />
+        {arrowsOnPhoto && list.length > 1 ? (
           <>
-            <Pressable onPress={() => nav(-1)} accessibilityRole="button" accessibilityLabel="Previous photo" style={[s.round, { left: 10, top: (height - 40) / 2 }]}><NavIcon name="back" size={18} color={C.white} /></Pressable>
-            <Pressable onPress={() => nav(1)} accessibilityRole="button" accessibilityLabel="Next photo" style={[s.round, { right: 10, top: (height - 40) / 2 }]}><NavIcon name="chevron" size={18} color={C.white} /></Pressable>
+            {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
+            {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
-        <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
+        {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
+          <Maximize size={16} color={C.white} aria-hidden />
+        </Pressable> : <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>}
       </View>
-      {thumbs ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {list.map((p, k) => (
-          <Pressable key={p.label} onPress={() => setI(k)} accessibilityRole="button" accessibilityLabel={`Photo ${k + 1}: ${p.label}`}
-            aria-current={k === at} style={({ hovered }: any) => [s.thumb, k === at ? s.thumbOn : hovered ? { opacity: 0.85 } : null]}>
-            <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          </Pressable>
-        ))}
-      </View> : null}
+      {thumbs ? (
+        <View style={[preview ? s.filmstrip : s.thumbs, preview?.arrowsOnPhoto && s.detailFilmstrip]}>
+          {!arrowsOnPhoto && list.length > 1 ? arrow(-1, s.arrow) : null}
+          {thumbnails(preview ? start : 0, preview ? start + 5 : list.length)}
+          {!arrowsOnPhoto && list.length > 1 ? arrow(1, s.arrow) : null}
+        </View>
+      ) : null}
+      {preview ? (
+        <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
+          <View style={s.largePhoto}>
+            <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={`${title}, ${cur.label}`} />
+          </View>
+          <View style={s.lightboxNav}>
+            {list.length > 1 ? arrow(-1, s.arrow) : null}
+            <Text style={s.factLabel}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
+            {list.length > 1 ? arrow(1, s.arrow) : null}
+          </View>
+        </Sheet>
+      ) : null}
     </View>
   );
 }
 
-/** Narrowest the cover form takes: the 200px gauge, 20 apart, and the field with its four buttons. */
-const COVER_MIN = 440;
-/**
- * desktop.css `.ex` at the width the row has (review #618): three columns (photos, facts, cover) when the facts keep
- * at least 220px beside a 420px gallery and the 520px form, two (photos over facts, then the form) down to 760, and
- * stacked below. Give cover and Decline stay whole at every width; nothing is clipped by the table.
- */
+const COVER_MIN = 280;
+
+/** Keep the gallery, facts and cover form side by side while all three have room. */
 export function layoutFor(width: number) {
-  if (width >= 420 + 220 + 520 + 56) return { cols: 3, photo: 280 } as const;
-  if (width >= 300 + 28 + COVER_MIN) return { cols: 2, photo: 240 } as const;
-  return { cols: 1, photo: 240 } as const;
+  if (width >= 874) return { cols: 3, photo: 232 } as const;
+  if (width >= 620) return { cols: 2, photo: 200 } as const;
+  return { cols: 1, photo: 220 } as const;
 }
 
 /**
@@ -81,22 +130,23 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, detail, editingDraft }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; detail?: boolean; editingDraft?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(!!editingDraft);
   const sub = d.sub;
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
-  const label = declinedMine ? "Give another price" : "Give cover";
+  const label = declinedMine ? "Give another price" : mine ? "Review cover" : inline || detail ? "Place cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
     if (!canGive) return; // a confirmation left open after the car left the live feed sends nothing (the API refuses too)
-    const m = `Cover given · ${title} · ${rand(d.val)}`;
-    d.give().then((ok) => { setConfirm(false); if (ok) onGiven(m); });
+    const m = `${mine ? d.val === mine.price_zar ? "Cover renewed" : "Cover revised" : "Cover given"} · ${title} · ${rand(d.val)}`;
+    d.give().then((ok) => { setConfirm(false); if (ok) { setEditing(false); onGiven(m); } });
   };
   const decline = () => { const m = `Declined · ${title}`; d.decline().then((ok) => { if (ok) onDeclined(m); }); };
 
@@ -109,92 +159,118 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
-  } else if (mine && !declinedMine) {
-    action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>It stays open until the dealer records the outcome.</Callout>;
+  } else if (mine && !declinedMine && !editing) {
+    action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>
+      <Text style={[TYPE.textSm, { color: C.paper }]}>It stays open until the dealer records the outcome.</Text>
+      {mine.status !== "closed" && mine.status !== "accepted" ? <Btn small kind="graphite" label="Revise or renew cover"
+        onPress={() => setEditing(true)} testID="revise-cover" /> : null}
+    </Callout>;
   } else {
     action = (
       <>
         {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={decline} />
+        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} detail={detail} />
       </>
     );
   }
   return (
     <>
       {action}
-      <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Give cover of ${rand(d.val)}?`}
-        actions={<>
-          <Btn kind="primary" label="Confirm cover" onPress={give} disabled={!canGive} style={{ minWidth: 140 }} testID="confirm-cover" />
-          <Btn label="Cancel" onPress={() => setConfirm(false)} style={{ minWidth: 140 }} />
-        </>}>
-        {open ? `${title}. The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.`
-          : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
-      </Sheet>
+      <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
+        amount={d.val} previous={mine?.price_zar} onClose={() => setConfirm(false)} onConfirm={give} />
     </>
   );
 }
 
-export function OpenCar({ car, tab, session, onProcessed, saved }: {
+export function OpenCar({ car, tab, session, onProcessed, saved, draft }: {
   car: GiveCar; tab: Tab; session: string;
   /** Save for later (#687), when the page has it: the car's state and a toggle. */
   saved?: { has: (id: string) => boolean; toggle: (id: string) => unknown };
+  draft?: CoverDraft;
   /** A cover was given or the car declined in this opening (`session`, which the caller checks is still the open one). */
   onProcessed: (id: string, message: string, session: string) => void;
 }) {
   const router = useRouter();
   const { width: win } = useWindowDimensions();
-  // The width the open row has: measured, and until then the window less the page gutters and the table padding.
+  // Start with the available content width until the expanded row is measured.
   const [measured, setMeasured] = useState(0);
-  const layout = layoutFor(measured || Math.min(win, 1600) - 124);
-  const d = useCarDetail(car.id, session);
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const layout = layoutFor(measured || Math.min(win, 1600) - DEALER_SIDEBAR_WIDTH - 2 * LAYOUT.gutterDesk - 16);
+  const d = useCarDetail(car.id, session, true, draft);
   const title = carTitle(car);
   const sub = d.sub;
-  const action = <CoverAction d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"}
-    onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />;
-  const facts: [string, string][] = [
-    ["Condition", conditionLabel(car) || "—"],
-    ["Service history", serviceLabel(sub ?? car) || "—"],
-    ["Gearbox · fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(" · ") || "—"],
-    ["Extras fitted", extrasText(sub) || "—"], // #631
-    ["Body panels", panelsText(sub) || "—"],
-    ["Recon estimate", sub ? rand(reconTotal(sub)) : "—"],
-    ["Where", car.dealership_province || "—"],
+  const spec: GiveCar = { ...car, ...sub };
+  const facts = [
+    { icon: CalendarDays, label: "Year", value: yearOf(spec) },
+    { icon: CarFront, label: "Plate", value: spec.license_number, plate: true },
+    { icon: Settings2, label: "M&M code", value: spec.tu_values_mm_code ?? spec.mm_code },
+    { icon: Fuel, label: "Fuel", value: fuelOf(spec) },
+    { icon: Settings2, label: "Transmission", value: transOf(spec) },
+    { icon: CarFront, label: "Body type", value: spec.body_type },
+    { icon: Palette, label: "Colour", value: spec.colour },
+    { icon: Gauge, label: "Mileage", value: km(spec.mileage) },
+    { icon: ClipboardCheck, label: "Service history", value: serviceLabel(spec) },
+    { icon: Wrench, label: "Recon estimate", value: sub ? rand(reconTotal(sub)) : null },
   ];
 
-  const gallery = sub ? <Gallery sub={sub} title={title} height={layout.photo} /> : <View style={[s.photo, { height: layout.photo }]}><Hatch /></View>;
-  const details = (
-    <View>
-      {facts.map(([k, v]) => (
-        <View key={k} style={s.fact}>
-          <Text style={[TYPE.textSm, { color: C.sand, flexShrink: 0 }]}>{k}</Text>
-          <Text style={[body(600), { flexShrink: 1, fontSize: 14, lineHeight: 21, color: C.white, textAlign: "right" }]}>{v}</Text>
-        </View>
-      ))}
-      <View style={{ paddingVertical: 8, flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-        <TextLink size={14} label="Details, reports and photos" testID="open-details"
-          onPress={() => router.push(`/cover/${car.id}` as never)} />
-        {saved ? <TextLink size={14} label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
-          onPress={() => void saved.toggle(car.id)} /> : null}
-      </View>
+  const photos = vehiclePhotos(sub?.photos);
+  if (!photos.length && car.thumbnail) photos.push({ uri: car.thumbnail, label: "Vehicle thumbnail" });
+  const widePanel = layout.cols === 3 && s.fillPanel;
+  const gallery = (
+    <View style={[s.panel, widePanel, s.galleryPanel]}>
+      <Gallery photos={photos} title={title} height={layout.photo} fill={layout.cols === 3}
+        preview={{ open: photosOpen, setOpen: setPhotosOpen }} />
     </View>
   );
-  const cover = <View style={{ gap: 12 }}>{action}</View>;
+  const details = (
+    <View style={[s.panel, widePanel]} testID="give-open-details">
+      <Text accessibilityRole="header" style={[s.panelTitle, s.detailsTitle]}>Vehicle details</Text>
+      <View style={s.grow}>
+        {facts.map(({ icon: Icon, label, value, plate }) => (
+          <View key={label} style={s.fact}>
+            <Icon size={15} color={C.paper} aria-hidden />
+            <Text style={s.factLabel}>{label}</Text>
+            {plate && value ? <Plate small text={value} style={s.factPlate} /> : (
+              <Text style={[s.factValue, (!value || value === "—") && s.emptyFact]}>{value || "—"}</Text>
+            )}
+          </View>
+        ))}
+      </View>
+      <View style={s.links}>
+        <Btn small kind="graphite" icon="submissions" label="Details" testID="open-details" style={[s.button, s.link]} textStyle={s.buttonText}
+          onPress={() => router.push(`/cover/${car.id}` as never)} />
+        <Btn small kind="graphite" icon="vinReports" label="Reports" testID="give-open-reports" style={[s.button, s.link]} textStyle={s.buttonText}
+          onPress={() => router.push({ pathname: "/cover/[id]", params: { id: car.id, tab: "reports" } })} />
+        <Btn small kind="graphite" icon="gallery" label={photos.length ? `Photos (${photos.length})` : "Photos"} testID="give-open-photos"
+          style={[s.button, s.link]} textStyle={s.buttonText} disabled={!photos.length} onPress={() => setPhotosOpen(true)} />
+      </View>
+      {saved ? <Btn small kind="graphite" icon="bookmark" label={saved.has(car.id) ? "Saved for later · Remove" : "Save for later"} testID="open-save"
+        style={s.button} textStyle={s.buttonText} onPress={() => void saved.toggle(car.id)} /> : null}
+    </View>
+  );
+  const cover = (
+    <View style={[s.panel, widePanel, s.coverPanel]}>
+      <Text accessibilityRole="header" style={s.panelTitle}>Place your cover</Text>
+      <CoverAction inline d={d} title={title} takes={takesCovers(car)} declinedByYou={tab === "declined"} editingDraft={draft?.amount !== undefined}
+        onGiven={(m) => onProcessed(car.id, m, session)} onDeclined={(m) => onProcessed(car.id, m, session)} />
+    </View>
+  );
 
   return (
     <View testID="open-car" onLayout={(e) => setMeasured(Math.round(e.nativeEvent.layout.width))}>
       {layout.cols === 3 ? (
-        <View style={s.row}>
-          <View style={{ flexBasis: 420, flexShrink: 1, minWidth: 300 }}>{gallery}</View>
-          <View style={{ flex: 1, minWidth: 220 }}>{details}</View>
-          <View style={{ flexBasis: 520, flexShrink: 1, minWidth: COVER_MIN }}>{cover}</View>
+        <View style={[s.row, s.panelRow]}>
+          <View style={{ flex: 1.18, minWidth: 310 }}>{gallery}</View>
+          <View style={{ flex: 0.92, minWidth: 244 }}>{details}</View>
+          <View style={{ flex: 1.02, minWidth: COVER_MIN }}>{cover}</View>
         </View>
       ) : layout.cols === 2 ? (
         <View style={s.row}>
-          <View style={{ flex: 1, minWidth: 0, gap: 16 }}>{gallery}{details}</View>
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>{gallery}{details}</View>
           <View style={{ width: COVER_MIN }}>{cover}</View>
         </View>
       ) : (
-        <View style={{ gap: 18 }}>{gallery}{details}{cover}</View>
+        <View style={{ gap: 8 }}>{gallery}{details}{cover}</View>
       )}
     </View>
   );
@@ -213,9 +289,9 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
     d.give().then((ok) => { if (ok) { onClose(); onProcessed(car.id, m); } });
   };
   return (
-    <Sheet open={!!car} onClose={onClose} title={again ? "Give another price" : "Place cover"} testID="place-sheet"
+    <Sheet open={!!car} onClose={onClose} title={again ? "Give another price" : "Place cover"} testID="place-sheet" accent={C.green} icon="giveCover"
       actions={<>
-        <Btn kind="primary" block label="Confirm cover" onPress={give} disabled={!d.sub || !d.canPlace || !d.val || d.busy} testID="place-confirm" />
+        <Btn kind="success" block label="Confirm cover" onPress={give} disabled={!d.sub || !d.canPlace || !d.val || d.busy} testID="place-confirm" />
         <Btn block label="Cancel" onPress={onClose} />
       </>}>
       <View style={{ gap: 12 }}>
@@ -239,11 +315,39 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 28 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  panelRow: { alignItems: "stretch" },
+  fillPanel: { flex: 1 },
+  panel: { borderWidth: 1, borderColor: C.mist, borderRadius: 9, backgroundColor: C.ink, padding: 9 },
+  galleryPanel: { padding: 5 },
+  grow: { flexGrow: 1 },
+  coverPanel: { gap: 8 },
+  panelTitle: { ...body(700), color: C.white, fontSize: 14, lineHeight: 19, paddingBottom: 5, borderBottomWidth: 1, borderColor: C.mist },
+  detailsTitle: { fontSize: 16, lineHeight: 22 },
   photo: { borderRadius: 12, overflow: "hidden", backgroundColor: C.slate },
-  round: { position: "absolute", width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
+  round: { position: "absolute", top: "50%", transform: [{ translateY: -20 }], width: 40, height: 40, borderRadius: 20,
+    borderWidth: 1.5, borderColor: "rgba(255,255,255,0.4)", alignItems: "center", justifyContent: "center" },
+  roundDark: { backgroundColor: C.overPhoto },
   count: { ...TYPE.textXs, position: "absolute", top: 10, left: 10, color: C.white, backgroundColor: "rgba(10,10,10,0.65)", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, overflow: "hidden" },
-  thumb: { width: 72, height: 46, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate, opacity: 0.55, borderWidth: 2, borderColor: "transparent" },
+  thumb: { width: 76, aspectRatio: 16 / 9, borderRadius: 6, overflow: "hidden", backgroundColor: C.slate, opacity: 0.75, borderWidth: 1, borderColor: "transparent" },
   thumbOn: { opacity: 1, borderColor: C.white },
-  fact: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.mist },
+  thumbs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  filmstrip: { flexDirection: "row", alignItems: "center", gap: 4 },
+  detailFilmstrip: { justifyContent: "center", gap: 7 },
+  previewThumb: { flexShrink: 1, minWidth: 0 },
+  detailThumb: { width: 92 },
+  previewThumbOn: { borderColor: C.green, opacity: 1 },
+  zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
+  arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34, flexShrink: 0 },
+  largePhoto: { position: "relative", minHeight: 200, maxHeight: 500, aspectRatio: 1.7, backgroundColor: C.void },
+  lightboxNav: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 6 },
+  fact: { flexDirection: "row", alignItems: "center", flexGrow: 1, gap: 8, minHeight: 25, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },
+  factLabel: { ...body(500), fontSize: 13, lineHeight: 18, color: C.paper },
+  factValue: { ...body(600), flex: 1, fontSize: 14, lineHeight: 18, color: C.white, textAlign: "right" },
+  factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
+  emptyFact: { color: C.dusk },
+  links: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 6 },
+  link: { flexGrow: 1 },
+  button: { minHeight: 36, paddingHorizontal: 6, gap: 6 },
+  buttonText: { fontSize: 13, lineHeight: 18 },
 });

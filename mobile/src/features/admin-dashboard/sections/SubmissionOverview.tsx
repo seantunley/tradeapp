@@ -1,6 +1,7 @@
 import { modelLabel } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Image, Animated } from "react-native";
+import { View, Text, Image, Animated } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
 import { DetailRow } from "@/src/features/admin-dashboard/DetailCells";

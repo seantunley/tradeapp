@@ -84,6 +84,11 @@ export function carValues(sub: any): { trade: number | null; retail: number | nu
   return { trade: f.trade, retail: f.retail, estimate: f.estimate, answered: f.answered };
 }
 
+export function valueSource(values: ReturnType<typeof carValues>): "Estimate" | "TransUnion" | null {
+  if (values.trade == null && values.retail == null) return null;
+  return values.estimate ? "Estimate" : "TransUnion";
+}
+
 /** "Trade value" / "Retail value", or "Estimated trade" / "Estimated retail" for an estimate (#704). */
 export const valueLabel = (what: "trade" | "retail", estimate: boolean) =>
   estimate ? `Estimated ${what}` : what === "trade" ? "Trade value" : "Retail value";

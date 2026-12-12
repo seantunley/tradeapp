@@ -1,0 +1,98 @@
+"""#801: placement, real revisions, capped comparisons and stale sale protection."""
+from datetime import datetime, timedelta, timezone
+
+from core.cover_activity import COVER_HISTORY_CAP, latest_revision
+from test_api_core import auth, pytestmark, run  # noqa: F401
+
+
+def test_activity_excludes_renewals_and_refuses_to_guess_legacy_or_capped_history():
+    placed = "2026-12-01T08:00:00+00:00"
+    revised = "2026-12-01T09:00:00+00:00"
+    renewed = "2026-12-01T10:00:00+00:00"
+    base = {"created_at": placed, "updated_at": renewed, "price_zar": 90000}
+    assert latest_revision({**base, "history": []}) == (None, True)
+    assert latest_revision({**base, "updated_at": placed}) == (None, False)
+    assert latest_revision({**base, "history": [{"price_zar": 100000, "at": None}]}) == (None, True)
+    assert latest_revision({**base, "history": [
+        {"price_zar": 100000, "at": placed},
+        {"price_zar": 90000, "at": revised},
+    ]}) == ({"at": revised, "from_zar": 100000, "to_zar": 90000}, False)
+    tail = [{"price_zar": 90000, "at": revised}] * COVER_HISTORY_CAP
+    assert latest_revision({**base, "history": tail}) == (None, True)
+
+
+def test_desk_read_distinguishes_placement_revision_and_renewal_and_sale_remains_versioned(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        offer_url, owner, agent = "/api/submissions/sub-b/covers", auth(tokens["b"]), auth(tokens["a"])
+
+        async def give(amount):
+            r = await api.post(offer_url, headers=agent, json={"price_zar": amount})
+            assert r.status_code == 200, r.text
+            return r.json()["cover"]
+
+        async def book():
+            r = await api.get(offer_url, headers=owner, params={"activity": 1})
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        empty = (await book())["activity"]
+        assert empty["latest_placed_at"] is None and empty["latest_revision_at"] is None
+        original = await give(100000)
+        viewed = await book()
+        assert viewed["activity"]["latest_placed_at"] == original["created_at"]
+        assert viewed["activity"]["latest_revision_at"] is None
+        revised = await give(110000)
+        await give(110000)
+        current = await book()
+        assert current["activity"]["latest_placed_at"] == original["created_at"]
+        assert current["activity"]["latest_revision_at"] == revised["updated_at"]
+        assert current["covers"][0]["price_revision"] == {
+            "at": revised["updated_at"], "from_zar": 100000, "to_zar": 110000,
+        }
+        bare = (await api.get(offer_url, headers=owner)).json()
+        assert "activity" not in bare and "price_revision" not in bare["covers"][0]
+        blind = (await api.get(offer_url, headers=agent, params={"activity": 1})).json()
+        assert set(blind) == {"covers"} and len(blind["covers"]) == 1
+
+        async def sell(cover):
+            return await api.patch("/api/submissions/sub-b/deal", headers=owner, json={
+                "done": True, "sold": True, "sale_price_zar": cover["price_zar"],
+                "buyer": {"kind": "cover", "cover_id": cover["id"], "expected_price_zar": cover["price_zar"],
+                          "expected_version": cover["updated_at"]},
+            })
+
+        assert (await sell(viewed["covers"][0])).status_code == 409
+        assert (await sell(revised)).status_code == 409  # same price, stale version after the renewal
+        assert (await sell(current["covers"][0])).status_code == 200
+
+    run(monkeypatch, scenario)
+
+
+def test_timing_summary_includes_unshown_covers_and_compares_real_instants(monkeypatch):
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        older = (now - timedelta(days=2)).isoformat()
+        placed = (now - timedelta(hours=1)).astimezone(timezone(timedelta(hours=2))).isoformat()
+        revised = now.isoformat()
+        await db.cover_offers.insert_many([
+            {"id": f"higher-{i}", "submission_id": "sub-b", "agent_user_id": f"dealer-{i}", "status": "active",
+             "price_zar": 110000 + i, "created_at": older, "updated_at": older, "history": []}
+            for i in range(100)
+        ] + [{
+            "id": "latest", "submission_id": "sub-b", "agent_user_id": "ua", "status": "active",
+            "price_zar": 97000, "created_at": placed, "updated_at": revised,
+            "history": [{"at": placed, "price_zar": 96000}],
+        }])
+        r = await api.get("/api/submissions/sub-b/covers", headers=auth(tokens["b"]), params={"activity": 1})
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert len(data["covers"]) == 100 and all(c["id"] != "latest" for c in data["covers"])
+        assert data["counts"] == {"open": 101, "all": 101}
+        assert data["activity"] == {
+            "latest_placed_at": placed, "latest_revision_at": revised,
+            "placement_incomplete": False, "revision_incomplete": False, "truncated": True,
+        }
+
+    run(monkeypatch, scenario)

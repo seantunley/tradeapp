@@ -42,6 +42,8 @@ from __future__ import annotations
 import base64
 import io
 import re
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -421,7 +423,11 @@ def ownership_report_view(report: Any) -> Optional[dict]:
     history is stored sealed (#466) and opened here."""
     if not isinstance(report, dict):
         return None
+    from services.cartrust_ownership import history_arriving
     from services.cartrust_store import open_summary
+    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+        # Still arriving (#838): in progress, without the part that has come so far.
+        return _OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")})
     return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})
 
 
@@ -535,6 +541,11 @@ def vin_order_view(row: Any) -> Any:
     failed = failed_message(row)
     out = _VIN_ORDER(row) or {}
     out["result_data"] = view(row.get("result_data")) if view else None
+    from services.cartrust_ownership import history_arriving
+    if row.get("report_type") == "kredo_cartrust" and history_arriving(
+            row.get("status"), row.get("ordered_at"),
+            (row.get("result_data") or {}).get("ownership_status")):
+        out.update(status="pending", result_data=None)  # still arriving (#838)
     if failed:
         out["error"] = failed
     return out
@@ -596,3 +607,23 @@ def list_card(sub: dict) -> dict:
     card.pop("market_values", None)  # read for the estimate only: a row carries the estimate, never the guide (#704)
     card["thumbnail"] = _image(sub.get("thumbnail"))
     return card
+
+
+# Per event loop, at most two batches may sanitize list media at once. No shared image cache.
+_list_card_limiter: RunVar[CapacityLimiter] = RunVar("cover-list-card-limiter")
+
+
+async def list_cards(subs: list[dict]) -> list[dict]:
+    """Project authorized list rows away from the API event loop. Keep the exact synchronous
+    allowlist, metadata stripping and image limits; cancellation stops subsequent chunks.
+    """
+    try:
+        limiter = _list_card_limiter.get()
+    except LookupError:
+        limiter = CapacityLimiter(2)
+        _list_card_limiter.set(limiter)
+    cards: list[dict] = []
+    for start in range(0, len(subs), 16):
+        chunk = subs[start:start + 16]
+        cards.extend(await to_thread.run_sync(lambda rows: [list_card(row) for row in rows], chunk, limiter=limiter))
+    return cards

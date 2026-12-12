@@ -185,7 +185,8 @@ class Repository(unittest.TestCase):
         self.write(SOURCE, 'import os\nx = os.getenv("NEW_SETTING", "safe")\n')
         self.update_doc()
         report = self.finish(inventory_update=False)
-        self.assertTrue(any('inventory drift' in e for e in report['errors']))
+        self.assertIn(SOURCE, report['contract_changes'])
+        self.assertFalse(any('inventory drift' in e for e in report['errors']))
         self.assertEqual(inventory(self.git, report['head']), inventory(self.git, report['head']))
 
     def test_DG18_remove_rule_does_not_remove_impact(self):
@@ -257,10 +258,26 @@ class Repository(unittest.TestCase):
         head = self.commit()
         self.assertTrue(any('link-missing' in e for e in validate(self.git, self.base, head)['errors']))
 
-    def test_source_change_without_declaration_fails(self):
+    def test_mapped_source_without_declaration_requires_real_docs(self):
         self.change()
-        with self.assertRaisesRegex(Invalid, 'declaration'):
-            validate(self.git, self.base, self.commit())
+        report = validate(self.git, self.base, self.commit())
+        self.assertIn(DOC, report['missing_changes'])
+        self.update_doc()
+        self.assertEqual(validate(self.git, self.base, self.commit())['errors'], [])
+
+    def test_declaration_survives_base_advancement(self):
+        historical = self.base
+        self.write('docs/independent.md', '# Independent\n\nAn unrelated documentation change.\n')
+        self.base = self.commit()
+        self.change()
+        self.update_doc()
+        result = self.finish(base=historical)
+        self.assertEqual(result['errors'], [])
+
+    def test_no_diagram_render_for_unchanged_document(self):
+        self.write('docs/independent.md', '# Independent\n\nAn unrelated documentation change.\n')
+        report = validate(self.git, self.base, self.commit())
+        self.assertEqual(report['diagrams'], [])
 
     def test_material_rule_cannot_be_misclassified(self):
         self.policy['impact_rules'][0]['classification'] = 'material'

@@ -6,13 +6,12 @@
  * password under 12 characters and a mismatch are caught first. The server's own message is shown when it refuses.
  */
 import React, { useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
 import { TYPE } from "../fonts";
-import { PublicBar } from "../support/PublicBar";
+import { AccessLayout } from "./AccessLayout";
 import { C, LAYOUT } from "../tokens";
 import { Back, Btn, Callout, PasswordField } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
@@ -62,9 +61,7 @@ function Reset() {
   };
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
-      <PublicBar signedOut right={<View />} />
-      <ScrollView contentContainerStyle={[s.page, { paddingHorizontal: wide ? LAYOUT.gutterDesk : LAYOUT.gutter }]} keyboardShouldPersistTaps="handled">
+    <AccessLayout phoneStyle={[s.page, { paddingHorizontal: LAYOUT.gutter }]}>
         {done ? (
           <View testID="reset-success">
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Password updated</Text>
@@ -93,8 +90,7 @@ function Reset() {
             </View>
           </View>
         )}
-      </ScrollView>
-    </SafeAreaView>
+    </AccessLayout>
   );
 }
 

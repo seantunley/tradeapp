@@ -64,6 +64,8 @@ def detect(git, base, head):
                     candidates.append(path)
     return {"base": base, "head": head, "merge_base": ancestor, "changes": changes,
             "paths": paths, "modules": sorted(modules), "rules": sorted(rules),
+            "contract_changes": sorted(p for p in set(old_facts) | set(new_facts)
+                                       if old_facts.get(p) != new_facts.get(p)),
             "required_documents": sorted(required), "unknown_paths": unknown,
             "new_modules": new_modules, "promoted_modules": promoted, "material_rules": material_rules,
             "module_candidates": sorted(set(candidates))}

@@ -39,6 +39,7 @@ class FeedbackIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=3, max_length=2000)
     page: str = Field(default="", max_length=80)
+    vehicle_reference: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9 _-]*$")
 
 
 @router.post("/support/feedback")
@@ -50,6 +51,8 @@ async def send_feedback(body: FeedbackIn, current: dict = Depends(get_current_us
     who = " ".join(x for x in (info.get("first_name"), info.get("last_name")) if x) or current.get("name") or current.get("email", "")
     dealership = (current.get("dealership") or {}).get("name") or (current.get("company_info") or {}).get("company_name") or "—"
     rows = [("From", who), ("Email", current.get("email", "")), ("Dealership", dealership), ("Page", body.page or "—")]
+    if body.vehicle_reference:
+        rows.append(("Vehicle reference", body.vehicle_reference))
     table = "".join(f"<tr><td><b>{html.escape(k)}</b></td><td>{html.escape(str(v))}</td></tr>" for k, v in rows)
     from core.util import send_email
     ok = await send_email(to=SUPPORT_EMAIL, subject=f"App feedback from {who}"[:120],

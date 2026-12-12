@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         needs_ownership, ownership_fields, source_fingerprint)
+                                         HISTORY_IN_PROGRESS, history_arriving, needs_ownership,
+                                         ownership_fields, source_fingerprint)
 
 from core import field_crypto
 from services import cartrust_files
@@ -36,7 +37,7 @@ async def kredo_cartrust_status(
     # view never reads the stored PDF, callback or certificate.
     sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if current.get("role") != "admin":
         if not await owns(current, sub):
             raise HTTPException(403, "You cannot view a report for another dealership")
@@ -54,7 +55,7 @@ async def kredo_cartrust_status(
         current = await reload_user(current)  # signed out, suspended or demoted meanwhile: refused here
         sub = await db.submissions.find_one({"id": submission_id}, _poll_fields(current))
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         if current.get("role") != "admin" and not await owns(current, sub):
             raise HTTPException(403, "You cannot view a report for another dealership")
         report = (sub.get("reports") or {}).get("kredo_cartrust")
@@ -66,8 +67,12 @@ async def kredo_cartrust_status(
                                          submission_id, view={"as": "status"}, reports=[_report_id(report)],
                                          dealership_id=sub.get("dealership_id"))
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
-    return {"status": report.get("status", "unknown"),
-            "report": report if current.get("role") == "admin" else ownership_report_view(report)}
+    # arriving (#838): the history is still coming in, so no report opens yet; a dealer's view says "pending" meanwhile.
+    arriving = history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"))
+    if current.get("role") == "admin":
+        return {"status": report.get("status", "unknown"), "report": report, "arriving": arriving}
+    view = ownership_report_view(report) or {}
+    return {"status": view.get("status") or "unknown", "report": view, "arriving": arriving}
 
 
 # What the poll reads: what owns() checks, the stamp, and the report as the caller sees it. An admin is answered with
@@ -546,13 +551,15 @@ async def kredo_cartrust_pdf(
     }
     sub = await db.submissions.find_one({"id": submission_id}, projection)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     admin = current.get("role") == "admin"
     if not admin and not await owns(current, sub):
         raise HTTPException(403, "You cannot access this report")
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":
-        raise HTTPException(404, "No completed ownership report for this submission")
+        raise HTTPException(404, "No completed ownership report for this valuation")
+    if not admin and history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+        raise HTTPException(409, HISTORY_IN_PROGRESS)
 
     # The tyre estimate and recalls only while their inputs are unchanged (the app's own check); a stale one, or one
     # made before inputs were fingerprinted, is left out (#390 review).

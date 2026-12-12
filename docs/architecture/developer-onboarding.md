@@ -1,5 +1,7 @@
 # Developer onboarding and maintenance
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -78,24 +80,6 @@ For each PR record route/schema/interface changes, affected consumers, data comp
 
 Deploy only after approved merge, check actual Railway/Vercel release revision and Worker compatibility, review readiness and logs, verify synthetic end-to-end operation; document observed provider state separately. If rollback is necessary, check schema compatibility and media cutover flags first. Do not run destructive data reversal as a code rollback. Update [roadmap](technical-roadmap.md) and [DR](disaster-recovery.md) with any discovered unknown or recovery requirement. Never expose private account names, secrets, raw reports or customer records in the public repository.
 
-## Documentation changes as a contribution contract
-
-Before implementing a capability, locate its owning module in the
-[registry](../documentation-registry.json). Run impact detection on committed source and
-update the named references in relevant sections. For an added router, service, model,
-feature folder or app route, declare whether it extends an existing capability or creates
-a new one. A new module gets a dedicated reference, completed diagrams and an index link.
-Use the [maintainer runbook](../documentation-runbook.md) for exact generator/validator
-commands and the PR declaration schema; an empty scaffold is deliberately rejected.
-
-Current source inspection at `8d65a2cb55aa2265a755c1530d5de4ee97139d50` confirms
-[`test_api_reference.py`](../../backend/tests_docstore/test_api_reference.py) executes
-the canonical API generator with a timeout and checks caller secrets do not reach its
-isolated import. Keep that existing check when adding route documentation. Static source
-facts supplement it; they do not replace runtime route mounting or handler-level review.
-Follow CLAUDE.md's CI-first testing rule; new governance fixture tests may run locally,
-but do not run the full application suite before pushing merely for this docs change.
-
 ## Revision history
 
 | Date | Version | Change |
@@ -103,4 +87,3 @@ but do not run the full application suite before pushing merely for this docs ch
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
-| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

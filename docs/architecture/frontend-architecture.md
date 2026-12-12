@@ -1,5 +1,7 @@
 # Frontend structure and design system
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -53,7 +55,7 @@ authGeneration is monotonic across login/logout/401/acting dealership; A→B→A
 ## 4. Design and configuration
 TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report.
 
-Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
+Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
 
 ## 5. Session and platform storage architecture
@@ -144,28 +146,6 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
-## Scoped loader execution and ownership
-
-Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
-[`useScopedLoad`](../../mobile/src/redesign/useScopedLoad.ts) keys visible state by user
-and acting dealership; the optional question/filter key also participates in reload
-freshness. `refresh` captures the current loader and question together, creates an
-AbortController and applies only non-aborted results. A new explicit request aborts the
-previous flight. An automatic skip-enabled refresh leaves an existing flight running.
-Cleanup on loss of focus aborts and clears the flight so the next visit can load again.
-
-On failure, the reload gate is cleared. Prior data remains only when its scope matches;
-cross-scope data is returned as null. Foreground refresh is omitted in economy mode,
-but focus, explicit reload and enabled change watching remain distinct triggers.
-This hook's guarantees do not automatically cover components that fetch independently;
-new screens must inspect their own late-result and modal lifecycle handling.
-
-The `EXPO_PUBLIC_DEALER_REDESIGN` rollout switch is absent from current mobile source;
-the dealer redesign is the active interface, as the repository's standing design rule
-records. Historical provider variable-name observations must not be interpreted as
-an effective feature switch. New layout work preserves the existing primitives and
-responsive design; this governance change introduces no visible UI behavior.
-
 ## Revision history
 
 | Date | Version | Change |
@@ -173,4 +153,3 @@ responsive design; this governance change introduces no visible UI behavior.
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
-| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

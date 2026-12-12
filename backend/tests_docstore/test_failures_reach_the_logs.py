@@ -297,6 +297,8 @@ def test_the_log_backlog_cap_gives_up_the_oldest_and_counts_it(monkeypatch):
 def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypatch):
     from test_api_core import run as api_run
     from routes import client_errors
+    monkeypatch.setitem(client_errors._dropped, "count", 0)
+    monkeypatch.setitem(client_errors._dropped, "said_at", float("-inf"))
 
     async def scenario(api, tokens, db):
         import docstore

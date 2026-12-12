@@ -1,5 +1,7 @@
 # Deployment, CI/CD and release management
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -27,12 +29,12 @@ Release checklist: record reviewed commit and check results; identify migration 
 | Layer | Repository evidence | Provider observation |
 | --- | --- | --- |
 | API | backend/Dockerfile Python 3.11 slim-bookworm, copies backend and image assets, uvicorn server:app --workers 1 --no-proxy-headers | Railway builder RAILPACK, V3 build environment; Dockerfile path variable present but value redacted |
-| API resources | Admission default 200 and bounded DB pool | One replica, 2 CPU, 4 GB override, region europe-west4-drams3a |
+| API resources | Admission default 200 and bounded DB pool | Actual sizing and region recorded privately |
 | Health | /api/operations/live and /ready | readiness path, 300 s timeout |
 | Web | mobile/vercel.json yarn build:web, Expo export dist, WASM check | Vercel Node 26.x; framework null; build overrides unavailable |
 | CI | Python 3.11, Node 22, yarn frozen lockfile | Actual PR checks not run by this docs commit |
 | Release | release-please workflow | Confirm actual release/tag automation and provider Git deployment SHA |
-[hosting snapshot](hosting-configuration-2026-12-09.md) records the actual deployment IDs and watch paths. Main HEAD differs from latest successful API commit. Do not assume merge means deploy. Backend Dockerfile includes make-logos and light logo; verify watch patterns include all build inputs. CI container validation builds image, verifies non-root Chromium, verified PostgreSQL TLS, boot in dev/prod, vulnerability scan.
+[hosting snapshot](hosting-configuration-2026-12-09.md) records the public-safe architecture; exact deployment settings are private. Main HEAD differs from latest successful API commit. Do not assume merge means deploy. Backend Dockerfile includes make-logos and light logo; verify watch patterns include all build inputs. CI container validation builds image, verifies non-root Chromium, verified PostgreSQL TLS, boot in dev/prod, vulnerability scan.
 
 ## 3. Environment and release procedure
 Backend variables belong to Railway and secrets are runtime. Frontend EXPO_PUBLIC_* variables belong to Vercel build target and are public in output. Set APP_ENV=production for hosted secure runtime; APP_STAGE identifies commercial vs hosted development. Check MFA_TEST_OFF, economy mode, supplier callbacks, private media and cookie switch pairs. Do not copy development bypasses to commercial release. See [register](configuration-register.md).

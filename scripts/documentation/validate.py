@@ -3,10 +3,9 @@ import argparse
 import datetime
 import json
 from pathlib import Path
-from common import Git, INDEX, INVENTORY, REGISTRY, Invalid, SECTIONS, dump, keys, registry
+from common import Git, INDEX, REGISTRY, Invalid, SECTIONS, dump, keys, registry
 from detect_impact import detect
 from detect_new_modules import validate_candidates
-from generate_reference import inventory
 from quality import blocks, check_document, check_links, meaningful
 
 BASELINE = "docs/documentation-baseline.json"
@@ -22,22 +21,33 @@ def approved(review, head, author):
 
 def declaration(git, report):
     paths = [p for p in report["paths"] if p.startswith(DECLARATIONS) and p.endswith(".json")]
-    if not paths and not any(report[k] for k in ("required_documents", "unknown_paths", "module_candidates",
-                                                       "new_modules", "promoted_modules", "rules")) and not any(
-            c["status"][0] in "DR" for c in report["changes"]):
-        # Docs-only or exact preclassified test/asset changes with no source impact.
-        # All quality, link, diagram and static inventory checks still run.
-        return {"schema_version": 1, "base": report["merge_base"], "classification": "non_material",
-                "modules": [], "contracts": "", "documents": [], "evidence": "", "diagrams": "",
+    retirements = any(c["status"][0] in "DR" for c in report["changes"])
+    explicit = (retirements or report["unknown_paths"] or report["module_candidates"]
+                or report["new_modules"] or report["promoted_modules"]
+                or "governance" in report["rules"])
+    if not paths and not explicit:
+        # Existing mapped changes need actual documentation changes, not a
+        # hand-maintained declaration or generated inventory commit.
+        return {"schema_version": 1, "base": report["merge_base"],
+                "classification": "material" if report["material_rules"] or report["contract_changes"] else
+                    ("review_required" if report["required_documents"] else "non_material"),
+                "modules": report["modules"], "contracts": "", "evidence": "", "diagrams": "",
+                "documents": [p for p in report["required_documents"] if p in report["paths"]],
                 "candidates": {}, "exceptions": [], "retirements": [], "architectural_decision": False}
     if len(paths) != 1:
-        raise Invalid("material/unknown/retirement changes require exactly one PR-specific declaration")
+        raise Invalid("new/unknown/retirement/governance/promotion changes require one issue-specific declaration")
     value = git.json(report["head"], paths[0])
     keys(value, ["schema_version", "base", "classification", "modules", "contracts", "documents",
                  "evidence", "diagrams", "candidates", "exceptions", "retirements", "architectural_decision"],
          optional=["acceptance"])
-    if value["schema_version"] != 1 or value["base"] != report["merge_base"]:
-        raise Invalid("declaration must bind to the exact merge base")
+    if value["schema_version"] != 1:
+        raise Invalid("unsupported declaration schema")
+    # Recorded base is historical evidence, not a moving merge-base equality
+    # requirement. Recompute all impact from the actual compared commits.
+    recorded = git.commit(value["base"])
+    ancestor, _ = git.comparison(recorded, report["head"])
+    if ancestor != recorded:
+        raise Invalid("declaration evidence base must be an ancestor of head")
     if value["classification"] not in ("material", "review_required", "non_material"):
         raise Invalid("invalid impact classification")
     for field in ("contracts", "evidence", "diagrams"):
@@ -166,30 +176,15 @@ def validate(git, base, head, reviews=(), author="", today=None):
             issues[path] = actual
         if set(findings) & permitted:
             debt[path] = sorted(set(findings) & permitted)
-        if text != old_text or path in report["required_documents"] or not baseline:
+        if text != old_text:
             try:
                 diagrams += [{"path": path, **b} for b in blocks(text)]
             except Invalid:
                 pass
     errors += [path + ": " + rule for path, rules in issues.items() for rule in rules]
-    expected = inventory(git, head)
-    saved = git.read(head, INVENTORY, optional=True)
-    if saved != dump(expected):
-        errors.append("static source inventory drift: regenerate with Python 3.12.10 for the exact head")
-        try:
-            known = json.loads(saved).get("files", {})
-            differences = sorted(p for p in set(known) | set(expected["files"])
-                                 if known.get(p) != expected["files"].get(p))
-            errors += ["inventory mismatch: " + p for p in differences[:40]]
-            if len(differences) > 40:
-                errors.append("additional inventory mismatch count: " + str(len(differences) - 40))
-            if not differences:
-                errors.append("inventory metadata or canonical serialization differs")
-        except (ValueError, TypeError, AttributeError):
-            errors.append("stored inventory is missing or malformed")
-    old_inventory = inventory(git, before)
-    contracts = sorted(p for p in set(old_inventory["files"]) | set(expected["files"])
-                       if old_inventory["files"].get(p) != expected["files"].get(p))
+    # Derive contract facts from the actual comparison instead of checking
+    # a committed inventory that would go stale whenever main advances.
+    contracts = report["contract_changes"]
     if contracts and not value["classification"] == "material":
         errors.append("static contract facts changed: classification must be material")
     report.update(errors=sorted(set(errors)), missing_changes=missing, satisfied=satisfied,

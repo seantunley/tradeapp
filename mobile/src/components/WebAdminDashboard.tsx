@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, ScrollView, Image, TextInput, Modal, Pressable, Animated } from "react-native";
+import { View, Text, ScrollView, Image, TextInput, Modal, Pressable, Animated } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
@@ -111,7 +112,11 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
 
         {/* Right: the open submission */}
         <View style={styles.rightPane}>
-          {!selected ? (
+          {screen.selectionLoading ? (
+            <TradeAppLoading size="large" accessibilityLabel="Loading vehicle" style={{ flex: 1 }} />
+          ) : !selected && screen.selectedId ? (
+            <EmptyState icon={Car} title="Vehicle unavailable" detail="Choose another vehicle or reopen this one to try again." />
+          ) : !selected ? (
             <EmptyState icon={Car} title="Select a submission" detail="Pick one from the list to see the car, its reports and the price panel." />
           ) : (
             <SubmissionDetail screen={screen} />

@@ -15,7 +15,9 @@ import { Hatch } from "../Hatch";
 import { NavIcon, type IconName } from "../NavIcon";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
-import { timeLeft, type GiveCar } from "./filters";
+import { VehicleListName } from "../VehicleListName";
+import { giveVehicleIdentity, REPORT_FILTERS, timeLeft, type GiveCar } from "./filters";
+import { TrustReportBadge } from "./TrustReportBadge";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { TABS, type GiveScreenProps } from "./shared";
@@ -48,9 +50,10 @@ function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["ope
             style={[s.li, i < g.res.length - 1 && s.rule]}>
             <View style={s.th}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={[body(700), { fontSize: 16, lineHeight: 22, color: C.white }]}>{carTitle(c)}</Text>
+              <VehicleListName vehicle={giveVehicleIdentity(c)} small />
               <Text style={[TYPE.textSm, { color: C.sand }]}>{[km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
               {tag ? <Text style={[TYPE.textSm, { color: tag.tone === "green" ? C.green : C.sand }]}>{tag.label}{takesCovers(c) ? "" : " · no longer in the live feed"}</Text> : null}
+              {c.has_trust_report === true ? <TrustReportBadge /> : null}
             </View>
             <NavIcon name="chevron" size={16} color={C.sand} />
           </Pressable>
@@ -79,6 +82,17 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
           <Chip label={`Saved · ${g.savedN}`} on={g.savedOnly} onPress={() => { setCur(0); g.setSavedOnly(!g.savedOnly); }} testID="give-saved" />
         </Chips>
       </View>
+      <View role="group" accessibilityLabel="Trust Report filter">
+        <Chips>
+          {[{ value: null, label: "All reports" }, ...REPORT_FILTERS].map(({ value, label }) => (
+            <Chip key={label} label={label} on={g.f.reports === value} onPress={() => {
+              setCur(0);
+              feed.current?.scrollTo({ y: 0, animated: false });
+              g.set({ reports: value });
+            }} testID={`give-reports-${value ?? "all"}`} />
+          ))}
+        </Chips>
+      </View>
     </View>
   );
   if (!waiting || !cars.length) {
@@ -105,7 +119,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
         {h ? cars.map((c, i) => {
           const tag = rowTag(c, g.tab);
           const again = c.my_cover?.status === "declined";
-          const left = timeLeft(c).replace(/ left$/, "");
+          const deadline = timeLeft(c);
           return (
             <View key={c.id} style={{ height: h }} accessibilityLabel={carTitle(c)} testID={`card-${c.id}`}>
               {c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
@@ -113,6 +127,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
               <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.92)"]} style={[s.scrim, { bottom: 0, height: "60%" }]} />
               <View style={s.info}>
                 {tag ? <Tag label={tag.label} tone={tag.tone} /> : null}
+                {c.has_trust_report === true ? <TrustReportBadge /> : null}
                 <Text style={[TYPE.displayMd, { color: C.white }]}>{carTitle(c)}</Text>
                 <Text style={[TYPE.textMd, { color: C.sand }]}>{[c.body_type, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
                 <View style={s.figs}>
@@ -121,7 +136,7 @@ export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (
                     <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{v}</Text></View>
                   ))}
                 </View>
-                {left ? <Text style={[body(600), { fontSize: 14, lineHeight: 21, color: /^\d+h$/.test(left) ? C.amber : C.sand }]}>{`Leaves the live feed in ${left}`}</Text> : null}
+                <Text style={[body(600), { fontSize: 14, lineHeight: 21, color: /^\d+(h|m) left$/.test(deadline) ? C.amber : C.sand }]}>{deadline}</Text>
                 {c.my_cover && !again ? <Text style={[TYPE.textSm, { color: C.green }]}>{`Your cover ${rand(c.my_cover.price_zar)}`}</Text> : null}
               </View>
               <View style={s.rail}>

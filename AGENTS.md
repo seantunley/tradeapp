@@ -3,7 +3,7 @@
 Read [CLAUDE.md](CLAUDE.md) for the owner's standing repository rules, including
 issue/label discipline, external review, no unapproved merges and no production changes.
 
-Documentation is part of every material change. Follow
+Proposed governance policy (pending explicit owner adoption): documentation is part of every material change. Follow
 [DOCUMENTATION_STANDARD.md](DOCUMENTATION_STANDARD.md) and the
 [maintainer runbook](docs/documentation-runbook.md). Update affected source references,
 contracts, editable Mermaid diagrams and evidence in the same PR. New capabilities

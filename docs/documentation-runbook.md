@@ -59,9 +59,7 @@ review or an externally required workflow is indispensable.
 | [render.mjs](../.github/documentation-tools/render.mjs) | Pinned Mermaid/Chromium rendering, blocked network, size/edge/time limits, location-only errors |
 | [check_drift.py](../scripts/documentation/check_drift.py) | Typed safe provider fields, freshness and stable comparison fingerprints; no network or mutations |
 
-Use **Python 3.12.10** and Node 22. The committed AST fingerprint representation matches Python 3.12, not Python 3.13; CI pins Ubuntu 24.04 and the interpreter (the Ubuntu 26.04 latest image does not supply this Python build) and reports individual mismatched paths without exposing source. Scripts evaluate committed Git objects, not unstaged
-worktree contents. Commit the source first, generate the static inventory for that SHA,
-then commit documentation/inventory changes. Git operations have 60-second timeouts;
+Use **Python 3.12.10** and Node 22. CI pins Ubuntu 24.04 and Python for stable AST facts. Scripts evaluate committed Git objects, not unstaged worktree contents. No generated inventory is committed; CI derives facts for the compared commits. Git operations have 60-second timeouts;
 text blobs are capped at 8 MB and symbolic links/submodules are refused. Arbitrary
 filenames never enter a shell command. Unknown source paths require a reviewed mapping.
 
@@ -82,7 +80,7 @@ must be accepted with all sections; their `status` cannot be baseline. Existing 
 sections remain visible debt and need the review matrix, not an automatic completion
 claim. New link, fence, placeholder and safety regressions are never grandfathered.
 
-[source-inventory.json](architecture/source-inventory.json) records static route-contract,
+The on-demand inventory command and validator derive static route-contract,
 model/default/registration fingerprints and configuration/access names. It contains no
 default values. Dynamic names are counted as manual-review uncertainty. JS environment
 names are explicitly lexical observations. `db` access names are not proof of physical
@@ -95,7 +93,7 @@ Local commands from repository root (replace SHA placeholders with exact 40-digi
 ```bash
 python scripts/documentation/detect_impact.py --base BASE_SHA --head HEAD_SHA
 python scripts/documentation/generate_reference.py inventory --head SOURCE_SHA
-python scripts/documentation/generate_reference.py inventory --head HEAD_SHA --check
+python scripts/documentation/generate_reference.py inventory --head HEAD_SHA --output /tmp/source-facts.json
 python scripts/documentation/generate_reference.py module --id vehicle-inspections --source backend/routes/vehicle_inspections.py
 python scripts/documentation/validate.py --base BASE_SHA --head HEAD_SHA --output /tmp/docs-report.json --render-input /tmp/docs-diagrams.json
 node .github/documentation-tools/render.mjs /tmp/docs-diagrams.json
@@ -108,12 +106,12 @@ status and link it from the existing technical index. A helper in an existing ca
 still needs an exact mapping and an explicit rationale; no new dedicated doc is required
 when the independent reviewer agrees that capability is unchanged.
 
-Create exactly one `docs/documentation-changes/<issue>.json` for mapped source, governance, new/unknown source or retirement changes. No declaration is necessary for a docs-only or exact preclassified test/asset change with no impact or retirement; all quality and inventory checks still apply. Schema:
+Create one issue-specific `docs/documentation-changes/<issue>.json` for new or unknown source, governance changes, retirements and baseline promotions. Already-mapped changes need substantive affected documentation but no declaration by default. The validator derives their impact and classification from Git. Docs-only and existing preclassified test/asset changes are also checked. Schema:
 
 | Key | Type and contract |
 | --- | --- |
 | schema_version | Integer 1 |
-| base | Actual merge-base SHA, refreshed when rebasing |
+| base | Historical evidence commit, must be an ancestor of head; not required to equal the moving merge base |
 | classification | material, review_required or non_material; static contract drift forces material |
 | modules | Exact sorted detected module IDs |
 | contracts | Specific account of changed/unchanged route, schema, configuration and behavior contracts |
@@ -147,7 +145,7 @@ It does not guess which PR metadata governs a combined change.
 
 Mermaid advisories were consulted on 2026-12-09 at the
 [upstream security register](https://github.com/mermaid-js/mermaid/security/advisories).
-`npm audit --audit-level=high` checks the isolated dependency graph in CI. Do not install
+The separate [weekly renderer audit](../.github/workflows/documentation-renderer-audit.yml) runs `npm audit --audit-level=high`; it is not on the ordinary PR path. Only changed documents containing Mermaid, or renderer-tool changes, trigger browser installation/render checks. Do not install
 renderer tooling into mobile runtime dependencies. Browser installation happens before
 rendering; actual rendering disables network and emits no SVG/source artifacts publicly.
 
@@ -160,7 +158,7 @@ are aborted, offline mode is enabled, and unsafe directives/HTML/callbacks are r
 Chromium runs in an ephemeral unprivileged CI runner with no production secrets;
 `--no-sandbox` is a runner compatibility concession, not a security isolation claim.
 
-CODEOWNERS retains the verified identity @seantunley and explicitly covers governance.
+Existing CODEOWNERS is unchanged. Owner approval of governance policy and eligible independent reviewers is required before activation.
 No new reviewer account or access is invented. When the PR is authored by this identity,
 GitHub self-approval cannot meet independent review; the owner must arrange a separate
 authorized reviewer before activation. Branch-protection read returned 403 on 2026-12-09;
@@ -179,13 +177,13 @@ real ownership, never to evade limits. No application latency or cost changes re
 ## Reliability and failure
 
 Missing Git history, malformed JSON, unknown paths, broken references, unsafe diagrams,
-render failure and inventory mismatch are hard failures. The stable aggregate job uses
+render failure and missing required documentation for changed source facts are hard failures. The stable aggregate job uses
 `always()` and accepts only successful validation; cancellation/skips cannot become green.
 Date-only edits are excluded from meaningful content. This is a heuristic: unrelated
 prose could still fool automated tests, and an independent semantic review is mandatory.
 
 To fix a failed source change, run impact detection, update named documents in relevant
-sections, refresh inventory, declare new paths, then re-run the validator and renderer.
+sections, declare new paths where required, then re-run the validator and conditional renderer.
 Do not increase baseline entries, relabel changes to evade contracts, or turn a failed
 provider lookup into a matching snapshot. No auto-commit, auto-approval or auto-merge.
 
@@ -199,7 +197,7 @@ surface. Local JSON adds changed paths, rule/module IDs, missing/satisfied docs,
 debt, contract drift and diagram locations. Rendering errors identify file/block only.
 Keep raw private provider exports out of artifacts and GitHub issues.
 
-The new [remediation planner](../scripts/documentation/remediation.py) groups the 144 baseline entries by canonical document and identifies actual structural gaps, owned source paths, and required semantic review. [Scheduled remediation workflow](../.github/workflows/documentation-remediation.yml) runs on trusted main Monday 07:00 UTC (09:00 South Africa) or manually; issues:write is limited to that job, with no provider credentials. Stable per-document markers deduplicate open/closed issues, up to three new issues per run; closed-but-still-baseline issues are reported for review, not silently resolved. Queue artifact contains only source paths, module IDs and rule findings, no source contents or customer data. This is actionable work generation, not automatic AI review or automatic document completion. An agent must inspect the named source, fill substantive sections and diagrams, supply acceptance evidence, and obtain independent review before promotion. A promoted reference cannot retain baseline exemptions, and owned source must not change after the cited source commit.
+The [remediation planner](../scripts/documentation/remediation.py) groups baseline entries by canonical document and identifies structural gaps, owned source paths and required semantic review. [Scheduled remediation workflow](../.github/workflows/documentation-remediation.yml) runs on trusted main Monday 07:00 UTC (09:00 South Africa) or manually. It is report-only, with contents:read, no issue writes, no provider credentials and a retained queue artifact. Stable per-document IDs allow an authorized agent to consolidate work into one labelled job issue under the owner's existing issue rules. Agents must read current source, complete substantive sections and diagrams, supply acceptance evidence and obtain independent review before promotion.
 
 Weekly Monday 06:00 UTC (08:00 South Africa) and manual visibility checks run on main
 with read-only repository permissions. They currently return unavailable for all six
@@ -222,7 +220,7 @@ stable across repeated changes. A finding may close only on a fresh complete `ma
 
 ## Deployment and recovery
 
-1. Review and land PR #766 first; this PR is stacked and must be retargeted/retested. Refresh the declaration against the actual new merge base. Pin Python 3.12.10 for inventory and CI. Require the branch to be up to date before merging; do not enable combined merge queues until validated.
+1. Review and land PR #766 first; this PR is stacked and must be retargeted/retested. Re-run validation against the new base; the issue declaration is not bound to exact merge-base equality. Pin Python 3.12.10 for inventory and CI. Require the branch to be up to date before merging; do not enable combined merge queues until validated.
 2. Review source mappings, exact baseline gaps, tests and rendered diagrams. Run the remediation planner on main and assign its source-specific work; progress cannot be represented as semantic acceptance from headings. For full #793 closure, complete independent acceptance and tracked gaps.
 3. Observe the real `documentation-governance` run on the exact reviewed head. Bootstrap
    explicitly records that no trusted base validator existed. Do not make the check
@@ -277,3 +275,4 @@ merge-blocking proof, production recovery drill or certification is claimed.
 | --- | --- | --- | --- |
 | 2026-12-09 | 1.0 | Governance implementation, review and activation procedure | Issue #790; base 8d65a2cb55aa2265a755c1530d5de4ee97139d50; independent review pending |
 | 2026-12-09 | 1.1 | Pinned AST interpreter, no routine waivers, promotion evidence and scheduled remediation queue; exact-head CI pending |
+| 2026-12-12 | 1.2 | Dynamic source facts, stable issue declarations, conditional diagram rendering, separate renderer audit and read-only remediation; staged for owner decision |

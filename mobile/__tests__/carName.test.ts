@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import { siteNames } from "@/src/features/vehicle/liveListingsNames";
-import { carName, modelLabel } from "@/src/utils/carName";
+import { carName, carNameParts, modelLabel } from "@/src/utils/carName";
 
 describe("car names (#529)", () => {
   it("drops the catalogue's production years from the model", () => {
@@ -22,6 +22,10 @@ describe("car names (#529)", () => {
   });
 
   it("names the model once when the derivative already starts with it", () => {
+    expect(carNameParts(2021, "Toyota", "FORTUNER 2016 ON", "FORTUNER 2.8GD-6 4X4 A/T")).toEqual({
+      yearAndMake: "2021 Toyota",
+      modelAndDerivative: "FORTUNER 2.8GD-6 4X4 A/T",
+    });
     expect(carName(2021, "SUZUKI", "JIMNY", "JIMNY 1.5 GLX")).toBe("2021 SUZUKI JIMNY 1.5 GLX");
     expect(carName(2021, "Ford", "RANGER 2007 - 2022", "RANGER 2.0D BI-TURBO WILDTRAK A/T P/U D/C")).toBe(
       "2021 Ford RANGER 2.0D BI-TURBO WILDTRAK A/T P/U D/C",

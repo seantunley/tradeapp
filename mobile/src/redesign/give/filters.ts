@@ -1,13 +1,17 @@
 /** Give cover browse (05): the prototype's filters, counts, sort and "new since your last visit", on the API's cards. */
-import { carValues } from "@/src/features/vehicle/tuAnswer";
-import { km } from "../format";
+import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { parseTime } from "@/src/utils/sast";
+import { km, plateSortValue, vehicleMatchesSearch } from "../format";
+import { sortTableRows } from "../Table";
 import { conditionLabel } from "../vehicle/model";
 
 export type GiveCar = {
   id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string;
   year_registered?: number; year_of_production?: number; mileage?: number; colour?: string; fuel_type?: string;
   transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;
+  license_number?: string | null; vin?: string | null; mm_code?: string | null; tu_values_mm_code?: string | null;
   thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
+  has_trust_report?: boolean;
   [k: string]: any;
 };
 
@@ -16,14 +20,25 @@ export const TRANSMISSIONS = ["Manual", "Automatic"];
 export const FUELS = ["Petrol", "Diesel", "Hybrid", "Electric"];
 export const CONDITIONS = ["Excellent", "Very good", "Good", "Fair"];
 export const BAND_LABELS = ["Very low", "Low", "Average", "High", "Very high"];
+export type ReportFilter = "with" | "without";
+export const REPORT_FILTERS: { value: ReportFilter; label: string }[] = [
+  { value: "with", label: "With Trust Report" },
+  { value: "without", label: "Without Trust Report" },
+];
 
 export type Filters = {
   q: string; make: string[]; body: string | null; trans: string | null; fuel: string | null; cond: string | null;
-  mil: number[]; prov: string | null; y0: number | null; y1: number | null; newOnly: boolean;
+  mil: number[]; prov: string | null; y0: number | null; y1: number | null; newOnly: boolean; reports: ReportFilter | null;
 };
-export const NO_FILTERS: Filters = { q: "", make: [], body: null, trans: null, fuel: null, cond: null, mil: [], prov: null, y0: null, y1: null, newOnly: false };
+export const NO_FILTERS: Filters = { q: "", make: [], body: null, trans: null, fuel: null, cond: null, mil: [], prov: null, y0: null, y1: null, newOnly: false, reports: null };
 
 export const yearOf = (c: GiveCar) => c.year_registered ?? c.year_of_production ?? null;
+
+/** Give cover uses the same year in the list heading and the detail heading. */
+export function giveVehicleIdentity(car: GiveCar) {
+  const { make_name, model_name, derivative_name } = car;
+  return { year: yearOf(car), make_name, model_name, derivative_name };
+}
 
 export const fuelOf = (c: GiveCar) => {
   const f = (c.fuel_type || "").toLowerCase();
@@ -32,14 +47,26 @@ export const fuelOf = (c: GiveCar) => {
 };
 export const transOf = (c: GiveCar) => (/auto|cvt|dct|dsg/i.test(c.transmission || "") ? "Automatic" : /manual/i.test(c.transmission || "") ? "Manual" : c.transmission || "");
 
+const MILEAGE_THRESHOLDS = [10_000, 15_000, 20_000, 25_000];
+
 /** Mileage for its age: km against 10k / 15k / 20k / 25k per year of age (the prototype's bands). */
 export function bandOf(c: GiveCar, now = new Date()) {
   const y = yearOf(c);
   if (y == null || c.mileage == null) return 2;
   const age = Math.max(0.5, now.getFullYear() + now.getMonth() / 12 - y);
-  const per = [10000, 15000, 20000, 25000];
-  const i = per.findIndex((p) => c.mileage! < p * age);
+  const i = MILEAGE_THRESHOLDS.findIndex((p) => c.mileage! < p * age);
   return i < 0 ? 4 : i;
+}
+
+export function mileageScale(c: GiveCar, now: Date) {
+  const year = yearOf(c);
+  if (year == null || c.mileage == null) return null;
+  const age = Math.max(0.5, now.getFullYear() + now.getMonth() / 12 - year);
+  const band = bandOf(c, now);
+  const lower = (MILEAGE_THRESHOLDS[band - 1] ?? 0) * age;
+  const upper = (MILEAGE_THRESHOLDS[band] ?? 30_000) * age;
+  const withinBand = Math.max(0, Math.min(1, (c.mileage - lower) / (upper - lower)));
+  return { band, position: (band + withinBand) / 5 };
 }
 
 export const isNew = (c: GiveCar, lastVisit: string | null | undefined) =>
@@ -47,15 +74,15 @@ export const isNew = (c: GiveCar, lastVisit: string | null | undefined) =>
 
 /** Does a car pass the filters (all but `skip`, for the counts beside each make)? */
 export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undefined, skip?: "make") {
-  const q = f.q.trim().toLowerCase();
-  const text = [yearOf(c), c.make_name, c.model_name, c.derivative_name, c.reference, c.body_type].join(" ").toLowerCase();
   const y = yearOf(c);
-  return (!q || text.includes(q))
+  const title = [y, c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ");
+  return vehicleMatchesSearch(f.q, title, c, c.body_type)
     && (skip === "make" || !f.make.length || f.make.includes(c.make_name || ""))
     && (!f.body || c.body_type === f.body)
     && (!f.trans || transOf(c) === f.trans)
     && (!f.fuel || fuelOf(c) === f.fuel)
     && (!f.prov || c.dealership_province === f.prov)
+    && (!f.reports || (c.has_trust_report === true) === (f.reports === "with"))
     && (!f.cond || conditionLabel(c) === f.cond)
     && (!f.mil.length || f.mil.includes(bandOf(c)))
     && (f.y0 == null || (y != null && y >= f.y0))
@@ -65,7 +92,7 @@ export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undef
 
 export const filtersOn = (f: Filters) =>
   (f.trans ? 1 : 0) + (f.fuel ? 1 : 0) + f.make.length + (f.body ? 1 : 0) + (f.prov ? 1 : 0) + (f.cond ? 1 : 0)
-  + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0);
+  + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0) + (f.reports ? 1 : 0);
 
 /** A car whose owner declined this dealer's cover: back in Waiting to give another price, listed first (#460). */
 const redo = (c: GiveCar) => (c.my_cover?.status === "declined" ? 1 : 0);
@@ -77,7 +104,7 @@ export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | u
 }
 
 /** The desktop table's sortable columns (prototype GCOLS) and the sort a column head sets: 1 ascending, -1 descending. */
-export type GiveSortKey = "car" | "prov" | "km" | "trade" | "retail" | "covers" | "left";
+export type GiveSortKey = "car" | "ref" | "plate" | "prov" | "km" | "trade" | "retail" | "source" | "covers" | "left";
 export type GiveSort = { key: GiveSortKey; dir: 1 | -1 };
 /** The prototype's first sort: the car leaving the live feed soonest at the top. */
 export const FIRST_SORT: GiveSort = { key: "left", dir: 1 };
@@ -88,18 +115,22 @@ export const nextSort = (s: GiveSort, key: GiveSortKey): GiveSort => ({ key, dir
 const sortValue = (c: GiveCar, key: GiveSortKey, title: (c: GiveCar) => string): string | number | null => {
   switch (key) {
     case "car": return title(c).toLowerCase();
+    case "ref": return c.reference?.trim() || null;
+    case "plate": return plateSortValue(c.license_number) || null;
     case "prov": return c.dealership_province || null;
     case "km": return c.mileage ?? null;
     case "trade": return carValues(c).trade; // TransUnion's, or the estimate when it stands in (#704)
     case "retail": return carValues(c).retail;
+    case "source": return valueSource(carValues(c));
     case "covers": return c.open_cover_count ?? null;
-    case "left": { const t = c.open_until ? Date.parse(c.open_until) : NaN; return Number.isNaN(t) ? null : t; }
+    case "left": return parseTime(c.open_until)?.getTime() ?? null;
   }
 };
 
 /** The rows in a column's order. A car without the value (no trade value, out of the feed) goes last either way;
  * ties keep the list's own order (declined-and-back first, then newest). */
 export function sortGive(rows: GiveCar[], s: GiveSort, title: (c: GiveCar) => string): GiveCar[] {
+  if (s.key === "ref" || s.key === "plate") return sortTableRows(rows, c => sortValue(c, s.key, title), s.dir);
   return rows.map((c, i) => ({ c, i, v: sortValue(c, s.key, title) }))
     .sort((a, b) => {
       if (a.v == null || b.v == null) return a.v == null && b.v == null ? a.i - b.i : a.v == null ? 1 : -1;
@@ -116,10 +147,13 @@ export function makeCounts(cars: GiveCar[], f: Filters, lastVisit: string | null
 }
 
 /** "13d 4h left" / "18h left": until the car stops taking covers. */
-export function timeLeft(c: GiveCar, now = Date.now()) {
-  const t = c.open_until ? Date.parse(c.open_until) : NaN;
-  if (Number.isNaN(t)) return "";
-  const h = Math.max(0, Math.floor((t - now) / 3_600_000));
+export function timeLeft(c: { id: string; open_until?: string | null; can_place_cover?: boolean | null }, now = Date.now()) {
+  const end = parseTime(c.open_until)?.getTime();
+  if (c.can_place_cover === false || (end != null && end <= now)) return "Feed ended";
+  if (end == null || !Number.isFinite(end)) return "Deadline unavailable";
+  const minutes = Math.ceil((end - now) / 60_000);
+  const h = Math.floor((end - now) / 3_600_000);
+  if (!h) return `${Math.min(minutes, 59)}m left`;
   return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h left` : `${h}h left`;
 }
 

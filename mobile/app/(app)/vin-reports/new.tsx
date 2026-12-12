@@ -15,7 +15,8 @@
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Platform, Modal } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Modal } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,7 +52,7 @@ type ReportEntry = {
  */
 export default function VinReportsNewEntry() {
   const { user } = useAuth();
-  return user?.role === "admin" ? <VinReportsNewScreen /> : <VinReportsRedesign />;
+  return user?.role === "admin" ? <VinReportsNewScreen /> : <VinReportsRedesign orderPage />;
 }
 
 function VinReportsNewScreen() {
@@ -279,7 +280,7 @@ function VinReportsNewScreen() {
         <ScreenBackButton />
         <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
           {viewLoading ? (
-            <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
+            <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
           ) : !viewOrder ? (
             <Text style={{ color: colors.textSecondary, textAlign: "center" }}>Order not found.</Text>
           ) : (
@@ -334,7 +335,7 @@ function VinReportsNewScreen() {
                       activeOpacity={0.85}
                     >
                       {pdfBusy === "view" ? (
-                        <ActivityIndicator color={colors.onPrimary} />
+                        <TradeAppLoading color={colors.onPrimary} />
                       ) : (
                         <>
                           <Ionicons name="eye-outline" size={18} color={colors.onPrimary} />
@@ -350,7 +351,7 @@ function VinReportsNewScreen() {
                       activeOpacity={0.85}
                     >
                       {pdfBusy === "download" ? (
-                        <ActivityIndicator color={colors.primary} />
+                        <TradeAppLoading color={colors.primary} />
                       ) : (
                         <>
                           <Ionicons name="download-outline" size={18} color={colors.primary} />
@@ -463,7 +464,7 @@ function VinReportsNewScreen() {
             </Text>
           </View>
         ) : availableLoading ? (
-          <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.md }} />
+          <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.md }} />
         ) : available.length === 0 ? (
           <View style={[styles.emptyBox, { borderColor: colors.border }]}>
             <Ionicons name="alert-circle-outline" size={22} color={colors.textDisabled} />
@@ -490,7 +491,7 @@ function VinReportsNewScreen() {
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 6, marginLeft: 8 }}>
                   {ordering === r.id ? (
-                    <ActivityIndicator color={colors.primary} size="small" />
+                    <TradeAppLoading color={colors.primary} size="small" />
                   ) : (
                     <Ionicons name="arrow-forward-circle" size={22} color={colors.primary} />
                   )}

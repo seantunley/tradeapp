@@ -29,7 +29,7 @@
 ## Documentation impact declaration
 
 <!-- Commit docs/documentation-changes/<issue>.json using docs/documentation-runbook.md.
-List declaration path, detected modules, material API/data/config changes, changed docs,
+List issue declaration path when needed (new/unknown source, governance, retirements or promotion), detected modules, material API/data/config changes, changed docs,
 diagram edits or exact reasons existing diagrams remain accurate, source/test evidence,
 new capability/helper classifications and retirement/migration records. Checkboxes alone
 do not satisfy this declaration. Include speed and cost trade-offs. -->

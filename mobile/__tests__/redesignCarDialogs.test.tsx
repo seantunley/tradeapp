@@ -23,7 +23,7 @@ jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchPar
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
   const R = jest.requireActual<typeof import("react")>("react");
   return R.createElement(Text, { testID: "redirect" }, href);
-}, usePathname: () => "/", Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
+}, usePathname: () => "/", useFocusEffect: () => {}, Link: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 jest.mock("@/src/redesign/Sheet", () => {
   const { View, Text } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
@@ -31,6 +31,7 @@ jest.mock("@/src/redesign/Sheet", () => {
     (open ? React.createElement(View, { testID }, React.createElement(Text, null, title), children, actions) : null) };
 });
 
+const { DesktopGallery } = require("@/src/redesign/vehicle/DesktopGallery");
 const { Overlays } = require("@/src/redesign/vehicle/Overlays");
 const VehicleRoute = require("@/app/(app)/vehicle/[id]").default;
 
@@ -48,6 +49,18 @@ beforeEach(() => {
 });
 
 describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
+  it("selects each gallery slot even when two share the same photo URL", async () => {
+    const photos = { front_quarter: "https://example.test/front.jpg", front: "https://example.test/front.jpg",
+      rear: "https://example.test/rear.jpg" };
+    await render(<DesktopGallery sub={{ photos }} />);
+    await fireEvent.press(screen.getByLabelText("Next photo"));
+    expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Next photo"));
+    expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("vehicle-thumb-front"));
+    expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
+  });
+
   it("photos: every photo with its label", async () => {
     await render(<Overlays v={v({ carouselIdx: 0 })} />);
     expect(screen.getByTestId("photos-sheet")).toBeTruthy();
@@ -156,7 +169,7 @@ describe("a car a dealer can't open (#621)", () => {
     mockUser = { id: "adm", role: "admin" };
     mockVm = { ...base, expired: true, loadError: null, isAdmin: true };
     await render(<VehicleRoute />);
-    expect(screen.getByText("This submission has expired")).toBeTruthy();
+    expect(screen.getByText("This valuation has expired")).toBeTruthy();
     expect(screen.queryByText("This car has expired")).toBeNull();
   });
 });

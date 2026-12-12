@@ -6,6 +6,7 @@ import { Link, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { body } from "./fonts";
+import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { TABS, activeTab, hidesTabBar } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { C, LAYOUT } from "./tokens";
@@ -21,7 +22,7 @@ export function TabBar() {
         const on = i.key === active;
         const color = on ? C.white : C.dusk;
         return (
-          <Link key={i.key} href={i.to as never} asChild>
+          <Link key={i.key} href={i.to as never} onPress={() => { if (!on) beginNavigation(i.to); }} asChild>
             <Pressable style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
               <NavIcon name={i.icon} size={22} color={color} />
               <Text style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>

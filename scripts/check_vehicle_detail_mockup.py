@@ -1,0 +1,240 @@
+"""Render the real Expo route with intercepted local fixtures (never a live dealer account).
+Start Expo with --web --no-dev --localhost --port 8081 and
+EXPO_PUBLIC_WEB_SESSION_COOKIE=true EXPO_PUBLIC_BACKEND_URL=http://localhost:8081.
+Then: CHROMIUM_PATH=/path/to/chromium python scripts/check_vehicle_detail_mockup.py
+Requires Python Playwright and Pillow. No outgoing calls or dealer contact actions are sent.
+"""
+from io import BytesIO
+from PIL import Image
+import copy
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright, expect
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8081"
+assert urlparse(BASE).hostname in ("localhost", "127.0.0.1")
+OUT = Path(__file__).resolve().parents[1] / "docs/design/vehicle-detail-mockup"
+FIXTURES = OUT / "fixtures"
+USER = {"id": "mock-owner", "role": "dealer", "email": "mock@example.test", "name": "Cape Town Motors", "is_manager": True, "is_cover_agent": True, "is_pricing_agent": True, "dealership_id": "mock-dealer", "dealership": {"id": "mock-dealer", "name": "Cape Town Motors", "province": "Western Cape"}, "dealer_info": {"first_name": "Cape", "last_name": "Town", "phone": ""}}
+SUB = {"id": "mock-car", "dealer_id": "mock-owner", "dealership_id": "mock-dealer", "reference": "TA-02418", "status": "priced", "price": 420000, "year": 2022, "year_registered": 2022, "make_name": "BMW", "model_name": "320d", "derivative_name": "", "mileage": 48200, "transmission": "Automatic", "fuel_type": "Diesel", "colour": "Silver", "service_history": "Full Service History with Agents", "dealership_province": "Western Cape", "created_at": "2026-12-02T07:14:00Z", "priced_at": "2026-12-02T07:16:00Z", "feed_until": "2026-12-02T13:38:00Z", "tu_values_fetched_at": "2026-12-02T07:16:00Z", "tu_values_trade": 420000, "tu_values_retail": 465000, "report_orders": [], "price_history": [], "reconditioning_items": [], "deal": {}}
+COVERS = [
+    {"id": "ocean", "price_zar": 435000, "agent_name": "Ocean View Motors", "agent_dealership_name": "Ocean View Motors", "updated_at": "2026-12-02T07:27:00Z"},
+    {"id": "metro", "price_zar": 425000, "agent_name": "Metro Auto Traders", "agent_dealership_name": "Metro Auto Traders", "updated_at": "2026-12-02T07:11:00Z"},
+    {"id": "city", "price_zar": 410000, "agent_name": "City Wheels", "agent_dealership_name": "City Wheels", "updated_at": "2026-12-02T06:56:00Z"},
+]
+for c in COVERS:
+    c.update(status="active", agent_phone="+27000000000")
+PHOTOS = {"front_quarter": "front", "front": "rear", "driver_side": "side", "rear": "interior", "interior": "seat"}
+def state():
+    return {"user": copy.deepcopy(USER), "sub": copy.deepcopy(SUB), "covers": copy.deepcopy(COVERS), "writes": []}
+def install(context, data):
+    def api(route):
+        req = route.request
+        path = urlparse(req.url).path
+        value = {}
+        if path == "/api/auth/me": value = {"user": data["user"]}
+        elif path == "/api/app-config": value = {"features": {"rewards": True}, "latest_version": "1.0.7"}
+        elif path == "/api/submissions/mock-car/media": value = {"media": {"photos": {} if data.get("no_photos") else {k: f"{BASE}/__mock_photos/{v}.png" for k, v in PHOTOS.items()}}}
+        elif path == "/api/submissions/mock-car/covers": value = {"covers": data["covers"]}
+        elif path == "/api/submissions/mock-car/deal" and req.method == "PATCH":
+            body = req.post_data_json
+            data["writes"].append(body)
+            data["sub"]["deal"] = {**body, "updated_at": "2026-12-02T07:30:00Z"}
+            value = {"deal": data["sub"]["deal"]}
+        elif path == "/api/submissions/mock-car": value = {"submission": data["sub"]}
+        elif path == "/api/live-listings": value = {"status": "ok", "car": {}, "listings": []}
+        elif path.endswith("/valuation.pdf"):
+            data["pdf"] = True
+            route.fulfill(status=200, content_type="application/pdf", body=b"%PDF-1.4\n%%EOF")
+            return
+        elif path.endswith("/market-values"): value = {"status": "ok", "trade": 420000, "retail": 465000}
+        elif "cartrust" in path: value = {"report": None}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(value))
+    context.route("**/api/**", api)
+    context.route("**/__mock_photos/*.png", lambda r: r.fulfill(path=str(FIXTURES / urlparse(r.request.url).path.split("/")[-1]), content_type="image/png"))
+    context.add_init_script("if (location.protocol.startsWith('http')) { localStorage.setItem('app.auth.token', JSON.stringify('visual-fixture-only')); localStorage.setItem('app.theme', JSON.stringify('dark')); }")
+def launch(p):
+    args = ["--no-sandbox"] if sys.platform == "win32" else ["--no-sandbox", "--disable-dev-shm-usage"]
+    return p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True, args=args)
+def opened(browser, data, width=1536, height=900):
+    context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
+    install(context, data)
+    page = context.new_page()
+    page.clock.set_fixed_time("2026-12-02T07:14:00Z")
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(BASE + "/vehicle/mock-car", wait_until="domcontentloaded", timeout=120000)
+    expect(page.get_by_text("BMW", exact=False).first).to_be_visible(timeout=120000)
+    page.evaluate("document.fonts.ready")
+    page.wait_for_timeout(1000)
+    return context, page, errors
+
+def capture(page, name):
+    Image.open(BytesIO(page.screenshot(type="png"))).save(OUT / f"{name}.webp", lossless=True, method=6)
+
+def equal_panels(page):
+    panels = page.locator('[data-testid="vehicle-market"], [data-testid="vehicle-recon"], [data-testid="vehicle-reports"]')
+    boxes = panels.evaluate_all("(elements) => elements.map(el => el.getBoundingClientRect().toJSON())")
+    assert len(boxes) == 3
+    for axis in ("y", "width", "height"):
+        assert max(box[axis] for box in boxes) - min(box[axis] for box in boxes) < 1, boxes
+
+def valuation_positions(page):
+    strip = page.get_by_test_id("desktop-valuation")
+    origin = strip.bounding_box()
+    trade, retail = [strip.get_by_test_id(f"valuation-{key}").bounding_box() for key in ("trade", "retail")]
+    assert abs(trade["y"] - retail["y"]) < 1
+    return (trade["x"] - origin["x"], retail["x"] - origin["x"], trade["y"] - origin["y"])
+
+def main():
+    with sync_playwright() as p:
+        browser = launch(p)
+        data = state()
+        data["sub"].update(
+            vin="WBA00000000000001",
+            reconditioning_items=[{"category": "Tyres", "area": "Front", "amount_zar": 3200}],
+            price_history=[{"action": "offer", "new_price": 420000, "at": "2026-12-02T07:16:00Z"}],
+        )
+        context, page, errors = opened(browser, data, 1536, 459)
+        expect(page.get_by_test_id("covers-row-ocean")).to_be_visible(timeout=30000)
+        page.wait_for_function("Array.from(document.images).every(i => i.complete)")
+        capture(page, "rendered-1536x459")
+        assert page.get_by_test_id("dealer-sidebar").bounding_box()["x"] == 0
+        expect(page.get_by_test_id("web-nav-submissions")).to_have_attribute("aria-current", "page")
+        for width, height in [(1536, 900), (1280, 720), (1024, 768)]:
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(200)
+            capture(page, f"rendered-{width}x{height}")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"Overflow at {width}"
+        page.set_viewport_size({"width": 1536, "height": 900})
+        header = page.get_by_test_id("vehicle-header")
+        title = header.get_by_role("heading")
+        pdf = header.get_by_role("button", name="Download Trust Report PDF")
+        expect(pdf).to_be_visible()
+        assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
+        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("In Progress", exact=True).bounding_box()["y"]
+        expect(page.get_by_role("tablist", name="Car details")).to_have_count(0)
+        facts = page.get_by_test_id("vehicle-facts")
+        expect(facts.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()
+        expect(facts.get_by_text("My Offer", exact=True)).to_be_visible()
+        expect(facts.get_by_test_id("buy-in")).to_have_attribute("aria-label", "My Offer")
+        market, recon, reports = [page.get_by_test_id(f"vehicle-{name}") for name in ("market", "recon", "reports")]
+        expect(market.get_by_test_id("market-autotrader")).to_be_visible()
+        expect(recon.get_by_text("R 3 200", exact=True)).to_have_count(2)
+        expect(reports.get_by_test_id("report-kredo_vin_history")).to_be_visible()
+        expect(reports.get_by_test_id("report-pdf")).to_have_count(0)
+        expect(page.get_by_role("heading", name="Offer history")).to_have_count(0)
+        expect(page.get_by_text("Initial offer", exact=True)).to_have_count(0)
+        cover_table = page.get_by_test_id("covers")
+        actions = [cover_table.get_by_test_id(key) for key in ("open-cover-trading-desk", "contact-ocean", "contact-metro", "contact-city")]
+        sizes = [action.bounding_box() for action in actions]
+        for axis in ("x", "width", "height"):
+            assert max(size[axis] for size in sizes) - min(size[axis] for size in sizes) < 1, sizes
+        covers_box = cover_table.bounding_box()
+        assert sizes[0]["x"] + sizes[0]["width"] <= covers_box["x"] + covers_box["width"]
+        facts_box = facts.bounding_box()
+        assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
+        assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) < 1
+        equal_panels(page)
+        page.set_viewport_size({"width": 1024, "height": 768})
+        expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
+        equal_panels(page)
+        expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
+        gallery_box = page.get_by_test_id("vehicle-gallery").bounding_box()
+        outcome_box = page.get_by_test_id("vehicle-outcome").bounding_box()
+        covers_box = cover_table.bounding_box()
+        assert 0 <= outcome_box["y"] - gallery_box["y"] - gallery_box["height"] <= 20
+        assert covers_box["y"] + covers_box["height"] < facts.bounding_box()["y"]
+        page.set_viewport_size({"width": 960, "height": 768})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        equal_panels(page)
+        page.set_viewport_size({"width": 1536, "height": 900})
+        page.get_by_test_id("vehicle-thumb-front").click()
+        expect(page.get_by_test_id("vehicle-thumb-front")).to_have_attribute("aria-pressed", "true")
+        page.get_by_test_id("vehicle-hero").click()
+        expect(page.get_by_test_id("photos-sheet")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.get_by_test_id("contact-ocean").click()
+        expect(page.get_by_role("button", name="WhatsApp", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        market.get_by_test_id("market-autotrader").click()
+        expect(page.get_by_test_id("listings-sheet")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
+        page.get_by_test_id("record-sale").click()
+        expect(page.get_by_test_id("save-outcome")).to_be_disabled()
+        page.get_by_test_id("buyer-ocean").click()
+        expect(page.get_by_test_id("save-outcome")).to_be_enabled()
+        page.get_by_test_id("save-outcome").click()
+        expect(page.get_by_test_id("change-outcome")).to_be_visible()
+        assert data["writes"][-1]["buyer"]["cover_id"] == "ocean"
+        page.get_by_test_id("change-outcome").click()
+        page.get_by_test_id("no-deal").click()
+        page.get_by_test_id("reason-Covers too low").click()
+        page.get_by_test_id("save-nodeal").click()
+        expect(page.get_by_test_id("change-outcome")).to_be_visible()
+        assert data["writes"][-1]["done"] is False
+        page.get_by_test_id("download-pdf").click()
+        page.wait_for_timeout(500)
+        assert data.get("pdf"), "PDF action did not request the report"
+        confirmed_positions = valuation_positions(page)
+        data["sub"].update(tu_values_trade=None, tu_values_retail=None,
+                           value_estimate={"trade": 395000, "retail": 440000, "answered": True})
+        page.reload(wait_until="domcontentloaded")
+        estimate = page.get_by_test_id("spec-estimate")
+        expect(estimate.get_by_test_id("estimate-tag")).to_be_visible()
+        expect(page.get_by_test_id("valuation-trade")).to_contain_text("R 395 000")
+        expect(page.get_by_test_id("valuation-retail")).to_contain_text("R 440 000")
+        assert all(abs(a - b) < 1 for a, b in zip(confirmed_positions, valuation_positions(page)))
+        estimate.get_by_test_id("estimate-info").focus()
+        expect(estimate.get_by_role("tooltip")).to_be_visible()
+        assert not errors, errors
+        context.close()
+        browser.close()
+        print("PASS: desktop screenshots, gallery, contact, cover comparison, detail panels, sale/no-deal and PDF", flush=True)
+        browser = launch(p)
+        many = state()
+        many["covers"].extend(
+            {**COVERS[-1], "id": f"cover-{i}", "price_zar": 400000 - 1000 * i}
+            for i in range(12)
+        )
+        context, page, errors = opened(browser, many)
+        table = page.get_by_test_id("covers").bounding_box()
+        details = page.get_by_test_id("vehicle-facts").bounding_box()
+        assert abs(table["y"] + table["height"] - details["y"] - details["height"]) < 1
+        last_cover = page.get_by_test_id("covers-row-cover-11")
+        expect(last_cover).not_to_be_in_viewport()
+        last_cover.scroll_into_view_if_needed()
+        expect(last_cover).to_be_in_viewport()
+        assert page.get_by_test_id("cover-comparison-scroll").evaluate("el => el.scrollTop > 0")
+        assert not errors, errors
+        context.close()
+        browser.close()
+        browser = launch(p)
+        empty = state()
+        empty["user"].update(is_manager=False, is_pricing_agent=False)
+        empty.update(no_photos=True, covers=[])
+        empty["sub"].update(status="pending", tu_values_trade=None, tu_values_retail=None, feed_until=None, priced_at=None)
+        context, page, errors = opened(browser, empty)
+        expect(page.get_by_text("No vehicle photos yet")).to_be_visible()
+        expect(page.get_by_test_id("covers").get_by_text("No covers yet.", exact=False)).to_be_visible()
+        expect(page.get_by_test_id("record-sale")).to_have_count(0)
+        expect(page.get_by_test_id("no-deal")).to_have_count(0)
+        capture(page, "empty-readonly")
+        assert not errors, errors
+        context.close()
+        browser.close()
+        browser = launch(p)
+        context, page, errors = opened(browser, state(), 390, 844)
+        expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
+        expect(page.get_by_role("tablist", name="Car details")).to_be_visible()
+        expect(page.get_by_role("tab", name="Offer history")).to_be_visible()
+        capture(page, "mobile-390x844")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert not errors, errors
+        context.close()
+        browser.close()
+        print("PASS: read-only, empty states and phone layout", flush=True)
+if __name__ == "__main__": main()

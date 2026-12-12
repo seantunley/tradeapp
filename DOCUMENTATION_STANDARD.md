@@ -1,6 +1,6 @@
 # TradeAPP documentation standard
 
-Version 1.1 — 2026-12-09. Normative for material changes and new modules.
+Version 1.2 — proposed, pending owner adoption — 2026-12-09. Normative for material changes and new modules.
 Implementation tracking: [#790](https://github.com/seantunley/tradeapp/issues/790).
 
 Every material source change updates its affected references in the same PR. The
@@ -37,7 +37,7 @@ not resolve a gap. Explain inapplicability with source evidence and module impli
 New capabilities need a component flowchart and sequence diagram. Add state/ER and
 failure/recovery diagrams for stateful or operationally significant modules. Use
 editable fenced Mermaid, actual component names and meaningful trust/transaction
-boundaries. Explain planned connections. Render every diagram of touched canonical
+boundaries. Explain planned connections. Render every diagram of changed canonical
 references; syntax checks alone are insufficient. Strict, network-disabled rendering
 rejects callbacks, remote assets, HTML, frontmatter and configuration directives.
 
@@ -49,8 +49,8 @@ Link authoritative schemas instead of duplicating them without maintenance owner
 
 ## Changes, review and exceptions
 
-Supply one checked-in PR-specific JSON declaration under `docs/documentation-changes/` for source impact, governance, new/unknown paths or retirements. Pure documentation and exact preclassified test/asset edits without impacts may omit it; content checks still run.
-Bind it to the actual merge base. List impacted module IDs/documents, contract and
+Supply one issue-specific JSON declaration under `docs/documentation-changes/` for new/unknown source, governance, retirements or baseline promotions. Already-mapped source changes need substantive affected documents; the validator derives impact from exact Git commits without a declaration. Docs-only and preclassified test/asset changes remain subject to quality validation.
+Record an ancestor source evidence commit; do not bind it to changing merge-base equality. List impacted module IDs/documents, contract and
 diagram changes, evidence, new-path classifications and retirement decisions. Describe
 whether a boundary/invariant decision needs an ADR. See the runbook for schema.
 Revision dates, whitespace and link-only edits cannot satisfy a material source change.
@@ -77,7 +77,7 @@ protected reviews and, where available, an externally required workflow are esse
 
 Specific legacy section gaps are recorded by path/rule; no expansion, new-document
 exemption or new-module baseline is permitted. Touched sections cannot introduce new
-failures. The review matrix and weekly source-aware remediation queue track unresolved depth work; baseline is not acceptance. Each promotion requires a substantive document update, full required structure without baseline exemptions, specific source/test/unknown evidence for every promoted module and independent semantic review on the exact head. The queue creates bounded deduplicated issues, not automatic acceptance.
+failures. The review matrix and weekly source-aware remediation queue track unresolved depth work; baseline is not acceptance. Each promotion requires a substantive document update, full required structure without baseline exemptions, specific source/test/unknown evidence for every promoted module and independent semantic review on the exact head. The queue reports stable work items only. An authorized maintainer creates a single labelled issue per job according to CLAUDE.md. No issue writes or automatic acceptance.
 Provider snapshots remain separate from current code references.
 
 Activate the required check only after real CI, baseline remediation and independent

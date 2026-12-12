@@ -1,5 +1,7 @@
 # Documentation review status
 
+**12 December review correction:** The earlier inspection below remains historical evidence, not current-main certification. The redacted #766 branch is now the source baseline library; current source coverage was refreshed from the integrated Git tree, not a complete semantic review. Governance is proposed pending explicit owner adoption.
+
 Review date: 2026-12-09. Inspected main: `7f4dd8cc5cb00583186e71567c43f6e9a03ce164`;
 initial architecture branch: `8d65a2cb55aa2265a755c1530d5de4ee97139d50`. Both were checked before
 building governance. Subsequent library expansion at `b323eea464c9064d2e4ae5b0eee508430d08ba95`
@@ -63,7 +65,7 @@ All paths below are under `docs/architecture/`. The canonical index links each d
 
 ## Retrospective remediation
 
-The trusted-main weekly remediation planner groups baseline modules by reference, checks actual structure and resolves source paths from the registry. It creates at most three new stable-marker issues per run; it never edits or approves documentation automatically. Each promotion requires a full document without baseline exemptions, source SHA and specific evidence, and independent review. Queue generation does not certify source claims. Review and close remaining semantic gaps under #793.
+The trusted-main weekly remediation planner produces a read-only report of baseline structural gaps and owned source paths. Stable IDs support consolidation by an authorized maintainer under the one-labelled-issue-per-job rule. No automatic issue creation, editing, approval or closure. Each promotion requires full standard structure, current source evidence and independent technical review.
 
 ## Automated evidence and activation gates
 
@@ -73,9 +75,9 @@ The trusted-main weekly remediation planner groups baseline modules by reference
 | Existing Mermaid | 102 blocks rendered successfully after integrating the expanded library, with Mermaid 12.4.1 and local isolated Chromium; HTML line breaks normalized; historical topology content retained |
 | Negative/positive validator fixtures | Local unittest suite exercises temporary Git repositories; exact results also required in PR CI |
 | Renderer fixtures | Valid component/sequence/state diagrams render; malformed diagram fails; unsafe callbacks/directives/HTML/URLs rejected |
-| Renderer dependency audit | Isolated npm audit returned zero vulnerabilities on 2026-12-09; CI repeats high/critical gate |
-| Source inventory | Deterministic AST/lexical output, source only; runtime API reference stays canonical |
-| Governance tamper boundary | Base/proposed checks plus CODEOWNERS; PR-editable workflow is not tamper-proof |
+| Renderer dependency audit | Isolated npm audit returned zero vulnerabilities on 2026-12-09; separate scheduled audit checks high/critical advisories; not a universal PR dependency |
+| Source inventory | Derived AST/lexical comparison of exact Git commits; no checked-in generated snapshot. Runtime API reference stays canonical |
+| Governance tamper boundary | Base/proposed checks; existing CODEOWNERS unchanged, PR-editable workflow is not tamper-proof |
 | Protected branch settings | Read returned 403 through integration; ruleset listing empty does not establish absence of protection |
 | DG-27 and DG-28 | Real blocked/eligible fixture PR verification pending owner-authorized activation (#793) |
 | Provider live drift | No live collector configured; weekly job honestly reports visibility failure, never healthy (#794) |
@@ -86,3 +88,4 @@ The trusted-main weekly remediation planner groups baseline modules by reference
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Baseline inspection, source-specific expansions and automated rendering; independent acceptance pending |
 | 2026-12-09 | 1.1 | Added remediation queue, promotion evidence and interpreter pin; GitHub exact-head CI pending |
+| 2026-12-12 | 1.2 | Refreshed mapping against integrated main, retained #766 public-safe baseline, reduced CI overhead, removed issue-writing automation; CI and owner decision pending |

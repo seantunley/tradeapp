@@ -29,7 +29,7 @@ describe("declined and closed covers", () => {
 
   test("a picked buyer that stops being offered is never swapped, and its price isn't kept", () => {
     const before = buyerOptions(covers);
-    const draft = { ...EMPTY_DRAFT, outcome: "done" as const, buyer: "c2", final: 125000 };
+    const draft = { ...EMPTY_DRAFT, outcome: "done" as const, buyer: "c2", version: covers[2].updated_at, final: 125000 };
     expect(resolveDraft(draft, before)).toMatchObject({ stale: false, final: 125000, canSave: true });
     const after = buyerOptions(covers.map((c) => (c.id === "c2" ? { ...c, status: "declined" } : c)));
     expect(resolveDraft(draft, after)).toMatchObject({ chosen: null, stale: true, final: null, canSave: false });
@@ -47,7 +47,7 @@ describe("declined and closed covers", () => {
     const r = resolveDraft({ ...EMPTY_DRAFT, outcome: "done" }, buyerOptions(covers));
     expect(r.chosen).toBeNull();
     expect(r.canSave).toBe(false);
-    const picked = resolveDraft({ ...EMPTY_DRAFT, outcome: "done", buyer: "c2" }, buyerOptions(covers));
+    const picked = resolveDraft({ ...EMPTY_DRAFT, outcome: "done", buyer: "c2", version: covers[2].updated_at }, buyerOptions(covers));
     expect(picked.chosen?.key).toBe("c2"); // the highest open cover, once chosen
     expect(picked.final).toBe(120000);
   });

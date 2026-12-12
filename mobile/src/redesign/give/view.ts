@@ -3,6 +3,16 @@ import { rand } from "../format";
 import type { GiveCar } from "./filters";
 import type { Tab } from "./useGiveCover";
 
+/** Where a cover sits against the trade value; against the estimated one when that stands in (#704). */
+export function coverHint(val: number | null, trade: number | null, retail: number | null, estimate = false) {
+  const tv = estimate ? "the estimated trade value" : "the trade value";
+  if (!val) return "Inside the band is where most covers land";
+  if (retail && val > retail) return estimate ? "Above the estimated retail. Double-check." : "Above retail. Double-check.";
+  if (trade && val > trade * 1.05) return `Above ${tv}`;
+  if (trade && val < trade * 0.95) return `Below ${tv}`;
+  return trade ? `Close to ${tv}` : "";
+}
+
 /**
  * The cover gauge (app.js coverInput / the open row): the band 5% either side of the TransUnion trade value (the same
  * band the cover hint uses), on a scale from 85% of trade to 5% over retail, widened to take the typed cover.

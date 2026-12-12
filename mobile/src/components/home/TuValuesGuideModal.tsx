@@ -29,12 +29,12 @@ import {
   Pressable,
   TextInput,
   StyleSheet,
-  ActivityIndicator,
   Image,
   ScrollView,
   Platform,
   useWindowDimensions,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -263,7 +263,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
         ]}
       >
         {state === "loading" ? (
-          <ActivityIndicator size="small" color="#111" />
+          <TradeAppLoading size="small" color="#111" />
         ) : (
           <>
             <Ionicons name="search-outline" size={16} color="#111" />
@@ -277,7 +277,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
 
   const renderLoading = () => (
     <View style={styles.loadingBlock} testID="tu-guide-loading">
-      <ActivityIndicator size="small" color="#F5F5F5" />
+      <TradeAppLoading size="small" color="#F5F5F5" />
       <Text style={styles.loadingText}>Fetching values from TransUnion…</Text>
     </View>
   );

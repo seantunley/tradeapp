@@ -1,5 +1,7 @@
 # Operations Control Centre — engineering architecture
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Replaces early stages 1–5 WIP description (historical Git history retained). Source inspected, live provider settings separately dated; no actual ops DB provisioning or incident mutation. [HA](ha-plan.md), [audit](audit-and-logging.md), [background](background-processing.md), [API](api-architecture.md).
 
 ## 1. Runtime and failure domains
@@ -22,7 +24,7 @@ flowchart TD
  A --> G[Business DB admin and operator recheck]
 ```
 
-Operations is not separate deployed monitoring service by default. Local snapshot always available when authenticated app and collector work; optional shared store provides durable history/incidents/actions/alerts, independent status route. Normal admin authentication depends on business DB; outage can make cockpit unreachable. /status uses dedicated token and ops store, but still shares API host/network/origin gate. External watcher remains needed. One Railway replica observed; do not enable HA based solely on dashboard. OPS_DATABASE_URL not returned in names-only Railway inventory and no ops schema tables in inspected Neon business DB; shared store actual deployment remains unverified. No separate ops DB or receiver claimed.
+Operations is not separate deployed monitoring service by default. Local snapshot always available when authenticated app and collector work; optional shared store provides durable history/incidents/actions/alerts, independent status route. Normal admin authentication depends on business DB; outage can make cockpit unreachable. /status uses dedicated token and ops store, but still shares API host/network/origin gate. External watcher remains needed. Do not enable HA based solely on dashboard. Shared-store deployment is not independently verified. No separate ops DB or receiver claimed.
 
 | Component | Source and responsibility |
 | --- | --- |
@@ -158,17 +160,17 @@ OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, Database
 
 | Setting | Purpose / evidence |
 | --- | --- |
-| OPS_DATABASE_URL | Separate PG store; not returned Railway names, not verified |
-| OPS_STATUS_TOKEN | Dedicated secret >=24; not returned |
-| OPS_EXPECTED_INSTANCES | Expected count; name present, value withheld |
+| OPS_DATABASE_URL | Separate PG store; deployment unverified |
+| OPS_STATUS_TOKEN | Dedicated secret >=24; not verified |
+| OPS_EXPECTED_INSTANCES | Expected count; deployment values private |
 | OPS_HA_ENABLED | Catalogue switch, name present; not proof HA |
 | OPS_HEALTH_ENDPOINTS | JSON trusted service IDs to safe nonbillable HTTPS |
 | OPS_ALERT_WEBHOOK_URL/TOKEN | Trusted receiver, never arbitrary URLs |
 | OPS_VERCEL_TOKEN / PROJECT_ID / TEAM_ID | Read-only deployment adapter |
-| OPS_API_HOST / OPS_TLS_HOSTS | Certificate/probe hosts; names observed |
-| CLOUDFLARE_ZONE_ID | Topology switch; zone.read unavailable |
+| OPS_API_HOST / OPS_TLS_HOSTS | Certificate/probe hosts; source variable names |
+| CLOUDFLARE_ZONE_ID | Topology switch; provider configuration private |
 | OPS_BACKUP_STATUS_URL / OPS_EXTERNAL_MONITOR_URL | Catalogue planned/enabled switches, not proof health |
-| APP_ECONOMY_MODE | Cost-aware schedule; name observed, value withheld |
+| APP_ECONOMY_MODE | Cost-aware schedule; deployment values private |
 | OPS_WATCHDOG_TARGET | External script target, not deployed by app |
 
 Use [configuration register](configuration-register.md) for complete names and defaults. Create dedicated database in approved failure domain, separate migration/runtime roles, apply SQL explicitly, verify expected schema/grants/namespace/TLS/independence, set env via hosting, deploy and verify shared_status. Use separate credentials across environments. Configure receiver dedupe and external monitor. Do not point ops URL at business DB; don't make actual changes to existing infrastructure without reviewed request. Existing [watchdog script](../../backend/scripts/operations_watchdog.py) has bounded process-local queue; verify external deployment independently. GitHub uptime is independent scheduled backstop, not SLA. Provider zone/WAF, R2 and independent backup status unknown; no new live probe or mutation.

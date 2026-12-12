@@ -1,5 +1,7 @@
 # External integrations and failure handling
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -107,28 +109,6 @@ For each supplier change document exact permitted input fields, credential names
 
 [AI provider controls](ai-processing-architecture.md); [Licence-disc scanning](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
-## Callback acknowledgement is separate from purchase retry
-
-Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
-[`cartrust_callback`](../../backend/routes/cartrust.py) bounds declared and actual body
-size before signature and payload handling. Delivery claims use a lease; an already
-applied callback returns a duplicate acknowledgement, while a competing claim can
-return 503 so the provider retries the delivery. The apply transaction and certificate
-retry have separate paths: a report can be applied while certificate retrieval still
-needs retry. An unmatched early callback is not treated as proof that an order failed.
-
-`_download_pdf` disables redirects, validates approved hosts and enforces a whole-download
-deadline as well as byte limits. Treat URL metadata, a successful HTTP status and valid
-PDF content as separate checks. Do not expand the host allowlist to arbitrary callback
-URLs to resolve an operational failure. Supplier PDF content is sealed by the storage
-layer; raw responses and signed URLs must not enter documentation or diagnostics.
-
-An operator handling a stuck report should inspect authorized order/delivery status,
-current lease/fence, report-versus-certificate availability and sanitized failure class.
-Reconcile the existing paid order before ordering again. The callback retry contract
-does not grant permission to repeat a billable provider purchase. Live account quota,
-contract and provider retry behavior remain outside this source-only review.
-
 ## Revision history
 
 | Date | Version | Change |
@@ -137,4 +117,3 @@ contract and provider retry behavior remain outside this source-only review.
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
-| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

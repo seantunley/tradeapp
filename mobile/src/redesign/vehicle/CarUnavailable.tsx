@@ -1,6 +1,6 @@
 /**
  * A car a dealer can't open (#621), in the Car Feed's page-not-found form (app.js notFound: the title, the line, the
- * buttons): an expired car keeps the snapshot download (the Trust Report stamped "SUBMISSION EXPIRED") and Re-submit;
+ * buttons): an expired car keeps the snapshot download (the Trust Report stamped "VALUATION EXPIRED") and Re-submit;
  * a failed load says why, with Retry. Back on both.
  */
 import React from "react";
@@ -18,7 +18,7 @@ export function CarUnavailable({ expired, error, onBack, onRetry, onDownload, on
       {expired ? (
         <>
           <PageHead title="This car has expired"
-            sub="Its record is no longer available: the retention period has passed or it was archived. Download the last snapshot, or submit the car again for a new valuation." />
+            sub="The retention period has passed or this record was archived. Download the last snapshot or submit the car again for cover." />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
             <Btn kind="primary" icon="download" label="Download snapshot" onPress={onDownload} testID="expired-download-pdf" />
             <Btn label="Re-submit the car" onPress={onResubmit} testID="expired-resubmit" />

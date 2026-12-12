@@ -1,5 +1,7 @@
 # Data governance and privacy engineering
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Canonical audit implementation: [audit and logging](audit-and-logging.md). This reference covers lifecycle, classification, retention, data access and evidential boundaries. Legal compliance and runtime configuration not certified. [Privacy policy](../privacy-policy.md).
 
 ## 1. Data architecture and processing boundaries
@@ -21,7 +23,7 @@ flowchart LR
  H --> X[External anchor and controlled exports]
 ```
 
-TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant data remains accessible only to approved roles; data returned to cover agents is a deliberately sanitized view, not tenant membership. Admin access does not make data public. Application stores and suppliers have separate deletion/retention obligations. No RLS or relational foreign-key enforcement observed in the Neon application schema; application permission checks are critical. Live catalog 77 tables, 342 indexes, 84 noninternal triggers, no customer data read. R2 EU jurisdiction corroborated by 11 sealed historical copy marks; current object inventory and provider public access remain unknown. See [database](database-architecture.md), [live catalog](neon-live-catalog-2026-12-09.md), [media](media-architecture.md), [tenancy](tenancy-architecture.md).
+TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant data remains accessible only to approved roles; data returned to cover agents is a deliberately sanitized view, not tenant membership. Admin access does not make data public. Application stores and suppliers have separate deletion/retention obligations. No RLS or relational foreign-key enforcement observed in the Neon application schema; application permission checks are critical. Historical catalog inspection did not read customer records; details are private. EU object storage historically corroborated; current object inventory and provider public access remain unknown. See [database](database-architecture.md), [live catalog](neon-live-catalog-2026-12-09.md), [media](media-architecture.md), [tenancy](tenancy-architecture.md).
 
 | Classification | Examples and source stores | Access / handling |
 | --- | --- | --- |
@@ -107,7 +109,7 @@ stateDiagram-v2
 | Ops history/incidents | 7d history; resolved90d | separate ops store not verified deployed |
 | Ops alert events | sent30d/dead90d | no proof runtime configured |
 | Market reference/listing data | Supplier/service rules | Consent/purpose/retention terms review needed |
-| Neon history | 6h observed | Not independent backup; no scheduled snapshots returned |
+| Neon history | Private provider setting | Retained history is not an independent backup |
 | R2 | EU bucket corroborated | Lifecycle, lock, public access and independent backup unverified |
 | Vendor copies / exports | Contract/operator policy | Inventory and actual deletion evidence required |
 
@@ -144,24 +146,6 @@ For each new field or integration record purpose, ownership, permitted readers/w
 
 [Public seller consent and deletion](public-valuation-architecture.md); [Voucher and referral privacy](rewards-architecture.md); [Scan data and telemetry](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
-## Trash restoration and irreversible retention boundaries
-
-Source-verified at `8d65a2cb55aa2265a755c1530d5de4ee97139d50`:
-[`trash.py`](../../backend/trash.py) separates `move_to_trash`, `restore` and `purge`.
-Restore obtains the trash row under lock so another restore/purge waits, and coordinates
-photo holders with the sweep protocol. Purge records `trash.purged`; it is a different
-operation from hiding an application record. `retention_loop` iterates only while
-`TRASH_RETENTION_DAYS > 0`. The zero default retains trash indefinitely; it is not
-proof that a live provider backup or any external supplier follows the same policy.
-
-For a new retained data class document the primary collection, related media/PDF holders,
-trash inclusion, restore conflicts, audit representation and independent provider copy.
-Deleting a row does not prove object deletion, and removing a live object does not prove
-its removal from snapshots/backups. Rights-request completion must record verified scope
-and lawful retention exceptions rather than treating a successful API response as total
-erasure. The proposed rights-request flow above remains an operating process, not an
-implemented automated cross-provider deletion service.
-
 ## Revision history
 
 | Date | Version | Change |
@@ -169,4 +153,3 @@ implemented automated cross-provider deletion service.
 | 2026-12-09 | 1.0–2.0 | Initial lifecycle and inventory |
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
-| 2026-12-09 | Governance review | Added source-specific execution/failure evidence; independent depth acceptance remains pending (#790) |

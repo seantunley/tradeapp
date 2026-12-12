@@ -14,7 +14,7 @@ uses an isolated environment and refuses network access.
 Use Python standard-library Git-object checks and one JSON registry. Union base/head
 requirements, validate proposed and base implementation, maintain a path/rule baseline
 ratchet and render Mermaid with pinned isolated tooling. Keep API_REFERENCE.md canonical.
-Use explicit PR declarations and dedicated references for new capabilities. Require
+Use explicit issue declarations and dedicated references for new capabilities; derive already-mapped impact from exact Git objects without a declaration. Require
 independent source-depth review and owner-authorized branch activation separately.
 
 ## Alternatives and consequences
@@ -32,3 +32,7 @@ Rollback via reviewed policy PR, preserving branch protection. Fixture tests mus
 policy tampering, failed stages, unknown paths and secret injection. Private live collectors
 and protected-merge tests need real permissions and separate approval; no access is
 invented. See [maintainer runbook](../documentation-runbook.md).
+
+## 12 December refinement
+
+Do not commit a generated source inventory or bind declaration validity to a moving merge base. Compute current facts directly. Render only changed Mermaid documents or renderer tooling changes; audit dependencies separately. Retrospective remediation is report-only. Preserve existing CLAUDE.md and CODEOWNERS. Adoption and protected-branch activation require explicit owner decision and independent review.

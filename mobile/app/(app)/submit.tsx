@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, ScrollView, KeyboardAvoidingView, Platform } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import WheelPicker from "@/src/components/WheelPicker";
@@ -58,7 +59,7 @@ function SubmitVehicle() {
             accessibilityLabel="Reset or save draft"
           >
             {savingDraft ? (
-              <ActivityIndicator color={colors.text} size="small" />
+              <TradeAppLoading color={colors.text} size="small" />
             ) : (
               <Ionicons name="refresh-outline" size={20} color={colors.text} />
             )}

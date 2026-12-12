@@ -13,7 +13,8 @@
  * screen doesn't re-bill LLM usage.
  */
 import React from "react";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import CollapsibleSection from "@/src/components/vehicle/CollapsibleSection";
@@ -99,7 +100,7 @@ export default function VehicleInsightsCard({
       accessibilityLabel="Check recalls and known issues"
     >
       {loading ? (
-        <ActivityIndicator size="small" color={colors.text} />
+        <TradeAppLoading size="small" color={colors.text} />
       ) : (
         <>
           <Ionicons name="warning-outline" size={14} color={colors.text} />

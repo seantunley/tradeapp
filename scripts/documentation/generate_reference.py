@@ -4,7 +4,7 @@ import ast
 import re
 import sys
 from pathlib import Path
-from common import Git, INVENTORY, Invalid, SECTIONS, digest, dump, safe_path
+from common import Git, Invalid, SECTIONS, digest, dump, safe_path
 
 
 def inventory(git, ref):
@@ -98,7 +98,7 @@ if __name__ == "__main__":
     sub = parser.add_subparsers(dest="command", required=True)
     inv = sub.add_parser("inventory")
     inv.add_argument("--head", required=True)
-    inv.add_argument("--check", action="store_true")
+    inv.add_argument("--output", help="Optional report path; default stdout")
     mod = sub.add_parser("module")
     mod.add_argument("--id", required=True)
     mod.add_argument("--source", action="append", required=True)
@@ -112,14 +112,11 @@ if __name__ == "__main__":
             git = Git(args.repo)
             git.commit(args.head)
             output = dump(inventory(git, args.head))
-            target = Path(args.repo) / INVENTORY
-            if args.check:
-                if git.read(args.head, INVENTORY) != output:
-                    raise Invalid("source inventory drift; regenerate inventory for the exact source commit")
-                print("Static source inventory is current")
+            if args.output:
+                target = Path(args.output)
+                with target.open("x", encoding="utf-8", newline="\n") as handle:
+                    handle.write(output)
             else:
-                if not target.resolve().is_relative_to(Path(args.repo).resolve()):
-                    raise Invalid("inventory target escapes repository")
-                target.write_text(output, encoding="utf-8", newline="\n")
+                print(output, end="")
     except (Invalid, FileExistsError) as exc:
         parser.exit(1, str(exc) + "\n")

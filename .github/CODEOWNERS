@@ -1,18 +1,2 @@
 # Every change needs the owner's review before it reaches main.
 * @seantunley
-
-# Governance controls must remain owner-reviewed; this is not a grant of access.
-/AGENTS.md @seantunley
-/CLAUDE.md @seantunley
-/DOCUMENTATION_STANDARD.md @seantunley
-/.github/CODEOWNERS @seantunley
-/.github/workflows/documentation*.yml @seantunley
-/.github/documentation-tools/ @seantunley
-/.github/pull_request_template.md @seantunley
-/scripts/documentation/ @seantunley
-/docs/documentation-*.json @seantunley
-/docs/documentation-exceptions/ @seantunley
-/docs/documentation-changes/ @seantunley
-/docs/provider-snapshots/ @seantunley
-/docs/architecture/ @seantunley
-/docs/modules/ @seantunley

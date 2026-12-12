@@ -325,7 +325,8 @@ def test_support_feedback(monkeypatch):
             return api.post("/api/support/feedback", headers=auth(tokens[who]), json={"message": message})
         r = {"anon": (await api.post("/api/support/feedback", json={"message": "Hello there"})).status_code}
         r["ok"] = (await api.post("/api/support/feedback", headers=auth(tokens["a"]),
-                                  json={"message": "Add <dark> mode\nplease", "page": "/support"})).status_code
+                                  json={"message": "Add <dark> mode\nplease", "page": "Valuation details",
+                                        "vehicle_reference": "TA-0315"})).status_code
         r["empty"] = (await post("a", " ")).status_code
         r["admin"] = (await post("admin")).status_code
         await db.support_feedback_quota.insert_one({"id": "ub:2000-01-01", "user_id": "ub", "day": "2000-01-01", "count": 3})
@@ -344,19 +345,23 @@ def test_support_feedback(monkeypatch):
     assert r["burst"] == [200, 200, 429, 429, 429] and r["count"] == PER_DAY  # five at once, two places left
     assert r["old row"] == 0 and r["undelivered"] == 502
     assert sent[0]["subject"] == "App feedback from Ann A" and "Add &lt;dark&gt; mode<br>please" in sent[0]["html"]
+    assert "TA-0315" in sent[0]["html"] and "Valuation details" in sent[0]["html"]
+    assert "Vehicle reference" not in sent[1]["html"]
 
 
 def test_cover_offer_gating(monkeypatch):
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
+        b = auth(tokens["b"])
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal": {"purchase_price_zar": 1}, "admin_pricing": {"x": 1}}})
         r = {"not an agent": (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).status_code}
-        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_info": {"first_name": "Ann", "last_name": "A"}}})
         await db.users.update_one({"id": "ub"}, {"$set": {"is_cover_agent": True}})
-        r["own stock"] =(await api.post("/api/submissions/sub-b/covers", headers=auth(tokens["b"]), json={"price_zar": 1})).status_code
+        r["own stock"] = (await api.post("/api/submissions/sub-b/covers", headers=b, json={"price_zar": 1})).status_code
         r["zero"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 0})).status_code
         r["first"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 90000})).json()
         r["update"] = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 92000})).json()
+        r["owner covers"] = (await api.get("/api/submissions/sub-b/covers", headers=b)).json()["covers"]
         r["fee rows"] = await db.report_orders.count_documents({})
         r["agent view"] = (await api.get("/api/cover/submissions/sub-b", headers=a)).json()["submission"]
         await db.users.update_one({"id": "ua"}, {"$set": {"active": False}})
@@ -367,6 +372,7 @@ def test_cover_offer_gating(monkeypatch):
     assert r["not an agent"] == 403 and r["own stock"] == 403 and r["zero"] == 400
     assert r["first"]["cover"]["price_zar"] == 90000 and "billed_zar" not in r["first"]
     assert r["update"]["cover"]["price_zar"] == 92000 and r["update"]["cover"]["history"][0]["price_zar"] == 90000
+    assert [(c["agent_user_id"], c["agent_name"]) for c in r["owner covers"]] == [("ua", "Ann A")]
     assert r["fee rows"] == 0                                                          # a cover carries no fee
     assert "deal" not in r["agent view"] and "admin_pricing" not in r["agent view"]   # agents price without anchoring
     assert r["suspended"] in (401, 403)
