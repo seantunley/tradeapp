@@ -3,98 +3,177 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { body, TYPE } from "../fonts";
 import { parseRand, rand } from "../format";
-import { NavIcon, type IconName } from "../NavIcon";
+import { InfoTip } from "../InfoTip";
+import { NavIcon } from "../NavIcon";
 import { C, useDesk } from "../tokens";
 import { TrustReportSheet } from "../TrustReportSheet";
 import { Btn, Field } from "../ui";
+import type { VehicleScreen } from "./useVehicleScreen";
 
-const EDITIONS = [
-  { key: "standard", label: "Trust Report", detail: "Full vehicle report", path: "valuation.pdf", suffix: "", icon: "vinReports" },
-  { key: "offer", label: "Trust Report + Offer", detail: "Full report and your purchase offer", path: "valuation-with-offer.pdf", suffix: "_Customer_Offer", icon: "user" },
-  { key: "dealer", label: "Dealer File", detail: "Full report, purchase offer and covers received", path: "valuation-dealer-file.pdf", suffix: "_Dealer_File", icon: "key" },
-] as const satisfies readonly { key: string; label: string; detail: string; path: string; suffix: string; icon: IconName }[];
+function selection(id: string, reference: string, offer: boolean, covers: boolean) {
+  const file = covers ? "valuation-dealer-file.pdf" + (offer ? "" : "?include_offer=false")
+    : offer ? "valuation-with-offer.pdf" : "valuation.pdf";
+  const suffix = covers ? (offer ? "_Dealer_File" : "_Dealer_File_Covers_Only") : offer ? "_Customer_Offer" : "";
+  return {
+    path: "/api/submissions/" + encodeURIComponent(id) + "/" + file,
+    filename: ("TradeAPP_Trust_Report_" + (reference || id) + suffix + ".pdf").replace(/[^A-Za-z0-9._-]+/g, "_"),
+    label: "Trust Report" + (offer ? " + Purchase Offer" : "") + (covers ? " + Covers Received" : ""),
+    internal: covers,
+  };
+}
 
-type EditionKey = typeof EDITIONS[number]["key"];
-
-export function OwnerTrustReport({ id, reference, offer, canRecordOffer, savingOffer, onRecordOffer, onClose }: {
-  id: string; reference?: string; offer: number | null; canRecordOffer: boolean; savingOffer: boolean;
-  onRecordOffer: (offer: number) => Promise<boolean>; onClose: () => void;
+function Option({ name, detail, reason, checked, saving, toggle, testID }: {
+  name: string; detail: string; reason?: string; checked: boolean; saving: boolean; toggle: () => void; testID: string;
 }) {
-  const desk = useDesk();
-  const [selection, setSelection] = useState<{ key: EditionKey; omitOffer: boolean }>({ key: "standard", omitOffer: false });
-  const [amountText, setAmountText] = useState("");
-  const hasOffer = offer != null && Number.isInteger(offer) && offer > 0;
-  const active = EDITIONS.find(edition => edition.key === selection.key) ?? EDITIONS[0];
-  const { omitOffer } = selection;
-  const needsOffer = active.key !== "standard" && !hasOffer && !omitOffer;
-  const pdf = active.key === "offer" && omitOffer ? EDITIONS[0] : active;
-  const query = active.key === "dealer" && omitOffer ? "?include_offer=false" : "";
-  const filename = `TradeAPP_Trust_Report_${reference || id}${pdf.suffix}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
-  const amount = parseRand(amountText);
-  const validAmount = amount != null && amount > 0 && amount <= 1e12 && /^[\d ,]+$/.test(amountText);
-  const controls = (
-    <View style={s.controls}>
-      <View style={[s.choices, desk && s.choicesWide]} role="group" accessibilityLabel="Report version">
-        {EDITIONS.map(edition => {
-          const selected = edition.key === active.key;
-          const internal = edition.key === "dealer";
-          const accent = internal ? C.reportGold : C.green;
-          return (
-            <Pressable key={edition.key} accessibilityRole="button" aria-pressed={selected} disabled={savingOffer}
-              onPress={() => { setAmountText(""); setSelection({ key: edition.key, omitOffer: false }); }} testID={`trust-report-edition-${edition.key}`}
-              style={({ hovered, focused, pressed }: any) => [s.choice, desk && s.choiceWide,
-                { borderColor: selected || focused ? accent : C.fog, backgroundColor: selected || hovered ? C.wash : C.ink },
-                Platform.OS === "web" && { backgroundImage: selected ? `linear-gradient(160deg, ${accent}20, transparent 70%)` : undefined,
-                  boxShadow: pressed ? `inset 0 1px 3px ${C.void}` : `inset 0 1px 0 ${C.washGlyph}` },
-                savingOffer && s.disabled]}>
-              <View style={[s.icon, { borderColor: accent + "60" }]}><NavIcon name={edition.icon} color={accent} size={17} /></View>
-              <View style={s.copy}>
-                <Text style={s.label}>{edition.label}</Text>
-                <Text style={s.detail}>{edition.detail}</Text>
-                <Text style={[s.audience, { color: accent }]}>{internal ? "Internal only" : "Customer copy"}</Text>
-              </View>
-              {selected ? <NavIcon name="check" color={accent} size={14} /> : null}
-            </Pressable>
-          );
-        })}
-      </View>
-      {active.key === "dealer" ? <Text style={s.internal}>Internal only. Contains other dealers’ names and cover prices.</Text> : null}
-      {needsOffer ? (
-        <View style={s.prompt} testID="trust-report-offer-prompt">
-          <Text accessibilityRole="header" style={s.label}>No purchase offer recorded</Text>
-          <Text style={s.detail}>{canRecordOffer ? "Enter My Offer to save it on this vehicle and include it in the report." : "A dealership manager can record My Offer. You can continue without an offer."}</Text>
-          {canRecordOffer ? <View style={s.offerField}><Field testID="trust-report-offer-amount" accessibilityLabel="My Offer amount"
-            prefix="R" keyboardType="number-pad" placeholder="Enter amount" value={amountText} onChangeText={setAmountText} editable={!savingOffer} /></View> : null}
-          <View style={s.promptActions}>
-            {canRecordOffer ? <Btn small kind="report" label={savingOffer ? "Saving offer…" : "Save and include offer"}
-              testID="trust-report-save-offer" disabled={!validAmount || savingOffer}
-              onPress={() => { if (validAmount) void onRecordOffer(amount); }} /> : null}
-            <Btn small kind="graphite" label="Continue without offer" testID="trust-report-skip-offer" disabled={savingOffer}
-              onPress={() => setSelection({ key: active.key, omitOffer: true })} />
-          </View>
+  const disabled = !!reason || saving;
+  const [hover, setHover] = useState(false);
+  return (
+    <View style={s.line} {...(Platform.OS === "web" && reason ? {
+      onPointerEnter: () => setHover(true), onPointerLeave: () => setHover(false),
+    } : {})}>
+      <Pressable accessibilityRole="switch" accessibilityLabel={name} accessibilityHint={reason || detail}
+        accessibilityState={{ checked, disabled }} testID={testID} disabled={disabled} onPress={toggle}
+        style={({ hovered, focused }: any) => [s.switchRow, disabled && s.muted,
+          !disabled && (hovered || focused) && { backgroundColor: C.wash }]}>
+        <View style={s.copy}>
+          <Text style={s.label}>{name}</Text>
+          <Text style={s.detail}>{hover && reason ? reason : detail}</Text>
         </View>
-      ) : omitOffer ? <Text style={s.detail}>{active.key === "dealer" ? "The cover schedule is included. Purchase offer omitted." : "Previewing the standard Trust Report. Purchase offer omitted."}</Text>
-        : active.key === "offer" ? <Text style={s.detail}>Saved purchase offer · {rand(offer)}</Text> : null}
+        <View style={[s.track, checked && s.on]}>
+          <View style={[s.thumb, checked && { backgroundColor: C.green }]} />
+        </View>
+      </Pressable>
+      {reason ? <InfoTip label={"About " + name} text={reason} testID={testID + "-info"} /> : null}
     </View>
   );
-  return <TrustReportSheet path={needsOffer ? null : `/api/submissions/${encodeURIComponent(id)}/${pdf.path}${query}`} filename={filename}
-    controls={controls} editionLabel={pdf.label} onClose={onClose} />;
+}
+
+function Readiness({ screen: x }: { screen: VehicleScreen }) {
+  const checks = [
+    ["Vehicle details", x.sub.make_name && x.sub.model_name],
+    ["Valuation", x.valuation != null],
+    [x.historyArriving ? "History pending" : "Ownership history", !x.historyArriving && x.v.cartrust?.status === "completed"],
+    ["Inspection", !x.sub.unseen && x.condition],
+    ["Photos", x.v.carouselPhotos?.length],
+  ] as const;
+  return <View style={s.checks}>
+    {checks.map(([name, ready]) => <View key={name} style={s.check}>
+      <NavIcon name={ready ? "check" : "info"} color={ready ? C.green : C.reportGold} size={14} />
+      <Text style={s.detail}>{name}{!ready && name !== "History pending" ? " unavailable" : ""}</Text>
+    </View>)}
+  </View>;
+}
+
+export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
+  const desk = useDesk();
+  const [includeOffer, setIncludeOffer] = useState(false);
+  const [includeCovers, setIncludeCovers] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  // Pin the filename, audience and URL together until Edit options unmounts this preview.
+  const [preview, setPreview] = useState<ReturnType<typeof selection> | null>(null);
+  const offer = x.offer.saved;
+  const hasOffer = offer != null && Number.isInteger(offer) && offer > 0;
+  const count = x.v.totalCoverOffers ?? x.covers.length;
+  const highest = x.covers[0]?.price_zar;
+  const coverIssue = x.v.coversLoadedAt === null ? "Couldn’t check covers. Refresh the vehicle to try again."
+    : count > 0 ? undefined : x.v.coversLoadedAt ? "No covers have been received for this vehicle yet." : "Checking for covers…";
+  const offerIssue = hasOffer ? undefined : x.canEdit ? "Save My Offer on this vehicle to include it."
+    : "Ask a dealership manager to record My Offer on this vehicle.";
+  const saving = x.outcome.saving;
+  // If a refresh removes a selected extra, require an explicit choice before generating again.
+  const missing = (includeOffer && !hasOffer) || (includeCovers && !!coverIssue);
+  const editing = draft !== null && x.canEdit;
+  const amount = parseRand(draft ?? "");
+  const valid = amount != null && amount > 0 && amount <= 1e12 && /^(?:\d+|\d{1,3}(?:[ ,]\d{3})+)$/.test(draft?.trim() ?? "");
+  const save = async () => {
+    if (!editing || !valid || saving) return;
+    if (await x.outcome.saveOffer(amount)) {
+      setIncludeOffer(true);
+      setDraft(null);
+    }
+  };
+  const current = preview ?? selection(x.sub.id, x.reference, includeOffer && hasOffer, includeCovers && !coverIssue);
+  const blocked = editing || saving || x.historyArriving || missing;
+  const audience = <View style={s.copy} accessibilityLiveRegion="polite">
+    <Text style={[s.label, { color: current.internal ? C.reportGold : C.green }]}>
+      {current.internal ? "Internal only · Dealer File" : "Customer copy"}
+    </Text>
+    <Text style={s.detail}>{current.label}</Text>
+    {current.internal ? <Text style={s.warning}>Contains dealer names and cover prices. Do not send to customers.</Text> : null}
+  </View>;
+  const controls = preview ? <View style={s.summary}>
+    {audience}
+    <Btn small kind="graphite" label="Edit options" icon="edit" testID="trust-report-edit" onPress={() => setPreview(null)} />
+  </View> : <View style={s.controls}>
+    <View style={s.header}>
+      <NavIcon name="vinReports" color={C.green} size={22} />
+      <View style={s.copy}>
+        <Text style={s.label}>{x.title}</Text>
+        <Text style={s.detail}>{x.reference ? x.reference + " · " : ""}Trust Report always included</Text>
+      </View>
+      <NavIcon name="check" color={C.green} size={18} />
+    </View>
+    <Readiness screen={x} />
+    <View style={s.panel}>
+      <Option name="Purchase Offer" detail={hasOffer ? rand(offer) : "No offer recorded"} reason={offerIssue}
+        testID="trust-report-offer" checked={includeOffer && hasOffer} saving={saving || editing}
+        toggle={() => setIncludeOffer(!includeOffer)} />
+      {editing ? <View style={s.editor}>
+        <Text style={s.detail}>This updates My Offer on the vehicle.</Text>
+        <View style={s.actions}>
+          <View style={s.field}><Field testID="trust-report-offer-amount" accessibilityLabel="My Offer amount" prefix="R"
+            keyboardType="number-pad" placeholder="Enter amount" value={draft} onChangeText={setDraft} editable={!saving} /></View>
+          <Btn small kind="success" label={saving ? "Saving…" : "Save and include offer"} testID="trust-report-save-offer"
+            disabled={!valid || saving} onPress={() => void save()} />
+          <Btn small kind="graphite" label="Cancel" disabled={saving} onPress={() => setDraft(null)} />
+        </View>
+        {draft && !valid ? <Text style={s.warning}>Enter a positive amount in whole rand, up to R 1 000 000 000 000.</Text> : null}
+      </View> : x.canEdit ? <View style={s.editor}>
+        <Btn small kind="graphite" icon={hasOffer ? "edit" : "plus"} label={hasOffer ? "Edit offer" : "Add offer"}
+          testID="trust-report-add-offer" disabled={saving} onPress={() => setDraft(hasOffer ? String(offer) : "")} />
+      </View> : null}
+      <View style={s.divider} />
+      <Option name="Covers Received" detail={coverIssue || (count + (count === 1 ? " cover" : " covers")
+        + (highest != null && count === x.covers.length ? " · Highest " + rand(highest) : "") + " · Internal only")}
+        reason={coverIssue} testID="trust-report-covers" checked={includeCovers && !coverIssue} saving={saving || editing}
+        toggle={() => setIncludeCovers(!includeCovers)} />
+    </View>
+    {missing && !editing ? <Btn small kind="graphite" label="Remove unavailable options" disabled={saving}
+      onPress={() => { if (!hasOffer) setIncludeOffer(false); if (coverIssue) setIncludeCovers(false); }} /> : null}
+    {x.historyArriving ? <Text style={s.warning}>Wait for vehicle history to arrive before generating the PDF.</Text> : null}
+    <View style={s.summary}>{audience}</View>
+  </View>;
+  return <TrustReportSheet path={preview?.path ?? null} filename={current.filename} editionLabel={current.label}
+    ownerCopy={current.internal ? "internal" : "customer"} controls={controls} onClose={x.closeTrustReport}
+    builderActions={!preview ? <View style={[s.actions, !desk && s.phone]}>
+      <Text style={s.detail}>Opens in preview</Text>
+      <Btn kind="report" icon="eye" label="Generate PDF" testID="trust-report-generate" disabled={blocked}
+        onPress={() => setPreview(current)} />
+    </View> : undefined} />;
 }
 
 const s = StyleSheet.create({
-  controls: { gap: 8, marginBottom: 10 },
-  choices: { gap: 8 },
-  choicesWide: { flexDirection: "row" },
-  choice: { flexDirection: "row", alignItems: "flex-start", padding: 10, gap: 8, borderWidth: 1, borderRadius: 9 },
-  choiceWide: { flex: 1, padding: 12, gap: 10 },
-  disabled: { opacity: 0.48 },
-  icon: { width: 30, height: 30, borderWidth: 1, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: C.void },
-  copy: { flex: 1, minWidth: 0, gap: 2 },
+  controls: { gap: 12 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12 },
+  copy: { flex: 1, minWidth: 0, gap: 3 },
   label: { ...TYPE.textSm, ...body(700), color: C.white },
   detail: { ...TYPE.textXs, color: C.sand },
-  audience: { ...TYPE.textXs, ...body(700) },
-  internal: { ...TYPE.textXs, ...body(700), color: C.reportGold },
-  prompt: { gap: 8, padding: 12, borderWidth: 1, borderColor: C.fog, borderRadius: 9, backgroundColor: C.ink },
-  offerField: { width: 220, maxWidth: "100%" },
-  promptActions: { gap: 8, flexDirection: "row", flexWrap: "wrap" },
+  warning: { ...TYPE.textXs, color: C.reportGold },
+  checks: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  check: { flexDirection: "row", alignItems: "center", gap: 4 },
+  panel: { backgroundColor: C.slate, borderRadius: 12, borderWidth: 1, borderColor: C.mist,
+    ...Platform.select({ web: { boxShadow: "inset 0 1px 0 " + C.washGlyph, backgroundImage: "linear-gradient(165deg, " + C.wash + ", transparent 65%)" } }) },
+  divider: { height: 1, backgroundColor: C.washGlyph },
+  line: { flexDirection: "row", alignItems: "center", paddingRight: 8 },
+  switchRow: { flex: 1, flexDirection: "row", alignItems: "center", padding: 14, gap: 8, borderRadius: 10 },
+  track: { width: 44, height: 25, padding: 3, borderRadius: 14, backgroundColor: C.ink, borderWidth: 1, borderColor: C.fog,
+    ...Platform.select({ web: { boxShadow: "inset 0 2px 4px " + C.void } }) },
+  on: { alignItems: "flex-end", backgroundColor: C.greenTint, borderColor: C.green },
+  thumb: { height: 17, width: 17, borderRadius: 9, backgroundColor: C.sand },
+  muted: { opacity: 0.58 },
+  editor: { alignItems: "flex-start", paddingHorizontal: 14, paddingBottom: 12, gap: 8 },
+  actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
+  phone: { flexDirection: "column-reverse", alignItems: "stretch" },
+  field: { width: 170, maxWidth: "100%" },
+  summary: { flexDirection: "row", gap: 12, alignItems: "center", marginVertical: 6 },
 });

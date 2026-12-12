@@ -195,6 +195,14 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
+## Trust Report builder for the owning dealership (#940, in review)
+
+`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and the highest received price when the list is complete. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
+
+Only users with the existing My Offer edit permission can add or change it here. Saving calls the same deal handler with only `dealer_offer_zar`. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
+
+Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and the unsent email draft use the preview bytes. Email downloads an Outlook-compatible .eml file with the customer PDF attached. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -207,3 +215,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-12 | 3.3 | Described the Give cover vehicle page on a computer (#877); only that section was re-verified |
 | 2026-12-12 | 3.4 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |
 | 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
+| 2026-12-12 | 3.6 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |

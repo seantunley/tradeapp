@@ -44,7 +44,7 @@ def page_doc(buf, title: str, subject: str) -> BaseDocTemplate:
     return doc
 
 
-def page_canvas(heading: str, subheading: str, footer: str):
+def page_canvas(heading: str, subheading: str, footer: str, *, dealer_file: bool = False):
     """A canvas class that stamps every page with TradeAPP's bands: the charcoal header (logo, heading, subheading)
     and the footer (footer text, "Page N of M"). Shared by the Trust Report and the vehicle report PDFs (#840)."""
     has_logo = os.path.exists(_LOGO)
@@ -103,6 +103,12 @@ def page_canvas(heading: str, subheading: str, footer: str):
                 self.setFont("Helvetica", 7.5)
                 self.setFillColor(HEADER_ACCENT)
                 self.drawRightString(right, band_bot + band_h / 2 - 8, subheading)
+
+            if dealer_file:
+                # In the 8 mm gap above the frame so no figures or signature get obscured.
+                self.setFillColor(HEADER_BG)
+                self.setFont("Helvetica-Bold", 9)
+                self.drawCentredString(page_w / 2, band_bot - 5.3 * mm, "CONFIDENTIAL — DEALER USE ONLY")
 
             # ---- Footer band ----
             foot_h = FOOTER_BAND_MM * mm
@@ -208,7 +214,7 @@ async def render(ctx: PdfContext) -> bytes:
     sealed = panel is not None
     footer = ("TradeAPP  ·  " + ("Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
               + ("Digitally sealed  ·  " if sealed else "") + "Values are indicative and subject to physical inspection.")
-    canvas = page_canvas(f"{REPORT_NAME.upper()}  ·  {ref}", make_model, footer)
+    canvas = page_canvas(f"{REPORT_NAME.upper()}  ·  {ref}", make_model, footer, dealer_file=ctx.dealer_file)
     await asyncio.to_thread(doc.build, story, canvasmaker=canvas)  # ReportLab layout is CPU-bound
     pdf = buf.getvalue()
     # Vendor PDFs are never appended (client, Feb 2027): the ownership timeline is printed natively above.
