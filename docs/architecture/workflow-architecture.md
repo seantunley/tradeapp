@@ -185,9 +185,10 @@ Get cover on a computer shows what last happened to each of the dealer's open ca
 | Active, never changed, the only cover on the car | first | First cover |
 | Active, never changed, other covers exist | new | New cover |
 | Active, its stored `last_price_change` has the time of the latest update and the current price | raised or lowered | Price raised or Price lowered |
-| Renewed at the same price, no longer active, or no usable stored price change (older covers) | updated | Cover updated |
+| Declined by the owner | declined | Cover declined, with the time of the decline |
+| Renewed at the same price, closed, or no usable stored price change (older covers) | updated | Cover updated |
 
-A renewal never repeats an earlier price change, and a cover without a usable stored change never claims a direction. The label adds one small field, `last_price_change`, to the covers the list already reads. It makes no extra query and does not read the cover history. It is built only when the list is asked for it; see [API](api-architecture.md). Test: [test_cover_activity.py](../../backend/tests_docstore/test_cover_activity.py).
+A renewal never repeats an earlier price change, and a cover without a usable stored change never claims a direction. A decline has its own time, `declined_at`, and that time decides whether it is the latest event; giving a new price removes it. The label adds two small fields, `last_price_change` and `declined_at`, to the covers the list already reads. It makes no extra query and does not read the cover history. It is built only when the list is asked for it; see [API](api-architecture.md). Test: [test_cover_activity.py](../../backend/tests_docstore/test_cover_activity.py).
 
 ## 5. Historical cover, negotiation and deal outcome invariants
 

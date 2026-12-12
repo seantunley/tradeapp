@@ -289,8 +289,16 @@ async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
         return 1
 
 
+def _cover_event_at(cover: dict) -> str | None:
+    """When this cover last changed. A decline has its own time: updated_at stays the price's version (#442)."""
+    return ((cover.get("declined_at") if cover.get("status") == "declined" else None)
+            or cover.get("updated_at") or cover.get("created_at"))
+
+
 def _cover_activity(last: dict, total: int) -> str:
     """Describe only the latest event. A later renewal must never reuse an earlier price change."""
+    if last.get("status") == "declined":
+        return "declined"
     if last.get("status", "active") != "active":
         return "updated"
     placed = cover_time(last.get("created_at"))
@@ -326,7 +334,7 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False)
     rows = await db.cover_offers.find(
         {"submission_id": {"$in": ids}},
         {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1, "status": 1, "updated_at": 1, "created_at": 1,
-         **({"last_price_change": 1} if activity else {})},
+         **({"last_price_change": 1, "declined_at": 1} if activity else {})},
     ).to_list(None)
     order = lambda c: (-(c.get("price_zar") or 0), c.get("updated_at") or c.get("created_at") or "", c.get("id") or "")  # noqa: E731
     by_sub: dict[str, list] = {}
@@ -357,11 +365,11 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False)
         # Get cover's "Current covers" (#211 step 7): the last cover placed, and when the car leaves the live feed.
         if activity:
             # Offset-bearing timestamps compare by instant, including legacy UTC entries.
-            last = max(covers, key=lambda c: cover_time(c.get("updated_at") or c.get("created_at"))
+            last = max(covers, key=lambda c: cover_time(_cover_event_at(c))
                        or datetime.min.replace(tzinfo=timezone.utc), default=None)
         else:
             last = max(covers, key=lambda c: c.get("updated_at") or c.get("created_at") or "", default=None)
-        s["last_cover_at"] = (last.get("updated_at") or last.get("created_at")) if last else None
+        s["last_cover_at"] = _cover_event_at(last) if last else None  # the decline's time only with `activity`
         if activity:
             s["last_cover_activity"] = _cover_activity(last, len(covers)) if last else None
         s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None

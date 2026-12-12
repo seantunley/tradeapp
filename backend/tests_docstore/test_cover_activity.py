@@ -94,6 +94,35 @@ def test_list_activity_requires_a_confirmed_current_revision():
     assert _cover_activity({**last, "price_zar": 120000}, 2) == "updated"
 
 
+def test_a_decline_is_the_latest_event_until_the_cover_is_repriced(monkeypatch):
+    """#902 review: the decline's own time decides which cover the list describes."""
+    async def scenario(api, tokens, db):
+        nine, ten, eleven, noon = (f"2026-12-11T{h:02}:00:00+00:00" for h in (9, 10, 11, 12))
+        cover = {"submission_id": "sub-b", "status": "active", "history": []}
+        await db.cover_offers.insert_one({**cover, "id": "a", "agent_user_id": "ua", "price_zar": 90000,
+                                          "created_at": nine, "updated_at": nine, "status": "declined", "declined_at": eleven})
+
+        async def latest(query="?cover_activity=1"):
+            r = await api.get(f"/api/submissions/my{query}", headers=auth(tokens["b"]))
+            row = next(s for s in r.json()["submissions"] if s["id"] == "sub-b")
+            assert "declined_at" not in row or row["declined_at"] is None
+            return row.get("last_cover_activity"), row["last_cover_at"]
+
+        assert await latest() == ("declined", eleven)
+        await db.cover_offers.insert_one({**cover, "id": "b", "agent_user_id": "ux", "price_zar": 80000,
+                                          "created_at": ten, "updated_at": ten})
+        assert await latest() == ("declined", eleven)
+        assert await latest("") == (None, ten)  # the other lists read as before
+        # As give_cover re-prices a declined cover: active again, the decline's time removed.
+        await db.cover_offers.update_one({"id": "a"}, {
+            "$set": {"status": "active", "price_zar": 95000, "updated_at": noon,
+                     "last_price_change": {"at": noon, "previous": 90000, "amount": 95000}},
+            "$unset": {"declined_at": ""}})
+        assert await latest() == ("raised", noon)
+
+    run(monkeypatch, scenario)
+
+
 def test_timing_summary_includes_unshown_covers_and_compares_real_instants(monkeypatch):
     async def scenario(api, tokens, db):
         now = datetime.now(timezone.utc)

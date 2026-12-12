@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
+import { sortGive } from "@/src/redesign/give/filters";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
 
 type Reply = { resolve: (v: unknown) => void; reject: (e: unknown) => void; path: string };
@@ -79,15 +80,29 @@ describe("Give cover refresh", () => {
   it("loads on focus as a visit, and again on every return to the tab", async () => {
     const { result } = await renderHook(() => useGiveCover());
     expect(result.current.loading).toBe(true);
-    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?visit=1");
+    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?worklist=1&visit=1");
     await answer("first");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["first-w"]);
     expect(result.current.lastVisit).toBe("2026-12-01T10:00:00+00:00");
 
     await act(() => mockFocus()); // the dealer comes back to the mounted tab
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?visit=1");
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&visit=1");
     await answer("second");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["second-w"]);
+  });
+
+  it("asks which cars were viewed on a visit and on a refresh, and orders Your status by it (#902 review)", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    // The desktop table's own order (GiveDesktop).
+    const shown = () => sortGive(result.current.res, result.current.sort, car => car.id).map(car => [car.id, car.viewed_before]);
+    const queue = (viewed: string[]) => ({ submissions: ["a", "b"].map(id => ({ id, viewed_before: viewed.includes(id) })) });
+    await answer("x", queue([]));
+    await act(() => result.current.sortBy("status"));
+    expect(shown()).toEqual([["a", false], ["b", false]]);
+    await act(() => result.current.reload()); // b was opened without a cover, then Refresh
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1");
+    await answer("x", queue(["b"]));
+    expect(shown()).toEqual([["b", true], ["a", false]]);
   });
 
   it("reloads when the app returns to the foreground", async () => {
@@ -113,7 +128,7 @@ describe("Give cover refresh", () => {
     expect(result.current.countLine).toBe("");
 
     await act(() => result.current.reload());
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions"); // Retry is not a new visit
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1"); // Retry is not a new visit
     await answer("ok");
     expect(result.current.error).toBeNull();
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["ok-w"]);

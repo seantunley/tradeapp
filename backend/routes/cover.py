@@ -288,6 +288,12 @@ async def list_declined_cover_submissions(
     return {"submissions": out, "truncated": truncated, "limit": DECLINED_CAP}
 
 
+def _view_id(user_id: str, dealership_id: str, sub_id: str) -> str:
+    """A view's stored id, so one user's view of a car is written once and read by primary key."""
+    identity = json.dumps([user_id, dealership_id, sub_id], separators=(",", ":"))
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
+
+
 @router.get("/cover/submissions")
 async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  current: dict = Depends(require_pricing_agent)):
@@ -298,11 +304,11 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     result = await _available_cover_submissions(visit, current)
     work = result["submissions"]
     if worklist and work:
+        reach = await visible_dealerships(current)  # one dealership, or {"$in": [...]} for a group viewed together
+        views = [_view_id(current["id"], d, card["id"]) for d in (reach["$in"] if isinstance(reach, dict) else [reach])
+                 for card in work]
         viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
-            {"user_id": current["id"], "dealership_id": await visible_dealerships(current),
-             "submission_id": {"$in": [card["id"] for card in work]}},
-            {"_id": 0, "submission_id": 1},
-        ).to_list(None)}
+            {"_id": {"$in": views}}, {"_id": 0, "submission_id": 1}).to_list(None)}
         for card in work:
             card["viewed_before"] = card["id"] in viewed
     return result
@@ -531,8 +537,7 @@ async def record_cover_view(sub_id: str, current: dict = Depends(require_pricing
     if await coverable_car(current, sub_id) is None:
         raise HTTPException(404, "Car not found")
     # The docstore primary key makes repeat opens (including concurrent opens) idempotent.
-    identity = json.dumps([current["id"], dealership_id, sub_id], separators=(",", ":"))
-    view_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
+    view_id = _view_id(current["id"], dealership_id, sub_id)
     try:
         await db.cover_vehicle_views.insert_one({
             "_id": view_id, "id": view_id, "user_id": current["id"], "dealership_id": dealership_id,

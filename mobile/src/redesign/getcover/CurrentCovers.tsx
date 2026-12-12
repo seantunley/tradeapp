@@ -34,7 +34,7 @@ type Submission = VehicleListIdentity & {
   cover_count?: number | null;
   top_cover_zar?: number | null;
   highest_cover_zar?: number | null;
-  last_cover_activity?: "first" | "new" | "raised" | "lowered" | "updated" | null;
+  last_cover_activity?: "first" | "new" | "raised" | "lowered" | "declined" | "updated" | null;
   last_cover_at?: string | null;
   can_place_cover?: boolean;
   feed_until?: string | null;
@@ -48,7 +48,7 @@ const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
 const coverStatus = (car: Submission) => SUBMISSION_STATUS[submissionStatusOf(car)];
 
-const activity = { first: "First cover", new: "New cover", raised: "Price raised", lowered: "Price lowered", updated: "Cover updated" };
+const activity = { first: "First cover", new: "New cover", raised: "Price raised", lowered: "Price lowered", declined: "Cover declined", updated: "Cover updated" };
 
 export function CurrentCovers() {
   const router = useRouter();

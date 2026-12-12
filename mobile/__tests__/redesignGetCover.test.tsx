@@ -84,6 +84,7 @@ describe("Get cover desktop", () => {
       // Either side of midnight in SAST, both on 10 December in UTC.
       { id: "s3", status: "pending", last_cover_at: "2026-12-10T21:30:00Z", last_cover_activity: "new" },
       { id: "s4", status: "pending", last_cover_at: "2026-12-10T22:30:00Z", last_cover_activity: "new" },
+      { id: "s5", status: "pending", last_cover_at: "2026-12-11T08:30:00Z", last_cover_activity: "declined" },
     ] });
     await reply("/api/drafts", { drafts: [] });
     const ford = screen.getByTestId("current-row-s1");
@@ -93,6 +94,7 @@ describe("Get cover desktop", () => {
     expect(within(ford).getByText("10:07 SAST")).toBeTruthy();
     expect(within(screen.getByTestId("current-row-s3")).getByText("10 Dec · 23:30 SAST")).toBeTruthy();
     expect(within(screen.getByTestId("current-row-s4")).getByText("00:30 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s5")).getByText("Cover declined")).toBeTruthy();
     expect(screen.getByText("Awaiting cover")).toBeTruthy();
     const older = within(screen.getByTestId("current-row-s2")).getByTestId("vehicle-list-name");
     expect(within(older).getByText("TA-12345")).toBeTruthy();

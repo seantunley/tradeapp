@@ -15,7 +15,7 @@ const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 export async function loadGive(signal: AbortSignal, visit: boolean) {
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
-    apiFetch(`/api/cover/submissions${visit ? "?visit=1" : ""}`, { signal }),
+    apiFetch(`/api/cover/submissions?worklist=1${visit ? "&visit=1" : ""}`, { signal }), // worklist: viewed before
     apiFetch("/api/cover/mine", { signal }),
     apiFetch("/api/cover/declined-submissions", { signal }),
   ]);
