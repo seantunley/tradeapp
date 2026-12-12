@@ -70,7 +70,7 @@ No row is written for an admin's order, a failed order, an item that is switched
 2. Each started client's payers: a Lago customer, its own plan (`tradeapp_monthly__<payer id>`, holding that payer's prices) and a subscription (`sub-<payer id>`, calendar months, in arrears). Payers have their own plans because Lago's plan overrides need a paid Lago licence.
 3. Once a day, reconciliation: refused charges are tried again (up to 5 times), and the last 2 days' sent charges are sent again; Lago ignores repeats.
 4. Pending charges, in batches of 100, as usage events whose transaction id is the charge key.
-5. Stopped clients' subscriptions are ended after their usage is sent; Lago invoices the days used.
+5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used.
 
 A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while Lago keeps failing. If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
 
@@ -78,7 +78,7 @@ A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while 
 
 `billing/webhooks.py`, `billing/invoices.py`, `billing/dunning.py`, `billing/suspension.py`, `billing/api.py`.
 
-- **Invoices arrive** by Lago's webhook at `/api/billing/lago/webhook`, through Cloudflare. Each delivery is checked against its HMAC signature (`LAGO_WEBHOOK_HMAC_KEY`) and processed once. TradeAPP keeps one small `billing_invoices` row per invoice: number, payer, period, lines, subtotal, VAT, total, due date, state and paid amount. The screens read only these rows, never Lago.
+- **Invoices arrive** by Lago's webhook at `/api/billing/lago/webhook`, through Cloudflare. Each delivery is checked against its HMAC signature (`LAGO_WEBHOOK_HMAC_KEY`) and processed once. TradeAPP keeps one small `billing_invoices` row per invoice: number, payer, period, lines, subtotal, VAT, total, due date, state and paid amount. A webhook that leaves a field out (the payment-status one has no billing period) leaves the stored value as it was. Periods are stored in Lago's UTC and printed as SAST dates. The screens read only these rows, never Lago.
 - **Month-end check.** Free Lago bills an event only into a period that is still open. After each invoice, TradeAPP counts its own charges for that payer and period against the invoice; any missing are sent again as new events, billed on the next invoice, and the owner is told.
 - **Payments.** An admin records amount, date and reference. Paid in full, the invoice is marked paid and any hold for it is lifted at once; the jobs loop then marks it paid in Lago. Part payments are kept in TradeAPP only, because Lago's payments API needs a licence. Xero matching will record payments the same way later.
 - **Daily jobs, from 08:00 SAST:** the reminder on the due date and 7 days later, the hold 14 days after the due date, and the owner's summary. Each step happens once per invoice, so a lifted hold is not put back the next day.
