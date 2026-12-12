@@ -124,7 +124,7 @@ CREATE INDEX IF NOT EXISTS submissions__seq
 | seq | Insertion ordering; sequence gaps are normal; not proof of commit order |
 | raw | BSON Extended JSON preserving types and representation/key order |
 | doc | Searchable JSONB mirror generated from the same serialization |
-| raw_only | Trigger-maintained flag for exceptional values (escaped NUL or exponent number representation) requiring raw reads |
+| raw_only | Trigger-maintained flag for exceptional values (escaped NUL, or a number in exponent form outside any JSON string) requiring raw reads; see below |
 | txid | Extra metadata on audit_events and system_logs; index on (coalesce(txid,0),seq); not a universal commit timestamp |
 
 Never manually update only doc or raw. Collection._write serializes through _dump, derives JSONB via _jsonb_text and writes both. Direct SQL can bypass business validation and audit hooks. The compatible query layer pushes supported predicates down to SQL as a candidate superset and rechecks matching semantics in Python. Sorting, limit, projection and aggregation pushdown depend on correctness; unsupported Mongo operators raise rather than silently changing behavior.
@@ -140,6 +140,32 @@ flowchart TD
  O --> M
  M --> T[Sort and result]
 ```
+
+### The raw_only rule and what happens when it changes
+
+A field-only read can use the trimmed `doc` only when `doc` holds exactly what `raw` holds. `raw_only` marks the rows where it doesn't. The rule is the trigger function `docstore_internal.raw_only_v3` (#858): it removes every JSON string from the text, then looks for a digit, `e` and a digit. Only a real number can match. Text inside a string, such as a sealed value or a note reading "range [3e5]", no longer makes the whole row load.
+
+| Moment | What reads do | Cost |
+| --- | --- | --- |
+| Normal running | Use the saved flag | None beyond the read |
+| First start on a new rule | Each table's trigger moves to the new function and its saved flags stop being used. Reads check the row's full text until `backfill_raw_only` has rechecked that table | Slower field-only reads for that time, and one pass over every row of every table |
+| Rollback to a release with an earlier rule | The older release does not recognise the v3 trigger, so it checks the full text on every field-only read | Slower reads until the newer release is back. The saved flags stay valid, so the newer release uses them again at once |
+
+`backfill_raw_only` runs at every start and takes the unfinished tables in name order. A table that refuses the update is skipped with one warning, and the rest still finish (#937). The append-only audit tables do this whenever they hold rows whose flag is missing or out of date: the audit guard is not opened for a speed flag, so their field-only reads keep checking the full text.
+
+None of these returns wrong data. A trigger that someone has disabled or set to replica-only is left alone, and reads check the text. A new rule must get a new function name; never replace a function that triggers already use. Test: [test_raw_only.py](../../backend/tests_docstore/test_raw_only.py).
+
+### Looking up a long list of values
+
+`{"field": {"$in": [...]}}` takes one of three forms ([query.py](../../backend/docstore/query.py)):
+
+| List | SQL | Why |
+| --- | --- | --- |
+| On `_id` | `_id = ANY(array)` | The primary key |
+| Up to 10 values, or values that aren't all strings | One containment test per value, joined with OR | Uses the GIN index every table has |
+| More than 10 strings on a top-level field (#933) | One test against an array, for strings and for arrays holding one | One test per value made Postgres read each whole row once per value. 500 ids against 6,000 cars took 19 s |
+
+The long form doesn't use the GIN index. It uses a B-tree when [query_indexes.py](../../backend/query_indexes.py) lists the field, and otherwise reads the rows the rest of the filter leaves. Add the field there when long lists are looked up in a large table with nothing else to narrow the search. Test: [test_pushdown.py](../../backend/tests_docstore/test_pushdown.py).
 
 read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. The _lock_targets write path first selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
 
@@ -241,7 +267,7 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | submissions | created_at, priced_at |
 | users | created_at |
 | dealerships | name, created_at |
-| cover_offers | created_at |
+| cover_offers | created_at, submission_id |
 | cover_declines | declined_at |
 | saved_cars | user_id |
 | report_orders | ordered_at, delivered_at |
@@ -381,3 +407,6 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 | 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-12 | 2.3 | Described the raw_only rule, its first start and rollback (#858); only that section was re-verified |
+| 2026-12-12 | 2.4 | Added how long lists of values are looked up, and the index on cover_offers.submission_id (#933); only those parts were re-verified |
+| 2026-12-12 | 2.5 | A table that refuses the raw_only backfill no longer stops the others (#937); only that section was re-verified |

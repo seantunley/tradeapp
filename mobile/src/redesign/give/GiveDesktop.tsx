@@ -1,31 +1,20 @@
-/**
- * Give cover, desktop (Car Feed #478, app.js giveDesk, desktop.css `.give-desk`): Waiting · Given · Declined tabs, All
- * cars / New since your last visit, search, the province, body type and mileage-for-its-age filters, saved searches,
- * and the cars as a trading table (Car, Province, Mileage, Trade value, Retail value, Covers, Leaves feed in), sorted
- * by pressing a column head as the prototype's (`gsort`; leaving the feed soonest first). A row
- * opens in place under itself, with the photos, the facts and the cover form (#615); the page fills the window.
- * Narrower tables fold the province into the car's line and leave room for a smaller photo.
- */
+/** Desktop Give cover. Rows expand in place, blocks share the filters and order. */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import House from "lucide-react-native/icons/house";
-import Star from "lucide-react-native/icons/star";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { body, heading, TYPE } from "../fonts";
-import { ListSearch, ListToolbar } from "../ListToolbar";
-import { NavIcon } from "../NavIcon";
+import { CoverDeadline, CoverVehicle, OpenLabel, coverList as row, localClock } from "../CoverList";
+import { ListSearch } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
 import { Sheet } from "../Sheet";
 import { DTable, type Col } from "../Table";
-import { C, LAYOUT } from "../tokens";
+import { C } from "../tokens";
 import { useNow } from "../useNow";
-import { Btn, Callout, Chip, Chips, Empty, Plate, Tag, TabsBar, Toggle } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Tag, TabsBar, Toggle } from "../ui";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
-import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, giveVehicleIdentity, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
@@ -36,41 +25,20 @@ import { SaveSearch } from "./SavedSearches";
 import { SelectBox } from "./SelectBox";
 import { TABS, type GiveScreenProps } from "./shared";
 import { rowTag } from "./view";
-import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { autoName, type Saved } from "./useSaved";
 
-/**
- * Keep the province in the car's line at narrower widths and give the name the remaining space.
- */
-export function tableFit(window: number, sidebar = 0) {
-  const width = Math.min(window, 1600) - sidebar - 2 * LAYOUT.gutterDesk;
-  const narrow = width < 1000;
-  const compact = window < VEHICLE_PREVIEW_COMPACT_AT;
-  return {
-    compact, summary: window < 1800, province: !narrow,
-    km: compact ? 76 : narrow ? 90 : 92, money: compact ? 82 : narrow ? 100 : 104,
-    covers: compact ? 46 : 52,
-  };
-}
-
-function FeedFilter({ label, on, onPress, icon, testID }: {
-  label: string; on: boolean; onPress: () => void; icon: React.ReactNode; testID?: string;
-}) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} aria-pressed={on}
-      onPress={onPress} testID={testID} style={({ hovered }: any) => [s.filter, hovered && s.filterHover, on && s.filterOn]}>
-      {icon}
-      <Text style={[s.controlText, on && { color: C.green }]}>{label}</Text>
-    </Pressable>
-  );
-}
+const sorts: Record<GiveSortKey, string> = {
+  left: "Feed deadline", car: "Vehicle", status: "Your status", trade: "Trade reference", retail: "Retail", ref: "Reference",
+  plate: "Plate", prov: "Province", km: "Mileage", source: "Source", covers: "Covers",
+};
 
 export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, renderOpen }: Omit<GiveScreenProps, "open"> & {
   /** The car opened under its row; a click on its row shuts it. */
   openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
-  const fit = tableFit(useWindowDimensions().width, DEALER_SIDEBAR_WIDTH);
+  const compact = useWindowDimensions().width < 1120;
+  const [sortOpen, setSortOpen] = useState(false);
   const [searches, setSearches] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [deadlines, setDeadlines] = useState(false);
@@ -93,74 +61,52 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     ) },
   ];
   const newN = g.f.newOnly ? g.res.length : g.fresh.length;
-  const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports].filter(Boolean).length;
-  const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null });
-  const all = !g.f.newOnly && !g.savedOnly;
+  const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports, g.f.newOnly].filter(Boolean).length;
+  const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null, newOnly: false });
   const columns: Col<GiveCar>[] = [
-    { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 308, render: (c) => {
-      const tag = rowTag(c, g.tab);
-      return (
-        <VehicleRowPreview photo={c.thumbnail} vehicle={giveVehicleIdentity(c)} compact={fit.compact}
-          description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
-          {fit.summary ? <View style={s.compactIdentity}>
-            {c.reference || c.mileage != null ? <Text style={s.controlText}>{[c.reference, c.mileage != null ? km(c.mileage) : null].filter(Boolean).join(" · ")}</Text> : null}
-            {c.license_number ? <Plate text={c.license_number} small /> : null}
-          </View> : null}
-          {!fit.summary && tag ? <Tag large label={tag.label} tone={tag.tone} /> : null}
-          {g.savedCars.has(c.id) ? <Tag label="Saved" tone="dim" /> : null}
-        </VehicleRowPreview>
-      );
+    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 172 : 290, render: c => (
+      <CoverVehicle car={c} photo={c.thumbnail} compact={compact}>
+        {g.savedCars.has(c.id) && !g.savedOnly ? <Tag label="Saved" tone="dim" /> : null}
+      </CoverVehicle>
+    ) },
+    { key: "left", label: "Feed deadline", minWidth: compact ? 92 : 108,
+      render: c => <CoverDeadline until={c.open_until} ended={c.can_place_cover === false} now={now} clock /> },
+    { key: "status", label: "Your status", minWidth: 96, flex: 1.23, render: c => {
+      const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
+      return <View style={row.stack}>
+        <Text style={[row.strong, tag?.tone === "green" && { color: C.green }]}>{tag?.label ?? (c.viewed_before ? "Viewed before" : "Cover needed")}</Text>
+        {c.dealership_province ? <Text style={row.secondary}>{c.dealership_province}</Text> : null}
+        {c.has_trust_report ? <Text style={[row.secondary, { color: C.green }]}>Trust Report</Text> : null}
+      </View>;
     } },
-    { key: "report", label: "", width: 46, align: "center",
-      render: c => c.has_trust_report === true ? <TrustReportBadge small /> : null },
-    ...vehicleIdentityColumns<GiveCar>(car => car, { mileageWidth: fit.km, referenceWidth: 112 }),
-    { key: "prov", label: "Province", width: 118, render: (c) => c.dealership_province || "—" },
-    { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" /> },
-    { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="retail" /> },
-    { key: "source", label: "Source", width: 96, align: "center", render: c => {
+    { key: "trade", label: "Trade reference", minWidth: compact ? 89 : 118, align: "right", render: c => {
       const values = carValues(c);
-      return valueSource(values) ? <ValueSourceBadge values={values} testID="give-source" /> : "—";
+      const source = valueSource(values);
+      return <View style={[row.stack, { alignItems: "flex-end" }]}>
+        <Money v={values} what="trade" list />
+        {source ? <Text style={row.secondary} testID="give-source">{source}</Text> : null}
+      </View>;
     } },
-    { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
-      <View style={{ alignItems: "flex-end" }}>
-        <Text style={s.figure}>{c.open_cover_count ?? "—"}</Text>
-        {c.my_cover && c.my_cover.status !== "declined" ? <Text style={[TYPE.textSm, { color: C.green, textAlign: "right" }]}>incl. yours</Text> : null}
-      </View>
-    ) },
-    { key: "left", label: "Feed deadline", width: 112, align: "right", render: (c) => {
-      const deadline = timeLeft(c, now);
-      const running = deadline.endsWith(" left");
-      return <Text style={running ? [s.figure, /^\d+(h|m) left$/.test(deadline) && s.soon] : s.controlText}>{deadline}</Text>;
-    } },
-    { key: "expand", label: "", width: fit.summary ? 58 : 18, render: c => (
-      <View style={s.rowAction}>
-        {fit.summary ? <Text style={s.controlText}>{c.id === openId ? "Close" : "Open"}</Text> : null}
-        <NavIcon name={c.id === openId ? "chevUp" : "down"} size={16} color={C.paper} />
-      </View>
-    ) },
+    { key: "retail", label: "Retail", minWidth: 86, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
+    { key: "expand", label: "", width: compact ? 54 : 72, render: c => <OpenLabel expanded={c.id === openId} /> },
   ];
-  const priority = ["car", "left", "status", "expand", "report", "trade", "retail", "source", "covers", "prov", "ref", "plate", "km"];
-  const statusColumn: Col<GiveCar> = { key: "status", label: "Your cover", width: 122, render: c => {
-    const tag = rowTag(c, g.tab);
-    return <Text style={[s.controlText, tag?.tone === "green" && { color: C.green }]}>{tag?.label ?? "Waiting for your cover"}</Text>;
-  } };
-  const listColumns = fit.summary ? priority.filter(key => fit.province || key !== "prov")
-    .flatMap(key => [statusColumn, ...columns].filter(column => column.key === key))
-    : columns.filter(column => fit.province || column.key !== "prov");
-  const label = `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
+  const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
+  const sortLabel = g.sort.key === "left" ? g.sort.dir === 1 ? "Soonest first" : "Latest first" : `${sorts[g.sort.key]} ${g.sort.dir === 1 ? "↑" : "↓"}`;
   const empty = g.loading ? null : (
-    <Empty text={g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
+    <Empty text={g.savedOnly && !g.savedN ? "No saved cars. Open a vehicle to save it for later." : g.savedOnly || g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
       : g.tab === "declined" ? "No declined cars. Cars you decline leave Waiting and show here." : "You're through the queue. New cars appear here as dealers submit them."}>
-      {g.counts[g.tab] ? <Btn small label="Clear filters" onPress={g.clear} /> : null}
+      {(g.savedOnly || g.counts[g.tab]) ? <Btn small label="Clear filters" onPress={g.clear} /> : null}
     </Empty>
   );
   return (
-    <Page fit style={s.page}>
-      <PageControls gap={8} testID="give-controls">
-        <PageHead title={searches ? "Saved searches" : "Give cover"}
-          sub={searches ? "Return to filters you use often." : "Cars from other dealers. Other dealers never see your number."}
-          right={searches ? undefined : <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Feed deadlines"
-            onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />} />
+    <Page fit style={row.page}>
+      <PageControls gap={14} testID="give-controls">
+        <PageHead style={{ alignItems: "center" }} title={searches ? "Saved searches" : "Give cover"}
+          sub={searches ? "Return to filters you use often." : `Vehicles from other dealers${g.updatedAt ? "   ·   Updated at " + localClock(g.updatedAt) : ""}`}
+          right={searches ? undefined : <View style={s.tools}>
+            <Btn small kind="graphite" icon="refresh" label="Refresh" disabled={g.loading} onPress={g.reload} testID="give-refresh" />
+            <Btn small kind="graphite" icon="clock" label="Feed deadlines" onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />
+          </View>} />
         {searches ? (
             <View style={s.tools}>
               <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
@@ -169,41 +115,39 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         ) : (
           <>
             <View style={s.tabs}>
-              <TabsBar segmented label="Cover status" tabs={TABS.map(([key, label]) => ({ key, label: `${label} · ${g.counts[key]}` }))} value={g.tab}
-                onChange={key => g.setTab(key as typeof g.tab)} testID="give-tab" />
-              <View role="group" accessibilityLabel="Give cover views" style={s.tools}>
-                <FeedFilter label={`All cars · ${g.counts[g.tab]}`} on={all} icon={<House size={14} color={all ? C.green : C.paper} aria-hidden />}
-                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: false }); }} testID="give-all" />
-                <FeedFilter label={`New since your last visit · ${newN}`} on={g.f.newOnly} icon={<View style={s.dot} />}
-                  onPress={() => { g.setSavedOnly(false); g.set({ newOnly: !g.f.newOnly }); }} testID="give-new" />
-                <FeedFilter label={`Saved · ${g.savedN}`} on={g.savedOnly} icon={<Star size={14} color={g.savedOnly ? C.green : C.paper} aria-hidden />}
-                  onPress={() => { g.set({ newOnly: false }); g.setSavedOnly(true); }} testID="give-saved" />
+              <TabsBar segmented label="Cover status" tabs={[
+                { key: "waiting", label: `Waiting ${g.counts.waiting}` },
+                { key: "given", label: `Given ${g.counts.given}` },
+                { key: "saved", label: `Saved ${g.hasData ? g.savedN : "–"}` },
+                ...(g.tab === "declined" ? [{ key: "declined", label: `Declined ${g.counts.declined}` }] : []),
+              ]} value={g.savedOnly ? "saved" : g.tab}
+                onChange={key => {
+                  g.setSavedOnly(key === "saved");
+                  if (key !== "saved") g.setTab(key as typeof g.tab);
+                  else g.set({ newOnly: false });
+                }} testID="give-tab" />
+              <View style={s.tools}>
+                <Btn small kind="graphite" icon="bookmark" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" />
+                <SaveSearch g={g} onPing={onPing} showChips={false} />
               </View>
             </View>
-            <ListToolbar search={<ListSearch value={g.f.q} onChangeText={q => g.set({ q })} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="give-search" />}
-              filters={<>
-                <SaveSearch g={g} onPing={onPing} showChips={false} />
-                <Btn small kind="link" label="Saved searches" onPress={() => setSearches(true)} testID="give-searches" textStyle={s.linkText} />
-                {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" textStyle={s.linkText} /> : null}
-                {vehicleLayout.layout === "grid" ? (
-                  <View style={s.tools} role="group" accessibilityLabel="Sort vehicle blocks">
-                    <SelectBox label="Sort by" value={g.sort.key} options={columns.filter(col => col.label).map(col => ({ value: col.key, label: col.label }))}
-                      onChange={key => { if (key) g.sortBy(key as GiveSortKey); }} testID="give-block-sort" />
-                    <Btn small icon={g.sort.dir === 1 ? "up" : "downArrow"} label={g.sort.dir === 1 ? "Ascending" : "Descending"}
-                      onPress={() => g.sortBy(g.sort.key)} style={s.button} testID="give-block-sort-direction" />
-                  </View>
-                ) : null}
-              </>}>
+            <View style={s.tools}>
+              <View style={{ flex: 1, minWidth: 150 }}>
+                <ListSearch fluid value={g.f.q} onChangeText={q => g.set({ q })} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="give-search" />
+              </View>
+              {g.on ? <Btn small kind="link" label={`Clear all · ${g.on}`} onPress={g.clear} testID="give-clear" /> : null}
               <Btn small kind="graphite" icon="filter" label={panelFilterCount ? `Filters (${panelFilterCount})` : "Filters"}
                 expanded={filterOpen} onPress={() => setFilterOpen(true)} testID="give-filters" />
+              <Btn small kind="graphite" icon={g.sort.dir === 1 ? "downArrow" : "up"} label={sortLabel}
+                expanded={sortOpen} onPress={() => setSortOpen(true)} testID="give-sort" />
               <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
-            </ListToolbar>
+            </View>
             {flash ? (
               <Callout tone="ok" testID="give-flash">
                 <View style={s.flash}><Text style={[TYPE.textSm, { color: C.white, flex: 1 }]}>{flash}</Text><Btn kind="link" label="Dismiss" onPress={onFlashX} /></View>
               </Callout>
             ) : null}
-            <ListStatus g={g} />
+            <ListStatus g={g} headerRefresh />
           </>
         )}
       </PageControls>
@@ -213,7 +157,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       ) : vehicleLayout.layout === "grid" ? (
             <VehicleBlocks label={label} rows={rows} rowKey={c => c.id} empty={empty} testID="give-blocks"
               openId={openId} renderOpen={renderOpen} renderBlock={c => {
-                const tag = rowTag(c, g.tab);
+                const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
                 const values = carValues(c);
                 const expanded = c.id === openId;
                 const countdown = timeLeft(c, now);
@@ -241,17 +185,31 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 );
               }} />
           ) : (
-            <DTable spacious label={label} columns={listColumns}
+            <DTable label={label} columns={columns}
               rows={rows} rowKey={c => c.id} onOpen={onSelect}
               sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
               expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
       )}
+      <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort vehicles" testID="give-sort-options">
+        <View style={s.tools}>
+          {(Object.keys(sorts) as GiveSortKey[]).map(key => <Chip key={key} label={sorts[key]} on={g.sort.key === key}
+            onPress={() => { if (g.sort.key !== key) g.sortBy(key); }} testID={`give-sort-${key}`} />)}
+        </View>
+        <View style={s.tools}>
+          {([1, -1] as const).map(dir => <Btn key={dir} small kind={dir === g.sort.dir ? "primary" : "graphite"}
+            label={g.sort.key === "left" ? (dir === 1 ? "Soonest first" : "Latest first") : (dir === 1 ? "Ascending" : "Descending")}
+            onPress={() => { if (dir !== g.sort.dir) g.sortBy(g.sort.key); setSortOpen(false); }} />)}
+        </View>
+      </Sheet>
       <Sheet open={filterOpen} onClose={() => setFilterOpen(false)} title="Vehicle filters" icon="filter" testID="give-filter-panel"
         actions={<>
           <Btn small kind="graphite" label="Clear filters" disabled={!panelFilterCount} onPress={clearPanelFilters} testID="give-clear-panel" />
           <Btn small kind="primary" label="Done" onPress={() => setFilterOpen(false)} />
         </>}>
         <View style={s.tools}>
+          <Chip label={`New since your last visit · ${newN}`} on={g.f.newOnly} onPress={() => g.set({ newOnly: !g.f.newOnly })} testID="give-new" />
+          {Number(g.counts.declined) > 0 ? <Chip label={`Previously declined · ${g.counts.declined}`} on={!g.savedOnly && g.tab === "declined"}
+            onPress={() => { g.setSavedOnly(false); g.setTab(g.tab === "declined" ? "waiting" : "declined"); }} testID="give-declined" /> : null}
           <SelectBox label="All provinces" value={g.f.prov} options={[...new Set([...g.provinces, ...(g.f.prov ? [g.f.prov] : [])])].map(p => ({ value: p, label: p }))}
             onChange={prov => g.set({ prov })} testID="give-prov" />
           <SelectBox label="Any body type" value={g.f.body} options={BODY_TYPES.map(body => ({ value: body, label: body }))}
@@ -273,30 +231,21 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   );
 }
 
-function Money({ v, what }: { v: ReturnType<typeof carValues>; what: "trade" | "retail" }) {
+function Money({ v, what, list }: { list?: boolean; v: ReturnType<typeof carValues>; what: "trade" | "retail" }) {
   const n = v[what];
   return (
-    <Text style={s.figure} accessibilityLabel={v.estimate && n != null ? `Estimated ${what} ${rand(n)}` : undefined}>
+    <Text style={list ? [row.amount, what === "retail" && body(400)] : s.figure} accessibilityLabel={v.estimate && n != null ? `Estimated ${what} ${rand(n)}` : undefined}>
       {rand(n)}
     </Text>
   );
 }
 
 const s = StyleSheet.create({
-  page: { gap: 10 },
-  tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 4 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   blockBadges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
-  filter: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, minHeight: 31, borderWidth: 1, borderColor: C.fog, borderRadius: 8, backgroundColor: C.ink },
-  filterHover: { backgroundColor: C.slate },
-  filterOn: { borderColor: C.green, backgroundColor: C.greenTint },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.green },
   controlText: { ...body(600), color: C.paper, fontSize: 12, lineHeight: 16 },
-  compactIdentity: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
-  rowAction: { flexDirection: "row", alignItems: "center", gap: 4 },
-  soon: { color: C.amber },
   button: { borderRadius: 7 },
-  linkText: { fontSize: 12, color: C.paper },
   figure: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
   flash: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

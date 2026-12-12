@@ -14,7 +14,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import business_events, photo_store, user_photos
+from core import business_events, live_changes, photo_store, user_photos
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -418,11 +418,13 @@ async def my_submissions_scope(current: dict) -> dict:
 
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user),
+                             cover_activity: bool = False,
                              limit: Optional[int] = Query(None, ge=1, le=200),
                              offset: int = Query(0, ge=0, le=10000)):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
+    version = live_changes.list_version(current)
     query = await my_submissions_scope(current)
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
@@ -489,8 +491,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # Enrich with the highest cover offer + total count so the list UI
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
-    await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible, "truncated": truncated, "limit": page_size,
+    await _enrich_submissions_with_covers(visible, activity=cover_activity)
+    return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
@@ -621,6 +623,7 @@ async def submission_history(
     - `since` (#556): only cars loaded from then on (a day earlier, for any time zone), for a screen showing a
       timeframe; `oldest` then says when the first car of all was loaded, for choosing other months.
     """
+    version = live_changes.list_version(current)
     if current["role"] == "admin":
         query: dict = {}
     else:
@@ -676,7 +679,7 @@ async def submission_history(
             s["company_name"] = co.get("company_name") or ""
 
     await _enrich_submissions_with_covers(results)
-    return {"submissions": results, "total": len(results), **({"oldest": oldest} if since else {})}
+    return {"submissions": results, "total": len(results), "change_version": version, **({"oldest": oldest} if since else {})}
 
 
 # The heavy parts of a car (#513): its photos, licence disc photo and the submitter's pictures. The record never carries

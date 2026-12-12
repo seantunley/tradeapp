@@ -1,7 +1,10 @@
 import React, { useState } from "react";
 import { SUBMISSION_STATUS } from "../carStatus";
-import { Linking, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import Info from "lucide-react-native/icons/info";
+import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import Phone from "lucide-react-native/icons/phone";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import { body } from "../fonts";
 import { Gauge } from "../Gauge";
 import { coverGauge } from "../give/view";
 import { Sheet } from "../Sheet";
@@ -9,114 +12,155 @@ import { C, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn } from "../ui";
-import { useNow } from "../useNow";
 import { rand, signed } from "../format";
 import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
-import { coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
-import { COVER_TABLE, D, ds } from "./desktopStyles";
+import { coverChange, coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
+import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
 
-const actionWidth = 156;
+/** The percentage takes the colour of the dial's zone the needle is in. */
+const BAND_COLOR = { below: D.red, inside: D.green, above: D.amber };
 
-export function CompactCoverGauge({ x }: { x: VehicleScreen }) {
-  const value = coverPosition(x.committed ? [] : x.covers, x.tu.trade);
-  const scale = coverGauge(x.tu.trade, x.tu.retail, value?.mean) ?? { min: -10, max: 10, lo: -5, hi: 5 };
-  const caption = value ? `${value.percent >= 0 ? "+" : ""}${value.percent.toFixed(1)}%` : "—";
-  return <View style={ds.gauge} testID="cover-gauge" accessibilityLabel={value ? `Average open cover ${rand(value.mean)}, ${value.percent.toFixed(1)} percent versus ${x.tu.estimate ? "estimated " : ""}trade value` : "No open covers or current trade value"}>
-    <Text style={ds.gaugeTitle}>Where covers sit</Text>
-    <Gauge width={220} {...scale} val={x.tu.trade ?? undefined} retail={x.tu.retail ?? undefined}
-      amount={value?.mean ?? x.tu.trade ?? 0} title="Where covers sit" caption={caption}
-      coverComparison={{ estimated: x.tu.estimate, hasAmount: !!value, hasReference: x.tu.trade != null && x.tu.trade > 0 }} />
+function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
+  const value = coverPosition(x.covers, x.tu.trade);
+  const high = value?.highest ?? x.covers.find(c => isOpen(c) && Number.isFinite(c.price_zar) && c.price_zar > 0)?.price_zar;
+  const scale = coverGauge(value ? x.tu.trade : null, null, high) ?? { min: -10, max: 10, lo: -5, hi: 5 };
+  const comparison = !value ? "—" : value.percent === 0 ? "At trade" :
+    `${Math.abs(value.percent).toFixed(1)}% ${value.percent > 0 ? "above" : "below"}`;
+  const label = x.tu.estimate ? "vs estimated trade" : "vs trade value";
+  return <View style={s.summary} testID="cover-gauge">
+    <View style={s.instrument}>
+      <Gauge width={large ? 236 : 162} {...scale} val={x.tu.trade ?? undefined}
+        amount={high ?? 0} title="Highest cover" caption={comparison}
+        coverComparison={{ estimated: x.tu.estimate, hasAmount: !!value, hasReference: !!value, dialOnly: true }} />
+    </View>
+    <View style={s.metric}>
+      <Text style={ds.text}>Highest cover</Text>
+      <Text style={[s.figure, large && s.big]} testID="highest-cover">{rand(high)}</Text>
+    </View>
+    <View style={s.metric}>
+      <Text style={ds.text}>{label}</Text>
+      <Text testID="cover-percent" style={[s.figure, large && s.big, { color: !value ? D.muted : BAND_COLOR[value.side] }]}>{comparison}</Text>
+    </View>
   </View>;
 }
-export function DesktopOutcome({ x }: { x: VehicleScreen }) {
-  const now = useNow();
-  const feedEnded = feedCountdown(x.sub?.feed_until, now) === "Feed ended";
-  const open = x.covers.filter(isOpen);
-  const amounts = open.map(c => c.price_zar);
-  const low = amounts.length ? Math.min(...amounts) : null, high = amounts.length ? Math.max(...amounts) : null;
-  return <View style={[ds.panel, ds.summary]} testID="vehicle-outcome">
-    <View style={ds.summaryMain}>
+
+function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
+  const [choosing, setChoosing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Feed ended";
+  const loaded = x.v.coversLoadedAt;
+  const canRecord = x.canEdit && !x.committed && x.stage === "decide";
+  return <View style={s.footer} testID="vehicle-outcome">
+    <View style={{ flex: 1, minWidth: 0 }}>
       {x.committed || x.stage === "await" ? <StateCallout x={x} /> : <>
-        <Text style={ds.heading}>{open.length ? `${open.length} open cover${open.length === 1 ? "" : "s"}` : "No open covers yet"}</Text>
-        {open.length ? <Text style={ds.price} testID="open-cover-range">{low === high ? rand(low) : `${rand(low)} – ${rand(high)}`}</Text> : <Text style={ds.small}>Covers will appear as dealers respond.</Text>}
-        {x.canEdit ? <View style={[ds.row, { marginTop: 4 }]}>
-          <Btn small kind="primary" label={SUBMISSION_STATUS.done.label} onPress={x.sheet.record} disabled={x.outcome.saving} testID="record-sale" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
-          <Btn small kind="graphite" label={SUBMISSION_STATUS.nodeal.label} onPress={x.sheet.noDeal} disabled={x.outcome.saving} testID="no-deal" style={[ds.button, { flex: 1 }]} textStyle={ds.buttonText} />
-        </View> : <Text style={ds.small}>A manager at your dealership records the outcome.</Text>}
-        <View style={[ds.row, { gap: 7, marginTop: 3 }]}><Info size={15} color={D.muted} /><Text style={[ds.small, { flex: 1 }]}>{feedEnded ? "No longer in the live feed. Covers stay open until an outcome is recorded." : "Covers stay open until an outcome is recorded."}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh covers" disabled={refreshing || x.outcome.saving}
+          testID="refresh-covers" onPress={async () => {
+            setRefreshing(true);
+            try { await x.v.loadCoverOffers(true); } finally { setRefreshing(false); }
+          }}>
+          <Text style={ds.text}>{refreshing ? "Refreshing…" : loaded === null ? "Refresh failed · Retry" :
+            loaded ? "Last updated " + detailTime(loaded).slice(-5) : "Refresh covers"}</Text>
+        </Pressable>
+        {offFeed ? <Text style={ds.small}>No longer in the live feed. Covers stay open until an outcome is recorded.</Text> : null}
+        {!x.canEdit ? <Text style={ds.small}>A manager at your dealership records the outcome.</Text> : null}
       </>}
-      {x.committed && x.canEdit ? <Btn small kind="link" label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
-    </View><CompactCoverGauge x={x} />
+    </View>
+    {x.committed && x.canEdit ? <Btn small label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
+    {canRecord ? <>
+      <Btn label="Record outcome" onPress={() => setChoosing(true)} disabled={x.outcome.saving} testID="record-outcome" style={s.record} />
+      <Sheet open={choosing} onClose={() => setChoosing(false)} title="Record outcome" width={480} testID="choose-outcome">
+        <Text style={ds.text}>{x.title}</Text>
+        <View style={ds.row}>
+          <Btn label={SUBMISSION_STATUS.done.label} onPress={() => { setChoosing(false); x.sheet.record(); }} testID="record-sale" style={s.choice} />
+          <Btn label={SUBMISSION_STATUS.nodeal.label} onPress={() => { setChoosing(false); x.sheet.noDeal(); }} testID="no-deal" style={s.choice} />
+        </View>
+      </Sheet>
+    </> : null}
   </View>;
 }
-export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: boolean; now: number }) {
-  const { height } = useWindowDimensions();
-  const [deskOpen, setDeskOpen] = useState(false);
-  const [contact, setContact] = useState<Cover | null>(null);
+
+export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number }) {
+  const { width } = useWindowDimensions();
+  const large = width >= 1640;
+  const [history, setHistory] = useState<{ id?: string } | null>(null);
+  const [contactId, setContactId] = useState<string | null>(null);
+  const contact = x.covers.find(c => c.id === contactId);
   const contactPhone = contact?.agent_phone?.trim();
   const [sort, setSort] = useState<TableSort>({ key: "amount", dir: -1 });
-  const trade = x.tu.trade;
   const columns = [
     { key: "dealer", label: "Dealer", style: ds.dealer, value: coverDealerName },
-    { key: "amount", label: "Cover amount", style: ds.amount, value: (c: Cover) => c.price_zar },
-    { key: "versus", label: x.tu.estimate ? "vs Est. trade" : "vs Trade value", style: ds.versus, value: (c: Cover) => trade == null ? null : c.price_zar - trade },
+    { key: "amount", label: "Cover", style: ds.amount, value: (c: Cover) => c.price_zar },
+    { key: "change", label: "Change", style: ds.versus, value: (c: Cover) => {
+      const change = coverChange(c, now);
+      return typeof change === "number" ? change : null;
+    } },
     { key: "updated", label: "Updated", style: ds.updated, value: (c: Cover) => sortDate(c.updated_at || c.created_at) },
-    { key: "action", label: "Action", style: s.actionColumn },
+    { key: "action", label: "", style: s.actions },
   ];
   const covers = sortTableRows(x.covers, columns.find(c => c.key === sort.key)?.value, sort.dir);
-  const tableHeight = COVER_TABLE.headerGap + COVER_TABLE.header + Math.max(1, covers.length) * COVER_TABLE.row;
-  const table = (
-        <View role="table" accessibilityLabel="Covers on this car"
-          style={fill ? ds.tableFill : { height: Math.min(tableHeight, height * 0.46) }}>
-          <View role="row" style={ds.tableHead}>
-            {columns.map(c => (
-              <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={ds.th}
-                dir={sort.key === c.key ? sort.dir : undefined}
-                onSort={c.value ? () => setSort(previous => nextTableSort(previous, c.key)) : undefined}
-                testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} />
-            ))}
-          </View>
-          <ScrollRegion style={ds.tableFill} role="rowgroup" testID="cover-comparison-scroll">
-            {covers.map(c => {
-              const status = coverStatus(c, x.sub?.deal);
-              const agent = coverAgentName(c);
-              const delta = trade != null ? c.price_zar - trade : null;
-              return <View key={c.id} role="row" style={ds.tableRow} testID={`covers-row-${c.id}`}>
-                <View role="cell" style={[ds.cell, ds.dealer]}>
-                  <Text style={ds.td}>{coverDealerName(c)}</Text>
-                  {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
-                  {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
-                </View>
-                <View role="cell" style={[ds.cell, ds.amount]}><Text style={[ds.td, { fontWeight: "700" }]}>{rand(c.price_zar)}</Text></View>
-                <View role="cell" style={[ds.cell, ds.versus]}><Text style={[ds.td, { fontWeight: "600", color: delta == null ? D.muted : delta >= 0 ? D.green : D.amber }]}>{delta == null ? "—" : signed(delta)}</Text></View>
-                <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={ds.td}>{coverTime(c)}</Text></View>
-                <View role="cell" style={[ds.cell, s.actionColumn]}>
-                  {c.agent_phone?.trim() ? (
-                    <Btn small kind="graphite" icon="phone" label="Contact" onPress={() => setContact(c)}
-                      testID={`contact-${c.id}`} accessibilityLabel={`Contact ${coverDealerName(c)}`} style={s.tableButton} textStyle={s.tableLabel} />
-                  ) : <Text style={ds.small}>No phone on file</Text>}
-                </View>
-              </View>;
-            })}
-            {!covers.length ? <Text style={[ds.text, { paddingVertical: 20 }]}>No covers yet. Covers from the dealer network will appear here.</Text> : null}
-          </ScrollRegion>
-        </View>
-  );
+  const truncated = x.coverActivity?.truncated || x.v.totalCoverOffers > covers.length;
+  const cell = [ds.td, large && s.largeCell];
   return <>
-    <View style={[ds.panel, ds.table, fill && ds.tableFill]} testID="covers">
-      <View style={s.tableTitle}>
-        <Text accessibilityRole="header" style={ds.heading}>Cover comparison</Text>
-        <Btn small kind="graphite" icon="eye" label="Open trading desk" onPress={() => setDeskOpen(true)}
-          testID="open-cover-trading-desk" style={s.tableButton} textStyle={s.tableLabel} />
+    <View style={[ds.panel, ds.table]} testID="covers">
+      <View style={s.title}>
+        <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
+        <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
+        <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" onPress={() => setHistory({})}>
+          <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
+        </Pressable>
       </View>
-      {table}
+      {x.committed ? null : <CoverSummary x={x} large={large} />}
+      {truncated ? <Text style={ds.small}>Showing {covers.length} covers, open covers first.</Text> : null}
+      <View role="table" accessibilityLabel="Covers on this car">
+        <View role="row" style={ds.tableHead}>
+          {columns.map(c => <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={[ds.th, large && s.largeCell]}
+            dir={sort.key === c.key ? sort.dir : undefined}
+            onSort={c.value ? () => setSort(previous => nextTableSort(previous, c.key)) : undefined}
+            testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} />)}
+        </View>
+        <ScrollRegion style={{ maxHeight: large ? 246 : 216 }} role="rowgroup" testID="cover-comparison-scroll">
+          {covers.map(c => {
+            const status = coverStatus(c, x.sub?.deal);
+            const change = coverChange(c, now);
+            const dealer = coverDealerName(c);
+            const agent = coverAgentName(c);
+            return <View key={c.id} role="row" style={[ds.tableRow, large && s.tallRow]} testID={`covers-row-${c.id}`}>
+              <View role="cell" style={[ds.cell, ds.dealer]}>
+                <Text style={cell}>{dealer}</Text>
+                {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
+                {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
+              </View>
+              <View role="cell" style={[ds.cell, ds.amount]}><Text style={[cell, body(700)]}>{rand(c.price_zar)}</Text></View>
+              <View role="cell" style={[ds.cell, ds.versus]}>
+                <Text style={[cell, body(600), { color: change == null || change === "Unchanged" ? D.muted : change === "New" || change < 0 ? D.amber : D.green }]}>
+                  {typeof change === "number" ? signed(change) : change ?? "—"}
+                </Text>
+              </View>
+              <View role="cell" style={[ds.cell, ds.updated]} accessibilityLabel={detailTime(c.updated_at || c.created_at)}><Text style={cell}>{coverTime(c, now)}</Text></View>
+              <View role="cell" style={[ds.cell, s.actions]}>
+                <Pressable accessibilityRole="button" disabled={!c.agent_phone?.trim()} onPress={() => setContactId(c.id)}
+                  testID={`contact-${c.id}`} accessibilityLabel={c.agent_phone?.trim() ? `Contact ${dealer}` : `No phone on file for ${dealer}`} style={s.action}>
+                  <Phone size={19} color={c.agent_phone?.trim() ? D.text : D.border} />
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => setHistory({ id: c.id })}
+                  testID={`history-${c.id}`} accessibilityLabel={`Cover history for ${dealer}`} style={s.action}>
+                  <ChevronRight size={20} color={D.text} />
+                </Pressable>
+              </View>
+            </View>;
+          })}
+          {!covers.length ? <Text style={[ds.text, { paddingVertical: 24 }]}>{x.v.coversLoadedAt === null ? "Unable to load covers." :
+            x.v.coversLoadedAt === undefined ? "Loading covers…" : x.committed ? "No covers received." : "No covers yet. Dealer covers will appear here."}</Text> : null}
+        </ScrollRegion>
+      </View>
+      <Outcome x={x} now={now} />
     </View>
-    <CoverTradingDesk key={x.sub?.id} x={x} open={deskOpen} now={now} onClose={() => setDeskOpen(false)} onContact={setContact} />
-    <Sheet open={!!contact} onClose={() => setContact(null)} title={contact ? `Contact ${coverDealerName(contact)}` : "Contact dealer"}
+    {history ? <CoverTradingDesk x={x} open initialCoverId={history.id} now={now} onClose={() => setHistory(null)} onContact={c => setContactId(c.id)} /> : null}
+    <Sheet open={!!contact} onClose={() => setContactId(null)} title={contact ? `Contact ${coverDealerName(contact)}` : "Contact dealer"}
       width={510} accent={C.whatsapp} icon="phone" testID="dealer-contact"
       actions={contactPhone ? <>
         <Btn kind="graphite" label="Call" icon="phone" iconColor={C.sky} onPress={() => void Linking.openURL(telHref(contactPhone))} style={s.contactAction} />
@@ -131,10 +175,21 @@ export function DesktopCoverTable({ x, fill, now }: { x: VehicleScreen; fill: bo
 }
 
 const s = StyleSheet.create({
-  tableTitle: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between", paddingRight: ds.cell.paddingHorizontal },
-  actionColumn: { width: actionWidth + 2 * ds.cell.paddingHorizontal, alignItems: "center" },
-  tableButton: { ...ds.button, width: actionWidth, gap: 7, paddingHorizontal: 8 },
-  tableLabel: { ...ds.th, fontSize: 13 },
+  title: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", paddingBottom: 8, borderBottomWidth: 1, borderColor: D.border },
+  count: { ...body(600), fontSize: 15, color: D.text, backgroundColor: C.slate, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 3 },
+  history: { marginLeft: "auto", flexDirection: "row", gap: 5, alignItems: "center", minHeight: 32 },
+  summary: { flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderColor: D.border, paddingVertical: 4 },
+  instrument: { flex: 1, alignItems: "center", paddingRight: 10 },
+  metric: { flex: 1, minWidth: 0, borderLeftWidth: 1, borderColor: D.border, paddingLeft: "4%", gap: 4 },
+  figure: { ...body(700), fontSize: 22, lineHeight: 27, color: D.text },
+  big: { fontSize: 29, lineHeight: 35 },
+  largeCell: { fontSize: 18, lineHeight: 24 },
+  tallRow: { minHeight: 45 },
+  actions: { width: 84, flexDirection: "row", justifyContent: "space-between", paddingVertical: 0 },
+  action: { width: 36, height: 38, alignItems: "center", justifyContent: "center" },
+  footer: { flexDirection: "row", alignItems: "center", marginTop: "auto", gap: 12, paddingTop: 12 },
+  record: { borderRadius: 8, minHeight: 42, paddingHorizontal: 20 },
+  choice: { flex: 1, borderRadius: radius.nav },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
   number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   contactAction: { borderRadius: radius.nav, minWidth: 104 },

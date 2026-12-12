@@ -1,9 +1,9 @@
 """Query indexes: what keeps lists and reports fast as the tables grow.
 
 The GIN index every table has already answers equality look-ups (by id, dealership, status, ...). Sorting by a
-date or name, and filtering on a date range, need a B-tree on that field; QUERY_INDEXES lists those fields (taken
-from the app's actual sorts and ranges). Each listed field gets:
-  - a B-tree on the field's string value, exactly docstore's sort and range expression (docstore.query.string_key),
+date or name, filtering on a date range, and looking up a long list of ids (#933) need a B-tree on that field;
+QUERY_INDEXES lists those fields (taken from the app's actual sorts, ranges and long lists). Each listed field gets:
+  - a B-tree on the field's string value, exactly docstore's sort, range and list expression (docstore.query.string_key),
   - a small partial index on the rows where the field is not a string, so docstore's check "is every candidate a
     string here?" (which decides whether the index order is Mongo's order) reads an index, not the table.
 Each listed table also gets a partial index on NUL-bearing rows, for the same check.
@@ -24,7 +24,7 @@ QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
     "dealerships": ["name", "created_at"],
-    "cover_offers": ["created_at"],
+    "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
     "billing_charges": ["at"],  # the sync loop reads the oldest pending charges first (billing PR 1)

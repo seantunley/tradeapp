@@ -55,6 +55,12 @@ sequenceDiagram
 
 Planned JWT rotation: overlap old verification key for valid token lifetime, then remove. Compromise: remove compromised key without overlap. Field-key rotation must preserve old decrypt keys until data and restore points are verified.
 
+## Dealer list access and response minimisation (#914)
+
+In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
+
+In `backend/routes/cover.py`, monthly activity selects the caller's offer ID, submission ID, amount and creation time. The car passes through the cover-agent allowlist. Only the checked plate leaves the plate extractor. Raw disc data, thumbnails, notes and report content stay out of this response. A missing session copy prevents reuse. Versioned watchers request recovery once on an initial null so an invalidated profile cannot silently disable updates for the visit.
+
 ## 3. Encryption
 
 ```mermaid
@@ -123,7 +129,7 @@ JWT claims are not proof of current role or membership: reload the account, home
 | PDF_SEAL_P12_BASE64 / PDF_SEAL_PASSWORD | PDF signing cert and key | Approved replacement certificate; preserve old verification chain |
 | TRADEAPP_ORIGIN_SECRET | Worker-origin authentication | Coordinate both sides, verify direct origin negative test |
 | R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | Bucket-scoped credentials | Rotate separately from field key |
-| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key |
+| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key. On web sign in, request access and forgot password the check runs every time and the server refuses a form without its token; its box is drawn only when a click is needed (#929) |
 
 AES-GCM uses random 12-byte nonce, authenticated context field/object name, version and key identifier; see core/field_crypto.py for encoding. A stolen DB/bucket credential is different from application-server compromise, which may include keys. Do not claim every DB field or historical row is encrypted; verify migrations and backup copies. Never commit a key or secret hash as a substitute for escrow.
 
@@ -169,3 +175,4 @@ Detailed provider configuration and observations belong in the private operating
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |

@@ -13,6 +13,9 @@
  *     onVerify={(token) => setToken(token)}
  *     onExpire={() => setToken(null)}
  *   />
+ *
+ * The check always runs, but its box is drawn only when Cloudflare needs a click (#929): until then it takes no room.
+ * `onInteractive` says when the box appears.
  */
 import { useEffect, useRef, useCallback } from "react";
 import { Platform, View, Text, StyleSheet } from "react-native";
@@ -60,6 +63,7 @@ type Props = {
   action?: string;
   theme?: "light" | "dark" | "auto";
   onVerify: (token: string) => void;
+  onInteractive?: () => void;
   onExpire?: () => void;
   onError?: (err?: string) => void;
 };
@@ -69,6 +73,7 @@ export default function TurnstileWidget({
   action = "public_valuation",
   theme = "light",
   onVerify,
+  onInteractive,
   onExpire,
   onError,
 }: Props) {
@@ -100,6 +105,9 @@ export default function TurnstileWidget({
           sitekey: siteKey,
           action,
           theme,
+          appearance: "interaction-only",
+          size: "flexible", // the width of its container (300 px at least)
+          "before-interactive-callback": () => onInteractive?.(),
           callback: (token: string) => onVerify(token),
           "expired-callback": () => onExpire?.(),
           "error-callback": (err: any) => onError?.(String(err || "turnstile error")),
@@ -140,7 +148,7 @@ export default function TurnstileWidget({
   // div. We use a nested JSX pass-through div for maximum compatibility.
   return (
     // @ts-ignore — DOM-only prop path is fine on web
-    <div ref={setContainer as any} style={{ display: "inline-block", minHeight: 65 }} />
+    <div ref={setContainer as any} style={{ width: "100%", lineHeight: 0 }} />
   );
 }
 
