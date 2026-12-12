@@ -1,0 +1,381 @@
+# Database structure and persistence
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v2.2 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code baseline supplemented by dated live catalog; not a test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## 1. Physical model
+TradeAPP uses PostgreSQL through a custom Motor-compatible document store. It is not a MongoDB server or a conventional relational ORM. One normalized DB_NAME schema contains a table per collection; a separate native ops schema supports operations.
+
+```mermaid
+flowchart TD
+  A[FastAPI] --> B[core.db]
+  B --> C[docstore compatibility layer]
+  C --> P[asyncpg pool]
+  P --> D[(PostgreSQL)]
+  D --> T[Application collection tables]
+  D --> O[Native ops schema]
+  A --> M[Media adapters]
+  M --> D
+  M -->|MEDIA_STORE=r2| R[(Private R2)]
+```
+
+| Column | Purpose |
+| --- | --- |
+| seq bigserial | Natural insertion order |
+| _id text PK | Type-tagged document identity, distinct from business id |
+| raw text | Extended JSON preserving representation and key order |
+| doc jsonb | Searchable document representation |
+| raw_only boolean | Marks rows requiring whole raw representation |
+
+SQL pushdown narrows candidate rows; the compatibility layer preserves Mongo-style semantics and raises on unsupported operators. Keep both representations consistent and do not bypass audit hooks with ad hoc SQL updates.
+
+## 2. Logical relationships
+
+```mermaid
+erDiagram
+  DEALER_GROUPS }o--o{ DEALERSHIPS : membership
+  DEALERSHIPS ||--o{ USERS : home
+  DEALERSHIPS ||--o{ SUBMISSIONS : owns
+  USERS ||--o{ SUBMISSIONS : submits
+  USERS ||--o{ SUBMISSION_DRAFTS : prepares
+  SUBMISSIONS ||--o{ COVER_OFFERS : receives
+  USERS ||--o{ COVER_OFFERS : agent
+  SUBMISSIONS ||--o| STOCK_ITEMS : transfers
+  SUBMISSIONS ||--o| SUBMISSION_MEDIA : manifest
+  SUBMISSIONS ||--o{ STORED_DOCUMENTS : versions
+  USERS ||--o{ PUSH_TOKENS : registers
+```
+
+Conceptual cardinalities, not SQL foreign keys. Group membership uses dealership_ids. This selected inventory is not an exhaustive live schema dump.
+
+| Collections | Purpose and invariants |
+| --- | --- |
+| users, dealerships, dealer_groups | Identity and tenancy; unique email |
+| submissions | Vehicle, condition, valuation, deal; unique reference and idempotency_key |
+| submission_drafts | Unfinished intake; owner/context checks |
+| cover_offers, cover_declines | Offers and declines; unique offer per submission and agent |
+| stock_items | Inventory; unique submission_id |
+| submission_media, user_media, photo_uploads | Media manifests and staged uploads; submission manifest id equals submission id |
+| stored_documents | Versioned PDFs; unique submission/kind/audience/version |
+| report_orders, vin_report_orders | Supplier report lifecycle; inspect supplier-specific linkage |
+| market_listings, market_searches | Comparables and saved search records |
+| reward_ledger, reward_redemptions | Earning uniqueness and redemption idempotency |
+| push_tokens, password_resets | Device registrations and recovery |
+| partner_api_clients, partner_api_calls, public_submissions | Partner/public flows |
+| audit_events, audit_seals, system_logs, audit_findings, trash | Traceability and recovery |
+| notify_outbox | Durable notification work |
+| vehicle_specs | Reference catalogue |
+
+## 3. Consistency, performance and migrations
+
+```mermaid
+sequenceDiagram
+  participant R as Route
+  participant D as docstore
+  participant P as PostgreSQL
+  participant A as Audit
+  R->>D: Begin transaction and optional advisory lock
+  D->>P: Acquire pooled connection
+  D->>P: Update raw and doc
+  D->>A: Record change inside transaction
+  A->>P: Write audit event
+  alt Required writes succeed
+    D->>P: Commit
+    D-->>R: Result and after-commit callbacks
+  else Failure
+    D->>P: Roll back
+  end
+```
+
+Transaction-scoped advisory locks coordinate competing writes. Keep slow supplier calls outside held transactions. Unique indexes enforce business invariants; query indexes and statistics support common sorting/filtering. Startup prepares transactional collections. DB_POOL_SIZE defaults to 10 in code; actual capacity depends on processes, provider limits and pooler settings. Before schema changes, check duplicates, migration idempotency, query plans, lock waits and rollback. Audit atomicity differs from best-effort named events; see [audit and logging](audit-and-logging.md).
+
+## 4. Recovery and evidence
+Neon PostgreSQL 18 Frankfurt is recorded in [hosted development](hosted-development-2026-12-04.md), not independently checked today. Large media is separated into manifests and content-addressed blobs; R2 depends on configuration. Restore database, object store and encryption keys together; PITR alone is insufficient. Reconcile manifests, decrypt synthetic samples, check indexes and tenant isolation before cutover. Live collection counts, field inventory, backup coverage and restore timings are outstanding.
+
+Sources: [docstore](../../backend/docstore/__init__.py), [db](../../backend/core/db.py), [unique indexes](../../backend/unique_indexes.py), [query indexes](../../backend/query_indexes.py), [startup](../../backend/core/startup.py), [ops SQL](../../backend/operations_schema.sql). Update on schema, indexes, migrations, retention or storage changes.
+
+## 5. Physical PostgreSQL implementation
+
+The application uses an AsyncIOMotorClient-compatible class implemented in docstore, backed by asyncpg. PyMongo/BSON dependencies supply compatibility types, not a MongoDB server. DATABASE_URL selects the physical database; DB_NAME selects a normalized SQL schema (lowercase, non-alphanumeric characters except underscore replaced, 63-character cap). Ordinary lowercase collection names map directly to table names; unusual names use a sanitized prefix and CRC32 suffix. Verify the actual schema with Neon before running SQL.
+
+Representative generated DDL (illustrative schema name; not a migration):
+
+```sql
+CREATE TABLE IF NOT EXISTS app_schema.submissions (
+  seq bigserial,
+  _id text PRIMARY KEY,
+  raw text NOT NULL,
+  doc jsonb NOT NULL,
+  raw_only boolean
+);
+CREATE INDEX IF NOT EXISTS submissions__doc
+  ON app_schema.submissions USING gin (doc jsonb_path_ops);
+CREATE INDEX IF NOT EXISTS submissions__seq
+  ON app_schema.submissions (seq);
+```
+
+| Attribute | Semantics |
+| --- | --- |
+| _id | Type-tagged BSON identity; distinct from application id |
+| seq | Insertion ordering; sequence gaps are normal; not proof of commit order |
+| raw | BSON Extended JSON preserving types and representation/key order |
+| doc | Searchable JSONB mirror generated from the same serialization |
+| raw_only | Trigger-maintained flag for exceptional values (escaped NUL or exponent number representation) requiring raw reads |
+| txid | Extra metadata on audit_events and system_logs; index on (coalesce(txid,0),seq); not a universal commit timestamp |
+
+Never manually update only doc or raw. Collection._write serializes through _dump, derives JSONB via _jsonb_text and writes both. Direct SQL can bypass business validation and audit hooks. The compatible query layer pushes supported predicates down to SQL as a candidate superset and rechecks matching semantics in Python. Sorting, limit, projection and aggregation pushdown depend on correctness; unsupported Mongo operators raise rather than silently changing behavior.
+
+```mermaid
+flowchart TD
+ F[Filter and projection] --> S[SQL candidate predicate]
+ S --> I[GIN or expression B-tree or scan]
+ I --> R{Safe projection}
+ R -->|yes| J[Projected JSONB]
+ R -->|no| O[Whole raw Extended JSON]
+ J --> M[Exact matching semantics]
+ O --> M
+ M --> T[Sort and result]
+```
+
+read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. The _lock_targets write path first selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
+
+## 6. Logical data dictionary
+
+This is a code-derived dictionary, not a live extraction. JSON fields can be absent in old rows; no SQL foreign keys are implied. Identifiers are generally strings, timestamps generally ISO representations unless the writer specifies otherwise; verify exact legacy types before migrations.
+
+### Identity and dealerships
+
+| Collection / keys | Logical purpose |
+| --- | --- |
+| users.id, email | App identity, normalized login email; partial unique string indexes |
+| users.password_hash, role | bcrypt; admin/dealer base roles; never expose password hash |
+| users.active, archived_at | Account lifecycle |
+| users.dealership_id, dealer_group_id | Home dealership and group membership; evaluated against live records |
+| users.dealer_info | first_name, last_name, phone, job_title |
+| users.company_info | Company snapshot and legacy organization fields |
+| users.sa_id_number_enc | Sealed ID value |
+| users.referral_code, referred_by_user_id, referred_by_code | Referral linkage |
+| users.sessions_valid_from, security_locked_at, security_hold_until | Session cutoff and security state |
+| dealerships.id, name, address, company_reg_no, vat_no, active | Business tenant |
+| dealerships.accounts_contact | name, phone, email |
+| dealerships.created_at, created_by_admin_id | Creation provenance |
+| dealer_groups.id, name, dealership_ids | Group membership array |
+| user_mfa, passkeys | Factor metadata and public credential material; see security architecture |
+
+Writers: [admin dealers](../../backend/routes/admin_dealers.py), [groups](../../backend/routes/dealer_groups.py), [auth](../../backend/core/auth.py), [MFA](../../backend/core/mfa.py). Group manager is a membership-based capability, not a presumed regional hierarchy. Never infer cascade-delete behavior from an ER diagram.
+
+### Submissions — actual builder keys grouped by domain
+
+| Fields | Meaning and constraints |
+| --- | --- |
+| id, reference, dealer_id, dealership_id, submitted_by_user_id, idempotency_key | App ID, unique human reference, tenant and actor; dealer_id historically submitting user |
+| submitted_by_name, submitted_by_job_title, dealer_email, dealer_name, dealer_first_name, dealer_phone, company_name | Denormalized snapshots, not authorization |
+| make_name, model_name, derivative_name, fuel_type, year_of_production, transmission, year, year_registered, mm_code | Catalogue identity, year legacy alias; FREETEXT for manual entry |
+| variant_manufacture_range, registered_after_discontinued, manual_entry, seeking_cover | Catalogue flags and submission intention |
+| vin, license_number, engine_number, colour, license_disk_data, license_disk_photo | Vehicle identity; VIN/engine can be TBC; registration normalized; media representation varies with cutover |
+| unseen, mechanical_condition, cosmetic_condition, interior_condition, history_condition, exterior_condition, tyre_condition, windscreen_condition, condition, overall_condition | Inspected four ratings 1–10; rounded weighted score 30/25/25/20; legacy fields |
+| service_history, last_service_date, last_service_mileage | Service evidence; TBC/null behavior |
+| paint_evidence, paint_quality, accident_damage, accident_damage_types, rim_size | Conditional damage attributes |
+| reconditioning_items, reconditioning_total_zar | Embedded lines, category/label, amount_zar, photo references; rounded sum |
+| factory_warranty_status, maintenance_plan_status, service_plan_status, factory_warranty | Plan state; legacy boolean mirrors active |
+| mileage, body_type, extras_fitted, extras_other, marked_panels | Validated extras and panel data; unseen excludes panels |
+| photos, thumbnail | Original/display manifest or legacy inline; lists must use small thumbnail |
+| status, price, price_notes, priced_at, market_analysis, market_analysis_at, tyre_estimate, tyre_estimate_at | Pricing and analysis, initially pending/null in builder; valuation adapter applies final fields |
+| created_at, submitted_at, retracted, retracted_at, retracted_by, resubmit_in_progress, original_ref, version, list_until, deal, stock_item_id | Lifecycle fields; separate pricing, deal, cover and inventory concepts |
+| license_disk_history | Identity correction audit history |
+
+Source: [submission builder](../../backend/services/submission_builder.py), [model](../../backend/models/submission.py), [submission routes](../../backend/routes/submissions.py), [edits](../../backend/routes/submission_edits.py). For a new field identify writer, default, validator, sensitivity, response projection, old-reader behavior, migration and PDF consumers.
+
+### Covers, stock, drafts and media
+
+| Collection | Actual keys / constraints |
+| --- | --- |
+| cover_offers | id, submission_id, agent_user_id, agent_dealership_id, price_zar, note, status, created_at, updated_at, history, binding_caveat; unique submission/agent pair |
+| cover_declines | User's decline of a feed item, distinct from rejection of an offer |
+| submission_drafts | id, dealer_id, data, label, created_at, updated_at; embedded unfinished form, scoped photo references |
+| stock_items | id, dealership_id, dealership_name, dealer_id, submission_id, stock_number, target_sell_price_zar, year, make_name, model_name, derivative_name, mm_code, mileage, vin, colour, condition_score, my_offer_price_zar, sold, sold_at, sale_price_zar, recon_cost_zar, buyer_name, buyer_notes, days_to_sell, created_at, updated_at; unique submission_id |
+| submission_media | id = submission id; photos map and licence photo/recon references; original {key,prefix}, display {key,type,w,h}, url or text |
+| user_media | Profile and cover photo manifest by user |
+| photo_blobs | Content-addressed binary representation in database mode or migration copies |
+| photo_uploads | Staged upload ownership, dealership context, expiry and claim |
+| stored_documents | submission_id, kind, audience, version, fingerprint, created_at, requested_by, size_bytes, sha256; R2 pointer or inline pdf_b64 |
+| counters | _id=submission_ref, seq; atomic increment; collision check skips used reference, TA- prefix; historic FB- references retained |
+
+Writers: [cover](../../backend/routes/cover.py), [stock](../../backend/routes/stock.py), [drafts](../../backend/routes/drafts.py), [photo store](../../backend/core/photo_store.py), [documents](../../backend/core/stored_documents.py), [counter](../../backend/core/dealerships.py).
+
+## 7. Exact required indexes
+
+| Collection(s) | Unique key(s) | Partial predicate |
+| --- | --- | --- |
+| users, dealerships, submissions, stock_items, vin_report_orders, report_orders, reward_redemptions, reward_ledger, cover_offers, suppliers, partner_api_clients, public_submissions, notify_outbox | id | JSON string |
+| users | email | JSON string |
+| submissions | reference | JSON string |
+| submissions | idempotency_key | JSON string; global key |
+| stock_items | submission_id | JSON string |
+| push_tokens | device_token | JSON string |
+| market_searches | id | JSON string |
+| cover_offers | submission_id, agent_user_id | submission_id string |
+| report_orders | submission_id | Separate type predicates for bmw_options, mb_options, outvin_spec, landrover_osh, porsche_vin, ferrari_vin |
+| reward_ledger | sub_id | Separate earn and referral_earn types, string sub_id |
+| users | referral_code | Sparse, path exists |
+| reward_redemptions | user_id, idempotency_key | idempotency_key string |
+| stored_documents | submission_id, kind, audience, version | submission_id string |
+| market_listings | source, listing_id | listing_id string |
+
+Example generated SQL (illustrative schema):
+```sql
+CREATE UNIQUE INDEX IF NOT EXISTS submissions__uniq_reference
+ON app_schema.submissions ((doc #>> '{reference}'))
+WHERE jsonb_typeof(doc #> '{reference}') = 'string';
+```
+Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string legacy fields can escape partial uniqueness. Startup deduplicates device-token bindings by latest updated_at before required indexes; failed required index is a startup issue. Unique builds serialize via advisory lock and may block writes, unlike the performance indexes.
+
+### Query indexes (exact QUERY_INDEXES)
+
+| Collections | Fields |
+| --- | --- |
+| submissions | created_at, priced_at |
+| users | created_at |
+| dealerships | name, created_at |
+| cover_offers | created_at |
+| cover_declines | declined_at |
+| saved_cars | user_id |
+| report_orders | ordered_at, delivered_at |
+| vin_report_orders | ordered_at, completed_at |
+| public_submissions | created_at, deleted_at |
+| reward_redemptions | requested_at |
+| reward_ledger | at |
+| submission_drafts | updated_at |
+| partner_api_clients | created_at |
+| partner_api_calls | started_at |
+| password_resets | created_at |
+| push_tokens | updated_at |
+| audit_events, system_logs, scan_events | at |
+| market_listings | first_seen_at, last_seen_at |
+| market_searches | checked_at |
+
+Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
+
+## 8. Transaction and lock contract
+
+| Mechanism | Implementation |
+| --- | --- |
+| transaction(db) | ContextVar connection, default READ COMMITTED |
+| repeatable_read | Snapshot; caller handles conflicting-write serialization errors |
+| Nested use | Savepoint; after_commit callbacks propagate only if savepoint succeeds |
+| transaction(db,lock=key) | First statement tries xact advisory lock; busy attempt rolled back, wait and start fresh; 60 s wait constant |
+| lock(key) | pg_advisory_xact_lock(hashtext(key)); ends with transaction |
+| prepare(db,names) | Initializes tables before acquiring transaction connection; avoids pool deadlock |
+| _lock_targets | Lock matching IDs in seq order; recheck fresh row |
+| after_commit | Only after successful commit; not inherently durable |
+| audit hook | Document changes recorded in same transaction; distinguish named events |
+| write_guard | Dealer advisory lock then dealership rows in sorted id order, user, group; revalidate session and reach |
+
+```mermaid
+sequenceDiagram
+ participant W as Dealer write guard
+ participant P as PostgreSQL
+ participant C as Cover action
+ W->>P: Dealership advisory transaction lock
+ W->>P: Lock dealerships in sorted ID order
+ W->>P: Lock user, recheck session
+ W->>P: Lock group if needed
+ W->>C: Authorized transaction body
+ C->>P: Car cover-state lock, fresh eligibility
+ C->>P: Write and audit
+ W->>P: Commit
+```
+
+Not every route uses write_guard; inspect stock and resubmit multi-step paths rather than implying universal atomicity. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+
+## 9. Configuration and resource limits
+
+Code defaults, not live decrypted values.
+
+| Variable | Default/requirement | Railway development name | Purpose |
+| --- | --- | --- | --- |
+| DATABASE_URL | required | present | Secret DSN; production verify-full, no TLS overrides |
+| DB_NAME | required | present | Application schema |
+| DB_POOL_SIZE | 10 | present | Max per pool/event loop |
+| DB_STATEMENT_TIMEOUT_MS | 30000 | not listed | Statement timeout; zero disables, blank omits |
+| DB_LOCK_TIMEOUT_MS | 10000 | not listed | Lock timeout |
+| DB_IDLE_TX_TIMEOUT_MS | 120000 | not listed | Idle transaction timeout |
+| DB_ACQUIRE_TIMEOUT_S | 10 | not listed | Pool exhaustion -> 503 |
+| APP_ECONOMY_MODE | see economy.enabled | present | Min pool 0, idle connection lifetime 60 s in economy; normal min 1 |
+| OPS_DATABASE_URL | optional separate DB | not listed | Independent operations store |
+| FIELD_ENCRYPTION_KEY | required production | present | Key ring, secret escrow |
+| MEDIA_STORE | postgres | present | Storage adapter selection |
+| TRASH_RETENTION_DAYS | 0 | present | Review actual retention setting |
+
+DDL may lift timeouts. First table use inside transaction waits at most 30 s for another pool connection. Keyed transaction lock wait constant 60 s. Connection ceiling approximately replicas × workers × DB_POOL_SIZE, plus other clients, scripts and operations pools. Actual provider sizing and pool configuration are private and must be verified. Leave provider headroom for overlapping deployments. See [configuration register](configuration-register.md).
+
+## 10. Independent operations database
+
+[operations_schema.sql](../../backend/operations_schema.sql) schema version 5, applied explicitly on separate DB, not at app startup. Upgrade in single transaction protected by advisory lock.
+
+| Table | PK | Columns / constraints |
+| --- | --- | --- |
+| ops.snapshots | instance text | observed_at timestamptz, payload jsonb |
+| ops.history | instance, observed_at | payload jsonb; time index |
+| ops.incidents | id text | instance, service, severity, message, opened_at, last_seen, acknowledged_at, resolved_at, notified_at, last_attempt, handed_over_at, unconfirmed_since, host, successor; partial unique active instance/service |
+| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email |
+| ops.alert_events | bigint identity | incident_id, kind, severity, service, instance, message, created_at, attempts, next_attempt, claim_token, sent_at, dead_at, replayed_at; due and incident indexes |
+| ops.operator_actions | action_id text | kind, actor_id, reason, result jsonb, at |
+| ops.meta | key text | value text; schema_version=5, stable namespace UUID |
+
+Store verifies independence (including aliases), schema, grants and TLS; min pool 1 max 2, connect/command 3 s, acquire 2 s, schema recheck 600 s. OPS_DATABASE_URL absent from returned Railway names: do not claim independent ops persistence is deployed.
+
+## 11. Read-only live validation procedure
+
+Run using an approved read-only role, replacing illustrative app_schema after discovering it. Do not access customer values; avoid long queries on production writer. Capture sanitized results privately.
+
+```sql
+SELECT current_database(), current_setting('server_version'),
+       pg_is_in_recovery(), current_setting('transaction_read_only');
+SELECT table_schema, table_name, column_name, data_type, is_nullable
+FROM information_schema.columns
+WHERE table_schema IN ('app_schema','ops')
+ORDER BY table_schema, table_name, ordinal_position;
+SELECT schemaname, tablename, indexname, indexdef
+FROM pg_indexes WHERE schemaname IN ('app_schema','ops');
+SELECT n.nspname, c.relname, c.reltuples::bigint AS estimated_rows,
+       pg_total_relation_size(c.oid) AS total_bytes
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE c.relkind='r' AND n.nspname='app_schema'
+ORDER BY total_bytes DESC;
+SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid=pg_backend_pid();
+SELECT current_setting('statement_timeout'), current_setting('lock_timeout'),
+       current_setting('idle_in_transaction_session_timeout');
+```
+
+Inspect pg_index.indisvalid, trigger definitions, grants, RLS policies, vacuum and index stats. A JSON key/type inventory can be gathered on sanitized clone using jsonb_object_keys and jsonb_typeof; full scans need bounded execution. Confirm Neon version, region, compute range, endpoint/pooler, autosuspend, branch policy, backup/PITR retention, role separation and measured restore. See the dated Neon catalog for verified values; deployed connection role, URL mode, TLS and restore remain unverified. Restore DB, media objects and encryption key ring consistently; verify reference integrity, counters, uniqueness, decryptability, tenant reach and audit. See DR.
+
+## 12. Test evidence and migration acceptance
+
+| Repository test | Area |
+| --- | --- |
+| test_docstore.py, test_raw_only.py, test_projection_pushdown.py, test_pushdown.py | Compatibility |
+| test_db_limits.py, tx_inventory.py, test_database_sleeps.py | Pool/locks/preparation/economy |
+| test_unique_indexes.py, test_query_indexes.py | Index contracts |
+| test_commit_order_migration.py, test_audit_every_write.py, test_audit_integrity.py | Audit consistency |
+| test_tenancy.py, test_dealer_groups.py, test_session_binding.py | Authorization and revocation |
+| test_photo_store_rows.py, test_r2_storage.py, test_stored_documents_bounds.py | Media and PDF storage |
+| test_import_export.py, test_catalogue_checksum.py | Import and catalogue |
+
+All in backend/tests_docstore; presence verified, not run here. Migration acceptance: identify every writer and old reader; test missing/null legacy values; use reversible expansion before destructive removal; check duplicate rows before constraints; bound backfill and lock duration; capture query plans; verify audit and media compatibility; document backup/rollback. Do not execute this documentation as a migration.
+
+
+## Provider evidence boundary
+
+Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
+| 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |

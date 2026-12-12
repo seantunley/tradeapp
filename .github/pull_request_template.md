@@ -18,3 +18,10 @@
 ## Release notes
 
 <!-- Anything dealers or admins will notice. Leave blank for internal changes. -->
+
+## Living technical documentation
+
+- [ ] Reviewed [technical reference index](../docs/architecture/technical-reference.md); updated affected documents, diagrams, version/history and code baseline, or explained why no documentation changes are needed.
+- [ ] Clearly separated verified code, live configuration evidence and proposals; no secrets or customer records included.
+
+<!-- List impacted docs or explain no impact. -->
