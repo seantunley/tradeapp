@@ -7,6 +7,7 @@ import { photoUri } from "@/src/utils/vehicle-detail";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { body, TYPE } from "../fonts";
 import { dayMonthTime } from "../format";
+import { PhotoFailed } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { InteractivePanelDiagram, PanelDiagram, PanelReadings } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
@@ -16,12 +17,12 @@ import type { ConditionOwner } from "./useConditionEdit";
 
 /** A panel's photo, with the loading mark until it is there: never an empty block, nor another panel's photo (#943). */
 function PanelPhoto({ uri, name }: { uri: string; name: string }) {
-  const [waiting, setWaiting] = useState(true);
-  const done = () => setWaiting(false);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  if (state === "failed") return <View style={s.photo}><PhotoFailed onRetry={() => setState("loading")} /></View>;
   return <View style={s.photo}>
-    <Image source={{ uri }} resizeMode="contain" style={StyleSheet.absoluteFill} onLoad={done} onError={done}
+    <Image source={{ uri }} resizeMode="contain" style={StyleSheet.absoluteFill} onLoad={() => setState("ready")} onError={() => setState("failed")}
       accessibilityLabel={`Valuation photo of ${name}`} testID="captured-panel-photo" />
-    {waiting ? <View style={[StyleSheet.absoluteFill, s.waiting]} testID="panel-photo-loading"><TradeAppLoading size="small" /></View> : null}
+    {state === "loading" ? <View style={[StyleSheet.absoluteFill, s.waiting]} testID="panel-photo-loading"><TradeAppLoading size="small" /></View> : null}
   </View>;
 }
 
