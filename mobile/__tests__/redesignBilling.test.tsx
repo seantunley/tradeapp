@@ -40,7 +40,8 @@ jest.mock("expo-router", () => {
 jest.mock("@/src/redesign/Sheet", () => {
   const { View, Text } = jest.requireActual<typeof import("react-native")>("react-native");
   const R = jest.requireActual<typeof import("react")>("react");
-  return { Sheet: ({ open, title, children, actions, testID }: any) => (open ? R.createElement(View, { testID }, R.createElement(Text, null, title), children, actions) : null) };
+  return { Sheet: ({ open, title, children, actions, testID, onClose }: any) => (open ? R.createElement(View, { testID },
+    R.createElement(Text, null, title), R.createElement(Text, { onPress: onClose, testID: "sheet-close" }, "Close"), children, actions) : null) };
 });
 
 
@@ -113,6 +114,24 @@ describe("billing in Profile", () => {
     await act(async () => { fireEvent.press(screen.getByTestId("billing-download")); });
     expect(mockOpenPdf).toHaveBeenCalledTimes(1);
     expect(mockOpenPdf.mock.calls[0].slice(0, 3)).toEqual(["/api/billing/invoices/i1/pdf", "TradeAPP_Tax_Invoice_TRA-0001.pdf", "download"]);
+  });
+
+  it("asks again on reopening while the PDF was still being built, and then offers it", async () => {
+    mockUser = { ...dealer, is_manager: true };
+    await render(<ProfileRedesign />);
+    await answer("/api/billing/account", { on_hold: false, message: null, how_to_pay: null, outstanding: [] });
+    await answer("/api/billing/invoices", { invoices: [invoice] });
+    await act(async () => { fireEvent.press(screen.getByTestId("billing-row-i1")); });
+    await answer("/api/billing/invoices/i1", { invoice: { ...invoice, lines: [] } });
+    expect(screen.queryByTestId("billing-download")).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByTestId("sheet-close")); });
+    await act(async () => { fireEvent.press(screen.getByTestId("billing-row-i1")); });
+    await answer("/api/billing/invoices/i1", { invoice: { ...invoice, pdf_at: "2026-12-01T06:00:00Z", lines: [] } });
+    expect(screen.getByTestId("billing-download")).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByTestId("sheet-close")); });
+    await act(async () => { fireEvent.press(screen.getByTestId("billing-row-i1")); });
+    expect(mockPending.filter((p) => p.path === "/api/billing/invoices/i1")).toEqual([]); // ready: kept, not asked again
+    expect(screen.getByTestId("billing-download")).toBeTruthy();
   });
 
   it("shows nothing of billing to a dealer who isn't a manager, and asks the server nothing", async () => {

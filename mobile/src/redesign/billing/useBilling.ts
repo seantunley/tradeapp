@@ -2,7 +2,8 @@
  * Billing reads for managers (#887). The account (on hold or not, what is outstanding) is a small read made when the
  * screen gains focus and when the app comes back to the front (useScopedLoad), never on a timer. The invoice list is
  * read once the billing section is first shown, and again only when the account's outstanding invoices change (a
- * payment, a new invoice). An invoice's lines are read when it is opened, once each. Nothing is read for anyone else.
+ * payment, a new invoice). An invoice's lines are read when it is opened, once each (again on reopening while its PDF is
+ * still being built). Nothing is read for anyone else.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -48,7 +49,8 @@ export function useInvoices(stamp: string | null) {
     let p = details.current.get(id);
     if (!p) {
       p = apiFetch(`/api/billing/invoices/${encodeURIComponent(id)}`).then((r: any) => r.invoice as InvoiceDetail);
-      p.catch(() => details.current.delete(id)); // a failure is asked again next time
+      // A failure, or an invoice whose PDF isn't built yet, is asked again when it is next opened.
+      p.then((d) => { if (!d?.pdf_at) details.current.delete(id); }, () => details.current.delete(id));
       details.current.set(id, p);
     }
     return p;
