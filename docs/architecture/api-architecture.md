@@ -450,9 +450,28 @@ have no lead link and also use hourly timestamps. Sorting precedes rounding. The
 The process shares one projected read per SAST day and signal for up to a minute on demand.
 Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
 
+### Dealer Home analytics (#941)
+
+`GET /api/dealer/home-analytics?months_back=0` requires an authenticated dealer. The server
+derives [My Valuations scope](../../backend/routes/submissions.py) from the session. Offsets
+0 through 5 select a SAST calendar month. The [summary](../../backend/services/home_analytics.py)
+returns the SAST day, month, current and previous periods, today's revisions and this month's
+five most requested makes. The selected period includes scoped vehicle headings, references
+and outcome dates and kinds for completed deals. No buyer identities or contact data are required.
+Revision rows contain the owned vehicle, time and amounts. Only aggregate make names and counts
+cross dealerships. A missing session returns 401, a non-dealer 403 and an invalid offset 422.
+
+The response includes the pre-read `change_version`. Compare it with `dealer_version` from
+`/api/changes` for the same session. It excludes queue and vehicle-view changes while retaining
+writes that affect the dealer's own submissions and covers.
+
+When dealer limits are exceeded, `partial` replaces the period and revision results.
+`revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
+ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
+
 ## Body panel inputs (#948, in review)
 
-Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. The condition endpoint rejects direct changes to a linked row and accepts changes on the panel.
+Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
 
 ## Revision history
 

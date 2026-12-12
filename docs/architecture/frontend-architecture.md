@@ -70,7 +70,7 @@ Home, My Valuations, Current covers and History start empty lists immediately. T
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
 ## 4. Design and configuration
-TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report.
+TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949).
 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
@@ -201,7 +201,7 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 ## Dealer Home activity strip (#811)
 
-`mobile/src/redesign/home/PlatformActivity.tsx` sits below the Home heading on desktop and phone.
+`mobile/src/redesign/home/PlatformActivity.tsx` sits below the dashboard on desktop and phone.
 It keeps the SAST day and animation value in state. Focus, foreground and local midnight reconcile
 the day before displaying new activity. A stale response cannot repopulate the previous date.
 `useScopedLoad` isolates the signed-in user and acting dealership and clears denied data.
@@ -219,9 +219,44 @@ Only users with the existing My Offer edit permission can add or change it here.
 
 Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
 
+## Dealer Home dashboard (#941)
+
+[HomeRedesign](../../mobile/src/redesign/home/HomeRedesign.tsx) scopes each view to the signed-in dealer.
+The default [dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) uses the existing
+sidebar and phone header. Worklist uses `/?view=worklist` so browser Back, refresh and the sidebar Home
+link can distinguish it from `/`. The billing hold is visible in either view. Home shows the number
+of cars with covers to review. Opening the dashboard does not mark any covers seen or request
+the received-cover batch. Worklist and Since use those details.
+
+Desktop places compact actions beside the monthly deal ring and legend. Below them,
+Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
+Each summary includes a separate list of feed deadlines over the next 24 hours.
+Phones keep two rows of counters and the existing actions without the desktop summaries.
+The existing cover-agent flag controls access to giving, queue and covered vehicles.
+The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
+rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
+the dashboard and closes local dialogs. Only pressing the lookup tile loads the dealer
+[TransUnion sheet](../../mobile/src/redesign/home/TuLookupSheet.tsx). A separate submit is required
+to contact the supplier. The admin modal shares its result formatting and validation.
+
+[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above the ticker and
+collapses without leaving the dashboard. The dealer's open list supplies offer gaps and waits.
+The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
+the monthly comparison, revision events and make counts. Deals done uses the same summary for archived
+outcomes even when Analytics is collapsed. Toggling the panel makes no request. Home remembers the setting
+for each user and acting dealership. A warm visit reuses the same day and month when the dealer
+version matches. Another dealership's queue activity does not refresh the summary. Scope changes remount the view. Only a matching day and month can populate the chart.
+The ring falls back to explicitly partial local results while historical outcomes are unavailable.
+The [follow-up sheet](../../mobile/src/redesign/home/FollowUpSheet.tsx) sorts by gap, age or
+revision time, with labelled values on phones and aligned price columns on desktop.
+
+The ticker can pause rotation independently of day and data refresh. The chevron opens the
+day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
+and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
+
 ## Body panel editor (#948, in review)
 
-The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Prior paint readings remain separately labelled. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
 
 ## Revision history
 
@@ -240,4 +275,6 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-12 | 3.8 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.9 | Described how the next photo is fetched and shown (#943); only that paragraph was re-verified |
 | 2026-12-12 | 3.10 | Documented the Home activity strip lifecycle and display states (#811) |
-| 2026-12-12 | 3.11 | Added Body panel editor and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-12 | 3.11 | Added the dashboard, shared monthly summary, drill-downs and ticker controls (#941). Only this flow was inspected. |
+| 2026-12-12 | 3.12 | Added the rule for a press callback on `<Link asChild>` (#949); only that sentence was re-verified |
+| 2026-12-12 | 3.13 | Added Body panel editor and the panel pricing rules (#948). Only this section was checked. |

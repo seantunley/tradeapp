@@ -84,7 +84,7 @@ flowchart TD
 
 [CI workflow](../../.github/workflows/ci.yml) declares required checks backend, mobile, secrets, audit-python, audit-mobile in comments; actual branch ruleset not re-read here. Concurrency ci-ref cancels prior in-progress run. changes job computes PR diff, skips backend only if every changed file under mobile/ and none under mobile/assets/. Main push, manual, unknown/empty diff fail closed to backend. Stable backend job requires changes successful and legitimate skip or all shards successful. 4 shards (0..3), each PostgreSQL18 service, Ubuntu, 30min job, pytest step 20min. Collect with pytest --collect-only; unique sorted file names, every fourth file to shard; empty shard/failed collection refuses. Each shard parallel tests via -n 4 --dist loadfile, serial test_ai_*.py plus test_log_scans.py, test_operations_store_checks.py, test_ops_alerts_hardening.py run separately; both must pass. Compileall, pyflakes undefined names/crash check, app import with CI-only TLS/secret placeholders. Import does not establish DB connection. 300s faulthandler, durations list. Do not mistake app-only green aggregate for backend tests actually executed.
 
-Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
+Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Its rules include one that refuses `onPress` on a `<Link asChild>`, which makes a browser reload the page (#949). Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
 
 Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
 
@@ -93,6 +93,20 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 ### Desktop browser check (run by hand)
 
 [check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
+
+### Home dashboard verification (#941)
+
+The desktop fixture now enters through the monthly ring (`dashboard-deals`) and opens
+`dashboard-worklist` before running the existing table, local scrolling and cover navigation
+checks. See [the browser fixture](../../scripts/check_dealer_desktop.py) and the
+[targeted component tests](../../mobile/__tests__/redesignHome.test.tsx). At phone width
+check the two rows of counters and scroll to the activity strip. With a synthetic dealer
+confirm the month total matches its outcome lists, opening a vehicle uses the right dealer
+scope and returning to Worklist still exposes filters. Do not submit a paid lookup as a smoke test.
+
+This frontend depends on the today-only ticker contract from #812. Integrate that change
+first and recheck the combined revision. The dashboard adds no schema or environment
+change. A frontend rollback to the ticker revision restores the worklist as the default.
 
 ## 6. Deployment verification, rollback, monitoring
 
@@ -118,4 +132,6 @@ Build the backend image from the repository root. Both `mobile/assets/images/bod
 | 2026-12-12 | 3.1 | Added the vehicle page browser check (#884); only that paragraph was re-verified |
 | 2026-12-12 | 3.2 | Added the desktop browser check (#891); only that section was re-verified |
 | 2026-12-12 | 3.3 | Updated the vehicle browser check for deferred report generation in review (#940). Only that paragraph was checked. |
-| 2026-12-12 | 3.4 | Added “Body panel assets” (#948). Only this section was checked. |
+| 2026-12-12 | 3.4 | Added the dashboard entry path and verification steps (#941). No live deployment inspected. |
+| 2026-12-12 | 3.5 | Added the lint rule for links to the mobile checks (#949); only that sentence was re-verified |
+| 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |

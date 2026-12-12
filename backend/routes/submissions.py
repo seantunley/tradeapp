@@ -508,6 +508,17 @@ def _match_search(sub: dict, q: str) -> bool:
     return False
 
 
+@router.get("/dealer/home-analytics")
+async def home_analytics(months_back: int = Query(0, ge=0, le=5), current: dict = Depends(get_current_user)):
+    """Dealer-only Home summary. The client cannot choose a dealership or supply a list of vehicle IDs."""
+    from services.home_analytics import dashboard_summary
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Dealer access required.")
+    version = live_changes.list_version(current, dealer_only=True)
+    summary = await dashboard_summary(db, await my_submissions_scope(current), datetime.now(SAST), months_back)
+    return {**summary, "change_version": version}
+
+
 # Cache the bounded input only. Each request authenticates and applies its own dealership visibility.
 _activity_cache = {}
 _activity_lock = asyncio.Lock()

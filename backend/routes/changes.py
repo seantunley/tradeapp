@@ -29,4 +29,5 @@ async def changes(response: Response, authorization: Optional[str] = Header(None
     version = live_changes.version_for(claims)
     if version is None:
         return {"version": None}
-    return {"version": version, "activity_version": live_changes.activity_version()}
+    return {"version": version, "activity_version": live_changes.activity_version(),
+            "dealer_version": live_changes.version_for(claims, dealer_only=True)}

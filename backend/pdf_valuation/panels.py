@@ -83,11 +83,12 @@ class _PanelMap(Flowable):
             c.drawString(256, y - 1, panel_name(key))
             if mark.get("recon_zar"):
                 c.drawRightString(self.width - 2, y - 1, f'R {mark["recon_zar"]:,}'.replace(",", " "))
-            elif mark["microns"]:
-                c.drawRightString(self.width - 2, y - 1, f'{mark["microns"]} µm')
             states = [mark["state"], *mark.get("additional_states", [])]
+            detail = ", ".join(filter(None, states))
+            if mark["microns"]:
+                detail = " · ".join(filter(None, (detail, f'{mark["microns"]} µm')))
             c.setFont("Helvetica", 8)
-            c.drawString(256, y - 12, ", ".join(filter(None, states)) or ("Recon only" if mark.get("recon_zar") else "Paint reading only"))
+            c.drawString(256, y - 12, detail or "Recon only")
             y -= 29
 
 

@@ -355,7 +355,7 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 
 ## Body panel verification (#948, in review)
 
-`extrasPanels.test.tsx` checks that toggling conditions back preserves their order, costs and photo. `submitPhotoPreviews.test.tsx` verifies that the next step does not request another price. Check old clients, resubmission, supplier retention, audit and malformed reports in `test_extras_panels.py`, `test_panel_photos.py`, `test_submission_condition.py` and `test_trust_report_seal.py`. Exercise price edits and removal alongside unrelated repairs.
+`extrasPanels.test.tsx` checks that toggling conditions back preserves their order, costs and photo. `submitPhotoPreviews.test.tsx` verifies that the next step does not request another price. Check old clients, resubmission, supplier retention, audit and malformed reports in `test_extras_panels.py`, `test_panel_photos.py`, `test_submission_condition.py` and `test_trust_report_seal.py`. Exercise price edits and removal alongside unrelated repairs. Check a legacy request changing both a manual and a generated row, and a PDF with both a panel cost and a historical reading.
 
 ## Revision history
 

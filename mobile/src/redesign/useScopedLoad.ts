@@ -26,6 +26,7 @@ export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (da
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
 type Options<T> = {
+  requestKey?: string;
   channel?: ChangeChannel; watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean;
   /** The server version captured before ALL reads. Enables poll reuse independently of skipping focus visits. */
   versionOf?: (data: T) => string | null | undefined;
@@ -34,7 +35,7 @@ type Options<T> = {
 /** Reads tried again for one reported change, one per healthy check (~5 s apart), before it waits for Retry or a visit. */
 const MISSED_TRIES = 3;
 
-export function useScopedLoad<T>(load: Loader<T>, { channel = "version", watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "version", watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
@@ -113,7 +114,7 @@ export function useScopedLoad<T>(load: Loader<T>, { channel = "version", watch =
       pendingChange.current = undefined;
       owed.current = null;
     };
-  }, [refresh]));
+  }, [refresh, requestKey]));
   useChangeWatch(v => refresh(false, v), watch, healthy => {
     if (healthy && owed.current && !flight.current) refresh(false, owed.current.version, owed.current.tries);
   }, !!versionOf, channel);

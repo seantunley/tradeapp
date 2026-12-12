@@ -90,7 +90,7 @@ def snapshot(sub):
     }
 
 
-def recon_changes(before, lines):
+def recon_changes(before, lines, *, editing_panels):
     after, sources = [], []
     for line in lines:
         index = line.index
@@ -98,7 +98,11 @@ def recon_changes(before, lines):
             raise HTTPException(422, "Each existing reconditioning line must be used at most once.")
         update = line.model_dump(include=set(RECON_EDIT_FIELDS), exclude_unset=True)
         if index is not None and before[index].get("body_panel") and update:
-            raise HTTPException(422, "Edit this repair cost in Body panels.")
+            if editing_panels:
+                raise HTTPException(422, "Edit this repair cost in Body panels.")
+            # Older editors send the generated rows as editable lines. Keep the source index
+            # for duplicate checks but take the amount only from the stored panel.
+            update = {}
         if "amount_zar" in update:
             update["amount_zar"] = float(update["amount_zar"])
         if "category" in update:
@@ -112,12 +116,12 @@ def recon_changes(before, lines):
     return after, sources
 
 
-def sync_panel_costs(before, lines, marks):
+def sync_panel_costs(before, lines, marks, *, editing_panels=False):
     """Keep manual lines and their source indices, then upsert one row per priced panel by ID."""
     if lines is None:
         rows, sources = before, range(len(before))
     else:
-        rows, sources = recon_changes(before, lines)
+        rows, sources = recon_changes(before, lines, editing_panels=editing_panels)
     result, indices = [], []
     for row, index in zip(rows, sources):
         if not row.get("body_panel"):
@@ -165,7 +169,10 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         if RECON in payload.model_fields_set or "marked_panels" in update:
             old_lines = sub.get(RECON) or []
             manual = payload.reconditioning_items if RECON in payload.model_fields_set else None
-            new_lines, sources = sync_panel_costs(old_lines, manual, update.get("marked_panels", old["marked_panels"]))
+            new_lines, sources = sync_panel_costs(
+                old_lines, manual, update.get("marked_panels", old["marked_panels"]),
+                editing_panels="marked_panels" in payload.model_fields_set,
+            )
             if new_lines != old_lines or sources != list(range(len(old_lines))):
                 try:
                     await photo_store.rebind_recon(sub_id, old_lines, new_lines, sources)

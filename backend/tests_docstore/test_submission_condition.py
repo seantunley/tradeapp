@@ -120,10 +120,17 @@ def test_panel_pricing_and_manual_recon_share_one_revision_and_total(monkeypatch
         assert edited["reconditioning_total_zar"] == 2400 and edited["recon_sources"] == [0, 1]
         stored = await db.submissions.find_one({"id": "sub-b"})
         assert stored["reconditioning_items"][1]["supplier"]["id"] == "s1"
-        duplicate = await api.patch(PATH, headers=owner, json={"revision": 3, "reconditioning_items": [
-            {"index": 0}, {"index": 1, "amount_zar": 300}]})
+        # An older app can edit or omit the generated line. Only the manual edit should stick.
+        legacy = await change(3, reconditioning_items=[{"index": 0, "amount_zar": 700}, {"index": 1, "amount_zar": 300}])
+        assert legacy["revision"] == 4 and legacy["reconditioning_total_zar"] == 2500
+        assert [row["amount_zar"] for row in legacy["reconditioning_items"]] == [700, 1800]
+        assert legacy["recon_sources"] == [0, 1] and legacy["marked_panels"] == edited["marked_panels"]
+        assert (await change(4, reconditioning_items=[{"index": 0}]))["revision"] == 4
+        assert (await change(4, reconditioning_items=[{"index": 0}, {"index": 1, "amount_zar": 300}]))["revision"] == 4
+        duplicate = await api.patch(PATH, headers=owner, json={"revision": 4, "marked_panels": [priced],
+                                    "reconditioning_items": [{"index": 0}, {"index": 1, "amount_zar": 300}]})
         assert duplicate.status_code == 422
-        removed = await change(3, marked_panels=[PANEL])
-        assert removed["reconditioning_total_zar"] == 600 and removed["recon_sources"] == [0]
+        removed = await change(4, marked_panels=[PANEL])
+        assert removed["reconditioning_total_zar"] == 700 and removed["recon_sources"] == [0]
 
     run(monkeypatch, scenario)
