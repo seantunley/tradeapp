@@ -318,6 +318,10 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         assert all("Lesedi Moloi" not in copy and "278,004" not in copy and "COVERS RECEIVED" not in copy for copy in text[:2])
         assert all("internal record" not in copy.lower() for copy in text[:2])
         assert "internal use only" in text[2].lower()
+        assert all("DEALER USE ONLY" not in copy for copy in text[:2])
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(internal.content)) as doc:
+            assert all("CONFIDENTIAL — DEALER USE ONLY" in page.extract_text() for page in doc.pages)
         assert all(value in text[2] for value in ("A Motors", "Lesedi Moloi", "278,004", "Declined", "278,058"))
 
         await db.cover_offers.update_one({"id": "cover-00"}, {"$set": {"price_zar": 280777}})
@@ -330,6 +334,7 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         skipped = await api.get(dealer_file, params={"include_offer": "false"}, headers=owner)
         assert skipped.status_code == 200 and await pdf_seal.check(skipped.content) is True
         skipped_text = _text(skipped.content)
+        assert "CONFIDENTIAL — DEALER USE ONLY" in skipped_text
         assert "COVERS RECEIVED" in skipped_text and "280,777" in skipped_text
         assert "OFFER TO PURCHASE" not in skipped_text and "249,123" not in skipped_text
 

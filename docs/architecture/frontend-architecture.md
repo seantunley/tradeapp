@@ -199,6 +199,14 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
+## Trust Report builder for the owning dealership (#940, in review)
+
+`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
+
+Only users with the existing My Offer edit permission can add or change it here. Saving calls the same deal handler with only `dealer_offer_zar`. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
+
+Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -213,3 +221,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.6 | Web security check: hidden until a click is needed, and again after it (#929); only that paragraph was re-verified |
 | 2026-12-12 | 3.7 | Documented compact desktop vehicle lists, identifier sorting and phone labels for live feed deadlines and amounts (#939). Verification covered the dealer vehicle lists. |
+| 2026-12-12 | 3.8 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |
