@@ -49,7 +49,7 @@ class Lago(FakeLago):
 
     def __init__(self):
         super().__init__()
-        self.endpoints, self.marked = [], []
+        self.endpoints, self.marked, self.invoices = [], [], {}
 
     def handler(self, request):
         path = request.url.path.removeprefix("/api/v1")
@@ -70,6 +70,10 @@ class Lago(FakeLago):
             self.calls.append((request.method, path, body))
             self.marked.append((path.rsplit("/", 1)[1], body["invoice"]["payment_status"]))
             return httpx.Response(200, json={"invoice": {}})
+        if path.startswith("/invoices/") and request.method == "GET":
+            self.calls.append((request.method, path, body))
+            inv = self.invoices.get(path.rsplit("/", 1)[1])
+            return httpx.Response(200, json={"invoice": inv}) if inv else httpx.Response(404, json={"status": 404})
         return super().handler(request)
 
 
@@ -222,6 +226,50 @@ def test_lago_marking_an_invoice_paid_reinstates_and_an_older_copy_never_overwri
     kinds = sorted({r["id"].split(":")[1] if not r["id"].startswith("billing:owner") else "owner-" + r["id"].split(":")[2]
                     for r in sent})
     assert kinds == ["owner-paid", "paid", "reinstated"]
+
+
+def _partial(**kw) -> dict:
+    """Lago v1.57's payment-status payload: customer and fees, no billing_periods or subscriptions."""
+    inv = lago_invoice(**kw)
+    for k in ("billing_periods", "subscriptions"):
+        inv.pop(k)
+    return inv
+
+
+def test_a_payment_update_ahead_of_invoice_created_gets_its_period_when_created_arrives(monkeypatch):
+    """Lago retries each delivery on its own, so invoice.created can arrive after a newer payment-status update."""
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-02T10:00:00Z"))
+        first = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0})
+        await post(api, "invoice.created", lago_invoice(updated="2026-12-01T00:05:00Z"))
+        return first, await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0})
+
+    first, row = with_app(monkeypatch, scenario)
+    assert first["check"] == "incomplete" and "period_from" not in first and first["state"] == "paid"
+    assert row["period_from"] == "2026-10-31T22:00:00Z" and row["period_to"] == "2026-11-30T21:59:59Z"
+    assert row["state"] == "paid" and row["lago_payment_status"] == "succeeded" and row["check"] == "pending"  # newer state kept
+
+
+def test_an_invoice_still_missing_its_period_is_read_from_lago_once(monkeypatch):
+    fake = Lago()
+    fake.invoices["inv-1"] = lago_invoice(payment_status="succeeded", updated="2026-12-02T10:00:00Z")
+    fake.invoices["inv-2"] = None  # Lago no longer has it: checked without a period, not asked again
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-02T10:00:00Z"))
+        await post(api, "invoice.payment_status_updated", _partial(lago_id="inv-2", number="TRA-0002", updated="2026-12-02T10:00:00Z"))
+        async with fake.lago() as lago:
+            await dunning.fetch_incomplete(lago)
+            await dunning.fetch_incomplete(lago)
+        rows = {r["id"]: r for r in await db.billing_invoices.find({}, {"_id": 0}).to_list(None)}
+        return rows
+
+    rows = with_app(monkeypatch, scenario)
+    assert rows["inv-1"]["period_from"] == "2026-10-31T22:00:00Z" and rows["inv-1"]["check"] == "pending"
+    assert "period_from" not in rows["inv-2"] and rows["inv-2"]["check"] == "pending"
+    assert [p for m, p, _ in fake.calls if m == "GET" and p.startswith("/invoices/")] == ["/invoices/inv-1", "/invoices/inv-2"]
 
 
 # ---------------------------------------------------------------- month-end
