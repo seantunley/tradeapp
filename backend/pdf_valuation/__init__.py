@@ -18,6 +18,7 @@ from .header import add_header
 from .history import add_ownership_history, add_report_index, add_report_pages
 from .images import PdfImages
 from .market import add_market_values, add_insights
+from .panels import add_panels
 from .render import render
 from .service import add_service_and_reconditioning
 from .terms import add_terms
@@ -38,6 +39,7 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
         add_customer_offer(ctx)
     await add_photos(ctx)
     await add_vehicle(ctx)
+    add_panels(ctx)
     if not cover_agent:
         await add_requester(ctx)
     await add_service_and_reconditioning(ctx)

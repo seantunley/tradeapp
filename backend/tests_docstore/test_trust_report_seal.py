@@ -376,3 +376,14 @@ def test_the_report_prints_no_offer_and_no_covers(no_certificate):
     text = _text(asyncio.run(_build(sub, cover_offers=covers))).upper()
     assert "COVER" not in text.replace("TRADE COVER", "") and "OFFER PRICES" in text  # only the closing note's wording
     assert "MY OFFER" not in text and "123,456" not in text and "654,321" not in text and "B MOTORS" not in text
+
+
+def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
+    sub = {**SUB, "unseen": False, "panel_photos": {"bonnet": "private-capture"},
+           "marked_panels": [{"panel": "bonnet", "state": "Dents", "additional_states": ["Scratches"], "recon_zar": 2350, "microns": 180}]}
+    text = _text(asyncio.run(_build(sub)))
+    assert "BODY PANELS" in text and "Bonnet" in text and "Scratches, Dents · 180 µm" in text
+    assert "R 2 350" in text and "private-capture" not in text
+    broken = {**sub, "marked_panels": [{"panel": "bonnet", "state": "UNKNOWN"}]}
+    assert "BODY PANELS" not in _text(asyncio.run(_build(broken)))
+    assert "BODY PANELS" not in _text(asyncio.run(_build({**sub, "unseen": True})))

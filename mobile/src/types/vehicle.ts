@@ -205,7 +205,7 @@ export type Submission = {
   /** Submit's Extras fitted and Body panels (#631); missing on cars from before. */
   extras_fitted?: string[];
   extras_other?: string | null;
-  marked_panels?: { panel: string; state: string | null; microns: number | null }[];
+  marked_panels?: import("@/src/features/submit/options").MarkedPanel[];
   panel_photo_ids?: string[];
   reconditioning_items?: ReconItem[];
   condition_revision?: number;

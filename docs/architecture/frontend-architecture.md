@@ -232,6 +232,9 @@ Desktop places compact actions beside the monthly deal ring and legend. Below th
 Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
 Each summary includes a separate list of feed deadlines over the next 24 hours.
 Phones keep two rows of counters and the existing actions without the desktop summaries.
+On desktop and phones the [Home colour tokens](../../mobile/src/redesign/tokens.ts) pair
+Get cover with mint, Give cover with blue and TransUnion value lookup with champagne.
+Each card retains a distinct icon and text label. Hover and keyboard focus brighten its border.
 The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
@@ -254,6 +257,10 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## Body panel editor (#948, in review)
+
+The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -273,4 +280,6 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 | 2026-12-12 | 3.10 | Documented the Home activity strip lifecycle and display states (#811) |
 | 2026-12-12 | 3.11 | Added the dashboard, shared monthly summary, drill-downs and ticker controls (#941). Only this flow was inspected. |
 | 2026-12-12 | 3.12 | Added the rule for a press callback on `<Link asChild>` (#949); only that sentence was re-verified |
-| 2026-12-12 | 3.13 | Added how a menu link reports its press (#952); only that sentence was re-verified |
+| 2026-12-12 | 3.13 | Added Body panel editor and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-12 | 3.14 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
+| 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |

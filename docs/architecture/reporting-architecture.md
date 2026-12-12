@@ -132,6 +132,10 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 
 The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
 
+## Body panels in the Trust Report (#948, in review)
+
+`backend/pdf_valuation/panels.py` groups the numbered map and ordered conditions with their recon costs after vehicle details. Where a historical measurement exists, the conditions line includes it in µm even when the panel has a rand cost. Unseen vehicles and empty inspections skip this section. Invalid legacy panel data omits the map with a log warning so report generation can continue. The reconditioning total sums the ordinary and linked rows once. The renderer caches only static artwork and layout, and the fingerprint includes these assets. Private panel photos stay out of the report.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -140,3 +144,4 @@ The server reads saved values and authorises the request. Dealer Files carry the
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-12 | 3.1 | Mapped the four builder choices and dealer marking in review (#940). Only this section was checked. |
+| 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |

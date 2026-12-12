@@ -87,7 +87,7 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
     thumb_w = CONTENT_W_MM / 5
     for r in recon_items:
         heading = r.get("category") or r.get("label") or "Reconditioning"
-        if ctx.cover_agent and (area := r.get("area")):
+        if (ctx.cover_agent or r.get("body_panel")) and (area := r.get("area")):
             heading += f" · {area}"
         raw_photos = []
         if isinstance(r.get("photos"), list):

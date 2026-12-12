@@ -2,7 +2,7 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { MAX_RECON_PHOTOS, RECON_CATEGORIES } from "@/src/features/submit/options";
+import { panelCosts, MAX_RECON_PHOTOS, RECON_CATEGORIES } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { heading, TYPE } from "../fonts";
@@ -26,12 +26,21 @@ function Round({ name, onPress, label, testID, disabled, size }: { name: "camera
 
 export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean }) {
   if (vm.unseen) return <UnseenNote what="a recon estimate" />;
+  const priced = panelCosts(vm.markedPanels);
   const round = narrow ? 44 : 36;
   const touch = isTouchScreen();
   return (
     <View>
       <Label>Reconditioning costs</Label>
       <View style={{ gap: 8, marginTop: 6 }}>
+        {priced.length > 0 ? <View style={{ gap: 8, marginBottom: 6 }}>
+          <Text style={[TYPE.textSm, { color: C.sand }]}>Already included from Body panels. Edit those costs there.</Text>
+          {priced.map(item => <View key={item.panel} style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
+            testID={"recon-panel-" + item.panel}>
+            <Text style={[TYPE.textMd, { color: C.paper, flex: 1 }]}>{item.name}</Text>
+            <Text style={[TYPE.textMd, { color: C.white }]}>{rand(item.amount)}</Text>
+          </View>)}
+        </View> : null}
         {vm.reconItems.map((r, i) => {
           const category = (
             <View style={narrow ? { flex: 1, minWidth: 0 } : { width: 200 }}>
@@ -41,7 +50,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
           );
           const area = (
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Field value={r.area ?? ""} onChangeText={(v) => vm.updateReconItem(i, { area: v })} placeholder="Area, e.g. rear bumper"
+              <Field value={r.area ?? ""} onChangeText={(v) => vm.updateReconItem(i, { area: v })} placeholder="Area, e.g. front tyres"
                 accessibilityLabel="What needs doing" maxLength={60} testID={`recon-area-${i}`} />
             </View>
           );
@@ -88,7 +97,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
         })}
       </View>
       <View style={s.foot}>
-        <Btn small label="+ Add recon line" onPress={vm.addReconItem} testID="recon-add" />
+        <Btn small label={priced.length ? "+ Add other repair" : "+ Add recon line"} onPress={vm.addReconItem} testID="recon-add" />
         <Text style={[TYPE.textMd, { color: C.sand }]}>
           {"Recon estimate  "}
           <Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{rand(vm.reconTotal)}</Text>
