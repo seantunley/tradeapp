@@ -885,7 +885,30 @@ def test_notices_that_fail_the_same_way_are_one_finding_a_day(monkeypatch):
 
     new, findings = run(monkeypatch, scenario)
     assert new == [1, 0, 1, 1, 1]  # the same reason again the same day: added to the first; the next day: its own
-    assert [f["count"] for f in findings] == [2, 1, 1, 1] and findings[0]["evidence"]["keys"] == ["b"]
+    assert [f["count"] for f in findings] == [2, 1, 1, 1] and findings[0]["evidence"]["keys"] == ["a", "b"]
+
+
+def test_a_days_undelivered_notices_are_all_counted_on_one_finding(monkeypatch):
+    """#936 review: 4 failures and then 3 more showed as 3, and the first 4 were already marked seen."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.undelivered_notices,))
+
+        async def fail(hours: int, *keys: str):
+            for k in keys:
+                await db.notify_outbox.insert_one({"id": k, "channel": "email", "status": "dead", "dead_at": at(0), "last_error": "no"})
+            await scans.scan(db, NOW + timedelta(hours=hours))
+            return [(f["evidence"]["count"], f["evidence"]["keys"], f["count"], f["detail"]) for f in
+                    await db.audit_findings.find({}, {"_id": 0}).sort("first_seen", 1).to_list(None)]
+        return (await fail(0, "a", "b", "c", "d"), await fail(1, "e", "f", "g"), await fail(2),
+                await fail(3, *(f"n{i}" for i in range(30))), await fail(24, "z"))
+
+    first, second, idle, many, tomorrow = run(monkeypatch, scenario)
+    assert [f[:3] for f in first] == [(4, list("abcd"), 1)]
+    assert [f[:3] for f in second] == [(7, list("abcdefg"), 2)] and "gave up on 7 notice(s) today" in second[0][3]
+    assert idle == second                                                     # nothing new: nothing changes
+    assert many[0][0] == 37 and many[0][1] == [f"n{i}" for i in range(10, 30)]  # the total is whole, the ids a sample
+    assert tomorrow[0] == many[0] and [f[:3] for f in tomorrow[1:]] == [(1, ["z"], 1)]
 
 
 def test_a_trail_never_verified_since_start_is_a_finding_once_the_server_has_been_up_a_while(monkeypatch):
