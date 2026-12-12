@@ -148,6 +148,29 @@ def test_honeypot_locks_the_account_until_an_admin_unlocks_it(monkeypatch):
     assert unlocked == 200 and audit["details"]["reason"] == CONFIRM["reason"]
 
 
+def test_a_scripted_walk_of_the_feed_is_stopped_and_a_dealer_is_not(monkeypatch):
+    """#897: in enforce mode a script opening every car, one after another, is refused once it passes what a person
+    could read (breadth), with one finding; a dealer at the same office address carries on."""
+    async def scenario(api, tokens, db):
+        ids = [str(uuid.uuid4()) for _ in range(200)]
+        await db.submissions.insert_many([{"id": i, "reference": f"TA-{n}", "dealership_id": "DA", "dealer_id": "ua",
+                                           "status": "pending", "vin": f"WVWZZZ1KZAW{n:06d}", "year": 2020,
+                                           "make_name": "VW", "model_name": "Polo",
+                                           "created_at": "2026-11-01T00:00:00+00:00"} for n, i in enumerate(ids)])
+        walk = [(await api.get(f"/api/submissions/{i}", headers=as_dealer(tokens))).status_code for i in ids]
+        colleague = {**auth(tokens["b"]), **APP_UA, "X-Forwarded-For": "203.0.113.10"}
+        dealer = (await api.get("/api/submissions/my", headers=colleague)).status_code
+        events = await db.security_events.find({"signal": "breadth"}, {"_id": 0, "severity": 1, "action": 1}).to_list(10)
+        return walk, dealer, events
+
+    walk, dealer, events = with_governance(monkeypatch, scenario)
+    first_refused = walk.index(429)
+    assert set(walk[:first_refused]) == {200} and set(walk[first_refused:]) == {429}
+    assert first_refused <= 150          # stopped by the breadth limit, long before the whole feed is read
+    assert dealer == 200                 # per account: the office address isn't blocked
+    assert len(events) == 1 and events[0]["severity"] == "medium" and events[0]["action"].startswith("throttled")
+
+
 def test_probing_is_throttled_not_signed_out(monkeypatch):
     async def scenario(api, tokens, db):
         codes = [(await api.get(f"/api/submissions/00000000-0000-4000-8000-{i:012d}", headers=as_dealer(tokens))).status_code
