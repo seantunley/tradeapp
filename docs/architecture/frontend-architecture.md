@@ -35,6 +35,17 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
+### Dealer sidebar, Give cover and Get cover on a computer
+
+| Part | Source | Behaviour |
+| --- | --- | --- |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. Logo with tagline, then the signed-in name and dealership (opens Profile), the dealership switcher for groups, and the menu links. Submissions, History and VIN reports are direct links; Trading desk and Rewards show only when switched on. The daily joke sits above Help & support and Settings |
+| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx) | `CoverVehicle`, `CoverDeadline`, `OpenLabel`, `localClock` and the row styles used by both tables. Times are SAST. Time left turns amber under an hour, then reads "Feed ended". Photos are 100 by 64 px, or 68 by 48 px when the window is under 1120 px wide |
+| Give cover | [GiveDesktop.tsx](../../mobile/src/redesign/give/GiveDesktop.tsx), [useGiveCover.ts](../../mobile/src/redesign/give/useGiveCover.ts) | Tabs are Waiting, Given and Saved; Declined shows as a tab only while it is open. Columns are vehicle, feed deadline, your status, trade reference and retail. Saved joins the three lists already loaded, one row per vehicle, so it makes no extra request |
+| Get cover | [GetCoverDesktop.tsx](../../mobile/src/redesign/getcover/GetCoverDesktop.tsx), [CurrentCovers.tsx](../../mobile/src/redesign/getcover/CurrentCovers.tsx) | Four ways to read a disc, with My phone first, beside typed entry. Current submissions shows time left, last activity, open covers and the highest open cover |
+
+The last activity label comes from the server; its rules are in [workflow](workflow-architecture.md). Both tables still use `DTable` for keyboard use, and both keep the grid view. Tests: redesignGetCover, redesignGiveRefresh, redesignGiveWorkflow, and the desktop browser check described in [deployment](deployment-and-release.md).
+
 ## 3. Routing and state correctness
 ```mermaid
 flowchart TD
@@ -153,3 +164,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-12 | 3.1 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |

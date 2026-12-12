@@ -369,6 +369,7 @@
         "mobile/src/hooks/usePrefersReducedMotion.ts",
         "mobile/src/navigation/returnTo.ts",
         "mobile/src/pwa/**",
+        "mobile/src/redesign/CoverList.tsx",
         "mobile/src/redesign/DealerContextMenu.tsx",
         "mobile/src/redesign/DealerContextMenu.web.tsx",
         "mobile/src/redesign/DealerDialogs.tsx",

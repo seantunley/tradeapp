@@ -175,6 +175,20 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 
 ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses submission creation anchor. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with r1.<days> rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
+### Last cover activity on the owner's list
+
+Get cover on a computer shows what last happened to each of the dealer's open cars. [deals.py](../../backend/core/deals.py) `_cover_activity` describes only the latest cover event:
+
+| Latest cover | `last_cover_activity` | Shown as |
+| --- | --- | --- |
+| None | null | Awaiting cover |
+| Active, never changed, the only cover on the car | first | First cover |
+| Active, never changed, other covers exist | new | New cover |
+| Active, its latest change is a certain price change to the current price | raised or lowered | Price raised or Price lowered |
+| Renewed at the same price, no longer active, or the history is missing, incomplete or at its cap | updated | Cover updated |
+
+A renewal never repeats an earlier price change, and an unclear history never claims a direction. The label uses the covers the list already reads, so it adds no query. It is built only when the list is asked for it; see [API](api-architecture.md). Test: [test_cover_activity.py](../../backend/tests_docstore/test_cover_activity.py).
+
 ## 5. Historical cover, negotiation and deal outcome invariants
 
 [cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py). One cover per agent user/car (unique index). Pricing agent cannot cover any own/group dealership. Feed eligibility checked before and under same cover_state_lock as deal outcome and decline; write_guard rechecks dealer reach. Cover amount strict integer R1,000–R100,000,000, note max1000, history cap50. Existing cover active can change/renew; accepted/closed refused 409; same price version may still change terms. Owner acceptance specifies expected_price_zar and expected_version (updated_at or created_at), compare current cover on same vehicle, active and not withdrawn; reject stale price/version409, not just price. Legacy null status treated active. Do not use cover agent identity to infer dealer financial rights.
@@ -232,3 +246,4 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Added the last cover activity rules (#891); only that section was re-verified |
