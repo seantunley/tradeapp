@@ -10,6 +10,7 @@ from functools import partial
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from billing import capture as billing_capture
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
@@ -195,7 +196,8 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     return audience(False, user), fp, lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_agent=True), sub
 
 
-async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None) -> Response:
+async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None,
+                              bill: bool = False) -> Response:
     # With STORED_DOCUMENTS_ENABLED, stored on the car's record, versioned (#383): the latest copy is served while
     # nothing it was built from has changed, otherwise a new version is built and kept beside it. A legacy `pdf_cache_url` (an externally hosted
     # copy from before) is never followed.
@@ -221,6 +223,8 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     except Exception:
         logger.exception("PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
+    if bill:  # the car's own dealership, the first time any dealer version is built: once per car (billing, #863)
+        await billing_capture.trust_report({"id": sub_id, "dealership_id": sub.get("dealership_id")}, current)
 
     suffix = {"customer-offer": "_Customer_Offer", "dealer-file": "_Dealer_File"}.get(edition, "")
     reference = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sub.get("reference") or sub_id))
@@ -238,20 +242,21 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
 @router.get("/submissions/{sub_id}/valuation.pdf")
 async def download_valuation_pdf(sub_id: str, current: dict = Depends(get_user_flexible)):
     """The owning dealership's Trust Report, including archived snapshots."""
-    return await _valuation_response(sub_id, current, _valuation)
+    return await _valuation_response(sub_id, current, _valuation, bill=True)
 
 
 @router.get("/submissions/{sub_id}/valuation-with-offer.pdf")
 async def download_valuation_with_offer(sub_id: str, current: dict = Depends(get_user_flexible)):
     """The owning dealership's customer copy with its saved purchase offer."""
-    return await _valuation_response(sub_id, current, partial(_valuation, edition="customer-offer"), edition="customer-offer")
+    return await _valuation_response(sub_id, current, partial(_valuation, edition="customer-offer"), edition="customer-offer",
+                                     bill=True)
 
 
 @router.get("/submissions/{sub_id}/valuation-dealer-file.pdf")
 async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True, current: dict = Depends(get_user_flexible)):
     """The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer."""
     prepare = partial(_valuation, edition="dealer-file", include_offer=include_offer)
-    return await _valuation_response(sub_id, current, prepare, edition="dealer-file")
+    return await _valuation_response(sub_id, current, prepare, edition="dealer-file", bill=True)
 
 
 @router.get("/cover/submissions/{sub_id}/trust-report.pdf")
