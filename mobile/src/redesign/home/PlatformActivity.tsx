@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import Pause from "lucide-react-native/icons/pause";
+import Play from "lucide-react-native/icons/play";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
@@ -44,6 +46,7 @@ export function PlatformActivity() {
   const wide = useDesk();
   const reduce = useReduceMotion();
   const [open, setOpen] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [index, setIndex] = useState(0);
   const [opacity] = useState(() => new Animated.Value(1));
   const { data, error, reload } = useScopedLoad<Feed>(signal =>
@@ -85,10 +88,10 @@ export function PlatformActivity() {
   const summary = `${covers} cover${covers === 1 ? "" : "s"} placed across TradeApp today.`;
   const count = entries.length + Number(covers > 0);
   useFocusEffect(useCallback(() => {
-    if (reduce || open || count < 2) return;
+    if (reduce || open || paused || count < 2) return;
     const timer = setInterval(() => { if (isAppVisible()) setIndex(i => (i + 1) % count); }, 8000);
     return () => clearInterval(timer);
-  }, [count, reduce, open]));
+  }, [count, reduce, open, paused]));
   const entry = entries[index % Math.max(count, 1)];
   const fallback = error ? "Activity could not be refreshed." : today ? "No platform activity yet today." : "Checking today’s activity…";
   const line = error ? fallback : entry ? message(entry) : covers ? summary : fallback;
@@ -104,24 +107,37 @@ export function PlatformActivity() {
     setOpen(false);
     router.push(`/vehicle/${encodeURIComponent(e.submission_id)}` as never);
   };
+  function controls() {
+    const Icon = paused ? Play : Pause;
+    return <View style={[styles.controls, { paddingRight: 8 }]}>
+      {!reduce && !error && count > 1 && <Pressable accessibilityRole="button" style={styles.button}
+        accessibilityLabel={paused ? "Resume activity rotation" : "Pause activity rotation"} onPress={() => setPaused(v => !v)}>
+        <View style={styles.key}><Icon size={16} color={C.white} /></View>
+      </Pressable>}
+      <Pressable accessibilityRole="button" style={styles.button} accessibilityLabel="View all activity today" onPress={() => setOpen(true)}>
+        <View style={styles.key}><NavIcon name="chevron" size={16} color={C.white} /></View>
+      </Pressable>
+    </View>;
+  }
   return (
     <>
       <View testID="platform-activity" style={[styles.strip, wide && styles.horizontal]}>
         <LinearGradient colors={["#26292F", "#191B20", "#121317"]} pointerEvents="none" style={StyleSheet.absoluteFill} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
-          accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
-          style={({ pressed }) => [styles.label, wide && styles.divider, pressed && styles.pressed]}>
-          <ActivityLight ready={!!today} failed={!!error} />
-          <Text style={styles.title}>{error ? "Activity paused" : "Live on TradeApp"}</Text>
-          {!wide && <View style={styles.grow} />}
-          {!wide && <NavIcon name="chevron" size={16} color={C.paper} />}
-        </Pressable>
+        <View style={[styles.controls, wide && styles.divider]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
+            accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
+            style={({ pressed }) => [styles.label, !wide && styles.grow, pressed && styles.pressed]}>
+            <ActivityLight ready={!!today} failed={!!error} />
+            <Text style={styles.title}>{error ? "Activity paused" : "Live on TradeApp"}</Text>
+          </Pressable>
+          {!wide && controls()}
+        </View>
         <Pressable accessibilityRole="button" onPress={() => visit(error ? undefined : entry)}
           style={({ pressed }) => [styles.event, wide ? styles.grow : styles.phoneEvent, pressed && styles.pressed]}>
           <Animated.Text numberOfLines={wide ? 1 : 2} style={[styles.copy, styles.grow, { opacity }]}>{line}</Animated.Text>
           {entry && !error && wide && <Text style={styles.clock}>{clock(entry.created_at)} SAST</Text>}
-          {wide && <View style={styles.key}><NavIcon name="chevron" size={15} color={C.white} /></View>}
         </Pressable>
+        {wide && controls()}
       </View>
       <Sheet open={open} title="Today on TradeApp" onClose={() => setOpen(false)}>
         {today && <Text style={styles.summary}>{summary}</Text>}
@@ -147,7 +163,9 @@ const styles = StyleSheet.create({
     borderTopColor: "#575B62", borderBottomColor: "#292C32", borderRadius: radius.thumb,
     boxShadow: "0 2px 4px #00000040",
   },
-  horizontal: { flexDirection: "row", alignItems: "center" },
+  horizontal: { flexDirection: "row", alignItems: "center", minHeight: 60 },
+  controls: { flexDirection: "row", alignItems: "center" },
+  button: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
   label: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 40, paddingHorizontal: 14 },
   divider: { borderRightWidth: 1, borderColor: "#3C3F45", minHeight: 34, paddingRight: 18 },
   socket: { width: 18, height: 18, borderRadius: 9, justifyContent: "center", alignItems: "center" },
@@ -162,7 +180,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8, paddingVertical: 3,
   },
   key: {
-    width: 26, height: 26, alignItems: "center", justifyContent: "center", borderRadius: 6,
+    width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 6,
     backgroundColor: "#292C32", borderWidth: 1, borderColor: "#41444B", borderTopColor: "#5C6068",
     boxShadow: "0 2px 2px #00000055",
   },

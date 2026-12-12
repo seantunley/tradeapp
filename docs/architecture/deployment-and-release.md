@@ -94,6 +94,20 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 [check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
 
+### Home dashboard verification (#941)
+
+The desktop fixture now enters through the monthly ring (`dashboard-deals`) and opens
+`dashboard-worklist` before running the existing table, local scrolling and cover navigation
+checks. See [the browser fixture](../../scripts/check_dealer_desktop.py) and the
+[targeted component tests](../../mobile/__tests__/redesignHome.test.tsx). At phone width
+check the two rows of counters and scroll to the activity strip. With a synthetic dealer
+confirm the month total matches its outcome lists, opening a vehicle uses the right dealer
+scope and returning to Worklist still exposes filters. Do not submit a paid lookup as a smoke test.
+
+This frontend depends on the today-only ticker contract from #812. Integrate that change
+first and recheck the combined revision. The dashboard adds no schema or environment
+change. A frontend rollback to the ticker revision restores the worklist as the default.
+
 ## 6. Deployment verification, rollback, monitoring
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
@@ -113,3 +127,4 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-12 | 3.1 | Added the vehicle page browser check (#884); only that paragraph was re-verified |
 | 2026-12-12 | 3.2 | Added the desktop browser check (#891); only that section was re-verified |
+| 2026-12-12 | 3.3 | Added the dashboard entry path and verification steps (#941). No live deployment inspected. |

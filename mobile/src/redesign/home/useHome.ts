@@ -81,7 +81,7 @@ async function readMonthlyCovers(signal: AbortSignal, now: Date) {
     }
     if (!r?.has_more) return { rows, cut: false, version };
     const oldest = Date.parse(page[page.length - 1]?.my_cover?.created_at ?? "");
-    if (page.length && oldest < start) return { rows, cut: false, version }; // this page reached back before the month
+    if (page.length && oldest < start) return { rows, cut: false, hasOlder: true, version }; // month complete, history partial
   }
   return { rows, cut: true, version };
 }
@@ -90,7 +90,7 @@ const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
 type HomeData = {
   mine: Row[]; queue: Row[]; standing: Row[]; given: Row[] | null; covers: Record<string, Cover[]>;
-  mineCut: boolean; queueCut: boolean; standingCut: boolean; givenCut: boolean;
+  mineCut: boolean; queueCut: boolean; standingCut: boolean; givenCut: boolean; hasOlder?: boolean;
   unread: number; detailsPending: boolean; at: number; version?: string | null;
 };
 
@@ -134,7 +134,8 @@ export function useHome() {
     const v = mineR.changeVersion;
     const consistent = !agent || (v === queueR?.change_version && v === standingR?.change_version && v === given?.version);
     const complete = Object.keys(covers).length === Math.min(ready.length, COVER_READS);
-    return { ...core, version: consistent && complete ? v : null, given: given?.rows ?? null, givenCut: !!given?.cut, covers,
+    return { ...core, version: consistent && complete ? v : null, given: given?.rows ?? null, givenCut: !!given?.cut,
+      hasOlder: !!given?.hasOlder, covers,
       unread: ready.length - Object.keys(covers).length, detailsPending: false };
   }, { watch: true, skipUnchanged: true, clearOnDenied: true, versionOf: result => result.version });
 
@@ -146,7 +147,7 @@ export function useHome() {
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
-    dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
+    dealership: dealershipLabel(user, acting), scope: JSON.stringify([user?.id, acting, agent]), agent, since, data, error, loading, reload, items, now,
     calls, gives,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
     unreadLine: data?.detailsPending ? "Checking cover activity…" : data?.unread

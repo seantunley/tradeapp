@@ -136,6 +136,9 @@ def contained(page):
 
 def visit(page, path, test_id):
     page.goto(f"{BASE}{path}", wait_until="domcontentloaded", timeout=120_000)
+    if test_id == "home-todo":
+        expect(page.get_by_test_id("dashboard-deals")).to_be_visible(timeout=60_000)
+        page.get_by_test_id("dashboard-worklist").click()
     expect(page.get_by_test_id(test_id)).to_be_visible(timeout=60_000)
     contained(page)
 
@@ -454,7 +457,7 @@ def main():
         expect(page.get_by_test_id("outcomes-block-mock-car")).to_be_visible()
         layout.get_by_role("button", name="List view", exact=True).click()
         page.set_viewport_size({"width": 1024, "height": 800})
-        visit(page, "/", "home-page")
+        visit(page, "/", "home-todo")
         page.get_by_test_id("home-give-mock-queue").click()
         expect(page.get_by_test_id("cover-panel")).to_be_visible()
         contained(page)
