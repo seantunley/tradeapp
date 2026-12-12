@@ -435,6 +435,18 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 
 [Public valuation](public-valuation-architecture.md); [Scan routes](licence-disc-scanning-architecture.md); [Rewards](rewards-architecture.md); [Advertising](advertising-architecture.md); [AI](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Dealer Home activity (#811)
+
+The signed-in `GET /api/dealer/recent-submissions-ticker` in `backend/routes/submissions.py` accepts
+`today=true`. It returns the SAST date in `day`, up to 50 `entries` and the platform-wide count of covers
+created since local midnight in `covers_today`. Each source is filtered through the request time before
+limiting. Legacy submissions without a creation timestamp use `submitted_at`. Drafts, retractions and
+deleted public enquiries are excluded. Callers omitting the flag still receive the entries-only envelope.
+
+Only in-scope dealer submissions or those viewed by an admin can include a `submission_id` in today's feed.
+Other dealers' entries use synthetic identifiers, anonymous labels and hourly timestamps. Public enquiries
+have no lead link. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -444,3 +456,4 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
+| 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |

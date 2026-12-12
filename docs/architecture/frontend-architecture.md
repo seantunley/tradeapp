@@ -197,6 +197,18 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
+## Dealer Home activity strip (#811)
+
+`mobile/src/redesign/home/PlatformActivity.tsx` sits below the Home heading on desktop and phone.
+It keeps the SAST day and animation value in state. Focus, foreground and local midnight reconcile
+the day before displaying new activity. A stale response cannot repopulate the previous date.
+`useScopedLoad` isolates the signed-in user and acting dealership and clears denied data.
+Normal mode refreshes every minute while focused and visible. Economy mode skips interval polling.
+
+The status lens and text distinguish refresh failure from an empty day. The time is inset on desktop,
+while the phone uses a second line for the event. Reduced motion disables automatic rotation and fades.
+The open sheet pauses rotation. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -210,3 +222,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-12 | 3.4 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |
 | 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.6 | Web security check: hidden until a click is needed, and again after it (#929); only that paragraph was re-verified |
+| 2026-12-12 | 3.7 | Documented the Home activity strip lifecycle and display states (#811) |

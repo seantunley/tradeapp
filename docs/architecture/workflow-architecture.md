@@ -245,6 +245,23 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 
 [Public valuation portal](public-valuation-architecture.md); [Rewards and referral ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Today's platform activity on Home (#811)
+
+The activity strip shows submissions across the platform and the day's count of covers placed.
+The dealer's own worklist and recent activity remain separate. The strip label opens the daily list.
+An event with an authorised submission link opens its vehicle. Other events open the list without
+revealing a dealer or public lead link. The feed cannot place or change a cover.
+
+```mermaid
+flowchart LR
+  Home[Dealer Home] --> Day{Current SAST day?}
+  Day -->|No| Refresh[Clear old activity and refresh]
+  Day -->|Yes| Strip[Activity strip]
+  Strip -->|Label or anonymous event| List[Today on TradeApp]
+  Strip -->|Authorised link| Vehicle[Vehicle detail]
+  Strip -->|Refresh failed| Retry[Open list to retry]
+```
+
 ## Revision history
 
 | Date | Version | Change |
@@ -254,3 +271,4 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the last cover activity rules (#891); only that section was re-verified |
+| 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |

@@ -2,9 +2,12 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
+import * as visibility from "@/src/utils/appVisible";
+import * as economy from "@/src/features/operations/economy";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
-import { sastMonth, sastMonthStart } from "@/src/utils/sast";
+import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
+import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -139,11 +142,91 @@ beforeEach(() => {
 });
 
 describe("Home screen", () => {
+  it("clears yesterday's activity at SAST midnight before the new response arrives", async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-12-10T21:59:59.500Z"));
+      const view = await render(<PlatformActivity />);
+      const yesterday = { day: "2026-12-10", covers_today: 4, entries: [] };
+      await act(async () => mockPending[0].resolve(yesterday));
+      expect(screen.getByText("4 covers placed across TradeApp today.")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(510); });
+      expect(screen.queryByText("4 covers placed across TradeApp today.")).toBeNull();
+      expect(mockPending).toHaveLength(2);
+      await act(async () => mockPending[1].resolve(yesterday));
+      expect(screen.getByText("Checking today’s activity…")).toBeTruthy();
+      await view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("drops a suspended tab's old day on resume in economy mode", async () => {
+    jest.useFakeTimers();
+    let resume = () => {};
+    const subscription = jest.spyOn(visibility, "onAppVisible").mockImplementation(fn => {
+      resume = fn;
+      return () => {};
+    });
+    const economyMode = jest.spyOn(economy, "manualMonitoring").mockReturnValue(true);
+    try {
+      jest.setSystemTime(new Date("2026-12-10T21:55:00Z"));
+      const view = await render(<PlatformActivity />);
+      await act(async () => mockPending[0].resolve({ day: "2026-12-10", covers_today: 2, entries: [] }));
+      expect(screen.getByText("2 covers placed across TradeApp today.")).toBeTruthy();
+      jest.setSystemTime(new Date("2026-12-10T22:05:00Z"));
+      await act(async () => { resume(); });
+      expect(mockPending).toHaveLength(2);
+      expect(screen.queryByText("2 covers placed across TradeApp today.")).toBeNull();
+      await act(async () => mockPending[1].resolve({ day: "2026-12-11", covers_today: 0, entries: [] }));
+      expect(screen.getByText("No platform activity yet today.")).toBeTruthy();
+      await view.unmount();
+    } finally {
+      subscription.mockRestore();
+      economyMode.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it("offers a retry when refreshing a previously linked event fails", async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+      const view = await render(<PlatformActivity />);
+      await act(async () => mockPending[0].resolve({ day: sastDay(Date.now()), covers_today: 0, entries: [
+        { id: "t1", submission_id: "own", action: "cover", year: 2022, make: "Ford", model: "Ranger", created_at: new Date().toISOString() },
+      ] }));
+      await act(async () => { jest.advanceTimersByTime(60000); });
+      await act(async () => mockPending[1].reject(new Error("Offline")));
+      expect(screen.getByText("Activity paused")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Activity could not be refreshed."));
+      await fireEvent.press(screen.getByText("Refresh activity ↻"));
+      expect(mockPending).toHaveLength(3);
+      await view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("opens today's platform activity with an anonymous cross-dealership submission and cover total", async () => {
+    await render(<PlatformActivity />);
+    const request = mockPending.find(p => p.path.includes("recent-submissions-ticker?today=true"));
+    expect(request).toBeDefined();
+    await act(async () => request!.resolve({ day: sastDay(Date.now()), covers_today: 3, entries: [
+      { id: "t0", action: "cover", first_name: "A dealer", dealership_name: "", year: 2022, make: "Ford",
+        model: "Ranger", created_at: new Date().toISOString() },
+    ] }));
+    expect(screen.getByText("A dealer is looking for cover on a 2022 Ford Ranger.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Show today’s platform activity"));
+    expect(screen.getByText("Today on TradeApp")).toBeTruthy();
+    expect(screen.getByText("3 covers placed across TradeApp today.")).toBeTruthy();
+  });
+
   it("skips an unchanged baseline only when every parallel read agrees", async () => {
     await render(<HomeRedesign />);
     const finish = async (history: string) => {
       const batch = mockPending.splice(0);
-      expect(batch).toHaveLength(4);
+      expect(batch.filter(p => !p.path.includes("recent-submissions-ticker"))).toHaveLength(4);
       await act(async () => {
         batch.forEach(p => p.resolve({ submissions: [], change_version: p.path.includes("all=1") ? history : "ab.01" }));
       });
@@ -239,7 +322,10 @@ describe("Home screen", () => {
     mockUser = { id: "u2", role: "dealer" };
     await render(<HomeRedesign />);
     await answer(0, 0);
-    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my?cover_activity=1"]);
+    expect(mockApiFetch.mock.calls.map(([path]) => path).sort()).toEqual([
+      "/api/dealer/recent-submissions-ticker?today=true&limit=50",
+      "/api/submissions/my?cover_activity=1",
+    ]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
   });
