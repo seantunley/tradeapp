@@ -298,7 +298,8 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 | GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
 | POST /api/drafts | SubmissionDraft model; create/update own draft |
 | DELETE /api/drafts/{draft_id} | Owner check; 404 absent |
-| GET /api/submissions/my | Scoped list, cap MY_CAP=1000 |
+| GET /api/submissions/my | Scoped list, cap MY_CAP=1000. Optional `cover_activity=1` (default off) adds `last_cover_activity` to each car: `first`, `new`, `raised`, `lowered`, `declined`, `updated`, or null with no cover. It also picks the latest cover by instant rather than by timestamp text, and counts a decline at the time of the decline, in `last_cover_at` too. Other callers get the same response as before |
+| GET /api/cover/submissions | Cars taking cover. Optional `worklist=1` (default off) adds `viewed_before` for this account: for one dealership by stored id, for a group viewed together in one read of this account's own views, filtered by its permitted dealerships and the listed cars. `visit=1` records a visit |
 | GET /api/submissions/{sub_id} | Ownership/cover-agent rules; light parameter compatibility depends on off-record media phase |
 | GET /api/submissions/{sub_id}/media | Authorized display media; original flag; cross-dealership cover-agent allowlist excludes disc |
 | GET /api/submissions/{sub_id}/photos/{digest} | Session or scoped grant; content-hash path; private,no-cache, conditional ETag |
@@ -448,4 +449,5 @@ have no lead link. See `backend/tests_docstore/test_tenancy.py` for scope and da
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
-| 2026-12-12 | 3.2 | Documented the optional daily ticker response and visibility rules (#811) |
+| 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
+| 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
