@@ -2,7 +2,6 @@
  * My car's tabs (Car Feed #479, app.js vCar `tabBody`): Market (TransUnion values and the live-listing logo buttons),
  * Condition & recon, Photos (phone only), VIN reports and Offer history, each a list on mist hairlines.
  */
-import ExternalLink from "lucide-react-native/icons/external-link";
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -38,23 +37,25 @@ const LOGOS: Record<string, number> = {
   carscoza: require("@/assets/images/logos/carscoza.png"),
 };
 
-/** `.sitebtns`: a logo button per listings site; each opens the listings dialog for that site. */
-export function SiteButtons({ sites, onOpen, compact }: { sites: SiteSummary[]; onOpen: (s: SiteSummary) => void; compact?: boolean }) {
+/** `.sitebtns`: a logo button per listings site; each opens the listings dialog for that site. `flat`: ruled rows with no
+ *  boxes, for the Give cover vehicle page on a computer (#877). */
+export function SiteButtons({ sites, onOpen, compact, flat }: { sites: SiteSummary[]; onOpen: (s: SiteSummary) => void; compact?: boolean; flat?: boolean }) {
   return (
-    <View role="group" aria-label="Live listings" style={compact ? s.siteList : { gap: 8 }}>
-      {sites.map((x, index) => (
+    <View role="group" aria-label="Live listings" style={flat ? { flexGrow: 1 } : { gap: 8 }}>
+      {sites.map((x, i) => (
         <Pressable key={x.site} onPress={() => onOpen(x)} testID={`market-${x.site}`} accessibilityRole="button"
-          accessibilityLabel={`${x.label} listings`} style={({ hovered }: any) => [s.site, compact && s.siteCompact, compact && index > 0 && s.siteRule, hovered && (compact ? { backgroundColor: C.slate } : { borderColor: C.sand })]}>
+          accessibilityLabel={`${x.label} listings`} style={({ hovered }: any) => [s.site, compact && s.siteCompact, flat && s.siteFlat, flat && i > 0 && { borderTopWidth: 1 },
+            hovered && (flat ? { backgroundColor: C.slate } : { borderColor: C.sand })]}>
           <Image source={LOGOS[x.site]} style={[s.logo, compact && s.logoCompact]} resizeMode="cover" />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[body(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
+            <Text style={[body(600), { fontSize: compact ? 14 : 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
             <Text style={sand}>{x.loading ? "Looking…" : x.count != null ? countText(x) : "Open the search"}</Text>
             {x.price != null ? <Text style={sand}>{`Median ${rand(x.price)}`}</Text> : null}
             {x.unstated ? (
               <Text style={sand} testID={`market-${x.site}-unstated`}>{`${x.unstated} of ${x.count} without every detail stated`}</Text>
             ) : null}
           </View>
-          {compact ? <ExternalLink size={17} color={C.paper} aria-hidden /> : <NavIcon name="chevron" size={16} color={C.sand} />}
+          <NavIcon name="chevron" size={compact ? 14 : 16} color={C.sand} />
         </Pressable>
       ))}
     </View>
@@ -204,11 +205,10 @@ const s = StyleSheet.create({
   compactText: { fontSize: 14, lineHeight: 21 },
   reportCaption: { ...body(400), fontSize: 12, lineHeight: 16, color: C.sand },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
-  siteList: { flexGrow: 1 },
-  siteRule: { borderTopWidth: 1, borderColor: C.mist },
-  siteCompact: { flexGrow: 1, gap: 9, paddingVertical: 6, paddingHorizontal: 0, borderWidth: 0, borderRadius: 0, backgroundColor: C.ink },
+  siteCompact: { gap: 6, paddingVertical: 6, paddingHorizontal: 7, borderRadius: 8 },
+  siteFlat: { flexGrow: 1, gap: 9, paddingVertical: 6, paddingHorizontal: 0, borderWidth: 0, borderRadius: 0, backgroundColor: C.ink },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
-  logoCompact: { width: 36, height: 36, borderRadius: 6 },
+  logoCompact: { width: 26, height: 26, borderRadius: 6 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   photo: { width: "48%", flexGrow: 1, aspectRatio: 4 / 3, borderRadius: 10, overflow: "hidden", justifyContent: "flex-end", padding: 8, backgroundColor: C.slate },
 });

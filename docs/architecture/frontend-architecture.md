@@ -79,6 +79,22 @@ Native storage singleton in [index.ts](../../mobile/src/utils/storage/index.ts):
 
 Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. Vercel Node26 observed vs package/CI22; verify actual build. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
 
+### The Give cover vehicle page on a computer
+
+[CoverCarDesktop.tsx](../../mobile/src/redesign/give/CoverCarDesktop.tsx) lays out the page a covering dealer sees (#877). [CoverCar.tsx](../../mobile/src/redesign/give/CoverCar.tsx) loads the car and decides between this page and the phone layout, which is separate.
+
+| Part | Behaviour |
+| --- | --- |
+| Photos | One photo with arrows and up to five small photos. A photo that nearly matches the frame fills it; any other shape keeps its margins so the car stays in view. The small photos supply each photo's shape, so the large one doesn't jump |
+| Your cover | The amount, the rand difference from trade as the dealer types, and the trade and retail figures. Estimated figures are labelled as estimated. The warning above retail stays |
+| Skip | Goes to the next car in the Give cover queue, or back when there is no queue. It sends nothing to the server |
+| Review cover | Opens the confirmation. Nothing is sent until the dealer confirms |
+| Declining | Not on this page (owner, 12 December 2026). On a computer, a dealer declines from the opened row in the Give cover list. The phone layout keeps its Decline button |
+| Live listings | One row per site. Pressing a row opens the listings window inside the app |
+| Identifiers | Plate, VIN and engine number are hidden until the dealer chooses View identifiers |
+
+Test: redesignCoverCar.
+
 ## 6. Source route and feature inventory
 
 This is an actual Git-tree navigation inventory, not a guarantee each feature is enabled. 35 Expo route files and 20 feature directories at baseline. Link to screen wrappers and owning feature; avoid moving domain logic into routing files.
@@ -153,3 +169,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-12 | 3.1 | Described the Give cover vehicle page on a computer (#877); only that section was re-verified |

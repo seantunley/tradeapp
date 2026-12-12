@@ -187,7 +187,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, fromDesk, onRep
               </Panel>
               <View style={s.listingsWidth} testID="cover-live-listings">
                 <Section title="Live listings" compact>
-                  <SiteButtons sites={market} onOpen={onListings} compact />
+                  <SiteButtons sites={market} onOpen={onListings} flat />
                 </Section>
               </View>
             </View>
