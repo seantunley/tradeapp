@@ -662,6 +662,43 @@ def test_a_table_on_the_earlier_rule_moves_to_this_one(search_path):
 
 
 @db_only
+def test_a_table_that_refuses_updates_does_not_stop_the_others(caplog):
+    """#937: the audit table is append-only, so the backfill can't set its old rows. It used to end there, at every
+    start, and leave every table after it (cars, covers, specs) unfinished. The guard is not opened for this."""
+    from docstore import AsyncIOMotorClient, backfill_raw_only
+
+    async def go():
+        client = AsyncIOMotorClient(URL)
+        db = client[f"t_{uuid.uuid4().hex[:10]}"]
+        try:
+            for name in ("audit", "subs", "zlast"):  # the backfill goes in name order
+                await db[name].insert_many([dict(d) for d in DOCS])
+                await _sql(db, f"ALTER TABLE {db[name]._tbl} DISABLE TRIGGER docstore_raw_only",
+                           f"UPDATE {db[name]._tbl} SET raw_only = NULL",  # as rows from before the column
+                           f"ALTER TABLE {db[name]._tbl} ENABLE ALWAYS TRIGGER docstore_raw_only")
+            await _sql(db, f'CREATE FUNCTION "{db._schema}".refuse() RETURNS trigger LANGUAGE plpgsql AS '
+                           "$f$ BEGIN RAISE EXCEPTION 'append-only' USING ERRCODE = '42501'; END $f$",
+                       f"CREATE TRIGGER refuse BEFORE UPDATE ON {db.audit._tbl} FOR EACH ROW EXECUTE FUNCTION "
+                       f'"{db._schema}".refuse()')
+            n = await backfill_raw_only(db)
+            again = await backfill_raw_only(db)
+            got = {name: (await _trusted(db, name), (await _flags(db, name))[0]) for name in ("audit", "subs", "zlast")}
+            whole = await db.audit.find({}).sort("id", 1).to_list(None)
+            read = await db.audit.find({}, dict(LIST_EXCLUDE)).sort("id", 1).to_list(None)
+            return n, again, got, whole, read
+        finally:
+            await _drop(client, db)
+
+    n, again, got, whole, read = asyncio.run(go())
+    assert n == 2 * len(DOCS) and again == 0
+    assert got["subs"] == got["zlast"] == (True, FLAGS)
+    assert got["audit"] == (False, dict.fromkeys(FLAGS))      # untouched, and its flags are not used
+    assert len(whole) == len(DOCS) and _right(whole, read)    # reads stay right
+    said = [r.getMessage() for r in caplog.records if "not backfilled" in r.getMessage()]
+    assert len(said) == 2 and all("audit" in s and "append-only" in s for s in said)  # one warning per start
+
+
+@db_only
 def test_the_wait_for_writes_in_flight_is_bounded(monkeypatch, caplog):
     """#596 review: a write transaction left open doesn't hold the backfill, or its connection, for ever. After
     RAW_ONLY_WAIT_S it leaves the tables unmarked (logged) for the next start, and reads stay right meanwhile."""
