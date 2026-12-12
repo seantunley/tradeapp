@@ -41,12 +41,12 @@ function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
   </>;
 }
 
-export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload }: {
+export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle }: {
   now: number; month: number; mine: Row[]; ready: boolean; cut: boolean; gap: number;
+  expanded: boolean | null; toggle: () => void;
   snapshot: Summary | null; error: string | null; reload: () => void;
 }) {
   const { width } = useWindowDimensions();
-  const [expanded, expand] = useState(true);
   const [kind, show] = useState<FollowUp | null>(null);
   const wide = width >= 1230;
   const { gaps, total, waiting } = followUps(mine, now);
@@ -85,8 +85,8 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
       <Text style={s.empty}>{unavailable}</Text>}
   </Panel>;
   return <View style={{ gap: 10 }} testID="home-analytics">
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} testID="analytics-toggle"
-      onPress={() => expand(v => !v)} style={[s.line, { minHeight: wide ? 32 : 44 }]}>
+    <Pressable accessibilityRole="button" disabled={expanded === null} accessibilityState={{ expanded: !!expanded }} testID="analytics-toggle"
+      onPress={toggle} style={[s.line, { minHeight: wide ? 32 : 44 }]}>
       <Text style={[s.title, s.flex, { fontSize: 20 }]}>Analytics</Text>
       <Text style={s.note}>{expanded ? "Collapse" : "Show"} analytics</Text>
       <NavIcon name={expanded ? "chevUp" : "down"} size={17} color={HOME.muted} />

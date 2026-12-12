@@ -1,18 +1,35 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { parseTime, sastDay, sastMonthStart } from "@/src/utils/sast";
 import { useScopedLoad } from "../useScopedLoad";
+import { storage } from "@/src/utils/storage";
+import { feedUntil } from "../carStatus";
 import type { Row } from "./model";
 
 export type Period = { daily: number[]; outcomes: number; vehicles: number; first_minutes: number | null; average: number | null };
 export type Summary = {
+  change_version?: string | null;
   day: string; month: string; makes: { name: string; count: number }[] | null;
 } & ({ partial: true } | {
   partial: false; revisions: Row[]; revisions_partial: boolean;
   current: Period & { deals: Row[] }; previous: Period;
 });
 
-export function useHomeAnalytics(now: number, month: number, offset: number, version?: string | null) {
+export function useHomeAnalytics(now: number, month: number, offset: number, scope: string) {
+  const preference = "redesign.home.analytics." + scope;
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    storage.getItem<boolean>(preference, true).then(value => {
+      if (active) setExpanded(value !== false);
+    });
+    return () => { active = false; };
+  }, [preference]);
+  function toggle() {
+    if (expanded === null) return;
+    setExpanded(!expanded);
+    void storage.setItem(preference, !expanded);
+  }
   const day = sastDay(now);
   const period = sastDay(sastMonthStart(month)).slice(0, 7);
   const query = day + "|" + period;
@@ -20,16 +37,12 @@ export function useHomeAnalytics(now: number, month: number, offset: number, ver
     const result = await apiFetch("/api/dealer/home-analytics?months_back=" + offset, { signal });
     if (!result?.month || !result.day) throw new Error("Missing analytics");
     return result;
-  }, { clearOnDenied: true });
-  // The parent already watches for list changes. Avoid a second watcher and a repeat on first paint.
-  const last = useRef({ query, version });
-  useEffect(() => {
-    const old = last.current;
-    last.current = { query, version };
-    if (old.query !== query || (old.version !== undefined && version !== old.version)) reload();
-  }, [version, query, reload]);
+  }, {
+    clearOnDenied: true, enabled: expanded === true, watch: true, channel: "dealer_version",
+    skipUnchanged: true, requestKey: query, key: () => query, versionOf: result => result.change_version,
+  });
   const snapshot = data?.month === period && data.day === day ? data : null;
-  return { snapshot, error, reload };
+  return { snapshot, error, reload, expanded, toggle };
 }
 
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -47,7 +60,9 @@ export function followUps(mine: Row[], now: number) {
       gaps.push({ ...car, offer, top, gap });
     }
     const start = parseTime(car.created_at ?? car.submitted_at);
-    if (start && car.cover_count === 0 && car.open_cover_count === 0 && now - start.getTime() >= 86_400_000) {
+    const until = feedUntil(car);
+    if (start && until !== null && until > now && car.can_place_cover !== false &&
+        car.cover_count === 0 && car.open_cover_count === 0 && now - start.getTime() >= 86_400_000) {
       waiting.push({ ...car, age: now - start.getTime() });
     }
   }

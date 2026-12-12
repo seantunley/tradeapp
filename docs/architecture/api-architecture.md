@@ -445,7 +445,10 @@ deleted public enquiries are excluded. Callers omitting the flag still receive t
 
 Only in-scope dealer submissions or those viewed by an admin can include a `submission_id` in today's feed.
 Other dealers' entries use synthetic identifiers, anonymous labels and hourly timestamps. Public enquiries
-have no lead link. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+have no lead link and also use hourly timestamps. Sorting precedes rounding. The response includes
+`server_time` and a `change_version` matching the signed-in `/api/changes` field `activity_version`.
+The process shares one projected read per SAST day and signal for up to a minute on demand.
+Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
 
 ### Dealer Home analytics (#941)
 
@@ -457,6 +460,10 @@ five most requested makes. The selected period includes scoped vehicle headings,
 and outcome dates and kinds for completed deals. No buyer identities or contact data are required.
 Revision rows contain the owned vehicle, time and amounts. Only aggregate make names and counts
 cross dealerships. A missing session returns 401, a non-dealer 403 and an invalid offset 422.
+
+The response includes the pre-read `change_version`. Compare it with `dealer_version` from
+`/api/changes` for the same session. It excludes queue and vehicle-view changes while retaining
+writes that affect the dealer's own submissions and covers.
 
 When dealer limits are exceeded, `partial` replaces the period and revision results.
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the

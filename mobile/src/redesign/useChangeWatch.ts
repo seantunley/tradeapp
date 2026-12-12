@@ -47,9 +47,11 @@ export function changed(seen: Seen, version: unknown): boolean {
   return before !== m[2];
 }
 
+export type ChangeChannel = "version" | "activity_version" | "dealer_version";
 type OnChange = (version: string | null) => void;
-const subscribers = new Set<{ change: OnChange; health: (healthy: boolean) => void; recoverNull: boolean; checked?: number }>();
-let seen: Seen = fresh();
+const subscribers = new Set<{ channel: ChangeChannel; change: OnChange; health: (healthy: boolean) => void; recoverNull: boolean; checked?: number }>();
+const baselines = () => ({ version: fresh(), activity_version: fresh(), dealer_version: fresh() });
+let seen = baselines();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
 let visit = 0; // bumped whenever nobody watches: an answer from an earlier visit is dropped
@@ -72,19 +74,22 @@ async function tick() {
   try {
     if (visible()) {
       const g = authGeneration();
-      if (g !== session) { session = g; seen = fresh(); } // another sign-in: a fresh baseline
+      if (g !== session) { session = g; seen = baselines(); } // another sign-in: a fresh baseline
       const mine = visit;
       try {
         const r: any = await apiFetch("/api/changes", { generation: g });
         if (g === authGeneration() && mine === visit && subscribers.size) {
           const healthy = typeof r?.version === "string" && /^[0-9a-f]+\.[0-9a-f]+$/.test(r.version);
           subscribers.forEach(subscriber => subscriber.health(healthy));
-          const notify = changed(seen, r?.version);
+          const changes = new Map<ChangeChannel, boolean>();
           subscribers.forEach(subscriber => {
+            const channel = subscriber.channel;
+            const version = r?.version === null ? null : r?.[channel];
+            if (!changes.has(channel)) changes.set(channel, changed(seen[channel], version));
             // A visit write can invalidate the session copy before the very first poll. Re-establish it once.
             const initialNull = subscriber.recoverNull && subscriber.checked !== g && r?.version === null;
             if (healthy || r?.version === null) subscriber.checked = g;
-            if (notify || initialNull) subscriber.change(r.version);
+            if (changes.get(channel) || initialNull) subscriber.change(version);
           });
         }
       } catch {
@@ -103,18 +108,18 @@ export function resetChangeWatch() {
   subscribers.clear();
   if (timer) clearTimeout(timer);
   timer = undefined;
-  seen = fresh();
+  seen = baselines();
   session = authGeneration();
   visit += 1;
   running = false;
 }
 
-export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (healthy: boolean) => void, recoverNull = false) {
+export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (healthy: boolean) => void, recoverNull = false, channel: ChangeChannel = "version") {
   const latest = useRef({ onChange, onHealth });
   useEffect(() => { latest.current = { onChange, onHealth }; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
-    const subscriber = { recoverNull, change: (v: string | null) => latest.current.onChange(v), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
+    const subscriber = { channel, recoverNull, change: (v: string | null) => latest.current.onChange(v), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
     subscribers.add(subscriber);
     schedule();
     return () => {
@@ -123,9 +128,9 @@ export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (health
       if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
         if (timer) clearTimeout(timer);
         timer = undefined;
-        seen = fresh();
+        seen = baselines();
         visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
-  }, [on, recoverNull]));
+  }, [on, recoverNull, channel]));
 }

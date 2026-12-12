@@ -18,7 +18,7 @@ jest.mock("@/src/api", () => ({
   apiFetch: (path: string, init?: { method?: string; body?: string }) =>
     new Promise((resolve) => { mockPending.push({ path, method: init?.method ?? "GET", body: init?.body, resolve }); }),
 }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => true }));
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockWidth >= 960 }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
@@ -87,6 +87,17 @@ beforeEach(async () => {
   };
 });
 
+it("identifies the live feed as the countdown next to a standing cover on the phone", async () => {
+  mockWidth = 390;
+  mockG.tab = "given";
+  mockG.res = [car("a", { my_cover: { price_zar: 245000 }, open_until: new Date(Date.now() + 56 * 60000).toISOString() })];
+  await render(<GiveRedesign />);
+  const given = within(screen.getByTestId("car-a"));
+  expect(given.getByText("Your cover R 245 000")).toBeTruthy();
+  expect(given.getByText("Live feed")).toBeTruthy();
+  expect(given.getByLabelText("Live feed, 56m left")).toBeTruthy();
+});
+
 describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {
   it("shows the compact list, personal status and source for the two reference values", async () => {
     mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
@@ -123,15 +134,17 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
 
   it("groups make and model in the list and keeps the branded block heading", async () => {
     mockG.res = [
-      car("a", { year_registered: 2022, make_name: "Toyota", model_name: "Fortuner", derivative_name: "Fortuner 2.8 GD-6 4x4" }),
+      car("a", { year_registered: 2022, make_name: "Toyota", model_name: "Fortuner", derivative_name: "Fortuner 2.8 GD-6 4x4", license_number: "PRIVATE", mileage: 44200 }),
       { id: "b", reference: "TA-legacy", can_place_cover: true },
     ];
     await render(<GiveRedesign />);
     const heading = (id: string) => within(screen.getByTestId(id));
     const logo = "vehicle-list-make-logo";
-    expect(heading("give-table-row-a").getByText("Toyota Fortuner")).toBeTruthy();
-    expect(heading("give-table-row-a").getByText("2022 · 2.8 GD-6 4x4")).toBeTruthy();
+    expect(heading("give-table-row-a").getByText("2022 Toyota Fortuner")).toBeTruthy();
+    expect(heading("give-table-row-a").getByText("2.8 GD-6 4x4")).toBeTruthy();
 
+    expect(heading("give-table-row-a").getByText(/44 200 km/)).toBeTruthy();
+    expect(heading("give-table-row-a").queryByText(/PRIVATE/)).toBeNull();
     await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
     const block = heading("give-block-a");
     expect(block.getByText("2022 Toyota")).toBeTruthy();

@@ -12,7 +12,7 @@ import { age } from "./dashboardAnalytics";
 import type { Row } from "./model";
 
 export const labels = {
-  gaps: "Below my customer offer", waiting: "No cover after 24 hours", revisions: "Price revisions today",
+  gaps: "Below My Offer", waiting: "No cover after 24 hours", revisions: "Price revisions today",
 };
 export type FollowUp = keyof typeof labels;
 const captions = {
@@ -20,7 +20,7 @@ const captions = {
   waiting: "Open valuations with no cover received, longest wait first.",
   revisions: "Changes to prices on your vehicles today, newest first. Times are SAST.",
 };
-const columns = ["Customer offer", "Highest cover", "Gap ↓"];
+const columns = ["My Offer", "Highest cover", "Gap ↓"];
 
 export function FollowUpSheet({ kind, rows, total, partial, close }: {
   kind: FollowUp; rows: Row[]; total: number; partial: boolean; close: () => void;
@@ -34,7 +34,7 @@ export function FollowUpSheet({ kind, rows, total, partial, close }: {
     {partial && <Text style={[s.note, s.amber]}>Partial results. Totals are minimums.</Text>}
     {gaps && <>
       <View style={[s.line, s.banner]}>
-        <Text style={s.bold}>{rows.length} vehicle{rows.length === 1 ? "" : "s"} below offer</Text>
+        <Text style={s.bold}>{rows.length} vehicle{rows.length === 1 ? "" : "s"} below My Offer</Text>
         <Text style={[s.bold, s.amber]}>{rand(total)} total gap</Text>
       </View>
       {desk && <View style={[s.line, { paddingBottom: 8 }]}>
@@ -55,7 +55,7 @@ export function FollowUpSheet({ kind, rows, total, partial, close }: {
           </View>
           {gaps ? [row.offer, row.top, row.gap].map((price, j) =>
             <View key={j} style={desk ? s.amount : [s.line, { justifyContent: "space-between", paddingVertical: 2 }]}>
-              {!desk && <Text style={s.note}>{columns[j]}</Text>}
+              {!desk && <Text style={s.note}>{j === 2 ? "Gap" : columns[j]}</Text>}
               <Text style={[s.bold, { textAlign: "right" }, j === 2 && s.amber]}>{rand(price)}</Text>
             </View>) : kind === "waiting" ? <Text style={s.bold}>{age(row.age)} waiting</Text> :
             <Text style={[s.bold, { color: up ? C.green : C.amber }]}>
@@ -67,7 +67,7 @@ export function FollowUpSheet({ kind, rows, total, partial, close }: {
     })}
     {!rows.length && <Text style={s.note}>No matching vehicles.</Text>}
     {rows.length > limit && <Btn small label="Show more" onPress={() => more(limit + 25)} />}
-    {gaps && <Text style={[s.note, { paddingTop: 14 }]}>Only vehicles with a recorded customer offer and an open cover are included.</Text>}
+    {gaps && <Text style={[s.note, { paddingTop: 14 }]}>Only vehicles with My Offer recorded and an open cover are included.</Text>}
   </Sheet>;
 }
 

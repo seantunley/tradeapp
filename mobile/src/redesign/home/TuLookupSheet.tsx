@@ -61,7 +61,6 @@ export default function TuLookupSheet({ onClose }: { onClose: () => void }) {
           value={plate} onChangeText={v => setPlate(v.toUpperCase().replace(/\s/g, "").slice(0, 10))} />
       </Labelled>
       {!!error && <Text role="alert" style={[TYPE.textSm, { color: C.red }]}>{error}</Text>}
-      <Text style={[TYPE.textSm, { color: C.sand }]}>Each lookup is logged. A new lookup may incur a charge.</Text>
     </View>}
   </Sheet>;
 }

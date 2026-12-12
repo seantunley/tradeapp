@@ -119,6 +119,19 @@ Footprint calculation base64 4×ceil(size/3) used in total check; not exact phys
 
 The 12 December review identifies newer Trust Report + Offer and Dealer File editions. Do not treat this historical report inventory as complete or current. Reconciliation is tracked in #909.
 
+## Owning dealer Trust Report combinations (#940, in review)
+
+Each Generate PDF action selects one existing route under `/api/submissions/{id}/`. A customer copy never includes a cover schedule.
+
+| Purchase Offer | Covers Received | Route | Audience |
+|---|---|---|---|
+| Off | Off | `valuation.pdf` | Customer |
+| On | Off | `valuation-with-offer.pdf` | Customer |
+| Off | On | `valuation-dealer-file.pdf?include_offer=false` | Internal |
+| On | On | `valuation-dealer-file.pdf` | Internal |
+
+The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -126,3 +139,4 @@ The 12 December review identifies newer Trust Report + Offer and Dealer File edi
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-12 | 3.1 | Mapped the four builder choices and dealer marking in review (#940). Only this section was checked. |

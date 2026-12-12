@@ -20,7 +20,7 @@ type Entry = {
   id: string; first_name: string; dealership_name: string; year: number; make: string; model: string;
   action: "cover" | "trade" | "evaluation"; created_at: string; submission_id?: string;
 };
-type Feed = { day: string; covers_today: number; entries: Entry[] };
+type Feed = { change_version?: string; clockOffset?: number; day: string; covers_today: number; entries: Entry[] };
 const limit = 50;
 const clock = (at: string) => sastLocaleTimeString(at, "en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false });
 function message(e: Entry) {
@@ -47,19 +47,27 @@ export function PlatformActivity() {
   const reduce = useReduceMotion();
   const [open, setOpen] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const focus = { onFocus: () => setFocused(true), onBlur: () => setFocused(false) };
+  const manual = manualMonitoring();
   const [index, setIndex] = useState(0);
   const [opacity] = useState(() => new Animated.Value(1));
-  const { data, error, reload } = useScopedLoad<Feed>(signal =>
-    apiFetch(`/api/dealer/recent-submissions-ticker?today=true&limit=${limit}`, { signal }), { clearOnDenied: true });
+  const { data, error, reload } = useScopedLoad<Feed>(async signal => {
+    const feed = await apiFetch(`/api/dealer/recent-submissions-ticker?today=true&limit=${limit}`, { signal });
+    const server = Date.parse(feed?.server_time ?? "");
+    return { ...feed, clockOffset: Number.isFinite(server) ? server - Date.now() : 0 };
+  }, { clearOnDenied: true, watch: !manual, channel: "activity_version", versionOf: feed => feed.change_version });
+  const offset = data?.clockOffset ?? 0;
   const [day, setDay] = useState(() => sastDay(Date.now()));
   useFocusEffect(useCallback(() => {
     // Home can remain mounted across midnight, including in a suspended tab.
     // useScopedLoad already refreshes on focus and normal foreground transitions.
     let midnight: ReturnType<typeof setTimeout>;
-    let observed = sastDay(Date.now());
+    let observed = sastDay(Date.now() + offset);
     setDay(observed);
     function syncDay(resuming: boolean) {
-      const now = new Date();
+      const now = new Date(Date.now() + offset);
       const next = sastDay(now);
       if (observed !== next) {
         setDay(next);
@@ -75,25 +83,23 @@ export function PlatformActivity() {
     }
     syncDay(true);
     const unsubscribe = onAppVisible(() => syncDay(true));
-    const poll = manualMonitoring() ? null : setInterval(() => { if (isAppVisible()) reload(); }, 60000);
     return () => {
       unsubscribe();
       clearTimeout(midnight);
-      if (poll) clearInterval(poll);
     };
-  }, [reload]));
+  }, [reload, offset]));
   const today = data?.day === day ? data : null;
   const entries = today?.entries ?? [];
   const covers = today?.covers_today ?? 0;
   const summary = `${covers} cover${covers === 1 ? "" : "s"} placed across TradeApp today.`;
   const count = entries.length + Number(covers > 0);
   useFocusEffect(useCallback(() => {
-    if (reduce || open || paused || count < 2) return;
+    if (hover || focused || reduce || open || paused || count < 2) return;
     const timer = setInterval(() => { if (isAppVisible()) setIndex(i => (i + 1) % count); }, 8000);
     return () => clearInterval(timer);
-  }, [count, reduce, open, paused]));
+  }, [count, hover, focused, reduce, open, paused]));
   const entry = entries[index % Math.max(count, 1)];
-  const fallback = error ? "Activity could not be refreshed." : today ? "No platform activity yet today." : "Checking today’s activity…";
+  const fallback = error ? "Activity could not be refreshed." : today ? "No activity yet today." : "Checking today’s activity…";
   const line = error ? fallback : entry ? message(entry) : covers ? summary : fallback;
   useEffect(() => {
     if (reduce) { opacity.setValue(1); return; }
@@ -110,42 +116,42 @@ export function PlatformActivity() {
   function controls() {
     const Icon = paused ? Play : Pause;
     return <View style={[styles.controls, { paddingRight: 8 }]}>
-      {!reduce && !error && count > 1 && <Pressable accessibilityRole="button" style={styles.button}
+      {!reduce && !error && count > 1 && <Pressable {...focus} accessibilityRole="button" style={styles.button}
         accessibilityLabel={paused ? "Resume activity rotation" : "Pause activity rotation"} onPress={() => setPaused(v => !v)}>
         <View style={styles.key}><Icon size={16} color={C.white} /></View>
       </Pressable>}
-      <Pressable accessibilityRole="button" style={styles.button} accessibilityLabel="View all activity today" onPress={() => setOpen(true)}>
+      <Pressable {...focus} accessibilityRole="button" style={styles.button} accessibilityLabel="View all activity today" onPress={() => setOpen(true)}>
         <View style={styles.key}><NavIcon name="chevron" size={16} color={C.white} /></View>
       </Pressable>
     </View>;
   }
   return (
     <>
-      <View testID="platform-activity" style={[styles.strip, wide && styles.horizontal]}>
+      <View testID="platform-activity" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} style={[styles.strip, wide && styles.horizontal]}>
         <LinearGradient colors={["#26292F", "#191B20", "#121317"]} pointerEvents="none" style={StyleSheet.absoluteFill} />
         <View style={[styles.controls, wide && styles.divider]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
+          <Pressable {...focus} accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
             accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
             style={({ pressed }) => [styles.label, !wide && styles.grow, pressed && styles.pressed]}>
-            <ActivityLight ready={!!today} failed={!!error} />
-            <Text style={styles.title}>{error ? "Activity paused" : "Live on TradeApp"}</Text>
+            <ActivityLight ready={!!today && !manual} failed={!!error} />
+            <Text style={styles.title}>{error ? "Activity paused" : manual ? "Today on TradeApp" : "Live on TradeApp"}</Text>
           </Pressable>
           {!wide && controls()}
         </View>
-        <Pressable accessibilityRole="button" onPress={() => visit(error ? undefined : entry)}
+        <Pressable {...focus} accessibilityRole="button" onPress={() => visit(error ? undefined : entry)}
           style={({ pressed }) => [styles.event, wide ? styles.grow : styles.phoneEvent, pressed && styles.pressed]}>
           <Animated.Text numberOfLines={wide ? 1 : 2} style={[styles.copy, styles.grow, { opacity }]}>{line}</Animated.Text>
-          {entry && !error && wide && <Text style={styles.clock}>{clock(entry.created_at)} SAST</Text>}
+          {entry?.submission_id && !error && wide && <Text style={styles.clock}>{clock(entry.created_at)} SAST</Text>}
         </Pressable>
         {wide && controls()}
       </View>
       <Sheet open={open} title="Today on TradeApp" onClose={() => setOpen(false)}>
         {today && <Text style={styles.summary}>{summary}</Text>}
         {error && <Pressable accessibilityRole="button" onPress={reload}><Text style={styles.copy}>Refresh activity ↻</Text></Pressable>}
-        {!entries.length && <Text style={styles.time}>{today ? "No submissions yet today." : fallback}</Text>}
-        {entries.length === limit && <Text style={styles.time}>Latest {limit} submissions today</Text>}
+        {!entries.length && <Text style={styles.time}>{today ? "No activity yet today." : fallback}</Text>}
+        {entries.length === limit && <Text style={styles.time}>Latest {limit} today</Text>}
         {entries.map((e, i) => {
-          const row = <><Text style={styles.time}>{clock(e.created_at)}</Text><Text style={[styles.copy, styles.grow]}>{message(e)}</Text></>;
+          const row = <>{e.submission_id && <Text style={styles.time}>{clock(e.created_at)}</Text>}<Text style={[styles.copy, styles.grow]}>{message(e)}</Text></>;
           const key = `${e.id}-${i}`;
           return e.submission_id ? <Pressable key={key} style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             accessibilityRole="button" onPress={() => visit(e)}>

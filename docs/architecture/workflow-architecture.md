@@ -262,6 +262,9 @@ flowchart LR
   Strip -->|Refresh failed| Retry[Open list to retry]
 ```
 
+The shared changes check signals new, removed or amended activity independently of dealer lists.
+A price revision does not add another cover. A quiet Home never schedules a separate ticker read.
+
 ## Home counts and outcomes (#941)
 
 [Dashboard selectors](../../mobile/src/redesign/home/dashboardModel.ts) reuse the scoped
@@ -312,7 +315,7 @@ SAST time in the preceding month, capped at month end. Historical months compare
 
 Below-offer comparisons require a saved positive customer offer and a lower positive top open
 cover. Clearing an offer removes the comparison. Waiting starts at submission and requires 24 hours
-without any cover, including closed ones. Today's changes compare consecutive known prices, date
+without any cover, including closed ones. Exclude vehicles at or beyond their feed deadline and those the server has marked unavailable. Today's changes compare consecutive known prices, date
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 

@@ -38,6 +38,7 @@ def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):
     async def scenario(api, tokens, db):
         path = "/api/dealer/home-analytics"
         a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         assert (await api.get(path)).status_code == 401
         assert (await api.get(path, headers=auth(tokens["admin"]))).status_code == 403
         assert (await api.get(path + "?months_back=6", headers=a)).status_code == 422
@@ -62,6 +63,14 @@ def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):
         response = await api.get(path, headers=a)
         assert response.status_code == 200, response.text
         result = response.json()
+        before = (await api.get("/api/changes", headers=a)).json()
+        assert result["change_version"] and result["change_version"] == before["dealer_version"]
+        from core import live_changes
+        live_changes.bump({"queue", "d:DB", "u:ua"})
+        after = (await api.get("/api/changes", headers=a)).json()
+        assert after["version"] != before["version"] and after["dealer_version"] == before["dealer_version"]
+        live_changes.bump({"d:DA"})
+        assert (await api.get("/api/changes", headers=a)).json()["dealer_version"] != before["dealer_version"]
         assert result["makes"] == [{"name": "Ford", "count": 2}, {"name": "BMW", "count": 1}]
         assert "other-branch" not in response.text and "987654" not in response.text
         current = result["current"]

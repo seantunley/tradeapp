@@ -38,6 +38,7 @@ export function card(s: Row) {
     topValue: top as number | null | undefined,
     top: top ? rand(top) : "—",
     /** The phone row's figure: what it sold for, else the top cover. */
+    amountLabel: sold ? "Sold for" : "Highest cover",
     amount: sold ? rand(sold) : top ? rand(top) : "—",
     thumbnail: (s.front_photo ?? s.thumbnail ?? null) as string | null, // the list sends the thumbnail as front_photo
   };
