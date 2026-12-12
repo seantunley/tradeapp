@@ -328,8 +328,10 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport"],
+    # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
+    # the anti-bot token the web app's sign-in forms send (#895).
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
+                   "X-Turnstile-Token"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -371,6 +373,7 @@ async def _no_cache_for_authed_api(request, call_next):
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive")  # nothing the API sends is for search engines (#436)
     if h.get("content-type", "").startswith("application/json"):
         h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     if IS_PRODUCTION:

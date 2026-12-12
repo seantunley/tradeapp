@@ -1,0 +1,131 @@
+# Bot protection: switching blocking on, Cloudflare settings and app checks
+
+Status: **proposal for the owner's sign-off** (12 December 2026). Part of #436 (protection from copying tools); this
+document is #897 (part D) and #898 (part E). Nothing here is switched on by merging it.
+
+## Where #436 stands
+
+| Part | What it does | Where |
+|---|---|---|
+| A | Crawlers refused in `robots.txt`; private pages and the API marked "don't index" | #894, PR #899 |
+| B | A security check (Cloudflare Turnstile) on web sign-in, request access and forgot password | #895, PR #903 |
+| C | Hourly read limits per signed-in account: lists, cars, photos, reports | #896, PR #904 |
+| D | When and how the suspicious-activity watch and the read limits start blocking | this document, section 1 |
+| E | Cloudflare bot settings, and checking that requests come from the real phone app | this document, sections 2 and 3 |
+
+## 1. Switching blocking on (#897)
+
+### What runs today
+
+The suspicious-activity watch (`backend/core/threat.py`, #84) runs on every API request in **observe** mode
+(`THREAT_DETECTION_MODE=observe`): it records findings and blocks nobody. Each signed-in account is watched on its
+own (never by office address); signed-out requests are watched by address.
+
+| Signal | Trips at (per 5 minutes) | In enforce mode |
+|---|---|---|
+| Probing: requests refused (403/404) | 20 | that account (or address) is refused (429) for 5 minutes |
+| Breadth: different cars or records opened | 150 | refused for 5 minutes |
+| Rate: requests of any kind | 600 | refused for 5 minutes |
+| Honeypot: a path no screen calls | 1 | the account is locked until an admin unlocks it; signed out, the address is blocked for an hour |
+| Script or AI-agent user agent | any | recorded only; with probing or breadth, the account is held for 15 minutes on every server |
+
+The read limits (#904) add hourly allowances per account (1 200 list reads, 1 500 car reads, 6 000 photos, 120
+reports), also in observe mode by default (`READ_BUDGETS_MODE=observe`).
+
+Admins are never restricted automatically, in either mode. The partner API has its own limits and isn't watched.
+
+### Evidence so far
+
+On hosted development the watch has recorded **no findings at all** since it went in (checked 12 December: 0 rows in
+`security_events`; 7 users; 3 465 audit events). That says the thresholds don't trip on how the team uses the app, but
+the traffic is small: it is not yet evidence about 50 dealerships on a Monday morning.
+
+The tests show the two sides: `test_threat.py` checks that normal use, every real app's user agent, and a manager
+opening 120 cars raise nothing, and that a script opening every car in the feed is stopped
+(`test_a_scripted_walk_of_the_feed_is_stopped_and_a_dealer_is_not`). `test_read_budget.py` does the same for the
+hourly limits.
+
+### Releasing someone held by mistake
+
+- **A 5-minute refusal** ends on its own. The dealer sees "Too many requests. Try again in a few minutes."
+- **A read limit** ends with the account's hour.
+- **A 15-minute hold or a lock:** Operations console, Security: the finding shows the account, the signal and the
+  requests behind it, with **Release**, **Unlock** and **Sign out everywhere**. Each action is recorded.
+- **Kill switch, in two parts.**
+  1. *Stop new restrictions:* set `THREAT_DETECTION_MODE=observe` (and `READ_BUDGETS_MODE=observe`) on Railway. The API
+     restarts in about two minutes; from then on nothing new is refused, held or locked, while findings are still
+     recorded.
+  2. *Release the ones already made:* observe does **not** undo them. A hold (`security_hold_until`) or lock
+     (`security_locked_at`) stays on the account and sign-in checks it whatever the mode, and sessions already ended
+     stay ended. In Operations console, Security, list the findings since the false positives began, and for each
+     affected account press **Release** (a hold) or **Unlock** (a lock). Tell those dealers to sign in again, since
+     their sessions were ended. Refusals and read limits need nothing: they end on their own within the hour.
+
+### Proposed rollout
+
+1. **Development, now:** watch on **enforce**; read limits stay on **observe**. Only test accounts use it. Check the
+   Security findings once a day for a week.
+2. **Development, after a week with no finding on normal use:** read limits on **enforce**.
+3. **Production launch:** both on **observe** for the first two weeks of real dealer traffic. Every finding is checked:
+   a finding on a real dealer's normal use means its threshold goes up (or its path is excluded) before anything
+   blocks.
+4. **Production, after two clean weeks:** both on **enforce**.
+
+### For the owner to decide
+
+- The thresholds above, and whether a honeypot hit should **lock** the account (today's design) or only hold it.
+- The rollout above, in particular enforce on development now.
+
+## 2. Cloudflare bot settings (#898)
+
+### Today
+
+Development is served through a Cloudflare Worker on a `workers.dev` address, in front of Vercel (web) and Railway
+(API). The Worker already limits sign-in attempts, filters vulnerability scans and gates the API origin (see
+[the Cloudflare origin rollout](../cloudflare-origin-rollout.md)). Zone settings (Bot Fight Mode, WAF rules, AI bot
+blocking) apply only to a site on its own domain, which is not set up yet (DNS deferred). So nothing below can be
+switched on until TradeAPP has its own domain on Cloudflare.
+
+### Recommended for the production domain
+
+| Setting | Recommendation | Why |
+|---|---|---|
+| Block AI bots (AI scrapers and crawlers) | **On** | Free on every plan; enforces what `robots.txt` (#894) only asks |
+| Bot Fight Mode (free plan) | **Off** | It covers the whole domain and can't be switched off for chosen paths, so it would challenge the phone app and the billing webhooks, which aren't browsers |
+| Super Bot Fight Mode (paid plans) | **On for the website only**, if a paid plan is chosen | "Definitely automated" challenged on the website and web app; skipped for `/api/*` and webhook paths (confirm the skip rule on the plan chosen) |
+| WAF rule: script user agents | **Managed challenge** on website pages (not `/api`) for common script clients (`curl`, `python-requests`, `Go-http-client`, `scrapy`, headless browsers) | Cheap first filter; the API keeps its own checks (sections 1 and 3) |
+| Rate limiting | Keep the Worker's sign-in limit; add none at the edge for now | The read limits (#904) are per account, which the edge can't see |
+
+Every change to the Cloudflare dashboard goes through the owner, and is recorded in
+[the hosted environment record](hosted-development-2026-12-04.md) when made.
+
+## 3. Checking requests come from the real phone app (#898)
+
+### The gap
+
+The phone app can't show the Turnstile check, so the server lets a request through without it when it doesn't come
+from a browser (#903). A script can pretend to be the phone app. Today the read limits and the suspicious-activity
+watch still apply to it (they work whatever the client), but sign-in itself has no bot check for the phone app.
+
+### What closes it
+
+- **Android: Play Integrity.** Google signs a token saying the request came from our app, installed from Play, on a
+  genuine device.
+- **iOS: App Attest.** Apple attests a key held in the device's secure hardware for our app; later requests are
+  signed with it.
+
+The server checks the token **once at sign-in** (not on every request) and marks the session as coming from the
+genuine app; sign-in from a non-browser client without it is refused.
+
+### Cost and effort
+
+- **Running cost:** none at our volumes. Both are free; Play Integrity has a daily quota far above our sign-ins.
+- **Build:** a native module in the app (the app already builds with EAS, so this is possible), and server-side
+  verification (Google's API for Play Integrity; Apple's certificate chain, checked locally, for App Attest).
+- **Risk:** devices that fail the check (rooted phones, some emulators, very old devices) can't sign in from the
+  app; they can still use the web app with the Turnstile check.
+
+### Recommendation
+
+Build it as one job **before the production app store release** of `za.co.tradeapp.app`, after #903 merges. Until
+then, rely on the read limits and the suspicious-activity watch, which stop copying whatever the client claims to be.
