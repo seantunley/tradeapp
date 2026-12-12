@@ -100,8 +100,13 @@ async def apply(webhook_type: str, inv: dict) -> None:
     row = trim(inv)
     if not row["payer"].startswith(("grp-", "dlr-")) or row["lago_status"] not in ("finalized", "voided"):
         return
-    old = await db[COLL].find_one({"id": row["id"]}, {"_id": 0, "lago_updated_at": 1, "state": 1, "paid_cents": 1})
+    old = await db[COLL].find_one({"id": row["id"]}, {"_id": 0, "lago_updated_at": 1, "state": 1, "paid_cents": 1, "check": 1,
+                                                      "period_from": 1, "period_to": 1, "lines": 1})
+    # A payload without billing_periods (payment status) leaves the invoice incomplete: no month-end check or PDF until
+    # the period arrives, from invoice.created (Lago may deliver it later) or a fetch by the jobs loop (dunning.py).
+    complete = "period_from" in row
     if old and old.get("lago_updated_at", "") > row["lago_updated_at"]:
+        await _backfill(old, row)  # an older copy: its state is stale, but what the stored one lacks is still true
         return
     now = now_utc()
     if row["lago_status"] == "voided":
@@ -114,7 +119,10 @@ async def apply(webhook_type: str, inv: dict) -> None:
         row["overdue_at"] = now
     sets = {k: v for k, v in row.items()}
     if not old:
-        sets.update(issued_at=now, paid_cents=0, check="pending")
+        sets.update(issued_at=now, paid_cents=0, check="pending" if complete else "incomplete")
+    elif complete and old.get("check") == "incomplete":
+        sets["check"] = "pending"
+        docstore.after_commit(_wake)
     await db[COLL].update_one({"id": row["id"]}, {"$set": sets}, upsert=True)
     if row["state"] == "paid" and (old or {}).get("state") != "paid":
         await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now}})
@@ -122,6 +130,18 @@ async def apply(webhook_type: str, inv: dict) -> None:
         await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
     if not old:
         await finalised(row)
+
+
+async def _backfill(old: dict, row: dict) -> None:
+    """Fields the stored invoice lacks, from a copy that is older but has them (invoice.created delivered after a
+    payment-status update). Its state, amounts and dates are never taken: the stored copy is newer."""
+    fills = {k: row[k] for k in ("period_from", "period_to", "lines") if k in row and not old.get(k)}
+    if not fills:
+        return
+    if "period_from" in fills and old.get("check") == "incomplete":
+        fills["check"] = "pending"
+        docstore.after_commit(_wake)
+    await db[COLL].update_one({"id": row["id"]}, {"$set": fills})
 
 
 async def finalised(inv: dict) -> None:
