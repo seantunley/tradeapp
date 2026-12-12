@@ -206,14 +206,19 @@ def test_lago_marking_an_invoice_paid_reinstates_and_an_older_copy_never_overwri
         await db.billing_holds.insert_one({"id": "dlr-DA", "active": True, "reason": "unpaid", "invoice_id": "inv-1",
                                            "since": "2026-12-21T07:00:00+00:00"})
         paid = lago_invoice(payment_status="succeeded", updated="2026-12-22T10:00:00Z")
+        for k in ("billing_periods", "subscriptions"):  # Lago v1.57's payment-status payload has customer and fees only
+            paid.pop(k)
         await post(api, "invoice.payment_status_updated", paid)
         older = lago_invoice(payment_status="pending", updated="2026-12-02T10:00:00Z")
         await post(api, "invoice.payment_overdue", older)
-        row = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "paid_at": 1})
+        row = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1, "paid_at": 1, "period_from": 1,
+                                                                   "period_to": 1, "lines": 1})
         return row, await db.billing_holds.find_one({"id": "dlr-DA"}, {"_id": 0, "active": 1}), await outbox(db)
 
     row, hold, sent = with_app(monkeypatch, scenario)
     assert row["state"] == "paid" and row["paid_at"] and hold == {"active": False}
+    # The payment-status payload has no billing period: the one from invoice.created is kept.
+    assert row["period_from"] == "2026-10-31T22:00:00Z" and row["period_to"] == "2026-11-30T21:59:59Z" and row["lines"]
     kinds = sorted({r["id"].split(":")[1] if not r["id"].startswith("billing:owner") else "owner-" + r["id"].split(":")[2]
                     for r in sent})
     assert kinds == ["owner-paid", "paid", "reinstated"]
