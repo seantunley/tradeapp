@@ -58,6 +58,14 @@ TradeAPP design assets are versioned in docs/design; screenshots/prototypes are 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
 
+### Dealer cover dial (#930)
+
+The shared [Gauge](../../mobile/src/redesign/Gauge.tsx) renders the dealer's existing figures in local SVG. [Give cover](../../mobile/src/redesign/give/CoverBox.tsx) supplies the amount entered. [Submission detail](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) compares the mean of valid open covers with the current trade reference. The separate [distribution view](../../mobile/src/redesign/vehicle/parts.tsx) points to trade and plots each supplied amount as a dot.
+
+The numbered scale uses thousands of rand. It centres on trade rounded to the nearest thousand where feasible, expands for outlying amounts and stops at zero on the low end. The pointer, dots and reference marks use the original amounts. White marks trade and amber marks retail. Mint runs from trade upwards on the percentage dial and spans the near-trade range on the distribution and entry dials. Estimates have an explicit label. An empty comparison shows a dash and hides the needle. Missing trade also suppresses the scale.
+
+Only the pointer animates. Reduced motion places it directly at the target. Each instance scopes its paint gradients separately. The dial uses the screen's existing data and makes no requests. See [scale and accessibility tests](../../mobile/__tests__/redesignGauge.test.tsx).
+
 ## 5. Session and platform storage architecture
 
 [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
@@ -153,3 +161,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-12 | 3.1 | Dealer dial update for #930 against 3938b658. Review scope limited to the component and its callers. |
