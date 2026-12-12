@@ -115,3 +115,7 @@ All in the host's variables (`backend/.env.example` lists them):
 - **Small reads.** Invoice lists leave out lines; PDFs live in their own table and in R2; prices, payers and holds are cached per server for 60 seconds and cleared at once when an admin changes them.
 - **Nothing lost, nothing doubled.** Charges, webhook deliveries, emails and daily steps are each keyed; Lago outages only delay sending.
 - **Lago itself** runs in its own Railway project (API, worker, clock, web screen, Postgres, Redis), about USD 14 a month idle. Development only: production needs Lago's database backups to R2, a restore drill and health alerts before real billing starts.
+
+## Fixture
+
+Fixture paragraph for #793: the items module carries a marker constant in this throwaway change.
