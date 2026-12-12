@@ -15,7 +15,7 @@ import { useNow } from "../useNow";
 import { useScopedLoad } from "../useScopedLoad";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
-import { CoverDeadline, CoverVehicle, OpenLabel, localClock, coverList as row } from "../CoverList";
+import { CoverDeadline, CoverVehicle, OpenLabel, activityTime, coverList as row } from "../CoverList";
 import type { VehicleListIdentity } from "../VehicleListName";
 import { feedLeft } from "./model";
 
@@ -78,7 +78,7 @@ export function CurrentCovers() {
     { key: "activity", label: "Last activity", minWidth: 100, flex: 1.25, sortValue: car => sortDate(car.last_cover_at),
       render: car => <View style={row.stack}>
         <Text style={row.strong}>{car.last_cover_activity ? activity[car.last_cover_activity] : car.last_cover_at || count(car) ? "Cover received" : "Awaiting cover"}</Text>
-        {car.last_cover_at ? <Text style={row.secondary}>{localClock(car.last_cover_at)}</Text> : null}
+        {car.last_cover_at ? <Text style={row.secondary}>{activityTime(car.last_cover_at, now)}</Text> : null}
       </View> },
     { key: "n", label: "Open covers", minWidth: compact ? 68 : 102, align: "right", sortValue: count,
       render: car => <Text style={row.amount}>{count(car)}</Text> },
@@ -89,27 +89,27 @@ export function CurrentCovers() {
   const term = query.trim();
   const matches = (data ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
   const rows = sortTableRows(matches, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
-  const empty = <Empty text={loading ? "Loading current submissions…" : error ? "Couldn't load current submissions." : term ? "No current submissions match your search." : "No current submissions."}>
+  const empty = <Empty text={loading ? "Loading current valuations…" : error ? "Couldn't load current valuations." : term ? "No current valuations match your search." : "No current valuations."}>
     {error ? <Btn small label="Retry" onPress={reload} /> : null}
   </Empty>;
 
   return (
     <View style={s.section}>
       <View style={s.heading}>
-        <Text accessibilityRole="header" style={s.title}>Current submissions</Text>
+        <Text accessibilityRole="header" style={s.title}>Current valuations</Text>
         {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
         <View style={s.tools}>
           <View style={{ width: compact ? 198 : 214 }}><ListSearch fluid value={query} onChangeText={setQuery} placeholder="Search your vehicles"
             accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="current-search" /></View>
           <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.white} />
-          <Btn small kind="graphite" label="All submissions" icon="external" onPress={() => router.push("/submissions")} testID="all-submissions" />
+          <Btn small kind="graphite" label="All valuations" icon="external" onPress={() => router.push("/submissions")} testID="all-valuations" />
         </View>
       </View>
       {layout.layout === "grid" ? (
-        <VehicleBlocks label="Current submissions" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
+        <VehicleBlocks label="Current valuations" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
-            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open submission"
+            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
               titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[
@@ -121,7 +121,7 @@ export function CurrentCovers() {
           );
         }} />
       ) : (
-        <DTable label="Current submissions" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
+        <DTable label="Current valuations" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
           sort={sort} onSort={sortBy} empty={empty} testID="current" />
       )}
     </View>

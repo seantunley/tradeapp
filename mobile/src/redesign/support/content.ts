@@ -57,7 +57,7 @@ export const GUIDES: readonly Guide[] = [
 export const FAQ: readonly Faq[] = [
   ["Getting started", "How do I submit a vehicle?", "Open Get cover. Scan or upload the licence disc, or enter the plate and VIN. Work through the steps and check the details before you submit."],
   ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft to continue your latest draft. Use Saved drafts to pick another vehicle."],
-  ["Getting started", "Where do I find my vehicles?", "On a computer, open Submissions. Finished vehicles move to History. On a phone, use My Valuations and History."],
+  ["Getting started", "Where do I find my vehicles?", "Open My Valuations. Finished vehicles move to History."],
   ["Covers", "How do covers work?", "Other dealers give you a price, called a cover, for your vehicle. Open the vehicle to compare the covers and see who gave each one."],
   ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
   ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from when you send it for cover, or from when you send it again after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
@@ -75,7 +75,7 @@ export const FAQ: readonly Faq[] = [
   ["Reports & values", "Where are VIN reports?", "On a computer, select VIN reports in the menu. On a phone, open More, then VIN reports."],
   ["Account", "How do I change my password?", "Open Profile, then Security, and select Change password. Enter your current password first. Afterwards every session ends, and you sign in again with the new password."],
   ["Account", "I forgot my password. What now?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
-  ["Account", "Where do I manage my profile?", "On a computer, select your name at the bottom of the menu. On a phone, open More, then Profile."],
+  ["Account", "Where do I manage my profile?", "On a computer, select your name at the top of the menu. On a phone, open More, then Profile."],
   ["Account", "How does a colleague get an account?", "They select Request access on the sign-in screen. TradeAPP checks the request and sets up the account."],
 ];
 

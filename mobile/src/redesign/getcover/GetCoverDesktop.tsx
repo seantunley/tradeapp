@@ -1,6 +1,6 @@
 /**
  * Get cover, desktop (app.js vScan `.gc-desk`): Read the disc four ways (this computer's camera, My phone by default,
- * a handheld scanner, a photo), Enter it yourself, and Current submissions with activity. No R50: billing is
+ * a handheld scanner, a photo), Enter it yourself, and Current valuations with activity. No R50: billing is
  * removed (#209). The scan link, the lists and the hand-over to Submit are the ones the app already had.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";

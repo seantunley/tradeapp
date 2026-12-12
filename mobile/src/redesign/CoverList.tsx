@@ -2,9 +2,9 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { carNameParts, modelLabel } from "@/src/utils/carName";
-import { parseTime, sastParts } from "@/src/utils/sast";
+import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
 import { body, tabular } from "./fonts";
-import { km } from "./format";
+import { dayMonthTime, km } from "./format";
 import { Hatch } from "./Hatch";
 import { NavIcon } from "./NavIcon";
 import { C, radius } from "./tokens";
@@ -43,6 +43,10 @@ export function localClock(value: unknown) {
   const { hours, minutes } = sastParts(date);
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} SAST`;
 }
+
+/** "09:48 SAST" today, "9 Dec · 09:48 SAST" on any other day: a car stays listed for days. */
+export const activityTime = (value: string, now: number) =>
+  sastDay(value) === sastDay(now) ? localClock(value) : `${dayMonthTime(value)} SAST`;
 
 export function CoverDeadline({ until, now, ended, clock }: { until?: string | null; now: number; ended?: boolean; clock?: boolean }) {
   const end = parseTime(until);

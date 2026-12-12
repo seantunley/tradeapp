@@ -90,7 +90,7 @@ Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmi
 
 ### Desktop browser check (run by hand)
 
-[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, Submissions, and giving a cover. It sets the window to 1600 px for the full-size Submissions photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
+[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
 
 ## 6. Deployment verification, rollback, monitoring
 

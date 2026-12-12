@@ -21,12 +21,11 @@ import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { body } from "./fonts";
 import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
-import { MENU, activeKey, shownWith, type NavKey } from "./nav";
+import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
 const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
-const SIDEBAR_LABELS: Partial<Record<NavKey, string>> = { submissions: "Submissions" };
 export const DEALER_SIDEBAR_WIDTH = 200;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -96,7 +95,7 @@ export function DealerSidebar() {
           </View>
         ) : null}
         {links.map(item => (
-          <SidebarLink key={item.key} href={item.to as Href} label={SIDEBAR_LABELS[item.key] ?? item.label} icon={ICONS[item.key]}
+          <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
             active={active === item.key} testID={`web-nav-${item.key}`} />
         ))}
         <View style={s.spacer} />

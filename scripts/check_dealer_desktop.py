@@ -204,7 +204,7 @@ def main():
         expect(page.get_by_test_id("web-nav-home")).to_have_css("display", "flex")
         sidebar = page.get_by_test_id("dealer-sidebar")
         expect(sidebar.get_by_text("Signed in as")).to_be_visible()
-        expect(sidebar.get_by_role("link", name="Submissions")).to_be_visible()
+        expect(sidebar.get_by_role("link", name="My Valuations")).to_be_visible()
         joke = sidebar.get_by_test_id("dad-joke").bounding_box()
         help_row = sidebar.get_by_role("button", name="Help & support").bounding_box()
         assert 0 <= help_row["y"] - joke["y"] - joke["height"] <= 14
@@ -266,7 +266,7 @@ def main():
         expect(current_photo).to_have_css("height", "64px")
         assert 84 <= current.bounding_box()["height"] < 120
         expect(page.get_by_test_id("current-head-activity")).to_have_text("Last activity")
-        expect(page.get_by_test_id("all-submissions")).to_be_visible()
+        expect(page.get_by_test_id("all-valuations")).to_be_visible()
         page.get_by_test_id("current-sort-hi").click()
         expect(page.get_by_test_id("current-head-hi")).to_have_attribute("aria-sort", "ascending")
         layout.get_by_role("button", name="Grid view", exact=True).click()
@@ -294,7 +294,7 @@ def main():
         expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
         page.get_by_test_id("web-nav-submissions").click()
         expect(page.get_by_test_id("subs-open-mock-car")).to_be_visible()
-        # Submissions switches to the compact photo below 1536px.
+        # My Valuations switches to the compact photo below 1536px.
         page.set_viewport_size({"width": 1600, "height": 900})
         submission_photo = page.get_by_test_id("subs-table-row-mock-car").get_by_test_id("vehicle-row-photo")
         expect(submission_photo).to_have_css("width", "152px")
