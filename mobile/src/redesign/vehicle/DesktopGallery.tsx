@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Maximize from "lucide-react-native/icons/maximize";
@@ -8,6 +8,7 @@ import Check from "lucide-react-native/icons/check";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { submissionTimeline } from "./desktopModel";
+import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { Btn } from "../ui";
 import { D, ds } from "./desktopStyles";
@@ -18,25 +19,33 @@ export function DesktopGallery({ sub }: { sub: any }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const index = Math.max(0, photos.findIndex(p => p.key === selectedKey));
   const current = photos[index];
-  const move = (step: number) => { if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
+  const [ahead, setAhead] = useState(0); // the arrow last pointed at or pressed
+  // The photo block and the enlarged window each load their own copy, so each says what it has on show.
+  const [hero, setHero] = useState<StageState>("ready");
+  const [large, setLarge] = useState<StageState>("ready");
+  const uris = photos.map(p => p.uri);
+  const stage = { photos: uris, photo: current?.uri, next: photoAhead(uris, index, ahead), label: current?.label };
+  const move = (step: number) => { setAhead(step); if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
   return <>
     <View style={s.gallery} testID="vehicle-gallery">
       {/* The photo fills the block as a hero; arrows on it move between photos (#874). */}
       {current ? <View style={s.hero}>
-        <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button" accessibilityLabel={`Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill}>
-          <Image source={{ uri: current.uri! }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={current.label} />
-        </Pressable>
-        <View style={s.expand} pointerEvents="none"><Maximize size={18} color={D.text} /></View>
+        <PhotoStage {...stage} onState={setHero} />
+        {hero === "failed" ? null : <>
+          <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button"
+            accessibilityLabel={hero === "loading" ? "Enlarge photo" : `Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill} />
+          <View style={s.expand} pointerEvents="none"><Maximize size={18} color={D.text} /></View>
+        </>}
         {photos.length > 1 ? <>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onPress={() => move(-1)} style={[s.arrow, { left: 10 }]}><ChevronLeft size={26} color={D.text} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next photo" onPress={() => move(1)} style={[s.arrow, { right: 10 }]}><ChevronRight size={26} color={D.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onHoverIn={() => setAhead(-1)} onPress={() => move(-1)} style={[s.arrow, { left: 10 }]}><ChevronLeft size={26} color={D.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Next photo" onHoverIn={() => setAhead(1)} onPress={() => move(1)} style={[s.arrow, { right: 10 }]}><ChevronRight size={26} color={D.text} /></Pressable>
         </> : null}
-        <View style={s.count} pointerEvents="none"><Text style={s.countText}>{photos.length > 1 ? `${current.label} · ${index + 1} / ${photos.length}` : current.label}</Text></View>
+        <View style={s.count} pointerEvents="none"><Text style={s.countText}>{hero === "loading" ? `Loading ${current.label}…` : photos.length > 1 ? `${current.label} · ${index + 1} / ${photos.length}` : current.label}</Text></View>
       </View> : <View style={[s.hero, s.empty]}><ImageOff size={28} color={D.muted} /><Text style={ds.text}>No vehicle photos yet</Text></View>}
     </View>
-    <Sheet open={expanded} onClose={() => setExpanded(false)} title={current?.label || "Vehicle photo"} width={1000} testID="photos-sheet" actions={<><Btn small label="Previous photo" disabled={photos.length < 2} onPress={() => move(-1)} /><Btn small label="Next photo" disabled={photos.length < 2} onPress={() => move(1)} /><Btn small label="Close" onPress={() => setExpanded(false)} /></>}>
-      {current ? <Image source={{ uri: current.uri! }} resizeMode="contain" style={{ width: "100%", aspectRatio: 16 / 9 }} accessibilityLabel={current.label} /> : null}
-      <Text style={[ds.small, { textAlign: "center" }]}>{index + 1} / {photos.length}</Text>
+    <Sheet open={expanded} onClose={() => setExpanded(false)} title={!current ? "Vehicle photo" : large === "loading" ? `Loading ${current.label}…` : current.label} width={1000} testID="photos-sheet" actions={<><Btn small label="Previous photo" disabled={photos.length < 2} onPress={() => move(-1)} /><Btn small label="Next photo" disabled={photos.length < 2} onPress={() => move(1)} /><Btn small label="Close" onPress={() => setExpanded(false)} /></>}>
+      {current ? <View style={{ width: "100%", aspectRatio: 16 / 9 }}><PhotoStage {...stage} resizeMode="contain" onState={setLarge} /></View> : null}
+      <Text style={[ds.small, { textAlign: "center" }]}>{large === "loading" ? "Loading…" : `${index + 1} / ${photos.length}`}</Text>
     </Sheet>
   </>;
 }

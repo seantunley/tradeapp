@@ -385,6 +385,7 @@
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
         "mobile/src/redesign/ScrollRegion.tsx",
+        "mobile/src/redesign/PhotoStage.tsx",
         "mobile/src/redesign/Sheet.tsx",
         "mobile/src/redesign/SkipLink.tsx",
         "mobile/src/redesign/SubmissionAttention.tsx",

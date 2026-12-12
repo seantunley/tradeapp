@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
+import { StyleSheet } from "react-native";
 
 let mockVm: Record<string, any> = {};
 let mockUser: Record<string, unknown> = { id: "u1", role: "dealer" };
@@ -32,6 +33,7 @@ jest.mock("@/src/redesign/Sheet", () => {
 });
 
 const { DesktopGallery } = require("@/src/redesign/vehicle/DesktopGallery");
+const { PhotoStage } = require("@/src/redesign/PhotoStage");
 const { Overlays } = require("@/src/redesign/vehicle/Overlays");
 const VehicleRoute = require("@/app/(app)/vehicle/[id]").default;
 
@@ -100,6 +102,110 @@ describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
     expect(screen.getByText(`The report will be run against VIN ${sub.vin}.`)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("confirm-report-order"));
     expect(x.submitReportOrder).toHaveBeenCalled();
+  });
+});
+
+describe("no empty block between photos (#943)", () => {
+  const all = { includeHiddenElements: true };
+  const A = "https://x/a.jpg", B = "https://x/b.jpg", C = "https://x/c.jpg";
+  const layers = () => screen.container.queryAll((n: any) => !!n.props.source?.uri);
+  const uris = () => layers().map((n: any) => n.props.source.uri);
+  const showing = () => layers().filter((n: any) => StyleSheet.flatten(n.props.style).opacity === 1).map((n: any) => n.props.source.uri);
+  const settle = (uri: string, how = "load") => fireEvent(layers().find((n: any) => n.props.source.uri === uri)!, how);
+
+  it("keeps the photo on show until the next one has loaded", async () => {
+    const view = await render(<PhotoStage photos={[A, B, C]} photo={A} label="Front" />);
+    await settle(A);
+    await view.rerender(<PhotoStage photos={[A, B, C]} photo={B} label="Rear" />);
+    expect(showing()).toEqual([A]);
+    expect(screen.getByLabelText("Front", all)).toBeTruthy(); // named for the photo on show, not the one asked for
+    expect(screen.queryByLabelText("Rear", all)).toBeNull();
+    await settle(B);
+    expect(showing()).toEqual([B]);
+    expect(screen.getByLabelText("Rear", all)).toBeTruthy();
+    expect(screen.queryByLabelText("Front", all)).toBeNull();
+    await view.rerender(<PhotoStage photos={[A, B, C]} photo={A} label="Front" />);
+    expect(showing()).toEqual([A]); // seen before: at once
+  });
+
+  it("names each photo rightly through A, B, C with B finishing last", async () => {
+    const onState = jest.fn();
+    const at = (photo: string, label: string) => <PhotoStage photos={[A, B, C]} photo={photo} label={label} onState={onState} />;
+    const view = await render(at(A, "Front"));
+    await settle(A);
+    await view.rerender(at(B, "Side"));
+    expect(onState).toHaveBeenLastCalledWith("loading");
+    await view.rerender(at(C, "Rear"));
+    expect(showing()).toEqual([A]);
+    expect(screen.getByLabelText("Front", all)).toBeTruthy();
+    await settle(C);
+    expect(onState).toHaveBeenLastCalledWith("ready");
+    await settle(B);
+    expect(showing()).toEqual([C]);
+    expect(screen.getByLabelText("Rear", all)).toBeTruthy();
+  });
+
+  it("a photo that failed while fetched ahead is asked for again when chosen, and only then", async () => {
+    const at = (photo: string, next?: string) => <PhotoStage photos={[A, B, C]} photo={photo} next={next} />;
+    const view = await render(at(A, B));
+    await settle(A);
+    await settle(B, "error");
+    await view.rerender(at(A, B));
+    expect(uris()).toEqual([A]); // nothing retries by itself
+    expect(screen.queryByTestId("photo-failed")).toBeNull(); // the photo on show is fine
+    await view.rerender(at(B));
+    expect(uris()).toEqual([A, B]);
+    expect(showing()).toEqual([A]);
+    await settle(B);
+    expect(showing()).toEqual([B]);
+  });
+
+  it("a chosen photo that fails says so and offers Try again; choosing it again asks once more", async () => {
+    const at = (photo: string) => <PhotoStage photos={[A, B]} photo={photo} />;
+    const view = await render(at(A));
+    await settle(A);
+    await view.rerender(at(B));
+    await settle(B, "error");
+    expect(uris()).toEqual([A]);
+    expect(showing()).toEqual([]); // never another view in its place
+    expect(screen.getByText("This photo didn’t load.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("photo-retry"));
+    expect(uris()).toEqual([A, B]);
+    await settle(B, "error");
+    await view.rerender(at(A));
+    expect(screen.queryByTestId("photo-failed")).toBeNull();
+    await view.rerender(at(B));
+    expect(uris()).toEqual([A, B]);
+    await settle(B);
+    expect(showing()).toEqual([B]);
+  });
+
+  it("the gallery's caption and name wait for the photo", async () => {
+    await render(<DesktopGallery sub={{ photos: { front: A, rear: B } }} />);
+    await settle(A);
+    await fireEvent.press(screen.getByLabelText("Next photo"));
+    expect(screen.getByText("Loading Rear…")).toBeTruthy();
+    expect(screen.queryByLabelText("Enlarge Rear photo")).toBeNull();
+    await settle(B);
+    expect(screen.getByText("Rear · 2 / 2")).toBeTruthy();
+    expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
+  });
+
+  it("never keeps another car's photo", async () => {
+    const view = await render(<PhotoStage photos={[A, B]} photo={A} />);
+    await settle(A);
+    await view.rerender(<PhotoStage photos={[C]} photo={C} />);
+    expect(uris()).toEqual([C]);
+    expect(showing()).toEqual([C]);
+  });
+
+  it("the gallery downloads one photo on opening, and one ahead once an arrow is pointed at or pressed", async () => {
+    await render(<DesktopGallery sub={{ photos: { front_quarter: A, front: B, rear: C } }} />);
+    expect(uris()).toEqual([A]);
+    await fireEvent(screen.getByLabelText("Next photo"), "hoverIn");
+    expect(uris()).toEqual([A, B]);
+    await fireEvent.press(screen.getByLabelText("Next photo"));
+    expect(uris()).toEqual([A, B, C]);
   });
 });
 
