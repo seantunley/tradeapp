@@ -1,0 +1,109 @@
+# Licence-disc scanning, cross-device handoff and scan telemetry
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
+
+## 1. Source map and runtime paths
+
+[Decoder](../../backend/routes/licence_disc.py), [parser](../../backend/core/licence_disc_parser.py), [scan link routes](../../backend/routes/scan_links.py), [scan telemetry](../../backend/routes/scan_events.py), [web camera](../../mobile/src/redesign/scan/WebDiscCamera.web.tsx), [WASM reader](../../mobile/src/redesign/scan/zxingWasm.web.ts), [scanner screen](../../mobile/src/redesign/scan/ScanRedesign.tsx). Native/web camera and upload share parser semantics but differ in device permissions and barcode reader. No assumption that scan always succeeds or operates offline; manual path remains available.
+
+```mermaid
+flowchart TD
+ U[Phone or browser] --> C[Camera / upload / manual]
+ C --> R{Raw barcode available}
+ R -->|Yes| P[Parse South African disc]
+ R -->|No| D[Bounded image preparation and PDF417 decode]
+ D -->|Read| P
+ D -->|No barcode| O[Optional Gemini text OCR]
+ O --> P
+ P --> V[Validate and review decoded fields]
+ V --> S[Submit form or attach disc]
+ C --> E[Minimal scan-attempt event]
+ D --> F[Server decode outcome event]
+ E --> M[Operations scan metrics]
+ F --> M
+```
+
+## 2. Decode mechanics and limits
+
+| Control | Source default / behaviour |
+| --- | --- |
+| PDF417 | zxing-cpp server, raw barcode parser; client web ZXing WASM |
+| Base64 input | <=15,000,000 chars; raw or image required |
+| MAX_PHOTO_PIXELS | 50 million before processing |
+| WORK_EDGE | 2400 px long edge |
+| DECODE_BUDGET_S | 6 s; stop starting new views after budget, running view can finish |
+| DECODE_SLOTS / QUEUE / WAIT | 2 concurrently, 6 waiting, 3 s wait |
+| OCR_TIMEOUT_S | 20 s including preparation/admission/provider |
+| TOPUP_TIMEOUT_S | 8 s register number top-up on barcode success |
+| AI_READS | 4 concurrent vision reads |
+| GEMINI_API_KEY / GOOGLE_API_KEY | either enables text reader; provider configuration separate from text AI |
+| REGISTER_NO | separate eNaTIS format three letters, three digits, letter |
+
+Server prepares working RGB image, bounded worker thread; tries barcode first including rotations/tilts, edge-based orientations and candidate cropped regions, darkening pass variants. The budget is not total HTTP deadline; ongoing read can exceed it. If no usable barcode and Gemini disabled ->422 with specific unavailable-reader message; invalid image, oversize and busy distinct outcomes, not all no_read. If OCR enabled, shrink image, use bounded text read; schema instructs return JSON only, null if illegible, no fabrication. VIN, engine number, plate, register identifier, expiry, vehicle descriptors are distinct fields. Never copy plate into register number; validate and allow user correction. OCR estimate is not authoritative ownership/identity proof. A barcode success may request optional bounded register top-up; timeout returns available barcode data without top-up. Read [licence_disc.py](../../backend/routes/licence_disc.py) for exact transformations and error mappings. No raw customer scan image inspected.
+
+| Endpoint (under /api) | Contract |
+| --- | --- |
+| POST /vehicles/license-disk/decode | Signed-in; LicenseDiskDecodeRequest raw or image_base64; parser result or refusal |
+| PATCH /submissions/{sub_id}/license-disk | Attach parsed disc to existing authorized submission; consult route's checks rather than reusing decode permission |
+| POST /public/license-disk/decode | Separate anonymous quota20/IP/day; see [public valuation](public-valuation-architecture.md) |
+| POST /scan-links | Dealer, specific acting dealership, link and delivery result |
+| GET /scan-links/{id} | Owner and acting dealership, status/expiry only |
+| POST /scan-links/{id}/disc | Same user, dealership still in current scope, conditional one-time write |
+| POST /scan-links/{id}/take | Owner and exact acting dealership; one-time disc result and dealership_id |
+| POST /scan-events | Signed-in, closed telemetry schema,204 |
+| GET /operations/scan-metrics | Admin aggregates 7/30 days |
+
+## 3. Cross-device handoff state and concurrency
+
+```mermaid
+sequenceDiagram
+ participant D as Desktop dealer
+ participant A as Scan link API
+ participant S as BulkSMS
+ participant P as Phone same user
+ D->>A: Create for selected dealership
+ A->>A: User then dealership advisory locks
+ A->>A: Insert waiting link
+ A->>S: Optional SMS
+ A-->>D: URL, sent, masked recipient, expiry
+ P->>A: Sign in and post decoded disc
+ A->>A: CAS waiting to scanned
+ D->>A: Poll status
+ A-->>D: scanned and expiry, no disc
+ D->>A: Take disc
+ A->>A: CAS scanned to consumed and clear disc
+ A-->>D: One disc and dealership_id
+```
+
+scan_links id UUID hex, user_id, dealership_id, status, disc, created_at/expires_at ISO, purge_at datetime, scanned_at/consumed_at when relevant. LINK_MINUTES=30, COOLDOWN_SECONDS=60, USER_QUOTA=5, DEALERSHIP_QUOTA=20 (count currently live rows including consumed), SMS_TIMEOUT_SECONDS=8, purge300s. APP_BASE_URL absolute http(s), BULKSMS_TOKEN_ID/SECRET and dealer phone needed for SMS; fallback URL returned when not sent. SMS occurs after DB insert; sent boolean not proof human received, failed send still consumes link/quota. Do not send SMS during tests. Phone login required even with unguessable ID; link is not authentication. Phone may be acting for another dealership in same still-authorized group, but post predicate requires owner and current scope including link's dealer. Desktop poll/take exact acting dealership, group all refused. DiscIn accepts short string fields license_number20,VIN20,engine30,register20,expiry20,make60,model80,colour40,raw license_disk_data4000; extra ignored, VIN or plate required for useful input. Disc contains sensitive vehicle identifiers; purge and access restrictions required.
+
+```mermaid
+stateDiagram-v2
+ [*] --> Waiting
+ Waiting --> Scanned: Atomic post before expiry
+ Scanned --> Consumed: Atomic take and clear data
+ Waiting --> Expired
+ Scanned --> Expired
+ Consumed --> Expired
+ Expired --> [*]: Purge
+```
+
+Status check and CAS predicate include expiry. Unauthorized/nonexistent404; expired/used410; take waiting409; unusable own post422. Competing takes one winner; response lost after consumption cannot safely re-read disc (create/rescan rather than bypass one-time rule). No persistent cross-device offline queue. Retention job and TTL are not exact instantaneous deletion promises; expiry independently enforced.
+
+## 4. Privacy-preserving telemetry and measurement
+
+scan_events client schema strict extra forbid: result live/photo/upload/ocr/manual/cancelled; optional ms_to_result integer0–3,600,000; platform web/ios/android; browser chrome/safari/firefox/edge/samsung/other or null; optional stream WIDTHxHEIGHT with dimensions1–8192. Server adds id,user_id,dealership_id,at UTC. No VIN/plate/image permitted in event fields. Identity metadata still personal. scan_event_quota id=user:UTC hour, count, hour; same transaction under per-user lock increment and event insert, <=120/hour else429. Hourly purge removes old quota and events older35d; economy scheduling may defer actual purge.
+
+Server decode events origin server, no user/platform, result barcode/ocr/no_read/invalid_image/too_large/busy/timeout/ai_unavailable/error, pass,decode_ms,megapixels; process-local queue max200, write timeout2s, bounded shutdown and logged failures. Telemetry loss possible on overload/restart; not durable business audit. Metrics group SQL counts, 7/30 day windows, median sample cap2000, distinguish success live/photo/upload/ocr from manual/cancelled and server route outcome; do not combine server and client counts as distinct scans or claim comprehensive telemetry. Decoder public shim may not pass metrics collector. See [operations control centre](operations-control-centre.md).
+
+## 5. Verification and troubleshooting
+
+Validate camera permission denial, WASM asset missing, native/web browser variants, glare/rotation/cropped/oversize synthetic disc, barcode vs OCR and wrong plate/register field, queue/timeout accounting, no OCR key, corrected attach permission, exact user/dealer scope, concurrent link create and post/take, expired link, loss of take response, SMS unavailable, telemetry field rejection, quota and purge, median/count separation. Tests: [test_scan_links.py](../../backend/tests_docstore/test_scan_links.py), [test_scan_events.py](../../backend/tests_docstore/test_scan_events.py), [redesignScan.test.tsx](../../mobile/__tests__/redesignScan.test.tsx), [redesignScanWeb.test.tsx](../../mobile/__tests__/redesignScanWeb.test.tsx), [scanMetrics.test.tsx](../../mobile/__tests__/scanMetrics.test.tsx). No execution or device/browser proof. Inspect camera/decoder error first, confirm WASM build, distinguish no_read from busy/AI unavailable, offer manual correction rather than unbounded retries. Never disclose raw disc or OCR prompts containing actual customer images in tickets. See [PWA](pwa-architecture.md), [media](media-architecture.md), [security](security-architecture.md).
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
