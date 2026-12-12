@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 
@@ -44,6 +45,20 @@ describe("Dealer vehicle lists", () => {
     await fireEvent.press(open.getByText("Open"));
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith("/vehicle/open");
+  });
+
+  it("shares extra desktop width across the data columns without stretching the vehicle or action", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    const heading = (key: string) => StyleSheet.flatten(screen.getByTestId(`subs-table-head-${key}`).props.style);
+    for (const key of ["car", "open"]) {
+      expect(heading(key).width).toBeGreaterThan(0);
+      expect(heading(key).flex).toBeUndefined();
+    }
+    for (const key of ["submitted", "source", "covers", "top", "feed", "status"]) {
+      expect(heading(key).flex).toBeGreaterThan(0);
+      expect(heading(key).minWidth).toBeGreaterThan(0);
+    }
   });
 
   it("retains the phone sale figure, fallback reference and off-feed state on a closed deal", async () => {

@@ -66,20 +66,21 @@ function Desktop({ board, f, setF }: BoardView) {
   const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
+  // Bound the vehicle preview and share spare width across the six data columns.
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", minWidth: compact ? 246 : 320, sortValue: c => c.title, render: c => (
+    { key: "car", label: "Vehicle", width: compact ? 276 : 360, sortValue: c => c.title, render: c => (
       <CoverVehicle target="submissions" photo={c.thumbnail} car={c.raw} plate={compact && sort.key !== "plate" ? null : c.raw.license_number} compact={compact}>
         {c.needsCheck ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
-    { key: "submitted", label: "Submitted", width: compact ? 92 : 104, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
+    { key: "submitted", label: "Submitted", minWidth: 86, align: "center", sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
       render: c => submittedTime(c.raw.created_at ?? c.raw.submitted_at) },
-    { key: "source", label: "Source", width: compact ? 80 : 94, align: "center", sortValue: c => c.source,
+    { key: "source", label: "Source", minWidth: 76, align: "center", sortValue: c => c.source,
       render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
-    { key: "covers", label: "Covers", width: compact ? 52 : 60, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
-    { key: "top", label: "Highest cover", width: compact ? 98 : 112, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
-    { key: "feed", label: "Live feed", width: compact ? 98 : 108, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    { key: "status", label: "Status", width: compact ? 102 : 116, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
+    { key: "covers", label: "Covers", minWidth: 46, flex: 0.7, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
+    { key: "top", label: "Highest cover", minWidth: 92, flex: 1.15, align: "center", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
+    { key: "feed", label: "Live feed", minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
     { key: "open", label: "", width: 82, render: c => <OpenLabel testID={`subs-open-${c.id}`} /> },
   ];

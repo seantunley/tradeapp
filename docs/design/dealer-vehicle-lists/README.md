@@ -10,6 +10,10 @@ The left side of each comparison shows the approved study. The right side shows 
 | History, My cars | [Desktop](past-1440.webp) | [Laptop](past-1280.webp) | [Phone](past-390.webp) |
 | Home worklist | [Desktop](home-1440.webp) | [Laptop](home-1280.webp) | [Phone](home-390.webp) |
 
+### My Valuations on wide screens
+
+The [2160 px comparison](mine-wide.webp) shows the original pull request above the corrected table. The Vehicle column previously took all spare width. It now occupies 377 px including padding on wide screens and 293 px on laptops. The six data columns share the remaining space, with a smaller share for Covers. Open keeps its existing width.
+
 ## Differences from the study
 
 - The app retains the dealer sidebar, navigation, controls, layout preference, action labels and filter counts. The study’s screen selector and label comparison controls are excluded. Table height follows the available space. Long lists scroll below the fixed heading.
@@ -23,7 +27,7 @@ The left side of each comparison shows the approved study. The right side shows 
 
 Chromium checks used an offline Expo web export, intercepted API responses and the same fixtures on both builds. Both desktop widths fit all five tables without horizontal scrolling. Checks covered changing layouts, selecting a row with the keyboard, opening with Enter, expanding and closing a cover, searching and filtering valuations, and ordering by price, reference, mileage and plate.
 
-For the timing check, each new browser page received the same 100 valuations with five repeated thumbnail URLs. After one warm-up per build and width, five runs alternated order. The metric measures navigation through two animation frames after all 100 row elements appear. It includes application startup. These local measurements do not establish production latency or native performance.
+For the timing check at `4180c219`, each new browser page received the same 100 valuations with five repeated thumbnail URLs. After one warm-up per build and width, five runs alternated order. The metric measures navigation through two animation frames after all 100 row elements appear. It includes application startup. These local measurements do not establish production latency or native performance.
 
 | My Valuations | Main at `72f766b7` | Updated |
 | --- | ---: | ---: |
