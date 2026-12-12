@@ -63,7 +63,6 @@ export const vehicleColors = {
 export const HOME = {
   surfaces: {
     normal: ["#202327", "#181a1e", "#121416"],
-    action: ["#23282a", "#181c1d", "#121416"],
     dark: ["#36393e", "#25282c", "#202225"],
     mint: ["#96f4c5", "#5bde9c"],
   },
@@ -73,8 +72,22 @@ export const HOME = {
   track: "#3c4147", divider: "#383c42", swatch: "#ffffff77",
   panelShadow: "0 3px 7px #0005", dialShadow: "0 4px 12px #000b",
   barBlue: "#74a2dc",
-  artShadow: "drop-shadow(0 2px 0 #24583e) drop-shadow(0 4px 5px #0009)",
-  icon: ["#adffdb", "#7ff5bc", "#4adf96", "#76e7b5"],
+  artShadow: (depth: string) => `drop-shadow(0 2px 0 ${depth}) drop-shadow(0 4px 5px #0009)`,
+  actions: {
+    get: {
+      surface: ["#253b34", "#1b2624", "#131718"], edge: "#45665b", rim: "#6a9f88",
+      icon: ["#daffeb", "#94ffcc", "#5de7a6", "#8afbc4"], depth: "#295940",
+    },
+    give: {
+      surface: ["#253547", "#1c242e", "#14171c"], edge: "#465f78", rim: "#7095b6",
+      icon: ["#e1f3ff", "#a6d9ff", "#74baff", "#a3d8ff"], depth: "#294967",
+    },
+    tu: {
+      surface: ["#3a3328", "#27241f", "#191715"], edge: "#6d5d45", rim: "#a99269",
+      icon: ["#fff3d9", "#ffe0a2", "#f5bf6b", "#ffdb99"], depth: "#624926",
+    },
+  },
+  caption: "#e1e5e9",
   rim: ["#505459", "#a5a8ad", "#33383c", "#777c80", "#292e32", "#a7aaae", "#45494d"],
   face: "#141619", bezel: "#0b0e10", groove: "#25292d", outline: "#393c40",
 } as const;

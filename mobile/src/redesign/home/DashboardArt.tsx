@@ -5,21 +5,22 @@ import type { dealBreakdown } from "./dashboardModel";
 
 const car = "M13 57V46Q13 41 19 37L26 20Q28 14 35 14H69Q76 14 78 20L85 37Q91 41 91 46V57Q91 62 87 62V68Q87 71 84 71H78Q75 71 75 68V62H29V68Q29 71 26 71H20Q17 71 17 68V62Q13 62 13 57ZM19 37H85M19 37L12 32M85 37L92 32M24 48L33 50M71 50L80 48M45 53H59";
 
-export function ActionArt({ name, size }: { name: "get" | "give" | "tu"; size: number }) {
-  const mint = "mint" + useId().replace(/[^a-z0-9]/gi, "");
+export function ActionArt({ name, size }: { name: keyof typeof HOME.actions; size: number }) {
+  const id = "action" + useId().replace(/[^a-z0-9]/gi, "");
+  const { icon } = HOME.actions[name];
   return <Svg width={size} height={size * 106 / 112} viewBox="0 0 112 106" fill="none" aria-hidden>
     <Defs>
-      <LinearGradient id={mint} x1="0%" x2="30%" y1="0%" y2="100%">
-        <Stop offset="0" stopColor={HOME.icon[0]} /><Stop offset="35%" stopColor={HOME.icon[1]} />
-        <Stop offset="70%" stopColor={HOME.icon[2]} /><Stop offset="1" stopColor={HOME.icon[3]} />
+      <LinearGradient id={id} x1="0%" x2="30%" y1="0%" y2="100%">
+        <Stop offset="0" stopColor={icon[0]} /><Stop offset="35%" stopColor={icon[1]} />
+        <Stop offset="70%" stopColor={icon[2]} /><Stop offset="1" stopColor={icon[3]} />
       </LinearGradient>
     </Defs>
-    <G stroke={`url(#${mint})`} strokeLinecap="round" strokeLinejoin="round" strokeWidth={4}>
+    <G stroke={`url(#${id})`} strokeLinecap="round" strokeLinejoin="round" strokeWidth={4.8}>
       {name === "get" ? <>
         <Path d={car} transform="translate(0 7) scale(.97)" />
         <Circle cx={86} cy={74} r={19.5} fill={HOME.panel} /><Path d="M86 65V83M77 74H95" />
       </> : name === "give" ? <>
-        <Path d={car} transform="translate(36 4) scale(.68)" strokeWidth={5.5} />
+        <Path d={car} transform="translate(36 4) scale(.68)" strokeWidth={6.5} />
         <Path d="M7 64H22V92H7ZM22 68L30 64Q36 61 43 64L61 72Q69 78 61 83L43 77M65 78L91 65Q101 61 103 68Q104 72 99 75L69 94Q63 98 54 96L31 90H22" />
       </> : <>
         <Path d="M68 84H29Q21 84 21 76V20Q21 12 29 12H73Q81 12 81 20V47M36 31H66M36 45H56M36 59H46" />

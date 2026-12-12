@@ -232,6 +232,9 @@ Desktop places compact actions beside the monthly deal ring and legend. Below th
 Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
 Each summary includes a separate list of feed deadlines over the next 24 hours.
 Phones keep two rows of counters and the existing actions without the desktop summaries.
+On desktop and phones the [Home colour tokens](../../mobile/src/redesign/tokens.ts) pair
+Get cover with mint, Give cover with blue and TransUnion value lookup with champagne.
+Each card retains a distinct icon and text label. Hover and keyboard focus brighten its border.
 The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
@@ -273,3 +276,4 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 | 2026-12-12 | 3.10 | Documented the Home activity strip lifecycle and display states (#811) |
 | 2026-12-12 | 3.11 | Added the dashboard, shared monthly summary, drill-downs and ticker controls (#941). Only this flow was inspected. |
 | 2026-12-12 | 3.12 | Added the rule for a press callback on `<Link asChild>` (#949); only that sentence was re-verified |
+| 2026-12-12 | 3.13 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
