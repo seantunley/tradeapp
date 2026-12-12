@@ -30,6 +30,15 @@ def _read():
     return {u: live_changes.version_for(_claims(u)) for u in ("ua", "ub", "adm")}
 
 
+def test_activity_signal_ignores_price_revisions_and_covers_retractions():
+    car = {"id": "s", "created_at": RECENT}
+    scopes = live_changes.scopes_of_write
+    assert "activity" in scopes("submissions", car, {**car, "retracted": True})
+    assert "activity" in scopes("public_submissions", None, car)
+    assert "activity" in scopes("cover_offers", None, car)
+    assert "activity" not in scopes("cover_offers", car, {**car, "price_zar": 75000})
+
+
 def test_list_versions_match_the_watcher_and_precede_the_first_read(monkeypatch):
     async def scenario(api, tokens, db):
         from routes import submissions
@@ -209,6 +218,7 @@ def test_the_check_needs_a_current_session_and_never_touches_the_database(monkey
     before, polls, used, after, refused = run(monkeypatch, scenario)
     assert before == {"version": None}
     assert [p.status_code for p in polls] == [200] * 3 and polls[0].json()["version"]
+    assert polls[0].json()["activity_version"]
     assert polls[0].headers["cache-control"].startswith("private, no-store")
     assert used == 0  # no database connection for the check
     assert after == {"version": None}  # the account changed: no more signal until an ordinary request
