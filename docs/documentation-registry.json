@@ -65,6 +65,16 @@
       ]
     },
     {
+      "id": "billing",
+      "doc": "docs/architecture/billing.md",
+      "globs": [
+        "backend/billing/**",
+        "backend/pdf_documents/tax_invoice.py",
+        "mobile/src/features/admin-billing/**",
+        "mobile/src/redesign/billing/**"
+      ]
+    },
+    {
       "id": "configuration-register",
       "doc": "docs/architecture/configuration-register.md",
       "globs": [

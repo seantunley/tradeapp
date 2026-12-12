@@ -41,7 +41,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Data governance and privacy engineering](data-governance.md)
 - [Frontend structure and design system](frontend-architecture.md)
 - [Reports, PDF generation and document integrity](reporting-architecture.md)
-- [Billing supersession notice](billing-architecture.md) — canonical Lago reference pending [#908](https://github.com/seantunley/tradeapp/pull/908)
+- [Billing on Lago](billing.md): the canonical billing reference, merged in [#908](https://github.com/seantunley/tradeapp/pull/908). The earlier proposal is kept only as a [supersession notice](billing-architecture.md).
 - [Developer onboarding and maintenance](developer-onboarding.md)
 - [Technical debt, decisions and roadmap](technical-roadmap.md)
 
@@ -94,7 +94,7 @@ Do not equate a topic heading, line count, or generated inventory with completio
 
 ### Reconciliation required (12 December)
 
-The entire library is a 9 December historical source baseline, not a current certification. Main has advanced. Reconcile dealer buy-in/profit retirement, condition/recon edits and cover versions, deal log, Trust Report + Offer and Dealer File, trading desk, Lago billing and new source files. [#909](https://github.com/seantunley/tradeapp/issues/909) tracks reconciliation. [#908](https://github.com/seantunley/tradeapp/pull/908) owns canonical billing. The private pack and repository have distinct roles; do not duplicate current provider settings in public docs.
+The entire library is a 9 December historical source baseline, not a current certification. Main has advanced. Reconcile dealer buy-in/profit retirement, condition/recon edits and cover versions, deal log, Trust Report + Offer and Dealer File, trading desk, Lago billing and new source files. [#909](https://github.com/seantunley/tradeapp/issues/909) tracks reconciliation. Billing is current in [billing.md](billing.md) (merged in [#908](https://github.com/seantunley/tradeapp/pull/908), 12 Dec 2026). The private pack and repository have distinct roles; do not duplicate current provider settings in public docs.
 
 ## Maintenance contract
 
