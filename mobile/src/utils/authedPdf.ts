@@ -20,49 +20,56 @@ export const FAILURES: Record<number, string> = {
   503: "The report is busy being prepared. Try again in a moment.",
 };
 
-/** Call it synchronously from the click handler: the tab is reserved before the first await. */
-export async function openAuthedPdfWeb(
+/** Get a report using the active dealership and session. A stale request returns no bytes. */
+export async function fetchAuthedPdf(
   path: string, opts: { isCurrent: () => boolean; signal?: AbortSignal },
-): Promise<PdfOpen> {
+): Promise<Blob | null> {
   const started = authGeneration();
   const acting = getActingDealership(); // a group manager's dealership, as apiFetch sends it (with the generation above)
-  const tab = window.open("", "_blank");  // reserved during the click; null when the browser blocks it
-  if (!tab) return "blocked";
-  tab.opener = null;  // the report tab can't reach back into the cockpit
-  try {
-    tab.document.title = "Opening the report…";
-  } catch {
-    // a browser that won't let us write to the blank tab: the PDF still lands in it
-  }
   const abort = new AbortController();
   const stop = () => abort.abort();
   const unsubscribe = subscribeAuthGeneration(stop);  // a sign-out or session switch stops it at once
   opts.signal?.addEventListener("abort", stop);
   const live = () => !abort.signal.aborted && !opts.signal?.aborted && opts.isCurrent() && authGeneration() === started;
-  const close = () => {
-    if (!tab.closed) tab.close();
-  };
   try {
     const session = await withSession();
-    if (!live()) {  // the session or the screen changed while the credentials were read: send nothing
-      close();
-      return "stale";
-    }
+    if (!live()) return null;
     const headers = { ...(session.headers as Record<string, string>) };
     if (acting && !headers["X-Dealership-Id"]) headers["X-Dealership-Id"] = acting;
     const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
     const res = await fetch(`${base}${path}`, { ...session, headers, cache: "no-store" as RequestCache, signal: abort.signal });
-    if (!live()) {
-      close();
-      return "stale";
-    }
+    if (!live()) return null;
     if (!res.ok) throw new Error(FAILURES[res.status] ?? `The report couldn't be opened (the server answered ${res.status}).`);
     if (!(res.headers.get("content-type") || "").toLowerCase().includes("application/pdf")) {
       throw new Error("The server didn't send a PDF.");
     }
     const blob = await res.blob();
-    if (!live()) {
-      close();
+    return live() ? blob : null;
+  } catch (e) {
+    if (!live()) return null;
+    throw e;
+  } finally {
+    unsubscribe();
+    opts.signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** Call it synchronously from the click handler: the tab is reserved before the first await. */
+export async function openAuthedPdfWeb(
+  path: string, opts: { isCurrent: () => boolean; signal?: AbortSignal },
+): Promise<PdfOpen> {
+  const tab = window.open("", "_blank");
+  if (!tab) return "blocked";
+  tab.opener = null;
+  try {
+    tab.document.title = "Opening the report…";
+  } catch {
+    // The PDF can still open when the blank document's title isn't writable.
+  }
+  try {
+    const blob = await fetchAuthedPdf(path, opts);
+    if (!blob) {
+      if (!tab.closed) tab.close();
       return "stale";
     }
     if (tab.closed) return "cancelled";  // the user closed the tab meanwhile: their choice, nothing is saved
@@ -71,11 +78,7 @@ export async function openAuthedPdfWeb(
     tab.location.href = url;
     return "opened";
   } catch (e) {
-    close();
-    if (!live()) return "stale";  // aborted, signed out or moved on: say nothing
+    if (!tab.closed) tab.close();
     throw e;
-  } finally {
-    unsubscribe();
-    opts.signal?.removeEventListener("abort", stop);
   }
 }

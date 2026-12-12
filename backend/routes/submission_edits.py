@@ -58,7 +58,7 @@ async def update_submission_deal(
 
     sub = await db.submissions.find_one({"id": sub_id}, car_fields())  # the access check only (#555)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
 
     if not await owns(current, sub):
         raise HTTPException(403, "Only dealers on the vehicle's dealership can update deal tracking.")
@@ -82,7 +82,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     """The deal update itself: read under the lock, check, write."""
     sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE))  # the deal, its state and the push (#555)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     prev = sub.get("deal") or {}
     now_iso = datetime.now(timezone.utc).isoformat()
     deal = dict(prev)
@@ -351,7 +351,7 @@ async def patch_submission_identity(
     sub = await db.submissions.find_one({"id": sub_id}, car_fields(  # what the checks below read (#555)
         "vin", "engine_number", "license_number", "license_disk_info"))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
 
     # Access: admin OR dealer on the owning dealership OR original
     # submitter. Mirrors the `attach_license_disk` gate above so there
@@ -360,7 +360,7 @@ async def patch_submission_identity(
     role = current.get("role")
     if role != "admin":
         if not await owns(current, sub):
-            raise HTTPException(403, "Only the submitting dealership can edit this submission.")
+            raise HTTPException(403, "Only the submitting dealership can edit this valuation.")
 
     # Normalise + validate each candidate field. Server-side validation
     # is authoritative; the client's `textTransform: "uppercase"` is a
@@ -381,7 +381,7 @@ async def patch_submission_identity(
     if payload.vin is not None and str(payload.vin).strip():
         if not vin_unknown(sub.get("vin")):
             raise HTTPException(
-                400, "VIN is already set on this submission.",
+                400, "VIN is already set on this valuation.",
             )
         new_vin = typed_vin(payload.vin)
         if not VIN_RE.match(new_vin):  # the one VIN rule (#456)
@@ -393,7 +393,7 @@ async def patch_submission_identity(
     if new_eng is not None:
         if existing_eng and existing_eng != "TBC":
             raise HTTPException(
-                400, "Engine number is already set on this submission.",
+                400, "Engine number is already set on this valuation.",
             )
         if len(new_eng) < 4:
             raise HTTPException(
@@ -406,7 +406,7 @@ async def patch_submission_identity(
     if new_plate is not None:
         if existing_plate and existing_plate != "TBC":
             raise HTTPException(
-                400, "Plate number is already set on this submission.",
+                400, "Plate number is already set on this valuation.",
             )
         if len(new_plate) < 4:
             raise HTTPException(

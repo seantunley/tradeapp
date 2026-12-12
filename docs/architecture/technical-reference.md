@@ -1,8 +1,10 @@
 # TradeAPP living technical reference
 
-**Version 3.4 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
-This index is the entry point for maintainers. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
+**Version 3.5 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**
+
+This index is the entry point for historical repository engineering contracts. The private client technical-pack PDFs are the canonical client-facing architecture backup; detailed runtime snapshots, provider settings and recovery evidence belong in the private reports store. Public source contracts are canonical only for their explicitly reviewed revision. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
 ## Technical library
 
@@ -29,7 +31,7 @@ This index is the entry point for maintainers. Diagrams are Mermaid text rendere
 - [Data governance and privacy engineering](data-governance.md)
 - [Frontend structure and design system](frontend-architecture.md)
 - [Reports, PDF generation and document integrity](reporting-architecture.md)
-- [Billing, subscriptions and entitlements](billing-architecture.md)
+- [Billing supersession notice](billing-architecture.md) — canonical Lago reference pending [#908](https://github.com/seantunley/tradeapp/pull/908)
 - [Developer onboarding and maintenance](developer-onboarding.md)
 - [Technical debt, decisions and roadmap](technical-roadmap.md)
 
@@ -62,7 +64,7 @@ These supplement cross-cutting architecture rather than duplicate it. Additional
 
 ## Depth and evidence standard
 
-Each topic must describe implementation boundaries, concrete data and execution contracts, defaults and variable names, failure and recovery behavior, source/test references, and a dated evidence status. Use the configuration register for cross-cutting names; do not duplicate secret values. Update docs with exact deployed evidence when available, not merely a code commit. This revision expands all 19 new references; existing historical documents are preserved. Database catalog and deployed Cloudflare Worker source verified; EU R2 migration destination corroborated. Zone permissions, direct bucket management configuration, runtime connection values and restore tests remain outstanding.
+Each topic must describe implementation boundaries, concrete data and execution contracts, defaults and variable names, failure and recovery behavior, source/test references, and a dated evidence status. Use the configuration register for cross-cutting names; do not duplicate secret values. Update docs with exact deployed evidence when available, not merely a code commit. This revision expands all 19 new references; existing historical documents are preserved. Detailed historical provider observations are excluded from public Git; current private verification remains outstanding. Zone permissions, direct bucket management configuration, runtime connection values and restore tests remain outstanding.
 
 ## Engineering-reference completion gate (not yet a CI gate)
 
@@ -80,10 +82,9 @@ Do not equate a topic heading, line count, or generated inventory with completio
 | Evidence status | Code SHA, dated provider observations, unknowns and test run results; proposals labelled |
 | Maintenance | Canonical crosslinks, history, reviewer checks and affected PRs |
 
-### Current review state
+### Reconciliation required (12 December)
 
-All core engineering topics have received an expanded documentation pass; this is not a complete rebuild/recovery certification. API, tenancy, background jobs, billing removal, deployment and testing received a source-depth pass v3.0; live DB catalog and Cloudflare source are detailed independent evidence. Audit, data governance and operations control centre have received a detailed source-level review v3.0, including current schema, controls, lifecycle and evidence gaps. Workflow, PWA, frontend, integrations, reporting and media also received a source-depth v3.0 pass; performance, security, DR, onboarding and roadmap now also have expanded source and operational contracts; the collection register reconciles all 77 observed tables. Per-provider external contract details, all endpoint tests, live config, render and recovery checks remain distinct from code documentation. A date/commit on a file does not certify every claim or test. Recovery drills, runtime provider settings, deployed endpoint contracts, Mermaid rendering and final link/anchor checks remain outstanding. Source-depth coverage does not prove exhaustive module or field-level completeness. Update the review state as evidence is obtained; do not claim all docs complete until the gate is met.
-
+The entire library is a 9 December historical source baseline, not a current certification. Main has advanced. Reconcile dealer buy-in/profit retirement, condition/recon edits and cover versions, deal log, Trust Report + Offer and Dealer File, trading desk, Lago billing and new source files. [#909](https://github.com/seantunley/tradeapp/issues/909) tracks reconciliation. [#908](https://github.com/seantunley/tradeapp/pull/908) owns canonical billing. The private pack and repository have distinct roles; do not duplicate current provider settings in public docs.
 
 ## Maintenance contract
 
@@ -103,9 +104,9 @@ Every relevant PR must identify affected docs, update diagrams and explanations 
 Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, migrations and deployment evidence. Merge code and its documentation together; if a provider setting is not verified, label it unknown. Review the complete library at each major release, not merely annually. This PR adds a checklist, not an automated blocking CI policy.
 
 
-## Live provider evidence — 2026-12-09
+## Provider evidence boundary
 
-See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
 ## Revision history
 

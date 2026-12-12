@@ -56,6 +56,7 @@ _REGISTER_SHAPE = re.compile(r"^[A-Z]{3}[0-9]{3}[A-Z]$")
 # A plate: letters and digits, a dash allowed (CA 123-456), at most 10 without spaces (a personalised plate's 7 and
 # its province); a personalised plate may have no digits (DWAGAGP). A misread word ("REGISTRATION") is too long.
 _PLATE_SHAPE = re.compile(r"^[A-Z0-9][A-Z0-9-]{1,9}$")
+PLATE_INPUT_FIELDS = ("license_number", "license_plate", "licence_no", "plate", "license_disk_data")
 
 
 def _norm(v) -> Optional[str]:

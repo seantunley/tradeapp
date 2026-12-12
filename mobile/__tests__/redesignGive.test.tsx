@@ -1,6 +1,8 @@
 /** Dealer portal redesign (#211), Give cover browse: bands, filters, counts and "new since your last visit". */
 import { describe, expect, it } from "@jest/globals";
+import { deadlineRows, type DeadlineCar } from "@/src/redesign/give/feedDeadlines";
 import { alertsLabel, bandOf, browse, countLine, filtersOn, FIRST_SORT, fuelOf, makeCounts, nextSort, NO_FILTERS, savedMessage, sortGive, timeLeft, transOf } from "@/src/redesign/give/filters";
+import { ago } from "@/src/redesign/format";
 
 const NOW = new Date("2026-12-03T10:00:00Z");
 const cars = [
@@ -14,6 +16,37 @@ const cars = [
 const last = "2026-12-01T16:40:00Z";
 
 describe("Give cover browse", () => {
+  it("separates the feed deadline from whether an offer is still standing", () => {
+    const now = Date.parse("2026-12-10T13:00:00Z");
+    const car = (id: string, open_until: string, can_place_cover: boolean, status = "active"): DeadlineCar => ({
+      id, open_until, can_place_cover, created_at: "2026-11-27T00:00:00Z",
+      my_cover: { id, price_zar: 350000, status, created_at: "2026-12-05T10:00:00Z" },
+    });
+    const rows = deadlineRows({
+      cars: [
+        car("soon", "2026-12-11T00:00:00Z", true),
+        car("stood", "2026-12-10T12:00:00Z", false),
+        car("closedEarly", "2026-12-11T05:00:00Z", false, "accepted"),
+        car("later", "2026-12-12T12:00:00Z", true),
+      ],
+      standing: new Set(["soon", "stood", "later"]),
+      truncated: false,
+    }, now);
+    expect(Object.fromEntries(rows.map(row => [row.id, row.group]))).toEqual({
+      soon: "soon", stood: "off", closedEarly: "history", later: "later",
+    });
+    expect(rows.find(row => row.id === "stood")?.standing).toBe(true);
+    expect(rows.find(row => row.id === "closedEarly")?.elapsed).toBeNull();
+  });
+
+  it("filters by a stored Trust Report and includes older cards without the flag under Without", () => {
+    const rows = [{ ...cars[0], has_trust_report: true }, { ...cars[1], has_trust_report: false }, cars[2]];
+    expect(browse(rows, NO_FILTERS, last).res).toHaveLength(3);
+    expect(browse(rows, { ...NO_FILTERS, reports: "with" }, last).res.map(c => c.id)).toEqual([cars[0].id]);
+    expect(browse(rows, { ...NO_FILTERS, reports: "without" }, last).res.map(c => c.id)).toEqual([cars[1].id, cars[2].id]);
+    expect(filtersOn({ ...NO_FILTERS, reports: "with" })).toBe(1);
+  });
+
   it("bands mileage for the car's age", () => {
     expect(bandOf(cars[0], NOW)).toBe(1); // 86 000 km over ~7.9 years: low
     expect(bandOf(cars[1], NOW)).toBe(0); // 22 000 km over ~3.9 years: very low
@@ -68,6 +101,17 @@ describe("Give cover browse", () => {
   it("says how long a car stays open", () => {
     expect(timeLeft({ id: "x", open_until: "2026-12-17T10:00:00Z" }, NOW.getTime())).toBe("14d 0h left");
     expect(timeLeft({ id: "x", open_until: "2026-12-04T04:00:00Z" }, NOW.getTime())).toBe("18h left");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T10:59:00Z" }, NOW.getTime())).toBe("59m left");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T10:00:01" }, NOW.getTime())).toBe("1m left");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T09:59:00Z" }, NOW.getTime())).toBe("Feed ended");
+    expect(timeLeft({ id: "x", can_place_cover: false }, NOW.getTime())).toBe("Feed ended");
+    expect(timeLeft({ id: "x", can_place_cover: true }, NOW.getTime())).toBe("Deadline unavailable");
+  });
+
+  it("uses the same instant for UTC, a SAST offset and legacy zone-less UTC", () => {
+    for (const at of ["2026-12-03T09:00:00Z", "2026-12-03T11:00:00+02:00", "2026-12-03T09:00:00"]) {
+      expect(ago(at, NOW.getTime())).toBe("1h ago");
+    }
   });
 });
 

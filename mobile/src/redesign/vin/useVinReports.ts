@@ -21,6 +21,7 @@ import { CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } f
 import { findAttempt, sendAttempt, type Attempt, type Outcome } from "./order";
 
 export type { Order } from "./model";
+const NO_MAKES: string[] = [];
 
 export function useVinReports() {
   const router = useRouter();
@@ -31,7 +32,11 @@ export function useVinReports() {
     const r: any = await apiFetch("/api/vin-reports/mine", { signal });
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
   });
-  const [makes, setMakes] = useState<string[]>([]);
+  const makeList = useScopedLoad(async (signal) => {
+    const r = await apiFetch("/api/vin-reports/makes", { signal });
+    return (Array.isArray(r?.makes) ? r.makes : []) as string[];
+  });
+  const makes = makeList.data ?? NO_MAKES;
   const [avail, setAvail] = useState<{ make: string; list: Report[]; failed?: boolean } | null>(null);
   const [tries, setTries] = useState(0);
   const [vin, setVin] = useState("");
@@ -49,12 +54,6 @@ export function useVinReports() {
 
   /** A new make: no report chosen, and Order waits, until that make's list arrives. */
   const setMake = (m: string) => { setMakeRaw(m); setPick(null); };
-
-  useEffect(() => {
-    const c = new AbortController();
-    apiFetch("/api/vin-reports/makes", { signal: c.signal }).then((r: any) => !c.signal.aborted && Array.isArray(r?.makes) && setMakes(r.makes)).catch(() => {});
-    return () => c.abort();
-  }, []);
 
   useEffect(() => {
     if (!make) return;
@@ -95,7 +94,7 @@ export function useVinReports() {
     orders.reload();
     const out = outcomeOf(o);
     if ("failed" in out) { setFailed(out.failed); return; }
-    toast.success(out.done === "pending" ? "Ordered. It appears in the list as Processing and we'll notify you when it's ready." : "Ready. Download it from the list.");
+    toast.success(out.done === "pending" ? "Ordered. It appears in the list as Processing and we'll notify you when it's ready." : "Ready. Open it from the list.");
     clearForm();
   };
 
@@ -135,7 +134,8 @@ export function useVinReports() {
 
   return {
     loading: orders.loading, error: orders.data ? null : orders.error, refreshError: orders.data ? orders.error : null, reload: orders.reload,
-    orders: orders.data ?? [], makes, reports, reportsLoading: !!make && avail?.make !== make,
+    orders: orders.data ?? [], makes, makesLoading: makeList.loading, makesError: makeList.error, retryMakes: makeList.reload,
+    reports, reportsLoading: !!make && avail?.make !== make,
     reportsFailed: !!make && avail?.make === make && !!avail.failed, retryReports: () => { setAvail(null); setTries((n) => n + 1); },
     vin, setVin, plate, setPlate, km, setKm, make, setMake, pick, setPick, busy, failed,
     gap: gap && gap.form === formKey ? gap : null,

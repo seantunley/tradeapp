@@ -5,7 +5,7 @@ import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { sastMonth, sastMonthStart } from "@/src/utils/sast";
-import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo } from "@/src/redesign/home/model";
+import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockPending: Pending[] = [];
@@ -51,10 +51,10 @@ describe("Home model", () => {
     // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
     expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
     expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
-    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Waiting for covers");
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("In Progress");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
-    expect(mineLabel(nv[0].s)).toBe("No valuation");
+    expect(mineLabel(nv[0].s)).toBe("In Progress");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
@@ -71,6 +71,20 @@ describe("Home model", () => {
     expect(coversLine({ open_cover_count: 2, cover_count: 3 })).toBe("2 open covers");
     expect(coversLine({ open_cover_count: 0, cover_count: 2 })).toBe("None open · 2 in all");
     expect(coversLine({})).toBe("None yet");
+  });
+
+  it("prioritises placed covers over a previous view and keeps standing covers out of the waiting queue", () => {
+    const waiting = [
+      { id: "untouched", open_cover_count: 0 },
+      { id: "viewed", open_cover_count: 0, viewed_before: true },
+      { id: "has-covers", open_cover_count: 2, viewed_before: true },
+      { id: "mine", open_cover_count: 0 },
+    ];
+    const standing = [{ id: "mine", my_cover: cover("standing", 280000, 2), can_place_cover: false }];
+    const rows = todo([], waiting, {}, null, standing);
+    expect(rows.map(row => worklistStatus(row).label)).toEqual(["Cover needed", "Viewed before", "2 covers placed", "Cover placed"]);
+    expect(rows.filter(row => inFilter("give", row)).map(row => row.id)).toEqual(["untouched", "viewed", "has-covers"]);
+    expect(feedState(rows[3], NOW)).toBe("out");
   });
 
   it("leaving the feed: your cars and cars you can cover that leave within 24 hours, never ones already out", () => {
@@ -109,7 +123,7 @@ async function answer(mine: number, queue: number, cut = false) {
   await act(async () => {
     batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
-      : p.path === "/api/cover/submissions" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
+      : p.path === "/api/cover/submissions?worklist=1" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path === "/api/cover/mine" ? { submissions: [] } : { covers: [] }));
   });
   if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
@@ -126,10 +140,31 @@ describe("Home screen", () => {
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
-    expect(screen.queryByText("No cars ready to sell")).toBeNull();
+    expect(screen.queryByText("No covers to review")).toBeNull();
     await answer(2, 0);
-    expect(screen.getByText("2 cars ready to sell")).toBeTruthy();
+    expect(screen.getByText("2 cars with covers to review")).toBeTruthy();
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
+  });
+
+  it("loads standing covers for Home and shows their status after a car leaves the feed", async () => {
+    await render(<HomeRedesign />);
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach(p => p.resolve(p.path === "/api/cover/mine"
+        ? { submissions: [{ id: "covered", make_name: "Ford", model_name: "Ranger", my_cover: cover("given", 280000, 2), can_place_cover: false }] }
+        : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [
+          { id: "waiting", make_name: "Volkswagen", model_name: "Polo", viewed_before: false },
+          { id: "viewed", make_name: "Ford", model_name: "Fiesta", viewed_before: true },
+        ] }
+          : { submissions: [] }));
+    });
+    expect(screen.getByText("Cover placed")).toBeTruthy();
+    expect(screen.getByText("Cover needed")).toBeTruthy();
+    expect(screen.getByText("Viewed before")).toBeTruthy();
+    expect(screen.getByText("2 cars waiting")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-pf-give"));
+    expect(screen.queryByTestId("home-row-covered")).toBeNull();
+    expect(screen.getByTestId("home-row-waiting")).toBeTruthy();
   });
 
   it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {
@@ -141,9 +176,9 @@ describe("Home screen", () => {
       batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
         ? { truncated: true, submissions: [
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
-          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, feed_until: at(10) },
+          { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, can_place_cover: true, feed_until: at(10) },
           { id: "sold", status: "priced", make_name: "BMW", model_name: "X3", deal: { done: true }, feed_until: at(100) }] }
-        : p.path === "/api/cover/submissions" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
+        : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
           : { submissions: [], has_more: false }));
     });
     const covers = mockPending.splice(0);
@@ -152,7 +187,7 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/Waiting for covers · None yet/)).toBeTruthy();
+    expect(screen.getByText(/In Progress · None yet/)).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h
@@ -171,6 +206,8 @@ describe("Home screen", () => {
     const batch = mockPending.splice(0);
     await act(async () => { batch.forEach((p) => p.reject(new Error("Server error"))); });
     expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
+    const history = mockApiFetch.mock.calls.find(([path]) => path.includes("all=1"));
+    expect((history?.[1] as RequestInit).signal?.aborted).toBe(true);
     expect(screen.getByText("Couldn't load your Home (Server error).")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("home-counts-retry"));
     await answer(0, 3);
@@ -196,9 +233,32 @@ describe("Home screen", () => {
         : { submissions: [], has_more: false }));
     });
     const reads = mockPending.splice(0);
-    expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
-    await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
-    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+    expect(reads.map(p => p.path)).toEqual(["/api/cover/received-batch?" +
+      Array.from({ length: 12 }, (_, i) => `ids=s${i}`).join("&")]);
+    expect(screen.getByTestId("home-row-s0")).toBeTruthy();
+    expect(screen.queryAllByText(/Cover amounts unavailable/)).toHaveLength(0);
+    expect(screen.getAllByText(/Checking amounts/).length).toBeGreaterThan(0);
+    await act(async () => { reads[0].resolve({ covers: Object.fromEntries(
+      Array.from({ length: 11 }, (_, i) => [`s${i + 1}`, []])) }); });
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open My Valuations to see them.")).toBeTruthy();
+    expect(screen.getAllByText(/Cover amounts unavailable/).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {
+    await render(<HomeRedesign />);
+    const requests = mockPending.splice(0);
+    const history = requests.find(p => p.path.includes("all=1"))!;
+    await act(async () => { requests.filter(p => p !== history).forEach(p => p.resolve({
+      submissions: p.path === "/api/submissions/my" ? [car("early", 1)] : [],
+    })); });
+    expect(screen.getByTestId("home-row-early")).toBeTruthy();
+    expect(screen.getByText("Checking cover activity…")).toBeTruthy();
+    await act(async () => {
+      mockPending.shift()!.resolve({ covers: { early: [] } });
+      history.reject(new Error("offline"));
+    });
+    expect(screen.getByTestId("home-row-early")).toBeTruthy();
+    expect(screen.getByText("Cover history is unavailable.")).toBeTruthy();
   });
 
   it("counts the covers given from the full record, page by page back to this month", async () => {

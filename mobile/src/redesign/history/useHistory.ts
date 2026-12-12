@@ -11,7 +11,9 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 
 import { apiFetch } from "@/src/api";
+import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
 import { useScopedLoad } from "../useScopedLoad";
 import { inSpan, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
@@ -68,15 +70,23 @@ export function useHistory() {
   const [tab, setTab] = useState<"mine" | "given">("mine");
   const v = useMemo(() => view(rows ?? [], tf, chip, q, now), [rows, tf, chip, q, now]);
 
-  const exportCsv = () => {
+  const partial = (rows?.length ?? 0) >= HISTORY_CAP;
+  const exportCsv = async () => {
     if (!rows) return;
-    saveCsv(toCsv(v.shown), `tradeapp-history-${sastDate(now)}.csv`).catch((e) => toast.error("Couldn't export the CSV", e));
+    const generation = authGeneration();
+    if (partial) {
+      const approved = await dialog.confirm({ title: "Export filtered results?", confirmLabel: "Export shown results",
+        message: `The CSV will contain ${v.shown.length} matching rows from the newest 4 000 vehicles. Older vehicles may be missing.` });
+      if (!approved || generation !== authGeneration()) return;
+    }
+    try { await saveCsv(toCsv(v.shown), `tradeapp-history-${sastDate(now)}.csv`); }
+    catch (e) { toast.error("Couldn't export the CSV", e); }
   };
 
   return { loading: !rows && !load.error, error: rows ? null : load.error, refreshError: rows ? load.error : null, reload: load.reload, ...v, agent,
     tab: agent ? tab : "mine", setTab,
     /** The list may be cut at the server's limit: older cars are then missing, and the screen says so. */
-    partial: (rows?.length ?? 0) >= HISTORY_CAP,
+    partial,
     /** Is a date in the chosen timeframe (for Covers given, whose pages load separately)? */
     inTimeframe: (iso: unknown) => inSpan(iso, range(tf, now).span), tf, setTf, chip, setChip, q, setQ, exportCsv };
 }

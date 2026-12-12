@@ -1,5 +1,7 @@
 # Data governance and privacy engineering
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Canonical audit implementation: [audit and logging](audit-and-logging.md). This reference covers lifecycle, classification, retention, data access and evidential boundaries. Legal compliance and runtime configuration not certified. [Privacy policy](../privacy-policy.md).
 
 ## 1. Data architecture and processing boundaries
@@ -21,7 +23,7 @@ flowchart LR
  H --> X[External anchor and controlled exports]
 ```
 
-TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant data remains accessible only to approved roles; data returned to cover agents is a deliberately sanitized view, not tenant membership. Admin access does not make data public. Application stores and suppliers have separate deletion/retention obligations. No RLS or relational foreign-key enforcement observed in the Neon application schema; application permission checks are critical. Live catalog 77 tables, 342 indexes, 84 noninternal triggers, no customer data read. R2 EU jurisdiction corroborated by 11 sealed historical copy marks; current object inventory and provider public access remain unknown. See [database](database-architecture.md), [live catalog](neon-live-catalog-2026-12-09.md), [media](media-architecture.md), [tenancy](tenancy-architecture.md).
+TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant data remains accessible only to approved roles; data returned to cover agents is a deliberately sanitized view, not tenant membership. Admin access does not make data public. Application stores and suppliers have separate deletion/retention obligations. No RLS or relational foreign-key enforcement observed in the Neon application schema; application permission checks are critical. Historical catalog inspection did not read customer records; details are private. EU object storage historically corroborated; current object inventory and provider public access remain unknown. See [database](database-architecture.md), [live catalog](neon-live-catalog-2026-12-09.md), [media](media-architecture.md), [tenancy](tenancy-architecture.md).
 
 | Classification | Examples and source stores | Access / handling |
 | --- | --- | --- |
@@ -107,7 +109,7 @@ stateDiagram-v2
 | Ops history/incidents | 7d history; resolved90d | separate ops store not verified deployed |
 | Ops alert events | sent30d/dead90d | no proof runtime configured |
 | Market reference/listing data | Supplier/service rules | Consent/purpose/retention terms review needed |
-| Neon history | 6h observed | Not independent backup; no scheduled snapshots returned |
+| Neon history | Private provider setting | Retained history is not an independent backup |
 | R2 | EU bucket corroborated | Lifecycle, lock, public access and independent backup unverified |
 | Vendor copies / exports | Contract/operator policy | Inventory and actual deletion evidence required |
 

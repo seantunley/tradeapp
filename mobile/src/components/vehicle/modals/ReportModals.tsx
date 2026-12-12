@@ -18,7 +18,8 @@
 // -----------------------------------------------------------------------------
 import { sastDay } from "@/src/utils/sast";
 import React from "react";
-import { View, Text, Modal, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { View, Text, Modal, Pressable, StyleSheet, ScrollView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -85,7 +86,7 @@ export function ConfirmReportModal({
               disabled={ordering}
             >
               {ordering ? (
-                <ActivityIndicator color={colors.onPrimary} />
+                <TradeAppLoading color={colors.onPrimary} />
               ) : (
                 <Text style={styles.reportModalConfirmText}>
                   Accept & Order

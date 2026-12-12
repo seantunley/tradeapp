@@ -41,6 +41,13 @@ async function signIn() {
 describe("sign-in across a resize", () => {
   beforeEach(() => { jest.clearAllMocks(); mockDesk = true; });
 
+  test("keeps the sign-in photo headline on desktop and phone", async () => {
+    const view = await render(<SignInRedesign />);
+    expect(screen.getByRole("header", { name: /Get cover\.\s+Give cover\./ })).toBeTruthy();
+    await resize(false, view);
+    expect(screen.getByRole("header", { name: /Get cover\.\s+Give cover\./ })).toBeTruthy();
+  });
+
   test("during the password request: one sign-in, the credentials kept, the code step shown after", async () => {
     const login = deferred<unknown>();
     mockAuth.login.mockReturnValue(login.promise);

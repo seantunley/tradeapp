@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { View, Text, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -46,7 +47,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
                 ["Last Name", "last_name"],
                 ["Phone", "phone"],
                 ["Job Title (optional)", "job_title"],
-                ["SA ID Number", "sa_id_number"],
+                ["SA ID Number (optional)", "sa_id_number"],
                 ["Email", "email"],
                 ["Password (min 12 chars)", "password"],
                 ["Referred By (optional code)", "referred_by_code"],
@@ -87,7 +88,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
                   disabled={inviteSubmitting}
                 >
                   {inviteSubmitting ? (
-                    <ActivityIndicator color={colors.onPrimary} />
+                    <TradeAppLoading color={colors.onPrimary} />
                   ) : (
                     <Text style={styles.modalBtnPrimaryText}>Add User</Text>
                   )}

@@ -1,5 +1,6 @@
 import { carName } from "@/src/utils/carName";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import Car from "lucide-react-native/icons/car";
 import EyeOff from "lucide-react-native/icons/eye-off";
 import Search from "lucide-react-native/icons/search";
@@ -74,7 +75,7 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
       </View>
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color={c.textSecondary} />
+        <TradeAppLoading style={{ marginTop: 40 }} color={c.textSecondary} />
       ) : filtered.length === 0 ? (
         <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20, padding: 20 }}>
           {search ? "No submissions match “" + search + "”." : EMPTY[bucket]}

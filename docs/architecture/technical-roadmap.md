@@ -1,5 +1,7 @@
 # Technical debt, decisions and roadmap
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -61,7 +63,7 @@ These are documentation verification items, not newly opened GitHub issues or fi
 
 | Item | Status at 2026-12-09 | Closure requirement |
 | --- | --- | --- |
-| DOC-DB | Live development catalog verified: 77 tables, 342 indexes, 84 triggers; 6 h retained history | Confirm runtime least-privilege role and TLS, independent backups and restore |
+| DOC-DB | Historical catalog inspected; detailed evidence private | Confirm runtime least-privilege role and TLS, independent backups and restore |
 | DOC-EDGE | Worker v12 deployed source verified, EU destination corroborated | Zone permission, actual WAF/settings, R2 bucket/lifecycle/access, negative origin verification |
 | DOC-DR | Recovery dependency and drill runbook documented | Approved independent DB/object backups, escrow, measured drill and RPO/RTO |
 | DOC-OPS | Schema v5 and lifecycle/threshold/control contracts reviewed | Verify separate operations store, actual thresholds/retention, alerts and watchdog exercise |
@@ -69,7 +71,7 @@ These are documentation verification items, not newly opened GitHub issues or fi
 | DOC-CFG | Provider names and source defaults recorded, values withheld | Private configuration manifest and recovery custody, never secrets in Git |
 | DOC-PERF | Source limits/consistency boundaries documented | Repeatable traces and load curves on representative synthetic fixture |
 | DOC-HA | Current single-replica and process-local risks documented | Shared signal/threat coordination, tested writer fencing, failure domains and failover |
-| DOC-ENT | Billing removal and entitlement proposals distinguished | Owner selects entitlement/billing design and approval tests before production |
+| DOC-ENT | Billing removal and entitlement proposals distinguished | Reconcile current Lago implementation with canonical billing PR #908 |
 | DOC-GOV | Manual doc standard and index present | Implement separate governance specification, test gate and require status check |
 
 ```mermaid

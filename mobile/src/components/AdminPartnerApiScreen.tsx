@@ -20,7 +20,8 @@
 import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Modal, Platform, Linking } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Modal, Platform, Linking } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -231,7 +232,7 @@ export default function AdminPartnerApiScreen() {
       </View>
 
       {loading ? (
-        <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
+        <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
       ) : clients.length === 0 ? (
         <View style={[styles.emptyBox, { borderColor: colors.border }]}>
           <Ionicons name="cube-outline" size={30} color={colors.textDisabled} />
@@ -415,7 +416,7 @@ export default function AdminPartnerApiScreen() {
 
               <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.md }}>
                 {usageLoading ? (
-                  <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.lg }} />
+                  <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
                 ) : usage ? (
                   <>
                     <View style={styles.statGrid}>
@@ -545,7 +546,7 @@ function CreatePartnerModal({
               <Text style={[styles.actionBtnTxt, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.primary, flex: 1 }]} onPress={submit} disabled={busy}>
-              {busy ? <ActivityIndicator color={colors.onPrimary} /> : (
+              {busy ? <TradeAppLoading color={colors.onPrimary} /> : (
                 <Text style={[styles.actionBtnTxt, { color: colors.onPrimary }]}>Create & Generate Key</Text>
               )}
             </TouchableOpacity>

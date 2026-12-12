@@ -1,6 +1,6 @@
 /** Get cover desktop (#211, re-review of #223): per user and dealership, and the scan link's send / poll lifecycle. */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 import { GetCoverDesktop, POLL_MS } from "@/src/redesign/getcover/GetCoverDesktop";
@@ -60,25 +60,36 @@ describe("Get cover desktop", () => {
   it("starts fresh for another dealership: no old lists, link or polling", async () => {
     const { rerender } = await render(<GetCoverDesktop />);
     await lists("Polo");
-    expect(screen.getByText("Resume Polo")).toBeTruthy();
+    expect(screen.getByLabelText("Resume draft: Polo")).toBeEnabled();
     await send();
     expect(screen.getByText(/Sent to 082/)).toBeTruthy();
 
     mockActing = "D2";
     await rerender(<GetCoverDesktop />);
-    expect(screen.queryByText("Resume Polo")).toBeNull();
+    expect(screen.queryByLabelText("Resume draft: Polo")).toBeNull();
+    expect(screen.getByLabelText("Resume draft")).toBeDisabled();
     expect(screen.queryByText(/Sent to 082/)).toBeNull();
     await tick();
     expect(calls(POLL)).toBe(0); // the old dealership's link is no longer polled
     await lists("Golf");
-    expect(screen.getByText("Resume Golf")).toBeTruthy();
+    expect(screen.getByLabelText("Resume draft: Golf")).toBeEnabled();
   });
 
-  it("opens the car itself from Current covers, as the prototype does (#515)", async () => {
+  it("shows the manufacturer heading and opens the car from Current covers", async () => {
     await render(<GetCoverDesktop />);
-    await reply("/api/submissions/my", { submissions: [{ id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger" }] });
+    await reply("/api/submissions/my", { submissions: [
+      { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo" },
+      { id: "s2", status: "pending", reference: "TA-12345" },
+    ] });
     await reply("/api/drafts", { drafts: [] });
-    await act(async () => { fireEvent.press(screen.getByTestId("current-row-s1")); });
+    const ford = screen.getByTestId("current-row-s1");
+    expect(within(ford).getByText("2021 Ford")).toBeTruthy();
+    expect(within(ford).getByText("Ranger 2.0 Bi-Turbo")).toBeTruthy();
+    expect(within(ford).getByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeTruthy();
+    const older = within(screen.getByTestId("current-row-s2")).getByTestId("vehicle-list-name");
+    expect(within(older).getByText("TA-12345")).toBeTruthy();
+    expect(within(older).queryByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeNull();
+    await act(async () => { fireEvent.press(ford); });
     expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
   });
 

@@ -1,10 +1,11 @@
 /**
  * My car's pieces shared by the desktop and phone layouts (Car Feed #479, app.js vCar / carDesk / outcomeSheet):
- * the timeline, the state callout, the buy-in, the gauge, the round contact buttons and the two outcome dialogs.
+ * the timeline, the state callout, My Offer, the gauge, the round contact buttons and the two outcome dialogs.
  */
 import React, { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
@@ -14,7 +15,7 @@ import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows, Tag } from "../ui";
-import { buyInLocked, coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
+import { coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverStatus, gaugeFigures, telHref, waHref } from "./view";
 
@@ -81,63 +82,54 @@ export function StatusCell({ c, deal }: { c: Cover; deal: any }) {
   return <Text testID={st.result ? `cover-result-${c.id}` : undefined} style={[TYPE.textSm, { color: C[st.tone], textAlign: "right" }]}>{st.text}</Text>;
 }
 
-/** The state callout (app.js vCar `state`): awaiting a valuation, ready to sell, sold or no deal. */
+/** The submission state and its next action or recorded outcome. */
 export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.committed) {
     const deal = x.sub?.deal ?? {};
     const price = deal.sale_price_zar ?? deal.purchase_price_zar;
     const when = deal.sold_at || deal.updated_at;
-    if (deal.done !== true) return <Callout tone="dim" lead="No deal">{[x.committed.sub, when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
-    return <Callout tone="ok" lead={`${x.committed.sub}${price ? ` for ${rand(price)}` : ""}`}>{when ? dayMonthYear(when) : undefined}</Callout>;
+    if (deal.done !== true) return <Callout tone="dim" lead={x.statusBadge.label}>{[x.committed.sub, when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
+    return <Callout tone="ok" lead={x.statusBadge.label}>{[x.committed.sub + (price ? ` for ${rand(price)}` : ""), when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
   }
   if (x.stage === "await") {
-    return <Callout tone="dim" lead="Awaiting valuation">Waiting for the TransUnion trade value. Covers show here as dealers place them, and we notify you.</Callout>;
+    return <Callout tone="dim" lead={x.statusBadge.label}>Covers show here as dealers place them. We’ll notify you when you receive one.</Callout>;
   }
-  return <Callout lead="Ready to sell">{["Covers stay open until you record the outcome. When you sell, press Deal done and choose the dealer who covered it, or record no deal.", feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
+  return <Callout lead={x.statusBadge.label}>{[`Covers stay open until you record the outcome. Choose ${SUBMISSION_STATUS.done.label} or ${SUBMISSION_STATUS.nodeal.label} to record what happened.`, feedLine(x.sub)].filter(Boolean).join(" ")}</Callout>;
 }
 
-/** The buy-in: inline in the desktop header (`.mc-buyin`, with its info tip), or a panel on the phone. A done deal
- *  locks a recorded buy-in until Change outcome (#463, buyInLocked); an empty one can still be added. */
-export function BuyIn({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
+export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   const [tip, setTip] = useState(false);
-  const b = x.buyIn;
-  if (buyInLocked(x.sub?.deal)) {
-    return (
-      <View style={[s.buyin, !inline && { justifyContent: "space-between" }]} testID="buy-in-locked">
-        <Text style={sand}>My offer</Text>
-        <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{rand(b.saved)}</Text>
-        <Text style={sand}>Locked: the deal is done</Text>
-      </View>
-    );
-  }
-  const save = <Btn small label={b.flash ? "Saved" : "Save"} onPress={b.save} disabled={!x.canEdit || x.outcome.saving || !b.dirty} testID="save-buy-in" />;
+  const hint = "Your purchase offer to the customer. You can include it in the Trust Report.";
+  const offer = x.offer;
+  const save = <Btn small label={offer.flash ? "Saved" : "Save"} onPress={offer.save} disabled={!x.canEdit || x.outcome.saving || !offer.dirty}
+    testID="save-my-offer" accessibilityLabel="Save My Offer" />;
   const field = (
-    <Field testID="buy-in" prefix="R" value={b.text.replace(/^R\s*/, "")} onChangeText={(t) => b.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
-      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My offer" style={inline ? { fontSize: 14 } : null} />
+    <Field testID="my-offer" prefix="R" value={offer.text.replace(/^R\s*/, "")} onChangeText={(t) => offer.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
+      placeholder="0" keyboardType="number-pad" editable={x.canEdit} accessibilityLabel="My Offer"
+      style={inline ? { fontSize: 14, minWidth: 0 } : null} />
   );
   if (!inline) {
     return (
       <View style={{ gap: 10 }}>
-        <Text style={sand}>What you paid for it. Private to your dealership.</Text>
+        <Text style={sand}>{hint}</Text>
         <View style={{ flexDirection: "row", gap: 10 }}><View style={{ flex: 1 }}>{field}</View>{save}</View>
       </View>
     );
   }
   return (
-    <View style={s.buyin}>
-      <Text style={sand}>My offer</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="About my offer" accessibilityHint={TIP} {...NO_LABEL_BUBBLE}
+    <View style={s.myOffer}>
+      <Text style={sand}>My Offer</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="About My Offer" accessibilityHint={hint} {...NO_LABEL_BUBBLE}
         onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         onPress={() => setTip((v) => !v)} hitSlop={8} style={{ padding: 6 }}>
         <InfoIcon active={tip} />
-        {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{TIP}</Text> : null}
+        {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{hint}</Text> : null}
       </Pressable>
       <View style={{ width: 150 }}>{field}</View>
       {save}
     </View>
   );
 }
-const TIP = "Your offer for this car. Private to your dealership: no other dealer sees it.";
 
 /** "Where the covers sit": the gauge against the TransUnion trade value, with its band and the retail value. */
 export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
@@ -149,7 +141,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
   return (
     <View style={compact ? s.gaugeRow : { gap: 8 }}>
       <View style={compact ? { width: 180 } : { alignItems: "center" }}>
-        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} dots={amounts} amount={trade}
+        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} retail={retail ?? undefined} dots={amounts} amount={trade}
           title={est ? "Estimated trade value" : "TransUnion trade value"} caption={est ? "Estimate · each dot is a cover" : "Each dot is a cover"} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -163,7 +155,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 }
 
 /** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
-export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: "sale" | "nodeal" | null; onClose: () => void }) {
+export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title">; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
   // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.
@@ -171,9 +163,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: 
   const btn = desk ? { minWidth: 140 } : null;
   return (
     <>
-      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet"
+      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet" accent={C.green} icon="check"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
+          <Btn kind="success" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
             onPress={save} disabled={!o.canSave || o.saving} testID="save-outcome" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
@@ -202,9 +194,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: VehicleScreen; which: 
             onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
         </Labelled>
       </Sheet>
-      <Sheet open={which === "nodeal"} onClose={onClose} title="No deal" testID="nodeal-sheet"
+      <Sheet open={which === "nodeal"} onClose={onClose} title={SUBMISSION_STATUS.nodeal.label} testID="nodeal-sheet" accent={C.amber} icon="info"
         actions={<>
-          <Btn kind="primary" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
+          <Btn kind="warning" block={!desk} style={btn} label="Record no deal" onPress={save} disabled={!o.canSave || o.saving} testID="save-nodeal" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
         <Text style={[TYPE.textMd, { color: C.sand }]}>{`What happened with the ${x.title}?`}</Text>
@@ -220,8 +212,8 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  buyin: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 5 },
-  tip: { position: "absolute", bottom: 32, right: -10, width: 260, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
+  myOffer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, zIndex: 5, minWidth: 0, flexShrink: 1 },
+  tip: { position: "absolute", bottom: 32, left: -60, width: 240, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },

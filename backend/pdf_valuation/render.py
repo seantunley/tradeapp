@@ -24,6 +24,98 @@ from .context import PdfContext
 REPORT_NAME = "TradeAPP Trust Report"
 HEADER_BAND_MM = 17.0
 FOOTER_BAND_MM = 11.0
+_LOGO = str(ROOT_DIR.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png")
+
+
+def page_doc(buf, title: str, subject: str) -> BaseDocTemplate:
+    """An A4 document with room for the page bands and a frame with no padding: a table as wide as the content sits
+    exactly on the margins. (SimpleDocTemplate's frame pads 6pt a side, and tables wider than it were centred over
+    it: nothing lined up, #489.)"""
+    doc = BaseDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=MARGIN_MM * mm, rightMargin=MARGIN_MM * mm,
+        topMargin=(HEADER_BAND_MM + 8) * mm, bottomMargin=(FOOTER_BAND_MM + 8) * mm,
+        title=title, author="TradeAPP", subject=subject,
+    )
+    doc.addPageTemplates(PageTemplate(id="page", frames=[
+        Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, leftPadding=0, rightPadding=0,
+              topPadding=0, bottomPadding=0, id="body"),
+    ]))
+    return doc
+
+
+def page_canvas(heading: str, subheading: str, footer: str):
+    """A canvas class that stamps every page with TradeAPP's bands: the charcoal header (logo, heading, subheading)
+    and the footer (footer text, "Page N of M"). Shared by the Trust Report and the vehicle report PDFs (#840)."""
+    has_logo = os.path.exists(_LOGO)
+
+    class NumberedCanvas(rl_canvas.Canvas):
+        # The page total is only known at the end, so pages are held in showPage() and the bands drawn in save().
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._saved_page_states: list = []
+
+        def showPage(self):
+            self._saved_page_states.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._saved_page_states)
+            for state in self._saved_page_states:
+                self.__dict__.update(state)
+                self._draw_page_frame(total)
+                rl_canvas.Canvas.showPage(self)
+            rl_canvas.Canvas.save(self)
+
+        def _wordmark(self, y):
+            self.setFillColor(HEADER_TEXT)
+            self.setFont("Helvetica-Bold", 11)
+            self.drawString(MARGIN_MM * mm, y, "TRADEAPP")
+
+        def _draw_page_frame(self, total_pages: int):
+            page_w, page_h = A4
+            left, right = MARGIN_MM * mm, page_w - MARGIN_MM * mm
+            # ---- Header band: charcoal to the top edge of the page, a fine green rule beneath ----
+            band_h = HEADER_BAND_MM * mm
+            band_bot = page_h - band_h
+            self.setFillColor(HEADER_BG)
+            self.rect(0, band_bot, page_w, band_h, stroke=0, fill=1)
+            self.setFillColor(ACCENT)
+            self.rect(0, band_bot - 1.2, page_w, 1.2, stroke=0, fill=1)
+
+            if has_logo:
+                try:
+                    from reportlab.lib.utils import ImageReader
+                    img = ImageReader(_LOGO)
+                    iw, ih = img.getSize()
+                    tgt_h = 12.5 * mm  # owner, 8 Dec 2026: bigger (the green logo; the band is 17)
+                    self.drawImage(img, left, band_bot + (band_h - tgt_h) / 2, width=(iw / ih) * tgt_h,
+                                   height=tgt_h, preserveAspectRatio=True, mask="auto")
+                except Exception:  # silent-ok: a logo that can't be drawn: the wordmark is drawn instead
+                    self._wordmark(band_bot + band_h / 2 - 4)
+            else:
+                self._wordmark(band_bot + band_h / 2 - 4)
+
+            self.setFillColor(HEADER_TEXT)
+            self.setFont("Helvetica-Bold", 9)
+            self.drawRightString(right, band_bot + band_h / 2 + 1.5, heading)
+            if subheading:
+                self.setFont("Helvetica", 7.5)
+                self.setFillColor(HEADER_ACCENT)
+                self.drawRightString(right, band_bot + band_h / 2 - 8, subheading)
+
+            # ---- Footer band ----
+            foot_h = FOOTER_BAND_MM * mm
+            self.setFillColor(FOOTER_BG)
+            self.rect(0, 0, page_w, foot_h, stroke=0, fill=1)
+            self.setFillColor(FOOTER_TEXT)
+            self.setFont("Helvetica", 7)
+            self.drawString(left, foot_h / 2 - 2.5, footer)
+            self.setFont("Helvetica-Bold", 7)
+            self.setFillColor(HEADER_TEXT)
+            self.drawRightString(right, foot_h / 2 - 2.5, f"Page {self._pageNumber} of {total_pages}")
+
+    return NumberedCanvas
 
 
 class SealPanel(Flowable):
@@ -85,18 +177,7 @@ async def render(ctx: PdfContext) -> bytes:
     sub, story = ctx.sub, ctx.story
     ref = str(sub.get("reference") or sub.get("id") or "")[:24]
     buf = BytesIO()
-    doc = BaseDocTemplate(
-        buf, pagesize=A4,
-        leftMargin=MARGIN_MM * mm, rightMargin=MARGIN_MM * mm,
-        topMargin=(HEADER_BAND_MM + 8) * mm, bottomMargin=(FOOTER_BAND_MM + 8) * mm,
-        title=f"{REPORT_NAME} {ref}", author="TradeAPP", subject=REPORT_NAME,
-    )
-    # A frame with no padding: a table as wide as the content sits exactly on the margins. (SimpleDocTemplate's
-    # frame pads 6pt a side, and tables wider than it were centred over it: nothing lined up, #489.)
-    doc.addPageTemplates(PageTemplate(id="page", frames=[
-        Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, leftPadding=0, rightPadding=0,
-              topPadding=0, bottomPadding=0, id="body"),
-    ]))
+    doc = page_doc(buf, f"{REPORT_NAME} {ref}", REPORT_NAME)
 
     # ============ CLOSING BLOCK ============
     # Kept with the last thing before it, so it is never alone on an otherwise empty final page.
@@ -106,95 +187,29 @@ async def render(ctx: PdfContext) -> bytes:
     if pdf_seal.required():
         raise pdf_seal.SealError("This server must seal its reports and no sealing certificate is configured.")
     panel = SealPanel(ref, fmt_datetime(now_utc())) if pdf_seal.signer() is not None else None
+    inspection_note = (
+        "Vehicle details and values are subject to confirmation by physical inspection. "
+        if ctx.customer_copy or ctx.dealer_file else
+        "Offer prices are indicative and subject to a physical inspection at TradeAPP premises. "
+    )
     closing = [
         Spacer(1, SECTION_GAP),
         *([panel, Spacer(1, 6)] if panel else []),
         Paragraph(
-            "This document is prepared for the dealer's internal record. Offer prices are indicative and "
-            "subject to a physical inspection at TradeAPP premises. TradeAPP — Quality Used Cars at Wholesale Prices.",
+            ("" if ctx.customer_copy else "This document is prepared for the dealer's internal record. ")
+            + inspection_note
+            + "TradeAPP — Quality Used Cars at Wholesale Prices.",
             small,
         ),
     ]
     story[-1:] = [KeepTogether([*story[-1:], *closing])]
 
-    logo_path = str(ROOT_DIR.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png")
-    has_logo = os.path.exists(logo_path)
     make_model = car_name(None, sub.get("make_name"), sub.get("model_name"))[:64]
     sealed = panel is not None
-
-    class NumberedCanvas(rl_canvas.Canvas):
-        """Stamps every page with the bands and "Page N of M": the total is only known at the end, so pages are
-        held in showPage() and the bands are drawn in save()."""
-
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self._saved_page_states: list = []
-
-        def showPage(self):
-            self._saved_page_states.append(dict(self.__dict__))
-            self._startPage()
-
-        def save(self):
-            total = len(self._saved_page_states)
-            for state in self._saved_page_states:
-                self.__dict__.update(state)
-                self._draw_page_frame(total)
-                rl_canvas.Canvas.showPage(self)
-            rl_canvas.Canvas.save(self)
-
-        def _wordmark(self, y):
-            self.setFillColor(HEADER_TEXT)
-            self.setFont("Helvetica-Bold", 11)
-            self.drawString(MARGIN_MM * mm, y, "TRADEAPP")
-
-        def _draw_page_frame(self, total_pages: int):
-            page_w, page_h = A4
-            left, right = MARGIN_MM * mm, page_w - MARGIN_MM * mm
-            # ---- Header band: charcoal to the top edge of the page, a fine green rule beneath ----
-            band_h = HEADER_BAND_MM * mm
-            band_bot = page_h - band_h
-            self.setFillColor(HEADER_BG)
-            self.rect(0, band_bot, page_w, band_h, stroke=0, fill=1)
-            self.setFillColor(ACCENT)
-            self.rect(0, band_bot - 1.2, page_w, 1.2, stroke=0, fill=1)
-
-            if has_logo:
-                try:
-                    from reportlab.lib.utils import ImageReader
-                    img = ImageReader(logo_path)
-                    iw, ih = img.getSize()
-                    tgt_h = 12.5 * mm  # owner, 8 Dec 2026: bigger (the green logo; the band is 17)
-                    self.drawImage(img, left, band_bot + (band_h - tgt_h) / 2, width=(iw / ih) * tgt_h,
-                                   height=tgt_h, preserveAspectRatio=True, mask="auto")
-                except Exception:  # silent-ok: a logo that can't be drawn: the wordmark is drawn instead
-                    self._wordmark(band_bot + band_h / 2 - 4)
-            else:
-                self._wordmark(band_bot + band_h / 2 - 4)
-
-            self.setFillColor(HEADER_TEXT)
-            self.setFont("Helvetica-Bold", 9)
-            self.drawRightString(right, band_bot + band_h / 2 + 1.5, f"{REPORT_NAME.upper()}  ·  {ref}")
-            if make_model:
-                self.setFont("Helvetica", 7.5)
-                self.setFillColor(HEADER_ACCENT)
-                self.drawRightString(right, band_bot + band_h / 2 - 8, make_model)
-
-            # ---- Footer band ----
-            foot_h = FOOTER_BAND_MM * mm
-            self.setFillColor(FOOTER_BG)
-            self.rect(0, 0, page_w, foot_h, stroke=0, fill=1)
-            self.setFillColor(FOOTER_TEXT)
-            self.setFont("Helvetica", 7)
-            self.drawString(
-                left, foot_h / 2 - 2.5,
-                "TradeAPP  ·  Confidential  ·  " + ("Digitally sealed  ·  " if sealed else "")
-                + "Values are indicative and subject to physical inspection.",
-            )
-            self.setFont("Helvetica-Bold", 7)
-            self.setFillColor(HEADER_TEXT)
-            self.drawRightString(right, foot_h / 2 - 2.5, f"Page {self._pageNumber} of {total_pages}")
-
-    await asyncio.to_thread(doc.build, story, canvasmaker=NumberedCanvas)  # ReportLab layout is CPU-bound
+    footer = ("TradeAPP  ·  " + ("Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
+              + ("Digitally sealed  ·  " if sealed else "") + "Values are indicative and subject to physical inspection.")
+    canvas = page_canvas(f"{REPORT_NAME.upper()}  ·  {ref}", make_model, footer)
+    await asyncio.to_thread(doc.build, story, canvasmaker=canvas)  # ReportLab layout is CPU-bound
     pdf = buf.getvalue()
     # Vendor PDFs are never appended (client, Feb 2027): the ownership timeline is printed natively above.
     if panel is not None:

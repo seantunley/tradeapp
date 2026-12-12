@@ -1,5 +1,7 @@
 # Reports, PDF generation and document integrity
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -112,6 +114,10 @@ Footprint calculation base64 4×ceil(size/3) used in total check; not exact phys
 [pdf_seal.py](../../backend/core/pdf_seal.py) TradeAPPSeal certified signature, no changes allowed; PKCS12 base64 plus password from PDF_SEAL_P12_BASE64/PDF_SEAL_PASSWORD (names present). Invalid configured certificate, malformed key/password or invalid dates raises SealError; no silent unsigned fallback. seal validates own result before returning; unsigned only allowed local dev/test or approved non-commercial hosted PDF_SEAL_ALLOW_UNSIGNED. Commercial service requires seal. Signature integrity not CA trust or trusted timestamp (clock local); see [seal deployment runbook](../deployment/pdf-seal.md). Key rotation affects identity/fingerprint; preserve older trust chain and keys per approved escrow policy.
 
 [cartrust_store.py](../../backend/services/cartrust_store.py): callback top-level SAFE_META allowlisted by shape; all other content sealed, top-level links/IDs dropped; recursively strip URL fields/text links before sealing JSON; supplier original binary PDF/certificate remain whole and sealed (printed links/IDs can remain). Only admin original/certificate reads, dealer sanitized allowlist through cover_view; no dealer ID/passport/contact/address/link disclosure. Derived ownership_summary sealed. MAX_PDF_BYTES=10MiB, sealed callback cap2MiB. Historic plain reports need migration cartrust-seal-466, lease120s, step200, page100, renew20, pass pause5s, clean pass after600s; fenced resumable including trash, invalid cases surfaced (max200 listed). Prior plaintext backups remain until expiry; do not certify retroactive encryption. Links expire after hour per source comments; do not retain signed link to retry later. Callback transport HMAC, dedupe and certificate retry in [API](api-architecture.md). Report rendering privacy test: owner vs blind agent, admin original vs sanitized PDF, sealed key missing, stale fingerprint, build timeout concurrency, cross-user download, failed store capacity, old version prune, invalid certificate and tamper. No live reports downloaded or test suite executed.
+
+## Changes since the baseline
+
+The 12 December review identifies newer Trust Report + Offer and Dealer File editions. Do not treat this historical report inventory as complete or current. Reconciliation is tracked in #909.
 
 ## Revision history
 

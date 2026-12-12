@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Image, ActivityIndicator } from "react-native";
+import { View, Text, Image } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import NotificationPreferencesSection from "@/src/components/profile/NotificationPreferencesSection";
 import SecuritySection from "@/src/features/profile/SecuritySection";
 import { Ionicons } from "@expo/vector-icons";
@@ -175,7 +176,7 @@ export function ProfilePhone({ view }: { view: ProfileVM }) {
               testID="profile-download-invoice-details"
             >
               {invoiceDownloading ? (
-                <ActivityIndicator size="small" color={colors.onPrimary} />
+                <TradeAppLoading size="small" color={colors.onPrimary} />
               ) : (
                 <Ionicons name="document-text-outline" size={16} color={colors.onPrimary} />
               )}

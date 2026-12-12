@@ -5,13 +5,12 @@
  */
 import React, { useRef } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BLOCKS, type Block, LAST_UPDATED, tokenizeInline } from "@/src/features/legal/privacyPolicy";
 import { FontGate, useWide } from "../auth/parts";
 import { body, heading, TYPE } from "../fonts";
 import { C, LAYOUT, radius } from "../tokens";
-import { PublicBar } from "./PublicBar";
+import { SupportShell } from "./SupportShell";
 
 type Section = { title: string; blocks: Block[] };
 
@@ -92,8 +91,7 @@ function Privacy() {
   );
   const sections = SECTIONS.map((sec, i) => <SectionBody key={sec.title} section={sec} onLayout={(y) => { at.current[i] = y; }} />);
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
-      <PublicBar />
+    <SupportShell>
       {wide ? (
         <View style={s.pol}>
           <View style={s.nav} role="navigation" accessibilityLabel="On this page">
@@ -113,7 +111,7 @@ function Privacy() {
       ) : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: LAYOUT.gutter, paddingTop: 20, paddingBottom: 40 }}>{head}{sections}</ScrollView>
       )}
-    </SafeAreaView>
+    </SupportShell>
   );
 }
 
@@ -122,8 +120,8 @@ export function PrivacyRedesign() {
 }
 
 const s = StyleSheet.create({
-  pol: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 48, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: LAYOUT.pageBottom },
-  nav: { width: 240, gap: 2, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 10 },
+  pol: { flex: 1, minHeight: 0, flexDirection: "row", alignItems: "flex-start", gap: 16, paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: LAYOUT.pageBottom },
+  nav: { width: 190, gap: 2, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 10 },
   navLink: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 },
   policy: { flex: 1, alignSelf: "stretch", maxWidth: 920, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block },
   tr: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },

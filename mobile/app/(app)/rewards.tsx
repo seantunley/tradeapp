@@ -2,7 +2,8 @@ import { sastDay } from "@/src/utils/sast";
 import { RewardsRedesign } from "@/src/redesign/rewards/RewardsRedesign";
 import { useCallback, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, Modal, TextInput, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Modal, TextInput, RefreshControl } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -129,7 +130,7 @@ function RewardsScreen() {
   if (loading || !data) {
     return (
       <SafeAreaView style={styles.container}>
-        <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.primary} />
+        <TradeAppLoading style={{ marginTop: spacing.xl }} color={colors.primary} />
       </SafeAreaView>
     );
   }
@@ -369,7 +370,7 @@ function RewardsScreen() {
                 onPress={submitRedeem}
                 disabled={redeemSubmitting}
               >
-                {redeemSubmitting ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.modalBtnPrimaryText}>Confirm</Text>}
+                {redeemSubmitting ? <TradeAppLoading color={colors.onPrimary} /> : <Text style={styles.modalBtnPrimaryText}>Confirm</Text>}
               </TouchableOpacity>
             </View>
           </View>

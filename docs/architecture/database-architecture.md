@@ -1,5 +1,7 @@
 # Database structure and persistence
 
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
 **Living reference — v2.2 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code baseline supplemented by dated live catalog; not a test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
@@ -307,7 +309,7 @@ Code defaults, not live decrypted values.
 | MEDIA_STORE | postgres | present | Storage adapter selection |
 | TRASH_RETENTION_DAYS | 0 | present | Review actual retention setting |
 
-DDL may lift timeouts. First table use inside transaction waits at most 30 s for another pool connection. Keyed transaction lock wait constant 60 s. Connection ceiling approximately replicas × workers × DB_POOL_SIZE, plus other clients, scripts and operations pools. Railway currently shows one replica; actual max pool redacted. Leave provider headroom for overlapping deployments. See [configuration register](configuration-register.md).
+DDL may lift timeouts. First table use inside transaction waits at most 30 s for another pool connection. Keyed transaction lock wait constant 60 s. Connection ceiling approximately replicas × workers × DB_POOL_SIZE, plus other clients, scripts and operations pools. Actual provider sizing and pool configuration are private and must be verified. Leave provider headroom for overlapping deployments. See [configuration register](configuration-register.md).
 
 ## 10. Independent operations database
 
@@ -365,9 +367,9 @@ Inspect pg_index.indisvalid, trigger definitions, grants, RLS policies, vacuum a
 All in backend/tests_docstore; presence verified, not run here. Migration acceptance: identify every writer and old reader; test missing/null legacy values; use reversible expansion before destructive removal; check duplicate rows before constraints; bound backfill and lock duration; capture query plans; verify audit and media compatibility; document backup/rollback. Do not execute this documentation as a migration.
 
 
-## Live provider evidence — 2026-12-09
+## Provider evidence boundary
 
-See [Neon catalog and recovery configuration](neon-live-catalog-2026-12-09.md) and [Cloudflare Worker and R2 verification](cloudflare-live-configuration-2026-12-09.md). These dated observations supplement the code baseline; R2 migration verification records corroborate the operator-confirmed EU-jurisdiction bucket in the connected account; direct provider bucket/lifecycle inspection remains blocked by the jurisdiction-header limitation, runtime TLS/roles and actual application variable values remain unverified. No restore test or provider configuration change was performed.
+Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
 ## Revision history
 

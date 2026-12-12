@@ -27,6 +27,7 @@ class Filters(BaseModel):
     cond: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
     mil: list[int] = Field(default_factory=list, max_length=5)
     prov: Optional[str] = Field(default=None, max_length=40)
+    reports: Optional[Literal["with", "without"]] = None
     y0: Optional[int] = Field(default=None, ge=1950, le=2100)
     y1: Optional[int] = Field(default=None, ge=1950, le=2100)
 

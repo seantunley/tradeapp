@@ -4,7 +4,6 @@
  */
 import React, { useMemo } from "react";
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -14,6 +13,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
@@ -195,7 +195,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={v.fg} />
+        <TradeAppLoading size="small" color={v.fg} />
       ) : Icon ? (
         <Icon size={size === "small" ? 14 : 16} strokeWidth={ICON_STROKE} color={v.fg} />
       ) : null}

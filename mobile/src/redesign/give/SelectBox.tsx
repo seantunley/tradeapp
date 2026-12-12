@@ -23,8 +23,8 @@ export function SelectBox({ label, value, options, onChange, testID }: {
           value: value ?? "", "aria-label": label, "data-testid": testID,
           onChange: (e: { target: { value: string } }) => onChange(e.target.value || null),
           style: {
-            height: 36, borderRadius: 10, border: `1.5px solid ${C.mist}`, backgroundColor: C.ink, color: C.white, cursor: "pointer",
-            fontFamily: TYPE.textSm.fontFamily, fontSize: 14, padding: "0 36px 0 14px", appearance: "none", WebkitAppearance: "none", colorScheme: "dark",
+            height: 32, borderRadius: 7, border: `1px solid ${C.fog}`, backgroundColor: C.ink, color: C.white, cursor: "pointer",
+            fontFamily: TYPE.textSm.fontFamily, fontSize: 13, padding: "0 34px 0 12px", appearance: "none", WebkitAppearance: "none", colorScheme: "dark",
           },
         },
         <option value="">{label}</option>,

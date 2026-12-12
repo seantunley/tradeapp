@@ -1,14 +1,13 @@
 /**
  * History (#481, prototype app.js `vHistory`): the timeframes, the status each car shows, the summary line and the
- * CSV, worked out from /api/history. Statuses: Awaiting valuation (a legacy car not
- * yet valued), Ready to sell (valued, no outcome yet), No valuation (declined), and once an outcome is recorded Deal
- * done / No deal.
+ * CSV, worked out from /api/history.
  */
 import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
+import { CHECK_SUBMISSION, needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { titleOf } from "../vehicle/model";
 
 export type Row = Record<string, any>;
-export type Status = "Ready to sell" | "Awaiting valuation" | "Deal done" | "No deal" | "No valuation";
+export type Status = (typeof SUBMISSION_STATUS)[keyof typeof SUBMISSION_STATUS]["label"];
 export type Timeframe = "this" | "last" | "3m" | "year" | "all";
 
 export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
@@ -16,20 +15,17 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
   { key: "year", label: "This year" }, { key: "all", label: "All time" },
 ];
 
-export const CHIPS = ["All", "Ready to sell", "Awaiting valuation", "Deal done", "No deal", "No valuation"] as const;
-export type Chip = (typeof CHIPS)[number];
+export const CHIPS = ["All", SUBMISSION_STATUS.progress.label, SUBMISSION_STATUS.done.label, SUBMISSION_STATUS.nodeal.label] as const;
+export type Chip = (typeof CHIPS)[number] | typeof CHECK_SUBMISSION;
 
-/** The status tag's colour (prototype `histTable`): green once sold, amber while it's your call, mist while it waits. */
-export const TONE: Record<Status, "green" | "amber" | "dim" | "line"> = {
-  "Deal done": "green", "Ready to sell": "amber", "Awaiting valuation": "dim", "No deal": "line", "No valuation": "line",
-};
+export const TONE = Object.fromEntries(
+  Object.values(SUBMISSION_STATUS).map(({ label, tone }) => [label, tone]),
+) as Record<Status, (typeof SUBMISSION_STATUS)[keyof typeof SUBMISSION_STATUS]["tone"]>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function statusOf(s: Row): Status {
-  if (s?.deal?.done === true) return "Deal done";
-  if (s?.deal?.done === false) return "No deal";
-  return s?.status === "priced" ? "Ready to sell" : s?.status === "declined" ? "No valuation" : "Awaiting valuation";
+  return SUBMISSION_STATUS[submissionStatusOf(s)].label;
 }
 
 const inChip = (chip: Chip, st: Status) => chip === "All" || st === chip;
@@ -67,14 +63,17 @@ export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Dat
   const inTime = rows
     .filter((s) => !s.retracted)
     .filter((s) => inSpan(s.created_at, span))
-    .map((s) => ({ raw: s, status: statusOf(s) }))
+    .map((s) => ({ raw: s, status: statusOf(s), needsCheck: needsSubmissionCheck(s) }))
     .sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at)));
-  const counts = Object.fromEntries(CHIPS.map((c) => [c, inTime.filter((r) => inChip(c, r.status)).length])) as Record<Chip, number>;
+  const counts = {
+    ...Object.fromEntries(CHIPS.map(chip => [chip, inTime.filter(row => inChip(chip, row.status)).length])),
+    [CHECK_SUBMISSION]: inTime.filter(row => row.needsCheck).length,
+  } as Record<Chip, number>;
   const t = q.trim().toLowerCase();
   const shown = inTime
-    .filter((r) => inChip(chip, r.status))
+    .filter(row => chip === CHECK_SUBMISSION ? row.needsCheck : inChip(chip, row.status))
     .filter((r) => !t || [titleOf(r.raw), r.raw.reference, r.raw.vin].join(" ").toLowerCase().includes(t));
-  const done = inTime.filter((r) => r.status === "Deal done").length;
+  const done = inTime.filter(r => r.status === SUBMISSION_STATUS.done.label).length;
   return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
 }
 
