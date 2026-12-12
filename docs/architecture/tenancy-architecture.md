@@ -7,6 +7,12 @@
 
 ## Scope resolution
 
+### Switching dealerships during a Home load (#914)
+
+A manager's session digest can cover several dealerships. `mobile/src/redesign/useScopedLoad.ts` pairs it with user, acting dealership and question. The screen holds one result. Publishing a partial result clears the previous refresh marker before the preview can replace it. If B replaces A and is then cancelled, A loads again even when both digests match. An aborted B completion cannot publish rows or mark them reusable. See `mobile/__tests__/reloadGate.test.tsx`.
+
+The shared vehicle request ends when its last reader leaves and cannot join across an authentication generation or a committed write. Cover activity continues to filter offers by the authenticated agent before selecting associated cars. A dealership switch cannot turn the compact history request into another agent's history.
+
 ```mermaid
 flowchart TD
   A[Authenticated account] --> B{Role and current scope}

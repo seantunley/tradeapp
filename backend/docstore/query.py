@@ -102,6 +102,8 @@ def _op_match(values: list, op: str, arg: Any, spec: dict) -> bool:
     if op == "$ne":
         return not _eq_match(values, arg)
     if op == "$in":
+        if any(isinstance(v, str) and v in arg for v in _expand(values)):  # a string in a long list: no test per entry
+            return True
         return any(_eq_match(values, a) for a in arg)
     if op == "$nin":
         return not any(_eq_match(values, a) for a in arg)
@@ -207,6 +209,7 @@ _RANGE_SQL = {"$gt": ">", "$gte": ">=", "$lt": "<", "$lte": "<="}
 # path stays a parameter). query_indexes.py builds B-tree indexes on exactly these expressions, so they must
 # not change without changing the indexes.
 _PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
+IN_LIST_MAX = 10  # a longer list of strings is one array test, not a test per value (string_in, #933)
 NUL_ROWS = "position(chr(92) || 'u0000' in raw) > 0"  # a string holding NUL: jsonb dropped it, raw has it
 
 
@@ -283,6 +286,17 @@ class _Where:
         self.odd.append(f"{not_string(field)} OR {NUL_ROWS}")
         return f"(({cond}) OR {not_string(field)} OR {NUL_ROWS})"
 
+    def string_in(self, field: str, values) -> str:
+        """`$in` with strings on a plain field, as one test against an array (#933). One containment test per value
+        made Postgres read the whole row once for each: 500 ids against 6,000 cars took 19 s. It matches a string equal
+        to one of the values, or an array holding one, exactly but for rows holding NUL (jsonb dropped it), which a
+        count checks in Python. Both halves are the expressions query_indexes.py indexes, so a field listed there is
+        looked up in an index; any other field costs one pass over the rows the rest of the filter leaves."""
+        self.odd.append(NUL_ROWS)
+        value, wanted = f"doc -> '{field}'", f"{self.arg(sorted(set(values)))}::text[]"
+        return (f"(({string_key(field)} = ANY({wanted}) AND jsonb_typeof({value}) = 'string') OR "
+                f"({not_string(field)} AND jsonb_typeof({value}) = 'array' AND ({value}) ?| {wanted}))")
+
     def field(self, key: str, spec: Any) -> str | None:
         if not _is_ops(spec):
             return self.field_eq(key, spec)
@@ -298,6 +312,8 @@ class _Where:
             elif op == "$in" and isinstance(arg, (list, tuple)) and arg and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
                 if key == "_id":
                     c = f"_id = ANY({self.arg([_key(a) for a in arg])}::text[])"
+                elif len(arg) > IN_LIST_MAX and plain_field(key) and all(isinstance(a, str) for a in arg):
+                    c = self.string_in(key, arg)
                 else:
                     subs = [self.field_eq(key, a) for a in arg]
                     c = None if any(s is None for s in subs) else "(" + " OR ".join(subs) + ")"

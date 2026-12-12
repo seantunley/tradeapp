@@ -89,6 +89,8 @@ VERIFY_EVERY_S = 24 * 3600
 OVERDUE_S = 10 * SEAL_EVERY_S  # an entry this old with no seal is overdue
 LOOKBACK = 5000  # how far below the newest sealed entry the quick pass looks for a late commit
 BATCH = 2000
+# verify()'s problem when this hosted server has no seal key: a setting, the same at every check until it is set (#934)
+UNSIGNED = "the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite"
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
                "app_role_can_change_rows": None, "app_role_can_replace_functions": None, "sealing": "not started",
@@ -635,10 +637,13 @@ def _maintenance_conn():
 
 async def remove_entries(db, flt: dict, reason: str) -> int:
     """Delete the audit entries matching `flt` (retention), leaving their seals marked as removed with the reason,
-    so verify can tell a deliberate deletion from a missing entry. Through tradeapp_audit_remove, in maintenance."""
+    so verify can tell a deliberate deletion from a missing entry. Through tradeapp_audit_remove, in maintenance.
+    With nothing to delete, maintenance is never opened: the trail records a change only when there is one (#934)."""
+    audit = db[docstore.AUDIT_COLLECTION]
+    if not await audit.find_one(flt, {"_id": 0, "id": 1}):
+        return 0
     async with maintenance(db, reason):
         conn = _maintenance_conn()
-        audit = db[docstore.AUDIT_COLLECTION]
         ids = [e["id"] for e in await audit.find(flt, {"_id": 0, "id": 1}).to_list(None) if e.get("id")]
         if not ids:
             return 0
@@ -967,7 +972,7 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     gaps = production_gaps()
     if in_production() and not kid_now:
         # in production an unsigned chain proves nothing against someone with database access: never "verified"
-        incomplete.append("the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite")
+        incomplete.append(UNSIGNED)
     if STATE["sealing"].startswith("stopped"):
         incomplete.append("sealing has " + STATE["sealing"])
     status = "failed" if failed else "incomplete" if incomplete else "ok"
