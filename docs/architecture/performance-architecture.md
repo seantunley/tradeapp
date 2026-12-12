@@ -1,0 +1,81 @@
+# Performance and capacity architecture
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## Latency model
+
+```mermaid
+flowchart LR
+  U[User action] --> S[Shell and JS]
+  S --> A[Auth and routing]
+  A --> E[Edge network]
+  E --> B[Backend execution]
+  B --> D[Pool and queries]
+  B --> V[Supplier or media IO]
+  D --> R[Response and render]
+  V --> R
+```
+
+Separate cold start, auth bootstrap, warm navigation, API, DB and rendering timings. The docstore uses asyncpg pool and query indexes; list screens should avoid fetching full media. The worker caches eligible static assets, never private API responses. Media manifests reduce hot-record payload. Code inspection cannot establish latency or headroom.
+
+| Measurement | Proposed practice |
+| --- | --- |
+| Cold and warm boot | Measure on representative mobile networks and devices |
+| Navigation | Record visible loading duration and whether old content remains useful |
+| API | p50/p95/p99, status, endpoint and upstream timings |
+| DB | Pool wait, statement time, rows scanned and plan changes |
+| Media | Payload bytes, thumbnail vs original and storage latency |
+| Capacity | Concurrent requests, jobs, DB connections, CPU, memory and cost per workload |
+
+Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py) and [measure_car_open](../../backend/scripts/measure_car_open.py). Establish measured baselines before targets; protect tenant/session cache boundaries. Scale only against identified bottleneck; budget pool per replica and provider cost. See [HA SLOs](ha-slo-and-operations.md), [database](database-architecture.md) and [PWA](pwa-architecture.md). Open performance PRs are not assumed implemented.
+
+
+## 2. Concrete latency controls and scale limitations
+| Layer | Baseline implementation | Config/constraint |
+| --- | --- | --- |
+| Client navigation | useScopedLoad retains same-scope data, aborts superseded request, skipUnchanged gate | useLoadOnOpen drops stale responses; not every screen necessarily uses it |
+| Live change signal | /api/changes opaque scope digest, in-memory profile | TTL 15 min, max 5000; per process, not multi-replica ready |
+| PWA | navigation network-first, cached shell fallback; immutable hashed static | worker v2; API bypass; static cap ~150 |
+| API concurrency | request admission | MAX_CONCURRENT_REQUESTS default 200, wait 5 s |
+| DB | asyncpg pool; GIN and date B-tree; SQL candidate and exact matching | DB_POOL_SIZE default 10, acquire 10 s, statement 30 s, lock 10 s |
+| Economy | idle pool min 0, max inactive lifetime 60 s; shared job wake | APP_ECONOMY_MODE; normal pool min 1 |
+| List photos | small thumbnail (480 px) and display WebP | PHOTO_DISPLAY_EDGE 1000, PHOTO_DISPLAY_QUALITY 80 |
+| Upload | 2 processing slots, queue 16, wait 10 s | PHOTO_UPLOAD_SLOTS default 2, max 8 MiB |
+| PDFs | per-key build lock, bounded concurrent builds | STORED_DOCUMENTS_MAX_BUILDS 4, waiting default 16, 30 s admission, 120 s caller wait |
+| R2 | bounded concurrency 8, 5 s connect, 30 s read, 3 attempts | MEDIA_STORE and R2 settings; network actual unverified |
+
+## 3. Measurement plan and capacity model
+```mermaid
+flowchart LR
+ T[Browser trace] --> A[Auth bootstrap timing]
+ T --> N[Navigation and render]
+ T --> E[Edge and TTFB]
+ E --> B[Backend and supplier timing]
+ B --> D[Pool wait and query plan]
+ D --> M[Rows and media bytes]
+```
+Measure first dashboard auth/checking state separately from first dashboard data, warm screen revisit, filter changes, cover open and PDF. Browser trace: navigation start, shell received, JS execution, authenticated request start/end, data applied, long tasks. API: p50/p95/p99, timeout/error rate, response size; correlate request ID and deployment SHA, never raw personal data. DB: pool utilization/wait, active connections, lock/statement timeout, row/byte scan, index validity, query plan. Use bench_queries.py and measure_car_open.py on controlled fixtures; EXPLAIN (ANALYZE, BUFFERS) executes query so restrict to safe read queries or isolated clone.
+
+Capacity formula: replicas × worker processes × DB_POOL_SIZE plus scripts and other connections; provider pooled endpoint may multiplex. No current measured resource headroom. Doubling replicas also doubles in-process cache, locks and concurrency; live changes and threat counters require a shared architecture before scaling. For observed lag distinguish cold Neon compute, auth validation, sequential API waterfall, payload size, supplier IO and rendering. Never disable auth or expose private data through a cache to improve speed. Targets should be owner-approved after measured baseline. Tests: test_database_sleeps, test_db_limits, test_open_car_fast, test_car_reads, test_projection_pushdown, test_query_indexes, test_live_changes, client useScopedLoad/reloadGate coverage. No timings collected by this docs commit.
+
+
+## Edge performance verification
+
+Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligibility, versioned cache keys, nonfatal cache read/write errors, HTML/service-worker revalidation and API no-store. Actual cache hit ratios and timing not measured. Use X-Edge-Cache with anonymous synthetic asset requests; distinguish upstream latency from PWA and database latency. See detailed Cloudflare reference.
+
+## Provider evidence boundary
+
+Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
+| 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |

@@ -1,0 +1,113 @@
+# Disaster recovery and restoration runbook
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+**Runbook draft — not a completed recovery drill.** Existing [HA plan](ha-plan.md) and [hosted record](hosted-development-2026-12-04.md) remain authoritative for known infrastructure.
+
+```mermaid
+flowchart TD
+  I[Incident declared] --> C[Contain writes and preserve evidence]
+  C --> P[Choose consistent recovery point]
+  P --> D[Restore PostgreSQL]
+  P --> R[Restore R2 objects]
+  P --> K[Recover keys from protected escrow]
+  D --> V[Isolated validation]
+  R --> V
+  K --> V
+  V -->|Pass| S[Controlled cutover]
+  V -->|Fail| P
+  S --> M[Monitor and reconcile]
+```
+
+1. Identify affected service, timeline, owner and whether credentials are compromised. Keep production writes contained when consistency is uncertain.
+2. Establish recovery point using DB history and object availability; preserve originals and restore into isolated infrastructure.
+3. Recover key ring and signing credentials through authorized secret access, never from public Git. Revoke compromised keys as appropriate without losing decryption access.
+4. Recreate service configuration from provider settings and [deployment foundation](../deployment/development-foundation.md); verify origins, TLS and application version.
+5. Validate catalogue, record counts, constraints, manifests, sample decryption, audit integrity, tenant separation, health and synthetic end-to-end trading.
+6. Approve cutover, reconcile transactions and queued notifications, monitor errors and record measured recovery times. Roll back if validation fails.
+
+| Evidence required before claiming DR ready | Status |
+| --- | --- |
+| Provider backup retention, PITR and R2 recovery coverage | Retained history was inspected; detailed recovery settings private; independent backups and object coverage unverified |
+| Offline key escrow and authorized recovery access | Unverified |
+| Measured RPO/RTO and restore exercise | Unverified |
+| Reconciliation of database and object recovery points | Unverified |
+| Written incident owner and cutover authority | To confirm |
+
+Update after topology, storage, key, backup or restore changes. No provider settings or real recovery operation changed by this document.
+
+
+## 2. Recovery dependency and credential register
+| Dependency | Recovery material (private escrow, not Git) | Verification |
+| --- | --- | --- |
+| GitHub | Repo, default branch, release commit, access recovery | Clone immutable revision, verify source/build integrity |
+| Railway | Project/environment/service IDs, source/watch paths, CPU/memory, build/runtime, health path, variables | Recreate in isolated environment; compare hosting snapshot |
+| Vercel | Project, team access, build settings, domains, protection, env target scope | Build matching frontend revision, verify assets/worker |
+| Neon | Project, branch, region, version, endpoint type, roles and backups, DATABASE_URL/DB_NAME | Restore isolated branch, compare schema and roles |
+| Cloudflare | Zone, DNS records, Worker source/routes, WAF/rate rules, bypass/origin secret | Recreate in isolated route, verify positive and negative routing |
+| R2 | Private bucket, jurisdiction, object inventory, access token, lifecycle | Recover objects matching database recovery point |
+| Keys | FIELD_ENCRYPTION_KEY ring, MFA_ENCRYPTION_KEY, JWT signing keys, audit seal keys, PDF signing material, public PDF secret | Validate decrypt/signature on synthetic samples; maintain key history |
+| Suppliers | KREDO/OutVIN/other provider credentials, callback configuration, quotas | Verify with sandbox/approved test and reconciliation |
+| Notifications | Web Push VAPID key/contact, APNs/FCM credentials, email/SMS provider config | Re-register/reconcile devices if keys changed |
+
+Read [configuration register](configuration-register.md) for all names, [hosting snapshot](hosting-configuration-2026-12-09.md) for observed configuration. Actual secret recovery access must be tested through approved custody; public repo cannot be a recovery vault.
+
+## 3. Recovery scenarios and sequencing
+```mermaid
+flowchart TD
+ I[Incident] --> D{Affected dependency}
+ D -->|Frontend| F[Restore known-good Vercel build]
+ D -->|API| A[Rollback compatible Railway revision]
+ D -->|Database or media| B[Contain writes and isolate restore]
+ D -->|Credentials| K[Revoke and rotate compromised access]
+ B --> R[Reconcile DB and R2 and key versions]
+ F --> V[Validate]
+ A --> V
+ R --> V
+ K --> V
+ V -->|Pass| C[Owner-approved cutover]
+ V -->|Fail| H[Keep isolated and investigate]
+```
+- Frontend-only failure: inspect Vercel build and deployment protection, retain known-good API compatibility; test service worker update and cache invalidation.
+- API failure: compare actual deploy SHA, logs and readiness; rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
+- Database loss/corruption: suspend writes, establish last known-good time and suspected bad transactions, restore branch separately, preserve damaged branch for evidence. Reconcile objects and outbox before enabling writes; avoid duplicate external charges.
+- R2 loss: restore object inventory or retained DB copies only after manifest reconciliation. Missing objects cannot be repaired by PostgreSQL PITR alone.
+- Account/secret loss: recover provider access and protected escrow, revoke compromised sessions and credentials, preserve old decryption capability under controlled access.
+- Edge failure: verify origin route and protection, restore Worker version and rules; bypassing Cloudflare is a security decision requiring owner approval.
+
+## 4. Recovery acceptance and drill record
+| Test | Pass criterion |
+| --- | --- |
+| Schema/indexes | Physical catalog and required unique rules match expected revision |
+| Data | Aggregate counts, reference uniqueness/counter continuity, tenant ownership checks |
+| Media | Manifest-to-object reconciliation, synthetic original/display/PDF decrypt |
+| Authentication | Active/inactive account and MFA/passkey recovery, cross-tenant denied |
+| Business | Synthetic submit, cover, deal, stock and document workflow |
+| Outbox | Pending/dead events reconciled; prevent unwanted real messages |
+| Audit | Historical seal verification and new change records |
+| Edge | Direct-origin denial where configured; valid health/public routes |
+| Cutover | Confirm DNS/Worker routes, provider IDs and rollback plan |
+
+Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Neon history and deployed Worker source inspected; independent backup, direct bucket configuration and runtime origin enforcement remain unverified.
+
+
+## R2 recovery dependency
+
+EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.
+
+## Provider evidence boundary
+
+Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
+| 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |

@@ -1,0 +1,90 @@
+# File and media architecture
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## Object flow
+
+```mermaid
+flowchart TD
+  U[Authorized upload] --> M[Media validation and photo store]
+  M --> O[Original content hash]
+  M --> D[Re-encoded display variant]
+  O --> B[Blob adapter]
+  D --> B
+  M --> P[(Submission media manifest)]
+  B -->|Configured R2| E[AES-256-GCM seal]
+  E --> R[(Private R2)]
+  B -->|DB mode| DB[(PostgreSQL)]
+  P --> A[Permission-checked read]
+  A --> B
+```
+
+Submission media separates photo bytes from records. Original bytes preserve report/scan evidence; display WebP re-encoding removes image metadata. Manifest retains slots and legacy representations. R2 uses content-addressed names without personal data, SigV4 transport and object-name-bound AES-256-GCM; no public links in adapter design. Generated PDFs use a pointer or DB base64. Reads must enforce permission before media delivery and revalidation.
+
+Migration sequence: copy using [r2_copy](../../backend/scripts/r2_copy.py), verify count/references and synthetic decrypt/read, only then consider [drop copies](../../backend/scripts/r2_drop_postgres_copies.py); [back to PostgreSQL](../../backend/scripts/r2_back_to_postgres.py) provides rollback tooling. Never remove old copies without an authorized verified recovery path. Actual migration completeness is unknown.
+
+Sources: [photo store](../../backend/core/photo_store.py), [storage](../../backend/core/storage.py), [R2](../../backend/core/r2.py), [field crypto](../../backend/core/field_crypto.py), [stored documents](../../backend/core/stored_documents.py). Update media types, lifecycle, permissions, encryption and recovery together.
+
+
+## 2. Storage formats and lifecycle
+Original and display are separate content hashes; display re-encoded WebP, metadata removed. Original upload processing may resize above 2400 px; do not promise untouched camera original. Manifest preserves legacy text/URL and exact original representation used by PDFs. A staged upload is owned by user and dealership, then claimed during submission; do not trust client-supplied hash. The photo-blobs advisory sweep lock coordinates naming/deleting objects. Drafts, recon, profile and advertising references have separate holders; sweep must include all before deletion. PHOTOS_OFF_RECORD rollout is staged with cutover marker and compatibility reads; actual marker status is unknown.
+
+```mermaid
+sequenceDiagram
+ participant C as Client
+ participant A as Upload route
+ participant M as Media store
+ participant D as Docstore
+ C->>A: Upload bytes
+ A->>A: Bound and validate image
+ A->>M: Prepare original and display
+ A->>D: Store scoped upload claim
+ C->>A: Submit with references
+ A->>D: Validate claim and current scope
+ A->>M: Store blobs under sweep protocol
+ A->>D: Persist manifest and submission
+```
+
+## 3. Configuration and limits
+| Variable / constant | Default or requirement |
+| --- | --- |
+| MEDIA_STORE | postgres; r2 with complete valid config; fallback logged |
+| R2_ENDPOINT / R2_BUCKET | Cloudflare S3 HTTPS endpoint, private bucket |
+| R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | bucket-scoped Object Read & Write secret pair |
+| FIELD_ENCRYPTION_KEY | AES-GCM object sealing, required production |
+| PHOTOS_OFF_RECORD | staged cutover flag; confirm DB marker and compatible deployment |
+| PHOTO_DISPLAY_EDGE / PHOTO_DISPLAY_QUALITY | 1000 px / 80 WebP |
+| PHOTO_UPLOAD_MAX_MB / PHOTO_UPLOAD_SLOTS | 8 MiB / 2 |
+| PHOTO_UPLOAD_HOURS | 24 h |
+| PHOTO_CACHE_MB / PHOTO_GRANT_HOURS | See code and example; verify actual value |
+| MAX_IMAGE_CHARS / MAX_REQUEST_BYTES | example single base64 photo 8 MB; request 48 MiB |
+| IMAGE_URL_HOSTS | Approved image source policy |
+| Original processing | long edge 2400 px; max decoded 40 million pixels |
+| Thumbnail | 480 px |
+| Upload wait/queue | 10 s / 16 |
+| R2 concurrency | 8 per store, 5 s connect, 30 s read, 3 attempts |
+| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference |
+
+R2 object names contain namespace/kind/content hash, not customer names. AES-256-GCM associated data binds object name; access through API not public R2. Photo response private,no-cache and ETag/304 after permission revalidation. Railway names for R2 pair, endpoint, bucket, media mode and off-record flag returned; actual Railway values and Cloudflare bucket settings unknown. Historical migration evidence corroborated EU storage; details private. This is historical copy evidence, not a live object inventory. See detailed Cloudflare reference for endpoint, checks and recovery.
+
+## 4. Migration, reconciliation and failure tests
+Before switching storage copy existing blobs/PDFs via r2_copy.py, compare referenced-object inventory and synthetic decrypt/byte hashes, confirm all workers support new mode, verify reads in both modes and hold rollback copy until owner accepts. Off-record conversion has scripts/photos_cutover.py and photos_back_on_records.py; do not run based solely on flag names. Dropping DB copies is destructive and requires independent recovery proof. Reconcile missing reference, orphan, expired staged upload, trash restore, duplicate hashes and old URL cases. Test test_r2_storage, test_photo_store_rows, test_photo_display_copy, test_photo_uploads, test_draft_photos, test_recon_photos, test_session_user_photos, test_stored_documents_bounds. Do not inspect real customer media for this docs task.
+
+
+## Provider evidence boundary
+
+Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
+| 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

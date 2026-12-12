@@ -373,6 +373,7 @@ async def _no_cache_for_authed_api(request, call_next):
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive")  # nothing the API sends is for search engines (#436)
     if h.get("content-type", "").startswith("application/json"):
         h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     if IS_PRODUCTION:
@@ -593,6 +594,11 @@ async def shutdown_db_client():
     await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
     await client._pool.close()
+
+
+if os.environ.get("BILLING_ENABLED", "").strip().lower() == "true":  # billing on Lago (#862): routes and the sync loop
+    from billing import install as _billing  # noqa: E402
+    _billing(app, _BACKGROUND_TASKS)
 
 
 # ============ Web app ============

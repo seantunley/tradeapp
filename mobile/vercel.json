@@ -13,6 +13,11 @@
       "continue": true
     },
     {
+      "src": "/((?!why$|privacy$|support$).*)",
+      "headers": { "X-Robots-Tag": "noindex, nofollow, noarchive" },
+      "continue": true
+    },
+    {
       "src": "/sw.js",
       "headers": { "Cache-Control": "no-cache, max-age=0, must-revalidate", "Content-Type": "text/javascript; charset=utf-8" },
       "continue": true
