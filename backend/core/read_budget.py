@@ -55,7 +55,7 @@ _RULES = tuple((kind, re.compile(rx)) for kind, rx in (
     ("reports", r"^/api/(submissions/[^/]+/(reports(/[^/]+)?|[a-z-]+\.pdf)|cover/submissions/[^/]+/trust-report\.pdf"
                 r"|kredo/cartrust/pdf/[^/]+|vin-reports/(?!makes$|available$|mine$|request/)[^/]+(/pdf)?)$"),
     ("lists", r"^/api/(cover/(submissions|declined-submissions|mine|received-batch)|submissions/my|history|drafts"
-              r"|stock(/export\.csv)?|trading-desk/(receiving|giving|deadlines)|dealer/recent-submissions-ticker"
+              r"|stock(/export\.csv)?|trading-desk/(receiving|giving|deadlines)|dealer/(recent-submissions-ticker|home-analytics)"
               r"|stats/deal-outcomes/list|vin-reports/mine)$"),
     ("details", r"^/api/(submissions/[^/]+(/(media|covers))?|cover/submissions/[^/]+)$"),
 ))

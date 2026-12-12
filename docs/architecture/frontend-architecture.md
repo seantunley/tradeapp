@@ -199,7 +199,7 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 ## Dealer Home activity strip (#811)
 
-`mobile/src/redesign/home/PlatformActivity.tsx` sits below the Home heading on desktop and phone.
+`mobile/src/redesign/home/PlatformActivity.tsx` sits below the dashboard on desktop and phone.
 It keeps the SAST day and animation value in state. Focus, foreground and local midnight reconcile
 the day before displaying new activity. A stale response cannot repopulate the previous date.
 `useScopedLoad` isolates the signed-in user and acting dealership and clears denied data.
@@ -208,6 +208,39 @@ Normal mode refreshes every minute while focused and visible. Economy mode skips
 The status lens and text distinguish refresh failure from an empty day. The time is inset on desktop,
 while the phone uses a second line for the event. Reduced motion disables automatic rotation and fades.
 The open sheet pauses rotation. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+
+## Dealer Home dashboard (#941)
+
+[HomeRedesign](../../mobile/src/redesign/home/HomeRedesign.tsx) scopes each view to the signed-in dealer.
+The default [dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) uses the existing
+sidebar and phone header. Worklist uses `/?view=worklist` so browser Back, refresh and the sidebar Home
+link can distinguish it from `/`. The billing hold is visible in either view. Home shows the number
+of cars with covers to review. Opening the dashboard does not mark any covers seen or request
+the received-cover batch. Worklist and Since use those details.
+
+Desktop places compact actions beside the monthly deal ring and legend. Below them,
+Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
+Each summary includes a separate list of feed deadlines over the next 24 hours.
+Phones keep two rows of counters and the existing actions without the desktop summaries.
+The existing cover-agent flag controls access to giving, queue and covered vehicles.
+The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
+rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
+the dashboard and closes local dialogs. Only pressing the lookup tile loads the dealer
+[TransUnion sheet](../../mobile/src/redesign/home/TuLookupSheet.tsx). A separate submit is required
+to contact the supplier. The admin modal shares its result formatting and validation.
+
+[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above the ticker and
+collapses without leaving the dashboard. The dealer's open list supplies offer gaps and waits.
+The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
+the monthly comparison, revision events and make counts on focus, date, period or list version
+changes. Scope changes remount the view. Only a matching day and month can populate the chart.
+The ring falls back to explicitly partial local results while historical outcomes are unavailable.
+The [follow-up sheet](../../mobile/src/redesign/home/FollowUpSheet.tsx) sorts by gap, age or
+revision time, with labelled values on phones and aligned price columns on desktop.
+
+The ticker can pause rotation independently of day and data refresh. The chevron opens the
+day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
+and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
 ## Revision history
 
@@ -223,3 +256,4 @@ The open sheet pauses rotation. See `mobile/__tests__/redesignHome.test.tsx` for
 | 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.6 | Web security check: hidden until a click is needed, and again after it (#929); only that paragraph was re-verified |
 | 2026-12-12 | 3.7 | Documented the Home activity strip lifecycle and display states (#811) |
+| 2026-12-12 | 3.8 | Added the dashboard, drill-downs and ticker controls (#941). Only this flow was inspected. |

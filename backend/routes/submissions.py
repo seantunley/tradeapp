@@ -506,6 +506,15 @@ def _match_search(sub: dict, q: str) -> bool:
     return False
 
 
+@router.get("/dealer/home-analytics")
+async def home_analytics(months_back: int = Query(0, ge=0, le=5), current: dict = Depends(get_current_user)):
+    """Dealer-only Home summary. The client cannot choose a dealership or supply a list of vehicle IDs."""
+    from services.home_analytics import dashboard_summary
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Dealer access required.")
+    return await dashboard_summary(db, await my_submissions_scope(current), datetime.now(SAST), months_back)
+
+
 @router.get("/dealer/recent-submissions-ticker")
 async def recent_submissions_ticker(
     limit: int = 20,

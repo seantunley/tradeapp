@@ -1,0 +1,122 @@
+import React, { useState } from "react";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { sastLocaleDateString, sastMonthStart } from "@/src/utils/sast";
+import { body } from "../fonts";
+import { rand } from "../format";
+import { NavIcon } from "../NavIcon";
+import { C, HOME } from "../tokens";
+import { age, followUps, type Summary } from "./dashboardAnalytics";
+import { FollowUpSheet, labels, type FollowUp } from "./FollowUpSheet";
+import { MonthlyPerformance } from "./MonthlyPerformance";
+import type { Row } from "./model";
+
+function Panel({ title, sub, weight, children }: {
+  title: string; sub: string; weight?: number; children: React.ReactNode;
+}) {
+  return <View style={[s.panel, { flex: weight }]}>
+    <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill}
+      start={{ x: 0, y: 0 }} end={{ x: .55, y: 1 }} />
+    <View style={[s.line, s.header]}>
+      <Text accessibilityRole="header" style={s.title}>{title}</Text>
+      {!!sub && <Text style={s.note}>{sub}</Text>}
+    </View>
+    {children}
+  </View>;
+}
+
+function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
+  return <>
+    <Text style={[s.note, { marginTop: 8, marginBottom: 4 }]}>Requests for cover across the platform this month</Text>
+    {!list.length && <Text style={s.empty}>No requests for cover yet.</Text>}
+    {list.map(({ name, count }, i) =>
+      <View key={name} style={[s.line, { minHeight: 30, flexGrow: 1 }]}>
+        <Text style={[s.label, { width: "32%", fontSize: 14 }]}>{name}</Text>
+        <View style={[s.flex, s.track]} aria-hidden>
+          <LinearGradient colors={i ? [C.sky, HOME.barBlue] : HOME.surfaces.mint}
+            style={{ width: `${100 * count / list[0].count}%`, height: 8, borderRadius: 4 }} />
+        </View>
+        <Text style={[s.label, { minWidth: 26, textAlign: "right" }]}>{count}</Text>
+      </View>)}
+  </>;
+}
+
+export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload }: {
+  now: number; month: number; mine: Row[]; ready: boolean; cut: boolean; gap: number;
+  snapshot: Summary | null; error: string | null; reload: () => void;
+}) {
+  const { width } = useWindowDimensions();
+  const [expanded, expand] = useState(true);
+  const [kind, show] = useState<FollowUp | null>(null);
+  const wide = width >= 1230;
+  const { gaps, total, waiting } = followUps(mine, now);
+  const full = snapshot && !snapshot.partial ? snapshot : null;
+  const revisions = full?.revisions ?? [];
+  const raised = revisions.filter(row => row.after > row.before).length;
+  const rows = { gaps, waiting, revisions };
+  const period = full ? "1–" + full.current.daily.length + " " +
+    sastLocaleDateString(sastMonthStart(month), "en-GB", { month: "long" }) : "";
+  const partial = (k: FollowUp) => k === "revisions" ? !!full?.revisions_partial : cut;
+  const unavailable = error ? "Unavailable" : snapshot ? "Incomplete data" : "Loading…";
+  const follow = <Panel title="Cover follow-ups" sub="My valuations" weight={wide ? 1.05 : undefined}>
+    {(["gaps", "waiting", "revisions"] as const).map((k, i) => {
+      const ok = k === "revisions" ? !!full : ready;
+      const n = rows[k].length;
+      return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok}
+        onPress={() => show(k)} style={({ pressed, hovered }) =>
+          [s.line, s.follow, i > 0 && s.border, (pressed || hovered) && { backgroundColor: C.wash }]}>
+        <View style={[s.flex, { gap: 3 }]}>
+          <Text style={s.label}>{labels[k]}</Text>
+          <Text style={s.note}>{!ok ? (k === "revisions" ? unavailable : "Waiting for valuations") :
+            k === "gaps" ? (partial(k) ? "At least " : "") + rand(total) + " combined gap" :
+            k === "waiting" ? n ? "Oldest waiting · " + age(waiting[0].age) : cut ? "Partial results" : "No outstanding vehicles" :
+            <><Text style={{ color: C.green }}>↑ {raised} raised</Text>　<Text style={{ color: C.amber }}>↓ {n - raised} reduced</Text></>}</Text>
+        </View>
+        <Text style={[s.count, k === "gaps" && n > 0 && { color: C.amber }]}>{ok ? n + (partial(k) ? "+" : "") : "—"}</Text>
+        <NavIcon name="chevron" size={16} color={HOME.hint} />
+      </Pressable>;
+    })}
+  </Panel>;
+  const makes = <Panel title="Most requested makes" sub="TradeApp" weight={wide ? 1 : undefined}>
+    {snapshot?.makes ? <Makes list={snapshot.makes} /> : <Text style={s.empty}>{unavailable}</Text>}
+  </Panel>;
+  const performance = <Panel title="Monthly performance" sub={period} weight={wide ? 1.54 : undefined}>
+    {full ? <MonthlyPerformance current={full.current} previous={full.previous} month={month} /> :
+      <Text style={s.empty}>{unavailable}</Text>}
+  </Panel>;
+  return <View style={{ gap: 10 }} testID="home-analytics">
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} testID="analytics-toggle"
+      onPress={() => expand(v => !v)} style={[s.line, { minHeight: wide ? 32 : 44 }]}>
+      <Text style={[s.title, s.flex, { fontSize: 20 }]}>Analytics</Text>
+      <Text style={s.note}>{expanded ? "Collapse" : "Show"} analytics</Text>
+      <NavIcon name={expanded ? "chevUp" : "down"} size={17} color={HOME.muted} />
+    </Pressable>
+    {expanded && <>
+      {!!error && <Pressable accessibilityRole="button" onPress={reload} style={{ paddingVertical: 8 }}>
+        <Text style={[s.note, { color: C.amber }]}>{snapshot ? "Showing earlier analytics." : "Couldn’t load analytics."} Tap to retry.</Text>
+      </Pressable>}
+      <View style={{ flexDirection: wide ? "row" : "column", gap }}>
+        {follow}{performance}{makes}
+      </View>
+    </>}
+    {kind && (kind === "revisions" ? !!full : ready) &&
+      <FollowUpSheet key={kind} kind={kind} rows={rows[kind]} partial={partial(kind)} total={total} close={() => show(null)} />}
+  </View>;
+}
+
+const s = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  line: { flexDirection: "row", gap: 10, alignItems: "center" },
+  panel: { minWidth: 0, backgroundColor: HOME.panel, borderColor: HOME.edge, borderWidth: 1, borderTopColor: HOME.light,
+    borderBottomColor: HOME.base, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderRadius: 13,
+    overflow: "hidden", boxShadow: HOME.panelShadow },
+  header: { paddingBottom: 10, borderBottomWidth: 1, borderColor: HOME.divider, flexWrap: "wrap", justifyContent: "space-between", rowGap: 3 },
+  title: { ...body(700), fontSize: 18, color: C.white, letterSpacing: -.55 },
+  label: { ...body(600), fontSize: 15, color: C.white, letterSpacing: -.25 },
+  note: { ...body(400), fontSize: 13, color: HOME.muted },
+  empty: { ...body(400), fontSize: 14, color: HOME.muted, paddingVertical: 20 },
+  count: { ...body(700), fontSize: 22, color: C.white, fontVariant: ["tabular-nums"] },
+  follow: { minHeight: 58, flexGrow: 1, paddingVertical: 7 },
+  border: { borderTopWidth: 1, borderColor: HOME.divider },
+  track: { height: 8, backgroundColor: HOME.track, borderRadius: 4 },
+});

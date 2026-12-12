@@ -31,7 +31,7 @@ export function dealershipLabel(user: User | null, acting: string | null) {
 }
 
 /**
- * The last visit to Home before this run of the app, per user and dealership, kept on this device: covers that came in
+ * The last visit to the Worklist before this run of the app, per user and dealership, kept on this device: covers that came in
  * after it are "new". It holds still while the app runs, so the new covers stay marked until the next visit. Null on
  * the first visit (nothing is new yet).
  * ponytail: per device; a server-side "last signed in" would follow the dealer across devices.
@@ -81,7 +81,7 @@ async function readMonthlyCovers(signal: AbortSignal, now: Date) {
     }
     if (!r?.has_more) return { rows, cut: false, version };
     const oldest = Date.parse(page[page.length - 1]?.my_cover?.created_at ?? "");
-    if (page.length && oldest < start) return { rows, cut: false, version }; // this page reached back before the month
+    if (page.length && oldest < start) return { rows, cut: false, hasOlder: true, version }; // month complete, history partial
   }
   return { rows, cut: true, version };
 }
@@ -90,7 +90,7 @@ const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
 type HomeData = {
   mine: Row[]; queue: Row[]; standing: Row[]; given: Row[] | null; covers: Record<string, Cover[]>;
-  mineCut: boolean; queueCut: boolean; standingCut: boolean; givenCut: boolean;
+  mineCut: boolean; queueCut: boolean; standingCut: boolean; givenCut: boolean; hasOlder?: boolean;
   unread: number; detailsPending: boolean; at: number; version?: string | null;
 };
 
@@ -102,11 +102,11 @@ async function receivedCovers(ready: Row[], signal: AbortSignal): Promise<Record
     .map(row => [row.id, response.covers[row.id]]));
 }
 
-export function useHome() {
+export function useHome(worklist = true) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
-  const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
+  const since = useLastVisit(worklist ? `${user?.id ?? ""}|${acting ?? ""}` : "");
   const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
     const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
@@ -117,7 +117,7 @@ export function useHome() {
       agent ? apiFetch("/api/cover/mine", { signal }) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
-    const ready = readyCars(mine);
+    const ready = worklist ? readyCars(mine) : [];
     const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
     if (signal.aborted) throw new Error("Cancelled");
@@ -134,7 +134,8 @@ export function useHome() {
     const v = mineR.changeVersion;
     const consistent = !agent || (v === queueR?.change_version && v === standingR?.change_version && v === given?.version);
     const complete = Object.keys(covers).length === Math.min(ready.length, COVER_READS);
-    return { ...core, version: consistent && complete ? v : null, given: given?.rows ?? null, givenCut: !!given?.cut, covers,
+    return { ...core, version: consistent && complete ? v : null, given: given?.rows ?? null, givenCut: !!given?.cut,
+      hasOlder: !!given?.hasOlder, covers,
       unread: ready.length - Object.keys(covers).length, detailsPending: false };
   }, { watch: true, skipUnchanged: true, clearOnDenied: true, versionOf: result => result.version });
 
@@ -146,7 +147,7 @@ export function useHome() {
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
-    dealership: dealershipLabel(user, acting), agent, since, data, error, loading, reload, items, now,
+    dealership: dealershipLabel(user, acting), scope: JSON.stringify([user?.id, acting, agent]), agent, since, data, error, loading, reload, items, now,
     calls, gives,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
     unreadLine: data?.detailsPending ? "Checking cover activity…" : data?.unread

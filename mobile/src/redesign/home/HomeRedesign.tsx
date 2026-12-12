@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
 import { km, plateMatches, rand } from "../format";
@@ -26,7 +26,7 @@ import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VehicleListName } from "../VehicleListName";
 import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
-import { PlatformActivity } from "./PlatformActivity";
+import { DealerDashboard } from "./DealerDashboard";
 import { NO_AGENT, useHome, type Home } from "./useHome";
 import { AccountHold } from "../billing/Billing";
 
@@ -159,7 +159,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
   );
 }
 
-function Desktop({ h }: { h: Home }) {
+function Desktop({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const now = useNow();
@@ -223,11 +223,11 @@ function Desktop({ h }: { h: Home }) {
             <SubLine h={h} />
           </View>
           <View style={s.headerActions}>
+            <Btn small label="Back to Home" onPress={back} testID="worklist-back" />
             {!beside && h.data ? <Btn small label="Overview" onPress={() => setOverviewOpen(true)} testID="home-overview-open" /> : null}
             <Btn kind="primary" icon="plus" label="Get cover" onPress={() => router.push("/get-cover")} testID="home-get-cover" style={s.headerButton} />
           </View>
         </View>
-        <PlatformActivity />
         <LoadError h={h} />
         <AccountHold />
         <HomeStats h={h} />
@@ -301,11 +301,12 @@ function Desktop({ h }: { h: Home }) {
 
 // ---------------------------------------------------------------- phone
 
-function Phone({ h }: { h: Home }) {
+function Phone({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
   const waiting = h.items.filter((t) => t.k === "give");
   return (
     <Page testID="home-page">
+      <Btn small label="Back to Home" onPress={back} testID="worklist-back" />
       <View>
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{h.dealership || "Home"}</Text>
         <View style={{ marginTop: 6 }}><SubLine h={h} /></View>
@@ -317,7 +318,6 @@ function Phone({ h }: { h: Home }) {
           <NavIcon name="getCover" size={22} color={C.void} />
         </Pressable>
       </View>
-      <PlatformActivity />
       <LoadError h={h} />
       <AccountHold />
       <View>
@@ -400,9 +400,19 @@ function PhoneCars({ h }: { h: Home }) {
 }
 
 export function HomeRedesign() {
-  const h = useHome();
+  const { view } = useLocalSearchParams<{ view?: string }>();
+  const worklist = view === "worklist";
+  return <HomeView key={worklist ? "worklist" : "dashboard"} worklist={worklist} />;
+}
+
+function HomeView({ worklist }: { worklist: boolean }) {
+  const router = useRouter();
+  const h = useHome(worklist);
   useScreenPerformance("home", !!h.data, !!h.error);
-  return useDesk() ? <Desktop h={h} /> : <Phone h={h} />;
+  const desk = useDesk();
+  if (!worklist) return <DealerDashboard key={h.scope} h={h} worklist={() => router.push({ pathname: "/", params: { view: "worklist" } })} />;
+  const Worklist = desk ? Desktop : Phone;
+  return <Worklist h={h} back={() => router.replace("/")} />;
 }
 
 

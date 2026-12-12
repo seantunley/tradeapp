@@ -194,7 +194,7 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 ### Opening dealer lists (#914)
 
-Home shows the worklist while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
+Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
 
 Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
@@ -262,6 +262,60 @@ flowchart LR
   Strip -->|Refresh failed| Retry[Open list to retry]
 ```
 
+## Home counts and outcomes (#941)
+
+[Dashboard selectors](../../mobile/src/redesign/home/dashboardModel.ts) reuse the scoped
+[Home reads](../../mobile/src/redesign/home/useHome.ts). The in-progress counter includes
+open cars with and without covers. Available excludes standing covers and expired windows.
+New today is the subset created today in SAST, falling back to the submission date.
+Cars covered this month counts distinct vehicles with a cover created in the current SAST
+month. The final history page may include older records which do not count. When history
+fails, the current month's active vehicles are a lower bound with a retry. A plus sign
+marks incomplete counts. Active and closed filters require a complete standing list.
+Rows missing from an incomplete standing list show status unavailable. Pending and
+failed initial loads cannot produce a zero.
+
+Receiving cover counts each in-progress submission once, split by positive or zero open
+covers. Giving cover splits available vehicles by the agent's recorded previous view.
+The percentage uses the corresponding counter as its denominator. Missing statuses and
+truncated lists suppress the percentage and mark counts as minimums. Empty lists show
+an empty state. Each deadline list reuses the Worklist window (future through exactly
+24 hours), orders vehicles soonest first and displays deadlines in SAST. These vehicles
+overlap the status counts. They do not form a third group.
+
+```mermaid
+flowchart TD
+  Scope[Scoped submissions] --> Done{Deal done is true?}
+  Done -->|Yes| Month{Outcome in selected SAST month?}
+  Done -->|No| Skip[Exclude from total]
+  Month -->|No| Skip
+  Month -->|Yes| Buyer[Group once by buyer kind]
+  Buyer --> Groups[Stock, cover, outside or unclassified]
+  Groups --> Total[Ring and searchable outcome lists]
+  Total --> Vehicle[Own vehicle detail]
+```
+
+Use sold date, then purchase date, then update date as in Home's existing monthly summary.
+The current month and five preceding months are selectable. An unknown buyer on a
+dated, completed deal is shown separately. No-deal reasons never determine these categories.
+The queue and covered lists link to cover detail. Neither list changes a price or records
+an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
+count reconciliation, role checks, navigation and ticker controls.
+
+The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
+ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
+by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
+For non-draft, unretracted valuations created in the period, the average includes zero-cover vehicles.
+Each cover counts once when first placed in the period, regardless of later edits or closure.
+The median uses only vehicles with a valid first placement. Month to date compares equal elapsed
+SAST time in the preceding month, capped at month end. Historical months compare full months.
+
+Below-offer comparisons require a saved positive customer offer and a lower positive top open
+cover. Clearing an offer removes the comparison. Waiting starts at submission and requires 24 hours
+without any cover, including closed ones. Today's changes compare consecutive known prices, date
+changes at the successor version and ignore same-price renewals. A retained latest change is counted
+once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -272,3 +326,4 @@ flowchart LR
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the last cover activity rules (#891); only that section was re-verified |
 | 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |
+| 2026-12-12 | 3.4 | Documented dealer Home counts and monthly outcome grouping (#941). Only this flow was inspected. |

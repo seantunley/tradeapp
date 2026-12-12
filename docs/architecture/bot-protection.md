@@ -34,6 +34,11 @@ reports), also in observe mode by default (`READ_BUDGETS_MODE=observe`).
 
 Admins are never restricted automatically, in either mode. The partner API has its own limits and isn't watched.
 
+Home's dealer analytics endpoint shares the authenticated list budget with the valuation list
+and activity ticker. Each selected month is a list read. Opening a local gap comparison, expanding
+the analytics section or viewing another batch of already loaded rows does not issue a request.
+See [classification tests](../../backend/tests_docstore/test_read_budget.py).
+
 ### Evidence so far
 
 On hosted development the watch has recorded **no findings at all** since it went in (checked 12 December: 0 rows in
