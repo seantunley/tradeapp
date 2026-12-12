@@ -47,10 +47,10 @@ export function changed(seen: Seen, version: unknown): boolean {
   return before !== m[2];
 }
 
-export type ChangeChannel = "version" | "activity_version";
+export type ChangeChannel = "version" | "activity_version" | "dealer_version";
 type OnChange = (version: string | null) => void;
 const subscribers = new Set<{ channel: ChangeChannel; change: OnChange; health: (healthy: boolean) => void; recoverNull: boolean; checked?: number }>();
-const baselines = () => ({ version: fresh(), activity_version: fresh() });
+const baselines = () => ({ version: fresh(), activity_version: fresh(), dealer_version: fresh() });
 let seen = baselines();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();

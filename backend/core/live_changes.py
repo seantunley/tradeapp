@@ -120,10 +120,11 @@ def forget_all() -> None:
     _profiles.clear()
 
 
-def list_version(current: dict) -> str | None:
+def list_version(current: dict, *, dealer_only: bool = False) -> str | None:
     """Capture the poll version before a list starts reading, so a mid-read write still triggers a refresh."""
     session = current.get("_session") or {}
-    return version_for({"sub": current.get("id"), "sv": session.get("sv"), "iat": session.get("iat", 0)})
+    return version_for({"sub": current.get("id"), "sv": session.get("sv"), "iat": session.get("iat", 0)},
+                       dealer_only=dealer_only)
 
 
 def activity_version() -> str:
@@ -132,7 +133,7 @@ def activity_version() -> str:
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"
 
 
-def version_for(claims: dict) -> str | None:
+def version_for(claims: dict, *, dealer_only: bool = False) -> str | None:
     """The caller's opaque version, or None when there is no current copy of their session (none yet, dropped,
     expired, or it no longer matches the token: signed out, sessions ended)."""
     uid = str(claims.get("sub") or "")
@@ -142,5 +143,6 @@ def version_for(claims: dict) -> str | None:
         p = None
     if not p or claims.get("sv") != p["sv"] or (p["valid_from"] and claims.get("iat", 0) <= p["valid_from"]):
         return None
-    state = ",".join(f"{s}={_counts.get(s, 0)}" for s in sorted(p["scopes"]))
+    state = ",".join(f"{s}={_counts.get(s, 0)}" for s in sorted(p["scopes"])
+                     if not dealer_only or s.startswith("d:") or s == "all")
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"

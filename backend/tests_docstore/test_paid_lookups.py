@@ -54,6 +54,33 @@ def lookup(api, tokens, sub_id):
     return lambda **kw: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={"submission_id": sub_id, **kw})
 
 
+def test_direct_guide_reuses_definite_misses_but_retries_failures(monkeypatch):
+    from collections import defaultdict, deque
+    from services import tu_valuation
+
+    monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
+    no_values = {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+        "VehicleCode": "12345678", "ResultCode": "MSG000", "TradePrice": "0", "RetailPrice": "0"}}}}
+    calls = supplier(monkeypatch, [MSG039, no_values, RuntimeError("offline"), PRICED])
+
+    async def scenario(api, tokens, db):
+        async def direct(plate):
+            return await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={"vin": VIN, "reg": plate})
+
+        for expected, plate, code in [(1, "CA123456", "MSG039"), (2, "CA123457", "MSG000")]:
+            first = (await direct(plate)).json()
+            repeat = (await direct(plate)).json()
+            assert first["trade"] is None and first["result_code"] == code
+            assert repeat["reused"] and repeat["quote_id"] == first["quote_id"]
+            assert repeat["result_code"] == code and repeat["trade"] is None
+            assert len(calls) == expected
+        assert (await direct("CA123458")).status_code >= 500
+        assert (await direct("CA123458")).json()["trade"] == 250000
+        assert len(calls) == 4
+
+    run(monkeypatch, scenario)
+
+
 def test_an_unpriceable_car_is_not_looked_up_again_on_the_next_open(monkeypatch):
     calls = supplier(monkeypatch, [MSG039])
 
