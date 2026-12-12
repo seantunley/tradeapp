@@ -104,7 +104,7 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
     <Rows>
       <Row compact={compact} label="Overall" value={condition || "—"} />
       <Row compact={compact} label="Service history" value={service || "—"} />
-      <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" />
+      {!compact || (extras && extras !== "—") ? <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" /> : null}
       <BodyPanels compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
         photoIds={photoIds} photoSubId={photoSubId} />
       {items.map((r, i) => {
@@ -170,15 +170,16 @@ export function HistoryTab({ history }: { history: any[] }) {
   );
 }
 
-export function VehicleRecon({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
+export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
   const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub } : undefined;
   return <>
-    {owner ? <View style={s.reconActions}>
-      <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>
-      <Btn small kind="graphite" icon="edit" label="Edit condition & recon" onPress={() => setEditing(true)} />
+    {owner || heading ? <View style={s.reconActions}>
+      {heading ?? <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>}
+      {owner ? <Btn small kind="graphite" icon="edit" label={heading ? "Edit" : "Edit condition & recon"} accessibilityLabel="Edit condition & recon" onPress={() => setEditing(true)} /> : null}
     </View> : null}
+    {heading && owner && x.sub.condition_edited_at ? <Text style={s.editNote}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
     <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
       service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
       panels={x.sub?.marked_panels} unseen={x.sub?.unseen} owner={owner} panelsEditedAt={x.sub?.body_panels_edited_at}

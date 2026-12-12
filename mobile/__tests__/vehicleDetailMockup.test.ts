@@ -1,17 +1,50 @@
 import { describe, expect, it } from "@jest/globals";
-import { coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
+import { coverGauge } from "@/src/redesign/give/view";
+import { coverChange as coverChangeAt, coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
 describe("vehicle detail mockup data", () => {
   it("uses open covers only and the current positive trade value for the gauge", () => {
     const covers = [{ id: "a", price_zar: 435000 }, { id: "b", price_zar: 425000 }, { id: "c", price_zar: 410000 }, { id: "d", price_zar: 900000, status: "expired" }];
-    expect(coverPosition(covers, 420000)?.percent.toFixed(1)).toBe("0.8");
+    expect(coverPosition(covers, 420000)?.percent.toFixed(1)).toBe("3.6");
+    expect(coverPosition([{ id: "a", price_zar: 265000 }, { id: "b", price_zar: 260000 }], 284318)?.percent.toFixed(1)).toBe("-6.8");
     expect(coverPosition(covers, null)).toBeNull();
     expect(coverPosition(covers, 0)).toBeNull();
     expect(coverPosition([], 420000)).toBeNull();
     expect(coverPosition([{ id: "bad", price_zar: NaN }], 420000)).toBeNull();
   });
+  it("colours the percentage by the dial's own zones, the 5% edges inside the green (#889 review)", () => {
+    const side = (price_zar: number, trade: number) => {
+      const at = coverPosition([{ id: "a", price_zar }], trade)!, g = coverGauge(trade, null, price_zar)!;
+      expect(at.side).toBe(price_zar < g.lo ? "below" : price_zar > g.hi ? "above" : "inside");
+      return at.side;
+    };
+    expect(side(298750, 284318)).toBe("above"); // 5.1%: the rounded band ended at R299 000
+    expect(side(210000, 200000)).toBe("inside"); // exactly 5%
+    expect(side(210001, 200000)).toBe("above");
+    expect(side(190000, 200000)).toBe("inside"); // exactly -5%
+    expect(side(189999, 200000)).toBe("below");
+  });
+  it("shows only proven revisions and distinguishes a new cover from a renewal", () => {
+    const created_at = "2026-12-11T06:00:00Z", at = "2026-12-11T07:00:00Z";
+    const row = { id: "a", price_zar: 265000, created_at, updated_at: "2026-12-11T08:00:00Z" };
+    const now = Date.parse("2026-12-11T20:00:00Z"), coverChange = (c: any) => coverChangeAt(c, now);
+    expect(coverChange({ ...row, updated_at: created_at })).toBe("New");
+    expect(coverChangeAt({ ...row, updated_at: created_at }, now + 3 * 3600000)).toBe("Unchanged"); // 01:00 SAST the next day
+    expect(coverChange({ ...row, price_history_incomplete: false })).toBe("Unchanged");
+    expect(coverChange({ ...row, price_history_incomplete: true })).toBeNull();
+    expect(coverChange({ ...row, updated_at: at, price_revision: { at, from_zar: 260000, to_zar: 265000 } })).toBe(5000);
+    expect(coverChange({ ...row, updated_at: at, price_revision: { at, from_zar: 267000, to_zar: 265000 } })).toBe(-2000);
+    // Raised at 09:00 SAST, then renewed at the same price at 10:00: the latest update changed nothing (#889 review).
+    const raised = { at: "2026-12-11T09:00:00+02:00", from_zar: 260000, to_zar: 265000 };
+    expect(coverChange({ ...row, price_revision: raised })).toBe("Unchanged");
+    expect(coverChange({ ...row, updated_at: at, price_revision: raised })).toBe(5000); // one instant, two offsets
+    expect(coverChange({ ...row, price_history_incomplete: true, price_revision: raised })).toBeNull();
+    expect(coverChange({ ...row, price_revision: { ...raised, at: "invalid" } })).toBeNull();
+  });
   it("formats stored UTC timestamps in SAST, including timestamps without a zone", () => {
     expect(detailTime("2026-12-02T07:14:00")).toBe("02 Dec 2026, 09:14");
-    expect(coverTime({ id: "a", price_zar: 1, updated_at: "2026-12-02T07:27:00Z" })).toBe("09:27");
+    const cover = { id: "a", price_zar: 1, updated_at: "2026-12-02T07:27:00Z" };
+    expect(coverTime(cover, Date.parse("2026-12-02T21:00:00Z"))).toBe("09:27");
+    expect(coverTime(cover, Date.parse("2026-12-02T23:00:00Z"))).toBe("2 Dec, 09:27"); // 01:00 SAST the next day
     expect(detailTime("invalid")).toBe("—");
   });
   it("never shows a negative timer or invents an expiry", () => {
