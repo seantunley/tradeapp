@@ -71,10 +71,10 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ## Issues and labels
 
-- Anything that needs fixing gets a labelled issue **before** its branch or PR (owner, 6 Dec 2026): bugs found while working, review findings that need separate work, activation or deployment gaps, owner decisions that need code, and agent work.
-- Every PR body says "Closes #N". Only GitHub closing keywords link the PR and close the issue; "Part of #N" does neither.
-- Use "Part of #N" only inside a genuine multi-PR stack; the last PR says "Closes". If a PR finishes only part of an issue, split the leftover into its own labelled issue.
-- Review findings fixed inside the PR under review are covered by that PR's issue. Anything separate gets a new issue straight away.
+- **One issue per job** (owner, 12 Dec 2026; relaxes the 6 Dec rule). Each job that needs fixing or building gets a labelled issue **before** its branch or PR: bugs found while working, features, activation or deployment gaps, owner decisions that need code, and agent work.
+- A job done in several PRs keeps its one issue; don't open sub-issues for the parts. Give the issue a checklist of the parts. Each PR says "Part of #N", and the PR that finishes the job says "Closes #N". Only "Closes" links the PR and closes the issue on merge.
+- Small test-only, documentation or CI fixes for work that already has an issue use that issue; they don't need one of their own.
+- Review findings fixed inside the PR under review are covered by that PR's issue. A finding that is a separate job (a different bug, a follow-up for later) gets its own issue straight away.
 - Every new issue gets labels at creation (5 Dec 2026), from the existing set only (`gh label list`):
   - a type: bug, enhancement, feature, documentation or testing;
   - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;
@@ -176,10 +176,15 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Show the owner the rendered PDF opened on screen; file cards in chat were not visible to them.
 - TradeAPP gives no valuation of its own: the TransUnion trade value is accepted at submission.
 
-### Billing (3 Dec 2026, PR #210, #209)
-- The billing module was removed; it will be rebuilt on a third-party platform (subscription model). Open billing items live in #47.
-- Add no charges, prices, fees or fee wording anywhere until #47 decides. VIN reports show no prices; there is no submission fee or agreement popup.
-- Kept from billing: rewards, partner API usage counting, the dealer's own invoice details (and its PDF button), and the dealer-write security recheck (`tenancy.write_guard`).
+### Billing (11 Dec 2026, #862; replaces the 3 Dec "no charges" rule)
+- Billing runs on Lago, self-hosted, and is off unless `BILLING_ENABLED` and the Lago settings are set. The design is in `docs/architecture/billing.md`.
+- Charges: a monthly subscription per payer (pro-rata by day), plus history reports, VIN reports and the Trust Report (once per car). Each item can be switched on or off; every price is set by an admin, never in code.
+- A dealer group or each dealership pays, set per client. Tax invoices with 15% VAT, issued on the 1st, due on the 7th; reminders on the 7th and 14th; on hold 14 days after the due date.
+- Lago does the billing (usage totals, pro-rata, VAT, numbering, issuing). TradeAPP records charges, draws and seals the invoice PDF, takes payments, sends the emails and decides holds.
+- A charge is recorded only for what the dealer received, once, in the same write as the delivery. Never for an admin, a failed order or a switched-off item.
+- On hold: sign in, view everything, pay, record outcomes and My Offer, decline covers. No submitting, report orders, covers or downloads. Invoices and balances show to managers only.
+- No price or fee wording outside billing: VIN reports and report screens show no prices; there is no submission fee or agreement popup.
+- Kept from the old module: rewards, partner API usage counting, the dealer's own invoice details (and its PDF button), and the dealer-write security recheck (`tenancy.write_guard`).
 - Trash keeps deleted records indefinitely (`TRASH_RETENTION_DAYS` stays 0).
 
 ### Stored PDFs (6 Dec 2026, PR #384)

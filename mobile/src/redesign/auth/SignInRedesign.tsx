@@ -16,6 +16,7 @@ import { Logo } from "../TopBar";
 import { C } from "../tokens";
 import { Btn, Field, PasswordField } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
+import { useSecurityCheck } from "./securityCheck";
 import { SecondStepRedesign } from "./SecondStepRedesign";
 import { SIGN_IN_PHOTO } from "./AccessLayout";
 
@@ -44,15 +45,18 @@ function useSignIn() {
   };
   // Signed in: the root layout navigates, to a scan link opened while signed out or home (one owner, #337).
   const home = () => undefined;
+  const check = useSecurityCheck("login");
   const signIn = () => {
-    if (inFlight.current) return;
+    if (inFlight.current || !check.ready) return; // the security check's token is still to come (web)
     if (!email.trim() || !password) return setError("Enter your email and password.");
     return once(async () => {
       try {
-        const next = await login(email.trim(), password);
+        const next = await login(email.trim(), password, check.headers);
         if (next) setSecond(next); else home();
       } catch (e: any) {
         setError(signInError(e));
+      } finally {
+        check.reset(); // a token is good for one attempt
       }
     });
   };
@@ -64,7 +68,7 @@ function useSignIn() {
   // A stale error goes as soon as the dealer retypes (#401).
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
   return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error: error || notice, second, setSecond,
-    signIn, passkey, home, router };
+    signIn, passkey, home, router, check };
 }
 
 /** On the web, a real form so password managers pair the email and password (#393); `display: contents` keeps the
@@ -92,7 +96,8 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
           autoComplete="current-password" returnKeyType="go" testID="login-password-input" />
       </Labelled>
       {x.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="login-error">{x.error}</Text> : null}
-      <Btn kind="primary" block label={x.busy ? "Signing in…" : "Sign in"} onPress={x.signIn} disabled={x.busy} testID="login-submit-button" />
+      {x.check.widget}
+      <Btn kind="primary" block label={x.busy ? "Signing in…" : "Sign in"} onPress={x.signIn} disabled={x.busy || !x.check.ready} testID="login-submit-button" />
       {passkeysAvailable() ? (
         <Btn block icon="key" label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} testID="login-passkey-button" />
       ) : null}

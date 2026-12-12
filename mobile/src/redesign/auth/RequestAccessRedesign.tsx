@@ -14,6 +14,7 @@ import { AccessLayout } from "./AccessLayout";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Field, Panel } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
+import { useSecurityCheck } from "./securityCheck";
 
 const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"];
 const ROLES = ["Dealer principal", "Used car manager", "Sales executive"];
@@ -39,17 +40,20 @@ function RequestAccess() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setError(null); };
+  const check = useSecurityCheck("access_request");
   const send = async () => {
+    if (busy || !check.ready) return; // the security check's token is still to come (web)
     const problem = requestProblem(f);
     if (problem) return setError(problem);
     setBusy(true);
     try {
-      await apiFetch("/api/access-requests", { method: "POST", body: JSON.stringify({ ...f, referral_code: f.referral_code.trim() || null }) });
+      await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify({ ...f, referral_code: f.referral_code.trim() || null }) });
       setDone(true);
     } catch (e: any) {
       setError(e?.message || "Couldn't send your request. Please try again.");
     } finally {
       setBusy(false);
+      check.reset(); // a token is good for one request
     }
   };
   const field = (k: keyof typeof f, label: string, extra: object = {}) => (
@@ -99,7 +103,8 @@ function RequestAccess() {
         )}
         {field("referral_code", "Referral code (optional)", { autoCapitalize: "characters" })}
         {error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="ra-error">{error}</Text> : null}
-        <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy} testID="ra-send" />
+        {check.widget}
+        <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy || !check.ready} testID="ra-send" />
         <Text style={[TYPE.textSm, { color: C.sand }]}>
           {"By requesting access you agree to the "}
           <TextLink label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
