@@ -10,6 +10,7 @@ import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
+import { NavIcon } from "../NavIcon";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C, useTokens } from "../tokens";
 import { Label, Panel, Row, Rows, Tag } from "../ui";
@@ -112,22 +113,24 @@ export function ConditionService({ sub, compact }: { sub: any; compact?: boolean
     ["Body panels", panelsText(sub) || "—"],
   ];
   if (compact) {
-    const summary = [
-      { label: "Overall condition", value: cond === "—" ? cond : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} /> },
-      ...details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans")
-        .map(([label, value]) => ({ label, value })),
-    ];
+    const summary = details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
     return (
-      <Section title="Condition & service" compact>
-        <Rows>
-          {summary.map(({ label, value }) => <Row compact key={label} label={label} value={value} />)}
-        </Rows>
+      <Section title="Condition & service" compact right={cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
+        {summary.map(([label, value]) => (
+          <View key={label} style={s.summaryRow}>
+            <Text style={s.summaryText}>{label}</Text>
+            <Text style={[s.summaryText, s.summaryValue]}>{value === "—" ? "Not supplied" : value}</Text>
+          </View>
+        ))}
         {rates.some(([, value]) => value != null) ? (
           <View style={s.compactRates}>
             {rates.map(([label, value]) => value == null ? null : (
               <View key={label} style={s.compactRate}>
                 <Text style={s.compactLabel}>{label}</Text>
-                <Text style={s.compactValue}>{`${value}/10`}</Text>
+                <View style={s.score}>
+                  <Text style={s.compactValue}>{`${value}/10`}</Text>
+                  {value === 10 ? <NavIcon name="check" size={17} color={C.green} /> : null}
+                </View>
               </View>
             ))}
           </View>
@@ -190,6 +193,11 @@ export function Recalls({ sub, compact }: { sub: any; compact?: boolean }) {
           ))}
           <Text style={[body(400), { fontSize: 12, color: t.muted }]}>General guidance · confirm recall status with the manufacturer by VIN</Text>
         </View>
+      ) : compact ? (
+        <View style={s.notice}>
+          <NavIcon name="info" color={C.paper} size={18} />
+          <Text style={s.summaryText}>No report available yet.</Text>
+        </View>
       ) : (
         <View style={[s.idle, { borderColor: t.divider }]}>
           <Text style={[body(400), s.l13, { color: t.muted }]}>No recalls rundown on this car yet.</Text>
@@ -204,15 +212,17 @@ export function Recon({ sub, compact }: { sub: any; compact?: boolean }) {
   const items: any[] = sub?.reconditioning_items ?? [];
   const total = reconTotal(sub);
   return (
-    <Section title="Reconditioning estimate" compact={compact}
+    <Section title={compact ? "Reconditioning" : "Reconditioning estimate"} compact={compact}
       right={!compact ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text> : undefined}>
+      {compact ? <Text style={s.compactTotal}>{rand(total)}</Text> : null}
       {items.length ? items.map((r, i) => (
         <View key={i} style={[s.kv, { borderBottomColor: t.divider }]}>
           <Text style={[body(400), s.l13, { color: t.text, flexShrink: 1 }]}>{r?.category}{r?.area || (r?.label && r.label !== r.category) ? <Text style={{ color: t.muted }}>{` · ${r.area || r.label}`}</Text> : null}</Text>
           <Text style={[body(500), s.l13, { color: t.text }]}>{rand(Number(r?.amount_zar) || 0)}</Text>
         </View>
-      )) : <Text style={[body(400), s.l13, { color: t.muted }]}>No reconditioning listed.</Text>}
-      {compact ? <Row compact label="Estimated total" value={<Text style={s.compactTotal}>{rand(total)}</Text>} /> : null}
+      )) : <Text style={compact ? s.summaryText : [body(400), s.l13, { color: t.muted }]}>
+        {compact ? "No items listed." : "No reconditioning listed."}
+      </Text>}
     </Section>
   );
 }
@@ -293,12 +303,18 @@ export const facts = (sub: any, closes: string) => {
 export { km };
 
 const s = StyleSheet.create({
-  compactPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 6, flex: 1 },
+  summaryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 6,
+    borderBottomWidth: 1, borderColor: C.mist },
+  summaryText: { ...body(400), color: C.white, fontSize: 15, lineHeight: 20, flexShrink: 1 },
+  summaryValue: { ...body(500), textAlign: "right" },
+  score: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 3 },
+  notice: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6 },
+  compactPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 6, flexGrow: 1, borderColor: C.fog },
   compactHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, borderBottomWidth: 1, borderBottomColor: C.mist, paddingBottom: 7 },
-  compactTitle: { ...body(700), color: C.white, fontSize: 17, lineHeight: 22, flexShrink: 1 },
+  compactTitle: { ...body(700), color: C.white, fontSize: 21, lineHeight: 26, flexShrink: 1 },
   compactLabel: { ...TYPE.textXs, color: C.paper },
   compactValue: { ...body(600), color: C.white, fontSize: 16, lineHeight: 23 },
-  compactTotal: { ...body(700), color: C.white, fontSize: 18, lineHeight: 24 },
+  compactTotal: { ...body(700), color: C.white, fontSize: 23, lineHeight: 30 },
   compactRates: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 5 },
   compactRate: { flexGrow: 1, padding: 6, borderWidth: 1, borderColor: C.mist, borderRadius: 6 },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },

@@ -202,6 +202,13 @@ def main():
         expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
         expect(page.get_by_test_id("web-nav-home")).to_have_attribute("aria-current", "page")
         expect(page.get_by_test_id("web-nav-home")).to_have_css("display", "flex")
+        sidebar = page.get_by_test_id("dealer-sidebar")
+        expect(sidebar.get_by_text("Signed in as")).to_be_visible()
+        expect(sidebar.get_by_role("link", name="My Valuations")).to_be_visible()
+        joke = sidebar.get_by_test_id("dad-joke").bounding_box()
+        help_row = sidebar.get_by_role("button", name="Help & support").bounding_box()
+        assert 0 <= help_row["y"] - joke["y"] - joke["height"] <= 14
+        assert sidebar.get_by_test_id("web-nav-settings").bounding_box()["y"] > help_row["y"]
         expect(page.get_by_test_id("web-nav-profile")).to_have_css("display", "flex")
         choose = page.get_by_test_id("home-choose-mock-car")
         give = page.get_by_test_id("home-give-mock-queue")
@@ -255,9 +262,11 @@ def main():
         expect(page.get_by_test_id("get-cover")).to_be_visible()
         current = page.get_by_test_id("current-row-mock-car")
         current_photo = current.get_by_test_id("vehicle-row-photo")
-        expect(current_photo).to_have_css("width", "152px")
-        expect(current_photo).to_have_css("height", "88px")
-        assert current.bounding_box()["height"] >= 120
+        expect(current_photo).to_have_css("width", "100px")
+        expect(current_photo).to_have_css("height", "64px")
+        assert 84 <= current.bounding_box()["height"] < 120
+        expect(page.get_by_test_id("current-head-activity")).to_have_text("Last activity")
+        expect(page.get_by_test_id("all-valuations")).to_be_visible()
         page.get_by_test_id("current-sort-hi").click()
         expect(page.get_by_test_id("current-head-hi")).to_have_attribute("aria-sort", "ascending")
         layout.get_by_role("button", name="Grid view", exact=True).click()
@@ -279,15 +288,14 @@ def main():
         expect(drafts.get_by_role("button", name="Saved drafts (1)")).to_be_visible()
         resume = drafts.get_by_test_id("resume-draft")
         expect(resume).to_have_text("Resume draft")
-        assert resume.bounding_box()["y"] > page.get_by_test_id("enter-it").bounding_box()["y"]
-        draft_action = resume.bounding_box()
-        current_search = page.get_by_test_id("current-search").bounding_box()
-        assert draft_action["x"] + draft_action["width"] < current_search["x"]
-        assert abs(draft_action["y"] - current_search["y"]) < 2
+        assert resume.bounding_box()["y"] < page.get_by_test_id("enter-it").bounding_box()["y"]
+        assert page.get_by_test_id("enter-it").bounding_box()["x"] > page.get_by_test_id("read-disc").bounding_box()["x"]
         resume.click()
         expect(page.get_by_test_id("step-2")).to_have_attribute("aria-current", "step")
         page.get_by_test_id("web-nav-submissions").click()
         expect(page.get_by_test_id("subs-open-mock-car")).to_be_visible()
+        # My Valuations switches to the compact photo below 1536px.
+        page.set_viewport_size({"width": 1600, "height": 900})
         submission_photo = page.get_by_test_id("subs-table-row-mock-car").get_by_test_id("vehicle-row-photo")
         expect(submission_photo).to_have_css("width", "152px")
         expect(submission_photo).to_have_css("height", "88px")
@@ -296,6 +304,7 @@ def main():
         expect(page.get_by_test_id("subs-table-head-submitted")).to_have_attribute("aria-sort", "descending")
         page.get_by_test_id("subs-table-sort-submitted").click()
         expect(page.get_by_test_id("subs-table-head-submitted")).to_have_attribute("aria-sort", "ascending")
+        page.set_viewport_size({"width": 1440, "height": 900})
         layout = page.get_by_role("group", name="Vehicle layout")
         layout.get_by_role("button", name="Grid view", exact=True).click()
         submission_block = page.get_by_test_id("subs-block-mock-car")
@@ -320,11 +329,13 @@ def main():
         row = page.get_by_test_id("give-table-row-mock-queue")
         expect(row).to_be_visible()
         feed_photo = row.get_by_test_id("vehicle-row-photo")
-        expect(feed_photo).to_have_css("width", "152px")
-        expect(feed_photo).to_have_css("height", "88px")
-        assert row.bounding_box()["height"] >= 120
-        expect(row.get_by_text("R 420 000", exact=True)).to_have_css("font-size", "22px")
-        expect(row.get_by_text("Western Cape", exact=True)).to_have_css("font-size", "16px")
+        expect(feed_photo).to_have_css("width", "100px")
+        expect(feed_photo).to_have_css("height", "64px")
+        assert 84 <= row.bounding_box()["height"] < 120
+        expect(row.get_by_text("Cover needed")).to_be_visible()
+        expect(row.get_by_text("TransUnion")).to_be_visible()
+        expect(row.get_by_text("R 420 000", exact=True)).to_have_css("font-size", "15px")
+        expect(row.get_by_text("Western Cape", exact=True)).to_have_css("font-size", "12px")
         page.get_by_test_id("give-filters").click()
         for filter_id in ("give-prov", "give-body", "give-band-any", "give-reports"):
             expect(page.get_by_test_id(filter_id)).to_be_visible()
@@ -333,7 +344,9 @@ def main():
         give_block = page.get_by_test_id("give-block-mock-queue")
         expect(give_block.get_by_text("R 420 000", exact=True)).to_be_visible()
         expect(give_block.get_by_text("R 465 000", exact=True)).to_be_visible()
-        expect(page.get_by_test_id("give-block-sort")).to_be_visible()
+        page.get_by_test_id("give-sort").click()
+        expect(page.get_by_test_id("give-sort-left")).to_be_visible()
+        page.keyboard.press("Escape")
         give_block.click()
         expect(give_block).to_have_attribute("aria-expanded", "true")
         expect(page.get_by_test_id("cover-value")).to_be_visible()
@@ -370,6 +383,8 @@ def main():
         expect(page.get_by_test_id("give-flash")).to_be_visible()
         assert data["writes"] == [{"price_zar": 416000}]
         row.click()
+        # Check the full desktop detail layout at its reference width.
+        page.set_viewport_size({"width": 1920, "height": 940})
         page.get_by_test_id("give-open-reports").click()
         expect(page.get_by_test_id("reports-sheet")).to_be_visible()
         expect(page.get_by_test_id("cover-vehicle-details")).to_be_visible()
@@ -388,17 +403,19 @@ def main():
         details_box = details.bounding_box()
         assert abs(bid["y"] - listings["y"]) < 1 and bid["x"] + bid["width"] < listings["x"]
         assert abs(value_strip["y"] + value_strip["height"] - details_box["y"] - details_box["height"]) < 1
-        assert bottom["y"] < 750
+        # The full condition panel must fit in the desktop reference viewport.
+        assert bottom["y"] + bottom["height"] <= page.viewport_size["height"], bottom
+        page.set_viewport_size({"width": 1440, "height": 900})
         page.get_by_test_id("web-nav-giveCover").click()
         expect(row).to_be_visible()
         page.get_by_test_id("give-searches").click()
         page.get_by_role("button", name="Run search").click()
         expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
         sidebar = page.get_by_test_id("dealer-sidebar")
-        expect(sidebar.get_by_role("link", name="VIN reports")).to_have_count(0)
+        expect(sidebar.get_by_role("link", name="VIN reports")).to_be_visible()
         expect(sidebar.get_by_role("link", name="Recent activity")).to_have_count(0)
-        sidebar.get_by_test_id("web-nav-settings").click()
-        page.get_by_test_id("dealer-setting-vin-reports").click()
+        sidebar.get_by_test_id("web-nav-vinReports").click()
+        expect(sidebar.get_by_test_id("web-nav-vinReports")).to_have_attribute("aria-current", "page")
         page.get_by_role("button", name="Order report", exact=True).click()
         expect(page.get_by_test_id("vin-form")).to_be_visible()
         expect(page.get_by_text("Order summary")).to_be_visible()
@@ -456,8 +473,9 @@ def main():
             expect(page.get_by_test_id("dealer-sidebar")).to_be_visible()
             if path in ("/submissions", "/cover", "/get-cover", "/history", "/deal-outcomes"):
                 preview = page.get_by_test_id("vehicle-row-photo")
-                expect(preview).to_have_css("width", "100px")
-                expect(preview).to_have_css("height", "60px")
+                compact = path in ("/cover", "/get-cover")
+                expect(preview).to_have_css("width", "68px" if compact else "100px")
+                expect(preview).to_have_css("height", "48px" if compact else "60px")
             if path == "/cover":
                 row.click()
                 place = page.get_by_test_id("cover-give")

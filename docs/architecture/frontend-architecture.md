@@ -35,6 +35,17 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
+### Dealer sidebar, Give cover and Get cover on a computer
+
+| Part | Source | Behaviour |
+| --- | --- | --- |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. Logo with tagline, then the signed-in name and dealership (opens Profile), the dealership switcher for groups, and the menu links. My Valuations, History and VIN reports are direct links; Trading desk and Rewards show only when switched on. The daily joke sits above Help & support and Settings |
+| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx) | `CoverVehicle`, `CoverDeadline`, `OpenLabel`, `localClock`, `activityTime` and the row styles used by both tables. Times are SAST. `activityTime` adds the day unless the activity was today, because a car stays listed for days. Time left turns amber under an hour, then reads "Feed ended". Photos are 100 by 64 px, or 68 by 48 px when the window is under 1120 px wide |
+| Give cover | [GiveDesktop.tsx](../../mobile/src/redesign/give/GiveDesktop.tsx), [useGiveCover.ts](../../mobile/src/redesign/give/useGiveCover.ts) | Tabs are Waiting, Given and Saved; Declined shows as a tab only while it is open. Columns are vehicle, feed deadline, your status, trade reference and retail. Saved joins the three lists already loaded, one row per vehicle, so it makes no extra request. Every load asks for `worklist=1`, so a car opened before reads Viewed before; `visit=1` is added only on a visit |
+| Get cover | [GetCoverDesktop.tsx](../../mobile/src/redesign/getcover/GetCoverDesktop.tsx), [CurrentCovers.tsx](../../mobile/src/redesign/getcover/CurrentCovers.tsx) | Four ways to read a disc, with My phone first, beside typed entry. Current valuations shows time left, last activity, open covers and the highest open cover |
+
+The last activity label comes from the server; its rules are in [workflow](workflow-architecture.md). Dealer screens say valuations, not submissions, for a dealer's own cars (owner, 12 December 2026). Both tables still use `DTable` for keyboard use, and both keep the grid view. Tests: redesignGetCover, redesignGiveRefresh, redesignGiveWorkflow, and the desktop browser check described in [deployment](deployment-and-release.md).
+
 ## 3. Routing and state correctness
 ```mermaid
 flowchart TD
@@ -96,6 +107,22 @@ flowchart TD
 Native storage singleton in [index.ts](../../mobile/src/utils/storage/index.ts): AsyncStorage general values, expo-secure-store sensitive values; web Metro picks [index.web.ts](../../mobile/src/utils/storage/index.web.ts), secure* falls through AsyncStorage, NOT equivalent to native Keychain and not inaccessible to script. Optional HttpOnly cookie mode reduces bearer token exposure only when both flags enabled; actual settings withheld. General/secure methods JSON serialize supported primitive values, fallback required, get returns fallback on miss/parse error, set/remove false on failure, never throw (warn path); callers must not silently treat failed sensitive persistence as success. Same token namespace/key on write/read. Avoid raw sensitive local storage/drafts; PWA shell cache not private data cache. Device unregister can use device secret; pending release retained on failed offline logout, retried at launch. Native updateGate version logic independent of web.
 
 Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. Vercel Node26 observed vs package/CI22; verify actual build. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
+
+### The Give cover vehicle page on a computer
+
+[CoverCarDesktop.tsx](../../mobile/src/redesign/give/CoverCarDesktop.tsx) lays out the page a covering dealer sees (#877). [CoverCar.tsx](../../mobile/src/redesign/give/CoverCar.tsx) loads the car and decides between this page and the phone layout, which is separate.
+
+| Part | Behaviour |
+| --- | --- |
+| Photos | One photo with arrows and up to five small photos. A photo that nearly matches the frame fills it; any other shape keeps its margins so the car stays in view. The small photos supply each photo's shape, so the large one doesn't jump |
+| Your cover | The amount, the rand difference from trade as the dealer types, and the trade and retail figures. Estimated figures are labelled as estimated. The warning above retail stays |
+| Skip | Goes to the next car in the Give cover queue, or back when there is no queue. It sends nothing to the server |
+| Review cover | Opens the confirmation. Nothing is sent until the dealer confirms |
+| Declining | Not on this page (owner, 12 December 2026). On a computer, a dealer declines from the opened row in the Give cover list. The phone layout keeps its Decline button |
+| Live listings | One row per site. Pressing a row opens the listings window inside the app |
+| Identifiers | Plate, VIN and engine number are hidden until the dealer chooses View identifiers |
+
+Test: redesignCoverCar.
 
 ## 6. Source route and feature inventory
 
@@ -173,3 +200,5 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-12 | 3.1 | Described the photo block on the dealer's own vehicle page (#874); only that section was re-verified |
 | 2026-12-12 | 3.2 | Added the covers panel on that page (#884); only that section was re-verified |
+| 2026-12-12 | 3.3 | Described the Give cover vehicle page on a computer (#877); only that section was re-verified |
+| 2026-12-12 | 3.4 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |
