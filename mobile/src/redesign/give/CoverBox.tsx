@@ -109,7 +109,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, detail 
         <View style={{ width: 200 }}>
           {g ? (
             <Gauge compact width={200} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={v.trade ?? undefined} retail={v.retail ?? undefined} amount={d.val ?? v.trade ?? 0}
-              title="Your cover" caption={d.val ? d.hint : "Type your cover"} />
+              title="Your cover" hasAmount={!!d.val} caption={d.val ? d.hint : "Type your cover"} />
           ) : null}
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 12 }}>

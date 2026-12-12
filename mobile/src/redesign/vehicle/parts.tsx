@@ -141,7 +141,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
   return (
     <View style={compact ? s.gaugeRow : { gap: 8 }}>
       <View style={compact ? { width: 180 } : { alignItems: "center" }}>
-        <Gauge min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} retail={retail ?? undefined} dots={amounts} amount={trade}
+        <Gauge width={compact ? 180 : 320} min={g.min} max={g.max} lo={g.lo} hi={g.hi} val={trade} retail={retail ?? undefined} dots={amounts} amount={trade}
           title={est ? "Estimated trade value" : "TransUnion trade value"} caption={est ? "Estimate · each dot is a cover" : "Each dot is a cover"} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
