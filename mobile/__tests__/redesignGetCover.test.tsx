@@ -14,7 +14,10 @@ const mockPush = jest.fn();
 const mockRouter = { push: mockPush }; // stable, as expo-router's is
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
+let mockWatch: (v: string) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({
+  useChangeWatch: (fn: typeof mockWatch, enabled: boolean) => { if (enabled) mockWatch = fn; },
+}));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), warning: jest.fn() } }));
@@ -78,7 +81,7 @@ describe("Get cover desktop", () => {
   it("shows the latest activity in SAST, with the day unless it was today, and opens the valuation", async () => {
     jest.setSystemTime(new Date("2026-12-11T09:00:00Z"));
     await render(<GetCoverDesktop />);
-    await reply("/api/submissions/my?cover_activity=1", { submissions: [
+    await reply("/api/submissions/my?cover_activity=1", { change_version: "ea.01", submissions: [
       { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo", last_cover_at: "2026-12-11T08:07:00Z", last_cover_activity: "raised" },
       { id: "s2", status: "pending", reference: "TA-12345" },
       // Either side of midnight in SAST, both on 10 December in UTC.
@@ -87,6 +90,8 @@ describe("Get cover desktop", () => {
       { id: "s5", status: "pending", last_cover_at: "2026-12-11T08:30:00Z", last_cover_activity: "declined" },
     ] });
     await reply("/api/drafts", { drafts: [] });
+    await act(async () => mockWatch("ea.01"));
+    expect(calls("/api/submissions/my?cover_activity=1")).toBe(1);
     const ford = screen.getByTestId("current-row-s1");
     expect(within(ford).getByText("Ford Ranger")).toBeTruthy();
     expect(within(ford).getByText("2021 · 2.0 Bi-Turbo")).toBeTruthy();
@@ -99,7 +104,7 @@ describe("Get cover desktop", () => {
     const older = within(screen.getByTestId("current-row-s2")).getByTestId("vehicle-list-name");
     expect(within(older).getByText("TA-12345")).toBeTruthy();
     expect(within(older).queryByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeNull();
-    await act(async () => { fireEvent.press(ford); });
+    await fireEvent.press(ford);
     expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
   });
 

@@ -354,6 +354,12 @@ Other integration routes (Kredo, TU, live listings, report suppliers, AI) are li
 
 ## 10. Change polling, health and lifecycle
 
+### Dealer list contract (#914)
+
+`GET /api/auth/me?startup=1` skips dealer profile and cover originals. Omit the flag for ordinary profile reads. Admin startup keeps both images. The routes in `backend/routes/submissions.py` and `backend/routes/cover.py` add a nullable `change_version` to My Valuations, History, Waiting, Given and Declined, including empty pages. Each samples the session before the first list query. A missing field from an earlier release permits display but cannot establish freshness.
+
+`GET /api/cover/mine?all=1&activity=1` selects a compact history page for Home. It keeps the existing agent check, sort order, limit of 200, page and continuation fields. Deleted cars can leave a page empty while `has_more` remains true. Without both flags the original card contract applies. The shared My Valuations request includes `cover_activity=1` for the additional event field supplied by #902. Servers without that extension ignore the query parameter.
+
 GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
