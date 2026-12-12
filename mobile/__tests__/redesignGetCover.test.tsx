@@ -38,7 +38,7 @@ async function reply(path: string, value: unknown, fail = false) {
 const status = (code: number) => Object.assign(new Error(`HTTP ${code}`), { status: code });
 const tick = () => act(async () => { jest.advanceTimersByTime(POLL_MS); });
 async function lists(draft = "Polo") {
-  await reply("/api/submissions/my", { submissions: [] });
+  await reply("/api/submissions/my?cover_activity=1", { submissions: [] });
   await reply("/api/drafts", { drafts: [{ id: "d1", title: draft }] });
 }
 async function send(id = "L1") {
@@ -75,17 +75,27 @@ describe("Get cover desktop", () => {
     expect(screen.getByLabelText("Resume draft: Golf")).toBeEnabled();
   });
 
-  it("shows the manufacturer heading and opens the car from Current covers", async () => {
+  it("shows the latest activity in SAST, with the day unless it was today, and opens the valuation", async () => {
+    jest.setSystemTime(new Date("2026-12-11T09:00:00Z"));
     await render(<GetCoverDesktop />);
-    await reply("/api/submissions/my", { submissions: [
-      { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo" },
+    await reply("/api/submissions/my?cover_activity=1", { submissions: [
+      { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo", last_cover_at: "2026-12-11T08:07:00Z", last_cover_activity: "raised" },
       { id: "s2", status: "pending", reference: "TA-12345" },
+      // Either side of midnight in SAST, both on 10 December in UTC.
+      { id: "s3", status: "pending", last_cover_at: "2026-12-10T21:30:00Z", last_cover_activity: "new" },
+      { id: "s4", status: "pending", last_cover_at: "2026-12-10T22:30:00Z", last_cover_activity: "new" },
+      { id: "s5", status: "pending", last_cover_at: "2026-12-11T08:30:00Z", last_cover_activity: "declined" },
     ] });
     await reply("/api/drafts", { drafts: [] });
     const ford = screen.getByTestId("current-row-s1");
-    expect(within(ford).getByText("2021 Ford")).toBeTruthy();
-    expect(within(ford).getByText("Ranger 2.0 Bi-Turbo")).toBeTruthy();
-    expect(within(ford).getByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeTruthy();
+    expect(within(ford).getByText("Ford Ranger")).toBeTruthy();
+    expect(within(ford).getByText("2021 · 2.0 Bi-Turbo")).toBeTruthy();
+    expect(within(ford).getByText("Price raised")).toBeTruthy();
+    expect(within(ford).getByText("10:07 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s3")).getByText("10 Dec · 23:30 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s4")).getByText("00:30 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s5")).getByText("Cover declined")).toBeTruthy();
+    expect(screen.getByText("Awaiting cover")).toBeTruthy();
     const older = within(screen.getByTestId("current-row-s2")).getByTestId("vehicle-list-name");
     expect(within(older).getByText("TA-12345")).toBeTruthy();
     expect(within(older).queryByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeNull();

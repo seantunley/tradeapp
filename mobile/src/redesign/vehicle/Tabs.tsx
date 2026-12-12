@@ -37,13 +37,15 @@ const LOGOS: Record<string, number> = {
   carscoza: require("@/assets/images/logos/carscoza.png"),
 };
 
-/** `.sitebtns`: a logo button per listings site; each opens the listings dialog for that site. */
-export function SiteButtons({ sites, onOpen, compact }: { sites: SiteSummary[]; onOpen: (s: SiteSummary) => void; compact?: boolean }) {
+/** `.sitebtns`: a logo button per listings site; each opens the listings dialog for that site. `flat`: ruled rows with no
+ *  boxes, for the Give cover vehicle page on a computer (#877). */
+export function SiteButtons({ sites, onOpen, compact, flat }: { sites: SiteSummary[]; onOpen: (s: SiteSummary) => void; compact?: boolean; flat?: boolean }) {
   return (
-    <View role="group" aria-label="Live listings" style={{ gap: 8 }}>
-      {sites.map((x) => (
+    <View role="group" aria-label="Live listings" style={flat ? { flexGrow: 1 } : { gap: 8 }}>
+      {sites.map((x, i) => (
         <Pressable key={x.site} onPress={() => onOpen(x)} testID={`market-${x.site}`} accessibilityRole="button"
-          accessibilityLabel={`${x.label} listings`} style={({ hovered }: any) => [s.site, compact && s.siteCompact, hovered && { borderColor: C.sand }]}>
+          accessibilityLabel={`${x.label} listings`} style={({ hovered }: any) => [s.site, compact && s.siteCompact, flat && s.siteFlat, flat && i > 0 && { borderTopWidth: 1 },
+            hovered && (flat ? { backgroundColor: C.slate } : { borderColor: C.sand })]}>
           <Image source={LOGOS[x.site]} style={[s.logo, compact && s.logoCompact]} resizeMode="cover" />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[body(600), { fontSize: compact ? 14 : 16, lineHeight: 20, color: C.white }]}>{x.label}</Text>
@@ -102,7 +104,7 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
     <Rows>
       <Row compact={compact} label="Overall" value={condition || "—"} />
       <Row compact={compact} label="Service history" value={service || "—"} />
-      <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" />
+      {!compact || (extras && extras !== "—") ? <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" /> : null}
       <BodyPanels compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
         photoIds={photoIds} photoSubId={photoSubId} />
       {items.map((r, i) => {
@@ -168,15 +170,16 @@ export function HistoryTab({ history }: { history: any[] }) {
   );
 }
 
-export function VehicleRecon({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
+export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
   const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub } : undefined;
   return <>
-    {owner ? <View style={s.reconActions}>
-      <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>
-      <Btn small kind="graphite" icon="edit" label="Edit condition & recon" onPress={() => setEditing(true)} />
+    {owner || heading ? <View style={s.reconActions}>
+      {heading ?? <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>}
+      {owner ? <Btn small kind="graphite" icon="edit" label={heading ? "Edit" : "Edit condition & recon"} accessibilityLabel="Edit condition & recon" onPress={() => setEditing(true)} /> : null}
     </View> : null}
+    {heading && owner && x.sub.condition_edited_at ? <Text style={s.editNote}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
     <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
       service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
       panels={x.sub?.marked_panels} unseen={x.sub?.unseen} owner={owner} panelsEditedAt={x.sub?.body_panels_edited_at}
@@ -204,6 +207,7 @@ const s = StyleSheet.create({
   reportCaption: { ...body(400), fontSize: 12, lineHeight: 16, color: C.sand },
   site: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12, backgroundColor: C.void },
   siteCompact: { gap: 6, paddingVertical: 6, paddingHorizontal: 7, borderRadius: 8 },
+  siteFlat: { flexGrow: 1, gap: 9, paddingVertical: 6, paddingHorizontal: 0, borderWidth: 0, borderRadius: 0, backgroundColor: C.ink },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
   logoCompact: { width: 26, height: 26, borderRadius: 6 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
