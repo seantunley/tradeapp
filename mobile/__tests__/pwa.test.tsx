@@ -121,6 +121,10 @@ describe("installable", () => {
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+    // Safari applies the page's frame-ancestors to the Trust Report's in-memory PDF: 'none' leaves the preview blank (#879).
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/frame-ancestors 'self'/);
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/object-src 'none'/);
+    expect(headers("/(.*)")["X-Frame-Options"]).toBe("DENY");  // other sites still can't frame the app
   });
 });
 

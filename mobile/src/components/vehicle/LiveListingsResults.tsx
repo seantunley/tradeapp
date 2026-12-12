@@ -133,6 +133,11 @@ export function openingFilters(all: Listing[], carYear?: number | null): Filters
   return applyFilters(all, own).length === 0 && otherYears(all, carYear) ? { ...own, year: ALL } : own;
 }
 
+/** Shown below the exact matches when the view opens (owner, 11 Dec 2026, #869): the same trim not confirmed, and other
+ *  trims of this model with the same engine, fuel and gearbox, for the same year filter. Never in the figures. */
+export const similarBelow = (all: Listing[], f: Filters) =>
+  f.match === "exact" ? applyFilters(all, { ...f, match: "similar" }).filter((l) => l.match !== "exact") : [];
+
 /** "2022" or "2022–2024". */
 export const yearSpan = (o: { from: number; to: number }) => (o.from === o.to ? String(o.from) : `${o.from}–${o.to}`);
 
@@ -275,6 +280,8 @@ export function LiveListingsResults({
   const unstated = rows.filter((l) => l.unconfirmed?.length).length; // the figure never reads as all confirmed
   const topColour = s.colours[0];
   const widened = f.match !== "exact";
+  // Listed under the exact matches, outside the figures, until the person picks a Match filter themselves (#869).
+  const similar = picked && "match" in chosen.f ? [] : similarBelow(all, f);
 
   return (
     <View style={styles.block} testID="live-listings-results">
@@ -326,7 +333,7 @@ export function LiveListingsResults({
         <Text style={styles.note} testID="live-listings-none">
           {!all.length ? "No listings found for this search right now."
             : f.match === "exact"
-              ? "No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure. Choose Similar trims or a wider match to see the others, labelled as such."
+              ? `No advert is confirmed as this car for its year (the same trim, with the fuel and gearbox stated and nothing stated that differs), so there is no figure.${similar.length ? " Similar adverts are listed below." : ""}`
               : "No adverts match these filters."}
         </Text>
       ) : (
@@ -361,22 +368,33 @@ export function LiveListingsResults({
           ))}
         </>
       )}
+      {similar.length ? (
+        <View testID="live-listings-similar">
+          <Text style={styles.sectionTitle}>{similar.length} similar listing{similar.length === 1 ? "" : "s"}</Text>
+          <Text style={styles.note}>Other trims of this model with the same engine, fuel and gearbox, and adverts of this trim with details not confirmed. Each is labelled. They are not in the figures above.</Text>
+          {similar.map((l) => (
+            <ListingCard key={l.url} l={l} title={`${l.year ?? ""} ${names!.make} ${names!.model} ${l.variant}`.trim()}
+              site={site} styles={styles} colors={colors} testID="live-listings-similar-row" />
+          ))}
+        </View>
+      ) : null}
       <Text style={styles.note}>
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
         {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
-        public adverts, not sold prices or a valuation. The figures cover only the adverts shown.
+        public adverts, not sold prices or a valuation. The figures cover only the adverts shown
+        {similar.length ? " above them, never the similar listings below." : "."}
         {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs; a detail an advert leaves out is labelled on it. Check the adverts themselves."}
       </Text>
     </View>
   );
 }
 
-function ListingCard({ l, title, site, styles, colors }: {
-  l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any;
+function ListingCard({ l, title, site, styles, colors, testID = "live-listings-row" }: {
+  l: Listing; title: string; site: ListingsSite; styles: Styles; colors: any; testID?: string;
 }) {
   const specs = [km(l.mileage_km), l.transmission, l.fuel, l.body, l.colour].filter(Boolean) as string[];
   return (
-    <TouchableOpacity style={styles.card} onPress={() => openSafe(l.url, site)} testID="live-listings-row"
+    <TouchableOpacity style={styles.card} onPress={() => openSafe(l.url, site)} testID={testID}
       accessibilityRole="link" accessibilityLabel={`Open ${title} on ${SITE_META[site].label}`} activeOpacity={0.85}>
       <View style={styles.photoWrap}>
         {safeListingPhoto(l.photo, site) ? (

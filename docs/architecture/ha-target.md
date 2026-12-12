@@ -13,12 +13,12 @@ See the [dated hosted-development record](hosted-development-2026-12-04.md) for 
 
 ```mermaid
 flowchart TD
-  U["External testers / installed PWA"] -->|HTTPS| E["Cloudflare Worker: tradeapp-test<br/>DDoS baseline, screening, rate limits"]
-  E -->|non-API; bypass credential| W["Vercel static web<br/>deployment protection"]
-  E -->|API; origin secret and visitor IP| P["Railway development / Amsterdam<br/>FastAPI + Uvicorn"]
+  U["External testers / installed PWA"] -->|HTTPS| E["Cloudflare Worker: tradeapp-test; DDoS baseline, screening, rate limits"]
+  E -->|non-API; bypass credential| W["Vercel static web; deployment protection"]
+  E -->|API; origin secret and visitor IP| P["Railway development / Amsterdam; FastAPI + Uvicorn"]
   P -->|TLS| D[("Neon PostgreSQL 18 / Frankfurt")]
   P --> J["In-process jobs and operations"]
-  P --> C["Files in PostgreSQL for now<br/>private R2 later"]
+  P --> C["Files in PostgreSQL for now; private R2 later"]
   P --> V["Vendor integrations"]
   X["Direct access"] -->|403 normal API paths| P
   H["Direct exact GET/HEAD live/ready"] --> P
@@ -37,19 +37,19 @@ its running cost stated next to what it buys.
 
 ```mermaid
 flowchart TD
-  U[Customers: web / PWA] --> R[Cloudflare custom domain / DNS / managed WAF<br/>traffic routing - future production]
-  R --> W[Vercel: static Expo web export<br/>multi-region CDN]
-  R --> A[Primary backend: Railway EU<br/>N stateless containers, same image SHA]
-  R -.-> B[Standby backend: second provider or region<br/>same image SHA - future]
-  A -->|writer endpoint| D[(Authoritative PostgreSQL writer<br/>Neon EU)]
+  U[Customers: web / PWA] --> R[Cloudflare custom domain / DNS / managed WAF; traffic routing - future production]
+  R --> W[Vercel: static Expo web export; multi-region CDN]
+  R --> A[Primary backend: Railway EU; N stateless containers, same image SHA]
+  R -.-> B[Standby backend: second provider or region; same image SHA - future]
+  A -->|writer endpoint| D[(Authoritative PostgreSQL writer; Neon EU)]
   B -->|writer endpoint| D
-  A -.->|opt-in stale reads only| RR[(Read replica - future<br/>points at writer until verified)]
+  A -.->|opt-in stale reads only| RR[(Read replica - future; points at writer until verified)]
   D -. physical if offered, else logical - ADR-HA-5 .-> E[(DR copy, other region or provider - future)]
   D -. independent native backups, pg_dump .-> BK[(Backups + pg_restore drills - future)]
-  A --> Q[Jobs + outbox in PostgreSQL<br/>leases with fencing tokens]
+  A --> Q[Jobs + outbox in PostgreSQL; leases with fencing tokens]
   B --> Q
   Q --> D
-  A --> S[Files: PostgreSQL for now<br/>private Cloudflare R2 later, SEC-04]
+  A --> S[Files: PostgreSQL for now; private Cloudflare R2 later, SEC-04]
   B --> S
   K[Kredo CarTrust webhook] --> R
   MON[Independent monitoring - future] -.-> R
