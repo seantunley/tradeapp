@@ -2,6 +2,7 @@
 
 Off unless BILLING_ENABLED=true and LAGO_API_URL (a plain https address) and LAGO_API_KEY are both set. No price, fee or
 amount lives here: they are all set by an admin and stored (items.py)."""
+import json
 import os
 from urllib.parse import urlsplit
 
@@ -43,6 +44,23 @@ def admin_email() -> str:
 def payment_details() -> str:
     """How to pay, shown to a client on hold and in its notices (bank details: not a secret)."""
     return os.environ.get("BILLING_PAYMENT_DETAILS", "").strip()[:500]
+
+
+SELLER_REQUIRED = ("legal_name", "vat_number", "registration_number", "address")
+
+
+def seller() -> dict | None:
+    """TradeAPP's own details for its tax invoices (#892), from BILLING_SELLER (JSON: legal_name, vat_number,
+    registration_number, address, and optionally email, phone, bank {bank_name, account_holder, account_number,
+    branch_code, account_type}, payment_note). None until every required field is set: no incomplete tax invoice."""
+    raw = os.environ.get("BILLING_SELLER", "").strip()
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:  # silent-ok: an unreadable value counts as not set; invoice_docs tells the owner it is missing
+        value = None
+    if not isinstance(value, dict) or not all(str(value.get(k) or "").strip() for k in SELLER_REQUIRED):
+        return None
+    return value
 
 
 def plan_code(payer: str) -> str:

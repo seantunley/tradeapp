@@ -24,14 +24,14 @@ import docstore
 from core.auth import get_current_user, is_manager, require_admin
 from core.db import db
 
-from billing import config, invoices, notices, suspension
+from billing import config, invoice_docs, invoices, notices, suspension
 from billing.dunning import today_sast
 
 router = APIRouter(prefix="/api", tags=["billing"])
 PAYER = re.compile(r"^(grp|dlr)-[A-Za-z0-9_-]{1,64}$")
 DEALER_FIELDS = {"_id": 0, "id": 1, "number": 1, "issuing_date": 1, "due_date": 1, "period_from": 1, "period_to": 1,
                  "subtotal_cents": 1, "vat_cents": 1, "total_cents": 1, "paid_cents": 1, "state": 1, "currency": 1,
-                 "paid_at": 1}
+                 "paid_at": 1, "pdf_at": 1}
 
 
 def _no_store(response: Response) -> None:
@@ -75,6 +75,20 @@ async def get_invoice(invoice_id: str, response: Response, current: dict = Depen
         raise HTTPException(404, "Invoice not found")
     pays = await db[invoices.PAYMENTS].find({"invoice_id": invoice_id}, {"_id": 0}).sort("at", 1).to_list(200)
     return {"invoice": inv, "payments": pays, "hold": await suspension.state(inv["payer"])}
+
+
+def _pdf(found: tuple[bytes, str] | None) -> Response:
+    if not found:
+        raise HTTPException(404, "This invoice's PDF isn't ready yet.")
+    pdf, number = found
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", number or "invoice")
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="TradeAPP_Tax_Invoice_{safe}.pdf"', "Cache-Control": "no-store"})
+
+
+@router.get("/admin/billing/invoices/{invoice_id}/pdf")
+async def get_invoice_pdf(invoice_id: str, current: dict = Depends(require_admin)):
+    return _pdf(await invoice_docs.load(invoice_id, None))
 
 
 @router.post("/admin/billing/invoices/{invoice_id}/payments")
@@ -169,6 +183,11 @@ async def my_invoice(invoice_id: str, response: Response, current: dict = Depend
         raise HTTPException(404, "Invoice not found")
     inv["lines"] = [{k: line.get(k) for k in ("name", "units", "amount_cents", "vat_cents")} for line in inv.get("lines") or []]
     return {"invoice": inv}
+
+
+@router.get("/billing/invoices/{invoice_id}/pdf")
+async def my_invoice_pdf(invoice_id: str, current: dict = Depends(get_current_user)):
+    return _pdf(await invoice_docs.load(invoice_id, _dealer_payers(current)))
 
 
 @router.get("/billing/account")

@@ -37,9 +37,9 @@ from core.util import now_utc
 
 from billing import capture, config, items, notices, suspension
 
-COLL, PAYMENTS = "billing_invoices", "billing_payments"
+COLL, PAYMENTS, PDFS = "billing_invoices", "billing_payments", "billing_invoice_pdfs"  # PDFS: {id, pdf}, read only to serve one
 # Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers).
-TABLES = (COLL, PAYMENTS, suspension.COLL, capture.CHARGES, notify_outbox.COLL, "billing_state", "billing_clients",
+TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.COLL, "billing_state", "billing_clients",
           "dealer_groups", "dealerships", "users")
 WAKE = {"fn": None}  # set by the dunning loop: Lago has something to be told
 LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0}

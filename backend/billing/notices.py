@@ -20,6 +20,7 @@ from core.util import SAST
 from billing import clients, config, suspension
 
 KINDS = {
+    "issued": "Your TradeAPP invoice {number}",
     "due": "Your TradeAPP invoice {number} is due today",
     "overdue": "Your TradeAPP invoice {number} is overdue",
     "suspended": "Your TradeAPP account is on hold",
@@ -83,7 +84,10 @@ async def to_client(kind: str, payer: str, inv: dict | None, ref: str) -> int:
     """Queue one client notice per recipient. `ref` makes it once only (an invoice id, a hold time)."""
     number = html.escape(str((inv or {}).get("number") or ""))
     subject = KINDS[kind].format(number=(inv or {}).get("number") or "")
-    if kind == "due":
+    if kind == "issued":  # sent once its tax invoice PDF is stored (invoice_docs), so the download is there
+        body = _page(f"Your invoice {number} for {_amount(inv)} is ready. It is due on {sast(inv.get('due_date'))}.",
+                     "Managers can view and download the tax invoice in TradeAPP, under Profile, Billing.", _how_to_pay())
+    elif kind == "due":
         body = _page(f"Invoice {number} for {_amount(inv)} is due today, {sast(inv.get('due_date'))}.", _how_to_pay())
     elif kind == "overdue":
         body = _page(f"Invoice {number} for {_amount(inv)} was due on {sast(inv.get('due_date'))} and is still unpaid.",
