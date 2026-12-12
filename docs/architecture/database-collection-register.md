@@ -40,3 +40,4 @@ The startup and writer inventory above is not the observed physical catalog. Com
 | 2026-12-09 | 2.0 | Startup transaction inventory |
 | 2026-12-09 | 3.0 | Historical reconciliation superseded by public-safe source register |
 | 2026-12-12 | 3.1 | Added the shared schema, function and trigger behind raw_only (#858); only that section was re-verified |
+| 2026-12-12 | 3.2 | Checked against the query index change (#933): no collection is added or removed |
