@@ -18,7 +18,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { reloadGate } from "./reloadGate";
-import { useChangeWatch } from "./useChangeWatch";
+import { useChangeWatch, type ChangeChannel } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
 export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (data: T) => void) => Promise<T>;
@@ -26,7 +26,7 @@ export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (da
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
 type Options<T> = {
-  watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean;
+  channel?: ChangeChannel; watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean;
   /** The server version captured before ALL reads. Enables poll reuse independently of skipping focus visits. */
   versionOf?: (data: T) => string | null | undefined;
 };
@@ -34,7 +34,7 @@ type Options<T> = {
 /** Reads tried again for one reported change, one per healthy check (~5 s apart), before it waits for Retry or a visit. */
 const MISSED_TRIES = 3;
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { channel = "version", watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
@@ -69,7 +69,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
     const run = async () => {
       // Versioned lists only need a preflight when a warm visit could reuse the existing result.
       const check = skipUnchanged && (!version || (auto && gate.reusable(k)));
-      const g = check ? await gate.check(k) : null;
+      const g = check ? await gate.check(k, channel) : null;
       if (c.signal.aborted) return;
       if (auto && g?.fresh) { owed.current = null; return; }
       const data = await fn(c.signal, auto, partial => {
@@ -101,7 +101,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       pendingChange.current = undefined;
       if (!c.signal.aborted && pending !== undefined) refresh(false, pending);
     });
-  }, [scope, skipUnchanged, gate, clearOnDenied]);
+  }, [scope, skipUnchanged, gate, clearOnDenied, channel]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);
@@ -116,7 +116,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
   }, [refresh]));
   useChangeWatch(v => refresh(false, v), watch, healthy => {
     if (healthy && owed.current && !flight.current) refresh(false, owed.current.version, owed.current.tries);
-  }, !!versionOf);
+  }, !!versionOf, channel);
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;

@@ -199,6 +199,18 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
+## Dealer Home activity strip (#811)
+
+`mobile/src/redesign/home/PlatformActivity.tsx` sits below the Home heading on desktop and phone.
+It keeps the SAST day and animation value in state. Focus, foreground and local midnight reconcile
+the day before displaying new activity. A stale response cannot repopulate the previous date.
+`useScopedLoad` isolates the signed-in user and acting dealership and clears denied data.
+Normal mode uses the shared change watcher for new activity. Economy mode uses a grey indicator and reads on visits. The server clock sets the day boundary.
+
+The status lens and text distinguish refresh failure from an empty day. The time is inset on desktop,
+while the phone uses a second line for the event. Reduced motion disables automatic rotation and fades.
+Pointer hover, keyboard focus and the open sheet pause rotation. Only linked vehicles show an exact time. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+
 ## Trust Report builder for the owning dealership (#940, in review)
 
 `VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
@@ -223,4 +235,5 @@ Generate PDF pins the chosen URL, filename and audience together in `TrustReport
 | 2026-12-12 | 3.7 | Documented compact desktop vehicle lists, identifier sorting and phone labels for live feed deadlines and amounts (#939). Verification covered the dealer vehicle lists. |
 | 2026-12-12 | 3.8 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.9 | Described how the next photo is fetched and shown (#943); only that paragraph was re-verified |
-| 2026-12-12 | 3.10 | Added the rule for a press callback on `<Link asChild>` (#949); only that sentence was re-verified |
+| 2026-12-12 | 3.10 | Documented the Home activity strip lifecycle and display states (#811) |
+| 2026-12-12 | 3.11 | Added the rule for a press callback on `<Link asChild>` (#949); only that sentence was re-verified |

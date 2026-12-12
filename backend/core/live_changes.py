@@ -25,7 +25,7 @@ import secrets
 import time
 from collections import OrderedDict
 
-WATCHED = frozenset({"submissions", "cover_offers", "cover_declines", "cover_vehicle_views"})
+WATCHED = frozenset({"submissions", "cover_offers", "cover_declines", "cover_vehicle_views", "public_submissions"})
 PROFILE_TTL_S = 15 * 60
 PROFILE_MAX = 5000
 
@@ -50,9 +50,23 @@ def _open(doc: dict) -> bool:
 
 def scopes_of_write(collection: str, before: dict | None, after: dict | None) -> set[str]:
     """The audiences a write to a watched collection concerns, before and after it."""
+    if collection == "public_submissions":
+        return {"activity"} if any((before or {}).get(k) != (after or {}).get(k)
+                                   for k in ("created_at", "deleted_at", "vehicle")) else set()
     if collection == "cover_vehicle_views":
         return {f"u:{d['user_id']}" for d in (before, after) if d and d.get("user_id")}
     out = {"all"}
+    if collection == "submissions":
+        fields = ("id", "dealership_id", "retracted", "created_at", "submitted_at", "year", "year_registered",
+                  "make_name", "model_name", "seeking_cover", "company_name", "dealer_first_name")
+        def facts(row):
+            if row and not row.get("retracted") and row.get("status") != "draft":
+                return tuple(row.get(k) for k in fields)
+            return None
+        if facts(before) != facts(after):
+            out.add("activity")
+    if collection == "cover_offers" and (before or {}).get("created_at") != (after or {}).get("created_at"):
+        out.add("activity")
     # A cover holds its agent's dealership; the car owner's is signalled by the cover route itself (routes/cover.py).
     for doc in (before or {}, after or {}):
         for field in ("dealership_id", "agent_dealership_id"):
@@ -110,6 +124,12 @@ def list_version(current: dict) -> str | None:
     """Capture the poll version before a list starts reading, so a mid-read write still triggers a refresh."""
     session = current.get("_session") or {}
     return version_for({"sub": current.get("id"), "sv": session.get("sv"), "iat": session.get("iat", 0)})
+
+
+def activity_version() -> str:
+    """Opaque invalidation for the signed-in platform strip. Never part of the regular list version."""
+    state = f"activity={_counts.get('activity', 0)}"
+    return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"
 
 
 def version_for(claims: dict) -> str | None:
