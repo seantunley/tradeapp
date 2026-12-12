@@ -296,11 +296,25 @@ flowchart TD
 ```
 
 Use sold date, then purchase date, then update date as in Home's existing monthly summary.
-The current month and five preceding months are selectable locally. An unknown buyer on a
+The current month and five preceding months are selectable. An unknown buyer on a
 dated, completed deal is shown separately. No-deal reasons never determine these categories.
 The queue and covered lists link to cover detail. Neither list changes a price or records
 an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
 count reconciliation, role checks, navigation and ticker controls.
+
+The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
+ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
+by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
+For non-draft, unretracted valuations created in the period, the average includes zero-cover vehicles.
+Each cover counts once when first placed in the period, regardless of later edits or closure.
+The median uses only vehicles with a valid first placement. Month to date compares equal elapsed
+SAST time in the preceding month, capped at month end. Historical months compare full months.
+
+Below-offer comparisons require a saved positive customer offer and a lower positive top open
+cover. Clearing an offer removes the comparison. Waiting starts at submission and requires 24 hours
+without any cover, including closed ones. Today's changes compare consecutive known prices, date
+changes at the successor version and ignore same-price renewals. A retained latest change is counted
+once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
 ## Revision history
 

@@ -229,6 +229,15 @@ the dashboard and closes local dialogs. Only pressing the lookup tile loads the 
 [TransUnion sheet](../../mobile/src/redesign/home/TuLookupSheet.tsx). A separate submit is required
 to contact the supplier. The admin modal shares its result formatting and validation.
 
+[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above the ticker and
+collapses without leaving the dashboard. The dealer's open list supplies offer gaps and waits.
+The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
+the monthly comparison, revision events and make counts on focus, date, period or list version
+changes. Scope changes remount the view. Only a matching day and month can populate the chart.
+The ring falls back to explicitly partial local results while historical outcomes are unavailable.
+The [follow-up sheet](../../mobile/src/redesign/home/FollowUpSheet.tsx) sorts by gap, age or
+revision time, with labelled values on phones and aligned price columns on desktop.
+
 The ticker can pause rotation independently of day and data refresh. The chevron opens the
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.

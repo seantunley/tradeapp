@@ -8,6 +8,7 @@ import * as tokens from "@/src/redesign/tokens";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
+import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
 import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
@@ -150,6 +151,51 @@ beforeEach(() => {
 });
 
 describe("Home dashboard", () => {
+  it("compares only positive open prices with saved offers and waits a full day for a first cover", () => {
+    const sample = { dealer_offer_zar: 200, top_cover_zar: 150, highest_cover_zar: 300 };
+    const result = followUps([
+      car("second", 1, sample), car("first", 1, { ...sample, deal: { dealer_offer_zar: 225 } }),
+      car("cleared", 1, { ...sample, deal: { dealer_offer_zar: null } }),
+      car("closed", 2, { ...sample, open_cover_count: 0 }), car("equal", 1, { ...sample, top_cover_zar: 200 }),
+      car("zero", 1, { ...sample, top_cover_zar: 0 }), car("unknown", 1),
+      ...[1, 0.99, 2].map(days => car(String(days), days, { cover_count: 0, open_cover_count: 0 })),
+    ], NOW);
+    expect(result.gaps.map(r => r.id)).toEqual(["first", "second"]);
+    expect(result.total).toBe(125);
+    expect(result.waiting.map(r => r.id)).toEqual(["2", "1"]);
+  });
+
+  it("reconciles archived deals, opens the largest gap, lists changes and collapses analytics", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    try {
+      await render(<HomeRedesign />);
+      const day = sastDay(Date.now());
+      const period = { daily: [1], outcomes: 2, vehicles: 2, first_minutes: 38, average: 1.5 };
+      const summary = { day, month: day.slice(0, 7), partial: false,
+        current: { ...period, deals: [car("old", 60, { deal: { done: true, updated_at: iso(Date.now()), buyer: { kind: "stock" } } })] },
+        previous: { ...period, daily: [0], first_minutes: 50 },
+        revisions: [car("raised", 1, { before: 500, after: 525, at: iso(Date.now()) })], makes: [{ name: "Mazda", count: 10 }] };
+      await act(async () => { mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics") ? summary :
+        { submissions: p.path.includes("/submissions/my") ? [
+          car("small", 1, { dealer_offer_zar: 25000, top_cover_zar: 22000 }),
+          car("large", 1, { dealer_offer_zar: 45000, top_cover_zar: 30000 })] : [] })); });
+      expect(screen.getByText("R 18 000 combined gap")).toBeTruthy();
+      expect(screen.getByText("Mazda")).toBeTruthy();
+      expect(screen.getByText("1 of 2 outcomes")).toBeTruthy();
+      expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toMatch(/, 1$/);
+      await fireEvent.press(screen.getByTestId("analytics-gaps"));
+      expect(screen.getByText("R 18 000 total gap")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("followup-car-0"));
+      expect(mockPush).toHaveBeenLastCalledWith("/vehicle/large");
+      await fireEvent.press(screen.getByTestId("analytics-revisions"));
+      await fireEvent.press(screen.getByTestId("followup-car-0"));
+      expect(mockPush).toHaveBeenLastCalledWith("/vehicle/raised");
+      await fireEvent.press(screen.getByTestId("analytics-toggle"));
+      expect(screen.queryByText("Monthly performance")).toBeNull();
+      expect(mockPending).toHaveLength(0);
+    } finally { desk.mockRestore(); }
+  });
+
   it("counts vehicles once, keeps unknown statuses separate and orders only live deadlines within 24 hours", () => {
     const mine = [
       car("many", 1, { open_cover_count: 5, feed_until: iso(NOW + 24 * H) }),
@@ -305,7 +351,7 @@ describe("Home dashboard", () => {
     expect(mockPush).toHaveBeenCalledWith("/cover");
   });
 
-  it("opens the right outcome, changes month locally and keeps the worklist reachable", async () => {
+  it("opens the right outcome, reads only the selected analytics period and keeps the worklist reachable", async () => {
     const page = await render(<HomeRedesign />);
     await act(async () => { mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.includes("/submissions/my")
       ? [car("kept", 1, { deal: { done: true, buyer: { kind: "stock" }, purchased_at: iso(Date.now()) } })] : [] })); });
@@ -315,7 +361,7 @@ describe("Home dashboard", () => {
     await fireEvent.press(screen.getByTestId("dashboard-month"));
     await fireEvent.press(screen.getByTestId("dashboard-period-1"));
     expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toMatch(/, 0$/);
-    expect(mockPending).toHaveLength(0);
+    expect(mockPending.map(p => p.path)).toEqual(["/api/dealer/home-analytics?months_back=1"]);
     await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/", params: { view: "worklist" } });
     mockView = "worklist";

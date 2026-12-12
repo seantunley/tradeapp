@@ -50,6 +50,7 @@ export const HOME = {
   hover: "#688378", hoverLight: "#81a092", muted: "#cdd1d4", hint: "#a7acb1",
   track: "#3c4147", divider: "#383c42", swatch: "#ffffff77",
   panelShadow: "0 3px 7px #0005", dialShadow: "0 4px 12px #000b",
+  barBlue: "#74a2dc",
   artShadow: "drop-shadow(0 2px 0 #24583e) drop-shadow(0 4px 5px #0009)",
   icon: ["#adffdb", "#7ff5bc", "#4adf96", "#76e7b5"],
   rim: ["#505459", "#a5a8ad", "#33383c", "#777c80", "#292e32", "#a7aaae", "#45494d"],

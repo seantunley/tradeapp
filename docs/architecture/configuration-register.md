@@ -192,6 +192,14 @@ Use the source configuration and [PWA](pwa-architecture.md) for build-time versu
 
 Detailed binding, endpoint and deployment inventories are private. See the [public-safe edge summary](cloudflare-live-configuration-2026-12-09.md).
 
+### Home analytics limits (#941)
+
+[Home analytics](../../backend/services/home_analytics.py) has no new environment settings.
+The service limits one dealer comparison to 5,000 candidate valuations and 25,000 cover rows
+per query. The platform make ranking has a 50,000 request limit and a 120 second process cache.
+Dealer figures never enter that cache. The existing feed duration determines which vehicles
+can have price changes today. The existing list read budget applies to this endpoint.
+
 ## Revision history
 
 | Date | Version | Change |

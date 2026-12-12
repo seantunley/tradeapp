@@ -118,6 +118,13 @@ See [supplier call regression tests](../../backend/tests_docstore/test_paid_look
 
 [AI provider controls](ai-processing-architecture.md); [Licence-disc scanning](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+### Home analytics data boundary (#941)
+
+The [analytics summary](../../backend/services/home_analytics.py) reads stored submissions
+and cover versions. It never requests a guide value or a marketplace report. A customer offer
+is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
+Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -254,6 +254,7 @@
         "backend/routes/deal_log.py",
         "backend/routes/submission_condition.py",
         "backend/routes/trading_desk.py",
+        "backend/services/home_analytics.py",
         "mobile/app/(app)/_layout.tsx",
         "mobile/app/(app)/cover.tsx",
         "mobile/app/(app)/cover/[id].tsx",

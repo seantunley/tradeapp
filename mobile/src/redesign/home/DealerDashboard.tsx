@@ -18,6 +18,8 @@ import { ActionArt, DealRing } from "./DashboardArt";
 import { DashboardDetails } from "./DashboardDetails";
 import { dashboardCars, dealBreakdown, type Filter } from "./dashboardModel";
 import { PlatformActivity } from "./PlatformActivity";
+import { HomeAnalytics } from "./HomeAnalytics";
+import { useHomeAnalytics } from "./dashboardAnalytics";
 import { NO_AGENT, type Home } from "./useHome";
 
 const Lookup = React.lazy(() => import("./TuLookupSheet"));
@@ -68,7 +70,10 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
   const month = sastMonth(new Date(now)) - offset;
   const { data, agent } = h;
   const cars = dashboardCars(h.items, data?.given ?? null, now);
-  const breakdown = dealBreakdown(data?.mine ?? [], month);
+  const analytics = useHomeAnalytics(now, month, offset, data?.version);
+  const full = analytics.snapshot && !analytics.snapshot.partial ? analytics.snapshot.current : null;
+  const breakdown = dealBreakdown(full?.deals ?? data?.mine ?? [], month);
+  const dealsCut = !full && !!data?.mineCut;
   const short = desk && height <= 760;
   const narrow = desk && w <= 1170;
   const small = w <= 390;
@@ -89,7 +94,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
   const group = breakdown.groups.find(g => g.key === filter);
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
-  const total = count(breakdown.deals.length, data?.mineCut);
+  const total = count(breakdown.deals.length, dealsCut);
   const buttons = { get, give, tu: () => showLookup(true) };
 
   function stats(list: readonly typeof metrics[number][]) {
@@ -178,7 +183,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
             <NavIcon name="down" size={16} color={C.white} />
           </Card>
         </View>
-        {data?.mineCut && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
+        {!full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
         <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: 6, alignItems: "center" }}>
           <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
             <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${monthName(month)}, ${total}`}
@@ -196,7 +201,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
                 onPress={() => open(key)} style={({ pressed }) => [s.segment, { gap: small ? 5 : 9, minHeight: 44 }, pressed && s.pressed]}>
                 <View style={[s.swatch, { backgroundColor: color }]} />
                 <Text style={[s.label, s.flex, { fontSize: small ? 13 : 14 }]}>{label}</Text>
-                <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, data?.mineCut)}</Text>
+                <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, dealsCut)}</Text>
                 {!small && <NavIcon name="chevron" size={16} color={HOME.hint} />}
               </Pressable>)}
           </View>
@@ -240,6 +245,8 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
         </View>;
       })}
     </View>}
+    <HomeAnalytics key={h.scope} now={now} month={month} mine={cars.mine} ready={!!data}
+      cut={cut.mine} gap={gap} {...analytics} />
     <PlatformActivity />
     {period && <Sheet open title="Deal month" onClose={() => showPeriod(false)}>
       {Array.from({ length: 6 }, (_, i) => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
@@ -254,7 +261,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
     {data && filter && <DashboardDetails key={filter} filter={filter} onClose={() => open(null)}
       title={selected?.label ?? metric?.label ?? `${group?.label ?? "Deals done"} · ${monthName(month)}`}
       rows={selected?.rows ?? (metric ? cars[metric.key] : filter === "deals" ? breakdown.deals : group?.rows ?? [])}
-      active={cars.active} standingCut={data.standingCut} partial={selected?.partial ?? (metric ? cut[metric.key] : data.mineCut)} />}
+      active={cars.active} standingCut={data.standingCut} partial={selected?.partial ?? (metric ? cut[metric.key] : !full)} />}
   </Page>;
 }
 
