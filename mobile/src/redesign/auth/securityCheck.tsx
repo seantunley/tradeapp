@@ -35,10 +35,12 @@ export function useSecurityCheck(action: SecurityCheckAction) {
     const t = setTimeout(() => setSlow(true), SLOW_MS);
     return () => { clearTimeout(t); setSlow(false); };
   }, [waiting, round]);
-  const onVerify = useCallback((t: string) => { setToken(t); setProblem(null); }, []);
+  // A click asked for is over once the check answers, expires or fails: the box goes away again, and the check that
+  // follows an expired token is timed like the first one. One that needs a click asks again.
+  const onVerify = useCallback((t: string) => { setToken(t); setProblem(null); setAsked(false); }, []);
   const onInteractive = useCallback(() => setAsked(true), []);
-  const onExpire = useCallback(() => setToken(null), []);
-  const onError = useCallback(() => { setToken(null); setProblem(LOAD_FAILED); }, []);
+  const onExpire = useCallback(() => { setToken(null); setAsked(false); }, []);
+  const onError = useCallback(() => { setToken(null); setProblem(LOAD_FAILED); setAsked(false); }, []);
   const reset = useCallback(() => {
     setToken(null);
     setProblem(null);
@@ -63,5 +65,7 @@ export function useSecurityCheck(action: SecurityCheckAction) {
 
 const s = StyleSheet.create({
   box: { width: "100%", gap: 8 },
-  unseen: { position: "absolute", width: "100%" }, // out of the layout, so the form's gap isn't doubled around nothing
+  // Out of the layout, so the form's gap isn't doubled around nothing, and clipped, so a box that has just been clicked
+  // never lies over the form.
+  unseen: { position: "absolute", width: "100%", height: 0, overflow: "hidden" },
 });

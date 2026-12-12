@@ -92,6 +92,34 @@ describe("sign-in security check", () => {
     }
   });
 
+  test("after a click, an expired token starts a new wait: a slow one says so, and it can ask for a click again", async () => {
+    jest.useFakeTimers();
+    try {
+      await fill();
+      const place = () => StyleSheet.flatten(screen.getByTestId("security-check").props.style).position;
+      await act(async () => { widgetProps().onInteractive(); });
+      expect(place()).not.toBe("absolute");
+      await act(async () => { widgetProps().onVerify("tok-1"); });
+      expect(place()).toBe("absolute"); // clicked and done: out of the form again
+      await act(async () => { widgetProps().onExpire(); });
+      expect(disabled()).toBe(true);
+      expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      await act(async () => { jest.advanceTimersByTime(SLOW_MS); });
+      expect(screen.getByTestId("security-check-slow")).toBeTruthy();
+      await act(async () => { widgetProps().onInteractive(); });
+      expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      expect(place()).not.toBe("absolute"); // the new one needs a click too
+      await act(async () => { widgetProps().onExpire(); });
+      await act(async () => { jest.advanceTimersByTime(SLOW_MS); });
+      expect(screen.getByTestId("security-check-slow")).toBeTruthy(); // it lapsed without a click
+      await act(async () => { widgetProps().onVerify("tok-2"); });
+      expect(disabled()).toBe(false);
+      expect(screen.queryByTestId("security-check-slow")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("a check that can't load says so in plain words", async () => {
     await fill();
     await act(async () => { widgetProps().onError("boom"); });
