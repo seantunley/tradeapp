@@ -156,6 +156,9 @@ describe("car pages", () => {
     await fireEvent.press(screen.getByTestId("panel-bonnet"));
     await waitFor(() => expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy());
     expect(fetchPhoto).toHaveBeenCalledWith("/api/submissions/car-1/panel-photos", expect.objectContaining({ signal: expect.anything() }));
+    expect(screen.getByTestId("panel-photo-loading")).toBeTruthy(); // a loading mark, not an empty block (#943)
+    await fireEvent(screen.getByTestId("captured-panel-photo"), "load");
+    expect(screen.queryByTestId("panel-photo-loading")).toBeNull();
     const back = screen.queryByText("Back to panel map");
     if (back) await fireEvent.press(back);
     await fireEvent.press(screen.getByTestId("panel-roof"));
