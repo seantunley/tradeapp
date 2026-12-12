@@ -1,6 +1,6 @@
 /** Home (#477): the to-do list, new covers since the last visit, the activity, and the counts (never a failure as zero). */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 import * as visibility from "@/src/utils/appVisible";
 import * as economy from "@/src/features/operations/economy";
@@ -18,9 +18,13 @@ let mockActing: string | null = null;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
 jest.mock("@/src/utils/storage", () => ({ storage: { getItem: () => new Promise(() => {}), setItem: () => Promise.resolve(true) } }));
+let mockActivity: (v: string | null) => void;
 let mockWatch: (v: string | null) => void;
 jest.mock("@/src/redesign/useChangeWatch", () => ({
-  useChangeWatch: (fn: typeof mockWatch, enabled: boolean) => { if (enabled) mockWatch = fn; },
+  useChangeWatch: (fn: typeof mockWatch, enabled: boolean, _health: unknown, _recover: boolean, channel: string) => {
+    if (enabled && channel === "activity_version") mockActivity = fn;
+    else if (enabled && channel !== "dealer_version") mockWatch = fn;
+  },
 }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
@@ -188,6 +192,31 @@ describe("Home screen", () => {
     }
   });
 
+  it("uses server time, holds on hover and focus and does not poll the ticker every minute", async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-12-09T12:00:00Z"));
+      const view = await render(<PlatformActivity />);
+      const server = "2026-12-10T15:05:00Z";
+      await act(async () => mockPending[0].resolve({ server_time: server, day: "2026-12-10", covers_today: 1,
+        entries: [{ id: "t1", action: "cover", first_name: "A dealer", year: 2022, make: "Ford", model: "Ranger", created_at: server }] }));
+      const strip = screen.getByTestId("platform-activity");
+      await fireEvent(strip, "pointerEnter");
+      await act(async () => { jest.advanceTimersByTime(60000); });
+      expect(screen.getByText(/2022 Ford Ranger/)).toBeTruthy();
+      expect(mockPending).toHaveLength(1);
+      await fireEvent(strip, "pointerLeave");
+      const heading = screen.getByLabelText("Show today’s platform activity");
+      await fireEvent(heading, "focus");
+      await act(async () => { jest.advanceTimersByTime(8100); });
+      expect(screen.getByText(/2022 Ford Ranger/)).toBeTruthy();
+      await fireEvent(heading, "blur");
+      await act(async () => { jest.advanceTimersByTime(8100); });
+      expect(screen.getByText(/1 cover placed/)).toBeTruthy();
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
   it("offers a retry when refreshing a previously linked event fails", async () => {
     jest.useFakeTimers();
     try {
@@ -197,6 +226,8 @@ describe("Home screen", () => {
         { id: "t1", submission_id: "own", action: "cover", year: 2022, make: "Ford", model: "Ranger", created_at: new Date().toISOString() },
       ] }));
       await act(async () => { jest.advanceTimersByTime(60000); });
+      expect(mockPending).toHaveLength(1);
+      await act(async () => mockActivity("ab.cd"));
       await act(async () => mockPending[1].reject(new Error("Offline")));
       expect(screen.getByText("Activity paused")).toBeTruthy();
       await fireEvent.press(screen.getByText("Activity could not be refreshed."));
@@ -290,7 +321,11 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/In Progress · None yet/)).toBeTruthy();
+    const bare = within(screen.getByTestId("home-row-bare"));
+    expect(bare.getByText("In Progress")).toBeTruthy();
+    expect(bare.getByText("None yet")).toBeTruthy();
+    expect(bare.getByText("View Vehicle")).toBeTruthy();
+    expect(within(screen.getByTestId("home-row-ready")).getByText("Choose a cover")).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h

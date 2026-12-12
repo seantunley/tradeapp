@@ -4,12 +4,12 @@
  * Phone: the chips and a list. A row opens the car, where the outcome is recorded.
  */
 import React, { useMemo, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { CHECK_SUBMISSION, SUBMISSION_STATUS } from "../carStatus";
 import { ValueSourceBadge } from "../DesktopValuation";
-import { heading, TYPE } from "../fonts";
+import { TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
@@ -21,8 +21,7 @@ import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { VehicleRowPreview } from "../VehicleRowPreview";
-import { VehicleListName } from "../VehicleListName";
+import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
 import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
@@ -47,22 +46,12 @@ function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void })
   </Empty>;
 }
 
-/** `.th` / `.dthumb`: the car's photo, slate while there is none. */
-function Thumb({ uri, w, h, r }: { uri: string | null; w: number; h: number; r: number }) {
-  return (
-    <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
-    </View>
-  );
-}
-
-const fig = (v: string | number) => <Text style={s.fig}>{v}</Text>;
-
-function FeedStatus({ car, now }: { car: Card; now: number }) {
+function FeedStatus({ car, now, showFeedLabel }: { car: Card; now: number; showFeedLabel?: boolean }) {
+  if (car.feedAt != null) return <CoverDeadline showFeedLabel={showFeedLabel} until={car.feedAt} now={now} />;
   const { label, date } = feedStatus(car, now);
   return (
     <View style={s.feedStatus}>
-      <Text style={s.standing}>{label}</Text>
+      <Text style={row.detail}>{label}</Text>
       {date ? <Text style={s.sand}>{date}</Text> : null}
     </View>
   );
@@ -73,62 +62,58 @@ function Desktop({ board, f, setF }: BoardView) {
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
-  // Keep the source and action in view on laptops by folding the feed and status into the vehicle preview.
-  const showFeedColumn = width >= 1810;
-  const showStatusColumn = width >= 1700;
-  const compact = width < 1536;
+  const compact = width < 1400;
   const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
+  // Bound the vehicle preview and share spare width across the six data columns.
   const columns: Col<Card>[] = [
-    { key: "car", label: "Vehicle", minWidth: compact ? 136 : 280, sortValue: c => c.title, render: (c) => (
-      <VehicleRowPreview photo={c.thumbnail} vehicle={c.raw} compact={compact}>
-        {!showFeedColumn ? <FeedStatus car={c} now={now} /> : null}
-        {!showStatusColumn ? <Tag {...SUBMISSION_STATUS[c.status]} /> : null}
+    { key: "car", label: "Vehicle", width: compact ? 276 : 360, sortValue: c => c.title, render: c => (
+      <CoverVehicle target="submissions" photo={c.thumbnail} car={c.raw} plate={compact && sort.key !== "plate" ? null : c.raw.license_number} compact={compact}>
         {c.needsCheck ? <SubmissionAttention /> : null}
-      </VehicleRowPreview>
+      </CoverVehicle>
     ) },
-    ...vehicleIdentityColumns<Card>(c => c.raw, {
-      referenceWidth: compact ? 126 : showFeedColumn ? 144 : 136,
-      plateWidth: 106,
-    }),
-    { key: "submitted", label: "Submitted", width: compact ? 96 : 104, sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
-      render: c => c.submitted.replace(/ /g, "\u00a0") },
-    { key: "source", label: "Source", width: 96, align: "center", sortValue: c => c.source,
-      render: c => c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : "—" },
-    { key: "covers", label: "Covers", width: 58, align: "center", sortValue: c => c.covers, render: c => fig(c.covers) },
-    { key: "top", label: "Highest cover", width: 110, align: "right", sortValue: c => c.topValue, render: c => fig(c.top) },
-    { key: "feed", label: "Live feed", width: 100, sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
-    { key: "status", label: "Status", width: 132, sortValue: c => SUBMISSION_STATUS[c.status].label, render: c => <Tag large {...SUBMISSION_STATUS[c.status]} /> },
-    { key: "open", label: "", width: 80, align: "right", render: (c) => <Btn label="Open" onPress={() => open(c)} accessibilityLabel={`Open ${c.title}`} testID={`subs-open-${c.id}`} textStyle={s.openText} /> },
+    { key: "submitted", label: "Submitted", minWidth: 86, align: "center", sortValue: c => sortDate(c.raw.created_at ?? c.raw.submitted_at),
+      render: c => submittedTime(c.raw.created_at ?? c.raw.submitted_at) },
+    { key: "source", label: "Source", minWidth: 76, align: "center", sortValue: c => c.source,
+      render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
+    { key: "covers", label: "Covers", minWidth: 46, flex: 0.7, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
+    { key: "top", label: "Highest cover", minWidth: 92, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
+    { key: "feed", label: "Live feed", minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
+      render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
+    { key: "open", label: "", width: 82, render: c => <OpenLabel testID={`subs-open-${c.id}`} /> },
   ];
+  const identifiers = vehicleIdentityColumns<Card>(c => c.raw);
+  const sortColumns = [...columns, ...identifiers];
+  // In list view the visible fields already sort from their headings.
+  const grid = vehicleLayout.layout === "grid";
+  const menuColumns = grid ? sortColumns.filter(c => c.sortValue) : identifiers;
+  const menuActive = menuColumns.some(c => c.key === sort.key);
   const matches = useMemo(() => pick(cards, f, q), [cards, f, q]);
-  const rows = sortTableRows(matches, columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
-  const listColumns = columns.filter(c => (showFeedColumn || c.key !== "feed") && (showStatusColumn || c.key !== "status"));
+  const rows = sortTableRows(matches, sortColumns.find(c => c.key === sort.key)?.sortValue, sort.dir);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />;
   return (
     <Page fit testID="subs-page">
       <PageControls gap={16}>
         <PageHead title="My Valuations" sub="Vehicles you’ve sent for cover."
-          right={<Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push("/submit")} testID="subs-new" />} />
-        <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
-          filters={<>
-            <Filters board={board} f={f} setF={setF} />
-            {vehicleLayout.layout === "grid" || !showFeedColumn ? (
-              <>
-                <SelectBox label="Sort by" value={sort.key} options={columns.filter(c => c.sortValue).map(c => ({ value: c.key, label: c.label }))}
-                  onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
-                <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
-                  onPress={() => sortBy(sort.key)} testID="subs-sort-direction" />
-              </>
-            ) : null}
-          </>}>
+          right={<>
+            <SelectBox label={grid ? "Sort by" : "More sorts"} value={menuActive ? sort.key : null}
+              options={menuColumns.map(c => ({ value: c.key, label: c.label }))}
+              onChange={key => { if (key && key !== sort.key) sortBy(key); }} testID="subs-sort" />
+            {menuActive ? <Btn small icon={sort.dir === 1 ? "up" : "downArrow"} label={sort.dir === 1 ? "Ascending" : "Descending"}
+              onPress={() => sortBy(sort.key)} testID="subs-sort-direction" /> : null}
+            <Btn kind="primary" small icon="plus" label="New valuation" onPress={() => router.push("/submit")} testID="subs-new" />
+          </>} />
+        <ListToolbar flexibleSearch search={<ListSearch value={q} onChangeText={setQ}
+          placeholder={compact ? "Search vehicles" : VEHICLE_SEARCH_PLACEHOLDER} accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" />}
+          filters={<Filters board={board} f={f} setF={setF} />}>
           <VehicleLayoutSwitch layout={vehicleLayout.layout} onChange={vehicleLayout.change} />
         </ListToolbar>
         {board.error ? <LoadError board={board} /> : null}
       </PageControls>
-      {vehicleLayout.layout === "grid" ? (
+      {grid ? (
         <VehicleBlocks label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
@@ -147,7 +132,7 @@ function Desktop({ board, f, setF }: BoardView) {
           );
         }} />
       ) : (
-        <DTable spacious label="Your valuations" columns={listColumns} rows={rows} rowKey={c => c.id} onOpen={open}
+        <DTable vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
           sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
       )}
     </Page>
@@ -179,6 +164,7 @@ function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
 function Phone({ board, f, setF }: BoardView) {
   const { cards, q, setQ } = board;
   const router = useRouter();
+  const now = useNow();
   const [searchOpen, setSearchOpen] = useState(!!q);
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   return (
@@ -190,21 +176,14 @@ function Phone({ board, f, setF }: BoardView) {
       {searchOpen ? <ListSearch autoFocus value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" /> : null}
       <Filters board={board} f={f} setF={setF} scroll />
       {board.error ? <LoadError board={board} /> : null}
-      <View>
+      <View style={row.cards}>
         {shown.map((c) => (
-          <Pressable key={c.id} onPress={() => router.push(`/vehicle/${c.id}` as never)} accessibilityRole="link" testID={`subs-row-${c.id}`}
-            style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
-            <Thumb uri={c.thumbnail} w={72} h={72} r={radius.thumbLg} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <VehicleListName vehicle={c.raw} small />
-              <Text style={s.sand}>{c.sub}</Text>
-              {c.needsCheck ? <SubmissionAttention /> : null}
-            </View>
-            <View style={{ alignItems: "flex-end", gap: 4 }}>
-              <Tag {...SUBMISSION_STATUS[c.status]} style={{ alignSelf: "flex-end" }} />
-              <Text style={s.pamt}>{c.amount}</Text>
-            </View>
-          </Pressable>
+          <VehicleListCard key={c.id} target="submissions" car={c.raw} photo={c.thumbnail} status={SUBMISSION_STATUS[c.status]}
+            feed={<FeedStatus showFeedLabel car={c} now={now} />} amount={{ label: c.amountLabel, value: c.amount }}
+            footer={[c.source, `${c.covers} cover${c.covers === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+            onPress={() => router.push(`/vehicle/${c.id}` as never)} testID={`subs-row-${c.id}`}>
+            {c.needsCheck ? <SubmissionAttention /> : null}
+          </VehicleListCard>
         ))}
         {!shown.length ? <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} /> : null}
       </View>
@@ -225,9 +204,6 @@ export function SubmissionsRedesign() {
 const s = StyleSheet.create({
   sand: { ...TYPE.textSm, color: C.sand },
   feedStatus: { minWidth: 0, flexShrink: 1, gap: 2 },
-  standing: { ...TYPE.textMd, color: C.paper },
-  fig: { ...heading(600), fontSize: 22, lineHeight: 28, color: C.white },
-  openText: { fontSize: 16, lineHeight: 22 },
   filters: { flexShrink: 1, minWidth: 0 },
   filterControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   statusFilters: { minWidth: 0, flexShrink: 1 },
@@ -235,6 +211,4 @@ const s = StyleSheet.create({
   loadError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
   errorText: { ...TYPE.textMd, color: C.amber, flex: 1, minWidth: 0 },
-  prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
-  pamt: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
 });

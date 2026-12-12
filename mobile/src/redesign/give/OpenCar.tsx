@@ -26,6 +26,7 @@ import { km, rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Callout, Plate } from "../ui";
@@ -54,22 +55,29 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
+  const [ahead, setAhead] = useState(0); // the arrow last pointed at or pressed
+  // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
+  const [hero, setHero] = useState<StageState>("ready");
+  const [large, setLarge] = useState<StageState>("ready");
   const [frameRatio, setFrameRatio] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
   // The thumbnails load the same photos, so a photo's shape is known before it is chosen and it doesn't jump (#877).
   // getSize reads the loaded copy: in a browser the load event has already lost its image when it arrives here.
-  const learn = (uri: string) => preview?.arrowsOnPhoto ? () => {
-    if (!ratios[uri]) Image.getSize(uri, (width, height) => setRatios(known => ({ ...known, [uri]: width / height })), () => {});
-  } : undefined;
+  const learn = (uri: string) => {
+    if (preview?.arrowsOnPhoto && !ratios[uri]) Image.getSize(uri, (width, height) => setRatios(known => ({ ...known, [uri]: width / height })), () => {});
+  };
   const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
-  const fit = frameRatio > 0 && Math.abs((ratios[cur.uri] ?? 0) / frameRatio - 1) < 0.12;
-  const nav = (d: number) => setI((at + d + list.length) % list.length);
+  const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
+  const nav = (d: number) => { setAhead(d); setI((at + d + list.length) % list.length); };
+  const uris = list.map(p => p.uri);
+  const stage = { photos: uris, photo: cur.uri, next: photoAhead(uris, at, ahead), label: `${title}, ${cur.label}` };
+  const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
-    <Pressable onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
+    <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
       <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />
     </Pressable>
   );
@@ -83,7 +91,7 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
           s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
           index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
         ]}>
-        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"} onLoad={learn(p.uri)} />
+        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"} onLoad={() => learn(p.uri)} />
       </Pressable>
     );
   });
@@ -92,18 +100,17 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       <View style={box} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
         if (layout.height) setFrameRatio(layout.width / layout.height);
       } : undefined}>
-        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto && !fit ? "contain" : "cover"}
-          onLoad={learn(cur.uri)} accessibilityLabel={`${title}, ${cur.label}`} />
+        <PhotoStage {...stage} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
             {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
-        {preview?.arrowsOnPhoto ? <Text style={[s.count, s.detailCount]}>{at + 1} / {list.length}</Text> : null}
+        {preview?.arrowsOnPhoto ? <Text style={[s.count, s.detailCount]}>{hero === "loading" ? `Loading ${cur.label}…` : `${at + 1} / ${list.length}`}</Text> : null}
         {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
           <Maximize size={16} color={C.white} aria-hidden />
-        </Pressable> : <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>}
+        </Pressable> : <Text style={s.count}>{caption(hero)}</Text>}
       </View>
       {thumbs ? (
         <View style={[preview ? s.filmstrip : s.thumbs, preview?.arrowsOnPhoto && s.detailFilmstrip]}>
@@ -115,11 +122,11 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       {preview ? (
         <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
           <View style={s.largePhoto}>
-            <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={`${title}, ${cur.label}`} />
+            <PhotoStage {...stage} resizeMode="contain" onState={setLarge} />
           </View>
           <View style={s.lightboxNav}>
             {list.length > 1 ? arrow(-1, s.arrow) : null}
-            <Text style={s.factLabel}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
+            <Text style={s.factLabel}>{caption(large)}</Text>
             {list.length > 1 ? arrow(1, s.arrow) : null}
           </View>
         </Sheet>

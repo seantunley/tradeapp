@@ -37,6 +37,28 @@ export const C = {
   washGlyph: "rgba(255,255,255,0.14)",
 } as const;
 
+/** Shared surfaces and status colours for dealer vehicle tables and phone cards. */
+export const vehicleColors = {
+  border: "#464d50",
+  divider: "#3b4143",
+  rowLine: "#42484b",
+  base: "#141718",
+  surface: "#191c1d",
+  header: "#292d2f",
+  headGradient: "linear-gradient(155deg,#33373a,#222527)",
+  rowGradient: "linear-gradient(150deg,#1d2021,#141718 75%,#191c1d)",
+  cardGradient: "linear-gradient(135deg,#1f2223,#141718)",
+  cardBorder: "#40474a",
+  button: "#303437",
+  buttonBorder: "#606669",
+  buttonGradient: "linear-gradient(170deg,#454a4d,#24282a 85%)",
+  buttonShadow: "0 4px 8px #0006",
+  badge: { green: "#88efbd", dim: "#374b4c", line: "#393d40", white: C.fog, amber: "#513b23" },
+  badgeAmberText: "#ffd084",
+  feed: C.amber,
+  feedUrgent: "#ffb52f",
+} as const;
+
 /**
  * The names the redesign screens already use, pointed at the Car Feed palette so every screen keeps working until it
  * is rebuilt (#477–#485). New code reads `C` directly.

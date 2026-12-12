@@ -6,6 +6,7 @@
  * (user, acting dealership), less than FRESH_MS ago. No version (none yet, or the check failed) never skips, and a
  * reload the person asks for always loads.
  */
+import type { ChangeChannel } from "./useChangeWatch";
 import { apiFetch } from "@/src/api";
 
 /** At most this long between full loads while nothing changed: a change made on another server, or a car leaving the
@@ -13,10 +14,10 @@ import { apiFetch } from "@/src/api";
 export const FRESH_MS = 5 * 60_000;
 
 /** This session's change version, or null when there is none. */
-async function changeVersion(): Promise<string | null> {
+async function changeVersion(channel: ChangeChannel): Promise<string | null> {
   try {
     const r: any = await apiFetch("/api/changes");
-    return typeof r?.version === "string" ? r.version : null;
+    return typeof r?.[channel] === "string" ? r[channel] : null;
   } catch {
     return null;
   }
@@ -32,8 +33,8 @@ export function reloadGate() {
     reusable,
     fresh,
     /** The version now (`v`, for `loaded`), and whether the last good load of `key` started at it, recently. */
-    async check(key: string): Promise<{ v: string | null; fresh: boolean }> {
-      const v = await changeVersion();
+    async check(key: string, channel: ChangeChannel = "version"): Promise<{ v: string | null; fresh: boolean }> {
+      const v = await changeVersion(channel);
       return { v, fresh: fresh(key, v) };
     },
     /** A load of `key` that started at version `v` succeeded. */

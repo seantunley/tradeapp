@@ -445,7 +445,10 @@ deleted public enquiries are excluded. Callers omitting the flag still receive t
 
 Only in-scope dealer submissions or those viewed by an admin can include a `submission_id` in today's feed.
 Other dealers' entries use synthetic identifiers, anonymous labels and hourly timestamps. Public enquiries
-have no lead link. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+have no lead link and also use hourly timestamps. Sorting precedes rounding. The response includes
+`server_time` and a `change_version` matching the signed-in `/api/changes` field `activity_version`.
+The process shares one projected read per SAST day and signal for up to a minute on demand.
+Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
 
 ## Revision history
 

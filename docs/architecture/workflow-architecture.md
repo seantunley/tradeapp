@@ -262,6 +262,9 @@ flowchart LR
   Strip -->|Refresh failed| Retry[Open list to retry]
 ```
 
+The shared changes check signals new, removed or amended activity independently of dealer lists.
+A price revision does not add another cover. A quiet Home never schedules a separate ticker read.
+
 ## Revision history
 
 | Date | Version | Change |

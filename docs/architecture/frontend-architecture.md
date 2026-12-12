@@ -35,12 +35,14 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
-### Dealer sidebar, Give cover and Get cover on a computer
+### Dealer sidebar and vehicle lists
 
 | Part | Source | Behaviour |
 | --- | --- | --- |
 | Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. Logo with tagline, then the signed-in name and dealership (opens Profile), the dealership switcher for groups, and the menu links. My Valuations, History and VIN reports are direct links; Trading desk and Rewards show only when switched on. The daily joke sits above Help & support and Settings |
-| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx) | `CoverVehicle`, `CoverDeadline`, `OpenLabel`, `localClock`, `activityTime` and the row styles used by both tables. Times are SAST. `activityTime` adds the day unless the activity was today, because a car stays listed for days. Time left turns amber under an hour, then reads "Feed ended". Photos are 100 by 64 px, or 68 by 48 px when the window is under 1120 px wide |
+| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
+| My Valuations, Home worklist and History’s My cars | [Submissions](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx), [Home](../../mobile/src/redesign/home/HomeRedesign.tsx), [History](../../mobile/src/redesign/history/HistoryRedesign.tsx) | Sort controls retain TA number, plate and mileage alongside the sortable column headings. The screens keep their own status, amount and routing rules. Home retains its default priority order and saved layout. |
+| Phone lists | [VehicleListCard](../../mobile/src/redesign/CoverList.tsx), [GiveMobile.tsx](../../mobile/src/redesign/give/GiveMobile.tsx) | Phone cards label the live feed countdown. The cover remains open after the car leaves the feed. My Valuations labels the sale price when present on a completed deal and the highest cover otherwise. History’s My cars always labels the highest cover. Waiting keeps the swipe feed and Get cover opens the scanner. [Layout checks](../design/dealer-vehicle-lists/README.md) use synthetic records. |
 | Give cover | [GiveDesktop.tsx](../../mobile/src/redesign/give/GiveDesktop.tsx), [useGiveCover.ts](../../mobile/src/redesign/give/useGiveCover.ts) | Tabs are Waiting, Given and Saved; Declined shows as a tab only while it is open. Columns are vehicle, feed deadline, your status, trade reference and retail. Saved joins the three lists already loaded, one row per vehicle, so it makes no extra request. Every load asks for `worklist=1`, so a car opened before reads Viewed before; `visit=1` is added only on a visit |
 | Get cover | [GetCoverDesktop.tsx](../../mobile/src/redesign/getcover/GetCoverDesktop.tsx), [CurrentCovers.tsx](../../mobile/src/redesign/getcover/CurrentCovers.tsx) | Four ways to read a disc, with My phone first, beside typed entry. Current valuations shows time left, last activity, open covers and the highest open cover |
 
@@ -74,7 +76,7 @@ Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER
 
 ### The dealer's own vehicle page on a computer
 
-[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Only the photo on show is downloaded. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
+[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Opening the page downloads only the photo on show. [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) keeps that photo in place until the next one has loaded, and fetches one photo ahead once an arrow is pointed at or pressed (#943). Until then the photo keeps its own name and the caption says "Loading" and the name of the chosen one. A photo that fails says so and offers Try again; choosing it again asks once more, and nothing retries by itself. Give cover's large photos use it too. A body panel's photo shows a loading mark instead, so one panel's photo never stands under another's name. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
 
 Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) shows the covers received (#884). Under 1180 px wide, the covers move above the photo.
 
@@ -203,11 +205,19 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 It keeps the SAST day and animation value in state. Focus, foreground and local midnight reconcile
 the day before displaying new activity. A stale response cannot repopulate the previous date.
 `useScopedLoad` isolates the signed-in user and acting dealership and clears denied data.
-Normal mode refreshes every minute while focused and visible. Economy mode skips interval polling.
+Normal mode uses the shared change watcher for new activity. Economy mode uses a grey indicator and reads on visits. The server clock sets the day boundary.
 
 The status lens and text distinguish refresh failure from an empty day. The time is inset on desktop,
 while the phone uses a second line for the event. Reduced motion disables automatic rotation and fades.
-The open sheet pauses rotation. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+Pointer hover, keyboard focus and the open sheet pause rotation. Only linked vehicles show an exact time. See `mobile/__tests__/redesignHome.test.tsx` for rollover and retry cases.
+
+## Trust Report builder for the owning dealership (#940, in review)
+
+`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
+
+Only users with the existing My Offer edit permission can add or change it here. Saving calls the same deal handler with only `dealer_offer_zar`. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
+
+Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
 
 ## Revision history
 
@@ -222,4 +232,7 @@ The open sheet pauses rotation. See `mobile/__tests__/redesignHome.test.tsx` for
 | 2026-12-12 | 3.4 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |
 | 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.6 | Web security check: hidden until a click is needed, and again after it (#929); only that paragraph was re-verified |
-| 2026-12-12 | 3.7 | Documented the Home activity strip lifecycle and display states (#811) |
+| 2026-12-12 | 3.7 | Documented compact desktop vehicle lists, identifier sorting and phone labels for live feed deadlines and amounts (#939). Verification covered the dealer vehicle lists. |
+| 2026-12-12 | 3.8 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |
+| 2026-12-12 | 3.9 | Described how the next photo is fetched and shown (#943); only that paragraph was re-verified |
+| 2026-12-12 | 3.10 | Documented the Home activity strip lifecycle and display states (#811) |
