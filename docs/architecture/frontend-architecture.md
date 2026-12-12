@@ -216,8 +216,11 @@ The default [dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) uses
 sidebar and phone header. Worklist switches to the previous view with its filters and insights.
 Back to Home returns to the dashboard. The billing hold is visible in either view.
 
-Desktop shows four counters above three actions and a deal ring. On phones the counters form
-two rows. The existing cover-agent flag controls access to giving, queue and covered vehicles.
+Desktop places compact actions beside the monthly deal ring and legend. Below them,
+Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
+Each summary includes a separate list of feed deadlines over the next 24 hours.
+Phones keep two rows of counters and the existing actions without the desktop summaries.
+The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
 the dashboard and closes local dialogs. Only pressing the lookup tile loads the existing

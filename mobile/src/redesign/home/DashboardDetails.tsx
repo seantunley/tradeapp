@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { dayMonth, km, rand, vehicleMatchesSearch } from "../format";
+import { dayMonth, dayMonthTime, km, rand, vehicleMatchesSearch } from "../format";
 import { body, TYPE } from "../fonts";
 import { ListSearch } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
@@ -19,7 +19,8 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
   const [query, search] = useState("");
   const [tab, setTab] = useState("all");
   const [limit, setLimit] = useState(25);
-  const queue = filter === "available" || filter === "today";
+  const queue = filter === "available" || filter === "today" || filter === "queueDue" || filter === "unseen" || filter === "viewed";
+  const mine = filter === "mine" || filter === "mineDue" || filter === "hasCover" || filter === "needsCover";
   const covered = filter === "covered";
   const other = queue || covered;
   const matches = rows.filter(row => (!covered || tab === "all" || active.has(row.id) === (tab === "active"))
@@ -33,14 +34,15 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
       <ListSearch fluid placeholder="Search vehicle or reference" value={query} onChangeText={v => { search(v); setLimit(25); }} testID="dashboard-search" />
       {!matches.length && <Text style={s.note}>{rows.length ? "No matching vehicles." : "No vehicles in this list yet."}</Text>}
       {matches.slice(0, limit).map(row => {
-        const detail = queue ? row.queueLabel : covered ? rand(row.my_cover?.price_zar) : filter === "mine" ? coversLine(row)
+        const detail = queue ? row.queueLabel : covered ? rand(row.my_cover?.price_zar) : mine ? coversLine(row)
           : [outcome(row).label, dayMonth(dealTime(row))].filter(Boolean).join(" · ");
+        const deadline = row.deadline && "Leaves " + dayMonthTime(new Date(row.deadline).toISOString()) + " SAST";
         return <Pressable key={row.id} testID={`dashboard-car-${row.id}`} accessibilityRole="button"
           onPress={() => go(`/${other ? "cover" : "vehicle"}/${encodeURIComponent(row.id)}`)}
           style={({ pressed }) => [s.item, pressed && { backgroundColor: C.wash }]}>
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={s.title}>{titleOf(row)}</Text>
-            <Text style={s.note}>{[row.reference, row.mileage != null && km(row.mileage), detail].filter(Boolean).join(" · ")}</Text>
+            <Text style={s.note}>{[row.reference, row.mileage != null && km(row.mileage), detail, deadline].filter(Boolean).join(" · ")}</Text>
           </View>
           <NavIcon name="chevron" color={C.green} size={18} />
         </Pressable>;

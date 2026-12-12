@@ -273,6 +273,14 @@ marks incomplete lists, including older history beyond the monthly read. If the 
 request fails, the standing count is a lower bound with a retry. Active and closed filters
 require a complete standing list. Pending and failed initial loads cannot produce a zero.
 
+Receiving cover counts each in-progress submission once, split by positive or zero open
+covers. Giving cover splits available vehicles by the agent's recorded previous view.
+The percentage uses the corresponding counter as its denominator. Missing statuses and
+truncated lists suppress the percentage and mark counts as minimums. Empty lists show
+an empty state. Each deadline list reuses the Worklist window (future through exactly
+24 hours), orders vehicles soonest first and displays deadlines in SAST. These vehicles
+overlap the status counts. They do not form a third group.
+
 ```mermaid
 flowchart TD
   Scope[Scoped submissions] --> Done{Deal done is true?}

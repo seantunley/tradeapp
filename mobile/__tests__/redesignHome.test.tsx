@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import * as visibility from "@/src/utils/appVisible";
 import * as economy from "@/src/features/operations/economy";
+import * as tokens from "@/src/redesign/tokens";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
@@ -144,6 +145,66 @@ beforeEach(() => {
 });
 
 describe("Home dashboard", () => {
+  it("counts vehicles once, keeps unknown statuses separate and orders only live deadlines within 24 hours", () => {
+    const mine = [
+      car("many", 1, { open_cover_count: 5, feed_until: iso(NOW + 24 * H) }),
+      car("none", 1, { open_cover_count: 0, feed_until: iso(NOW + H) }),
+      car("unknown", 1, { open_cover_count: undefined, can_place_cover: false }),
+    ];
+    const queue = [
+      { id: "seen", viewed_before: true, open_until: iso(NOW + 24 * H) },
+      { id: "new", viewed_before: false, open_until: iso(NOW + 25 * H) },
+      { id: "missing" },
+      { id: "expired", viewed_before: false, open_until: iso(NOW) },
+      { id: "blocked", viewed_before: true, can_place_cover: false },
+      { id: "standing", viewed_before: true, open_until: iso(NOW + H) },
+    ];
+    const items = todo(mine, [...queue, queue[0]], {}, null, [queue[5]]);
+    const [receiving, giving] = dashboardCars(items, [], NOW).summaries;
+    expect(receiving).toMatchObject({ total: 3, first: { rows: [{ id: "many" }] }, second: { rows: [{ id: "none" }] } });
+    expect(receiving.due.rows.map(r => r.id)).toEqual(["none", "many"]);
+    expect(giving).toMatchObject({ total: 3, first: { rows: [{ id: "seen" }] }, second: { rows: [{ id: "new" }] } });
+    expect(giving.due.rows.map(r => r.id)).toEqual(["seen"]);
+  });
+
+  it("opens each desktop summary on the correct side of the desk without fetching a new list", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    try {
+      await render(<HomeRedesign />);
+      await act(async () => {
+        mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.startsWith("/api/submissions/my")
+          ? [car("own", 1, { open_cover_count: 0 })] : p.path.includes("worklist")
+            ? [{ id: "other", viewed_before: true, open_until: iso(Date.now() + H) }] : [] }));
+      });
+      expect(screen.getByText("0% with cover")).toBeTruthy();
+      expect(screen.getByText("100% viewed")).toBeTruthy();
+      const calls = mockApiFetch.mock.calls.length;
+      await fireEvent.press(screen.getByTestId("dashboard-needsCover"));
+      await fireEvent.press(screen.getByTestId("dashboard-car-own"));
+      expect(mockPush).toHaveBeenLastCalledWith("/vehicle/own");
+      await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
+      expect(screen.getByText(/Leaves .* SAST/)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("dashboard-car-other"));
+      expect(mockPush).toHaveBeenLastCalledWith("/cover/other");
+      expect(mockApiFetch).toHaveBeenCalledTimes(calls);
+    } finally {
+      desk.mockRestore();
+    }
+  });
+
+  it("does not imply a percentage for an empty list or a partial queue", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    try {
+      await render(<HomeRedesign />);
+      await answer(0, 2, true);
+      expect(screen.getByText("No open submissions")).toBeTruthy();
+      expect(screen.getByText("Partial results")).toBeTruthy();
+      expect(screen.queryByText(/% (viewed|with cover)/)).toBeNull();
+    } finally {
+      desk.mockRestore();
+    }
+  });
+
   it("pauses and resumes ticker rotation while leaving the day sheet available", async () => {
     jest.useFakeTimers();
     try {
