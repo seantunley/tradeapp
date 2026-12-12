@@ -251,3 +251,5 @@ def test_counter_rules(monkeypatch):
     rb.sweep(t + 10 * rb.WINDOW_S, force=True)
     assert not rb._windows
     assert "a few minutes" in rb.message(120) and "about 45 minutes" in rb.message(45 * 60)
+
+# Fixture for #793: never merged.
