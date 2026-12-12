@@ -121,6 +121,22 @@ describe("installable", () => {
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+    // Safari applies the page's frame-ancestors to the Trust Report's in-memory PDF: 'none' leaves the preview blank (#879).
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/frame-ancestors 'self'/);
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/object-src 'none'/);
+    expect(headers("/(.*)")["X-Frame-Options"]).toBe("DENY");  // other sites still can't frame the app
+  });
+
+  test("crawlers (#436): every page but the public three says noindex, and robots.txt refuses AI crawlers", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const noindex = routes.find((r: { headers?: Record<string, string> }) => r.headers?.["X-Robots-Tag"]);
+    expect(noindex.headers["X-Robots-Tag"]).toMatch(/noindex/);
+    const re = new RegExp(`^${noindex.src}$`);
+    for (const page of ["/", "/login", "/vehicle/abc", "/cover", "/operations", "/kredo-api/docs"]) expect(re.test(page)).toBe(true);
+    for (const page of ["/why", "/privacy", "/support"]) expect(re.test(page)).toBe(false);
+    const robots = fs.readFileSync(path.join(__dirname, "..", "public", "robots.txt"), "utf8");
+    for (const bot of ["GPTBot", "ClaudeBot", "CCBot", "Google-Extended", "PerplexityBot", "Bytespider"]) expect(robots).toContain(`User-agent: ${bot}`);
+    expect(robots).toMatch(/User-agent: \*\nAllow: \/why\nAllow: \/privacy\nAllow: \/support\nDisallow: \/\n/);
   });
 });
 

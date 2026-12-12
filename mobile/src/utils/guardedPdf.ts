@@ -19,7 +19,7 @@ import * as Sharing from "expo-sharing";
 
 import { getActingDealership, grantedUrl, withSession } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
-import { FAILURES, openAuthedPdfWeb } from "@/src/utils/authedPdf";
+import { FAILURES, openAuthedPdfWeb, refusal } from "@/src/utils/authedPdf";
 
 export type PdfOpts = {
   isCurrent?: () => boolean; signal?: AbortSignal; title?: string;
@@ -69,7 +69,7 @@ export async function openGuardedPdf(path: string, name: string, mode: "view" | 
     if (Platform.OS === "web") {
       const res = await fetch(`${base}${path}`, { ...session, headers, cache: "no-store" as RequestCache, signal: abort.signal });
       if (!live()) return "stale";
-      if (!res.ok) throw refused(res.status);
+      if (!res.ok) throw await refusal(res);
       if (!isPdf(res.headers.get("content-type"))) throw new Error("The server didn't send a PDF.");
       const blob = await res.blob();
       if (!live()) return "stale";
