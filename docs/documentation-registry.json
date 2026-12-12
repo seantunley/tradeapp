@@ -75,6 +75,14 @@
       ]
     },
     {
+      "id": "bot-protection",
+      "doc": "docs/architecture/bot-protection.md",
+      "globs": [
+        "backend/core/read_budget.py",
+        "backend/core/turnstile.py"
+      ]
+    },
+    {
       "id": "configuration-register",
       "doc": "docs/architecture/configuration-register.md",
       "globs": [

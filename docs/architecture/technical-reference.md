@@ -42,6 +42,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Frontend structure and design system](frontend-architecture.md)
 - [Reports, PDF generation and document integrity](reporting-architecture.md)
 - [Billing on Lago](billing.md): the canonical billing reference, merged in [#908](https://github.com/seantunley/tradeapp/pull/908). The earlier proposal is kept only as a [supersession notice](billing-architecture.md).
+- [Bot protection](bot-protection.md): crawlers, the Turnstile check on sign-in, hourly read limits, and the plan for switching blocking on (#436).
 - [Developer onboarding and maintenance](developer-onboarding.md)
 - [Technical debt, decisions and roadmap](technical-roadmap.md)
 
