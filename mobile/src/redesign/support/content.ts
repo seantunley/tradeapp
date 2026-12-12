@@ -38,7 +38,7 @@ export const GUIDES: readonly Guide[] = [
   { topic: "Reports & values", title: "Share a Trust Report", icon: "vinReports", summary: "Choose the right version for the customer or your file.", steps: [
     "Open the vehicle and select Trust Report.",
     "Leave both switches off for just the vehicle report. Switch on Purchase Offer to include My Offer. Use Add offer if you have permission.",
-    "Switch on Covers Received only for a Dealer File. This lists other dealers’ names and prices, with or without My Offer.",
+    "Choose Dealer File for your own records by switching on Covers Received. It lists other dealers’ names and prices, with or without My Offer.",
     "Select Generate PDF to preview, then print or download. For a customer copy, Email saves a draft on the web or lets you choose your mail app on the phone.",
   ] },
   { topic: "Covers", title: "Give cover on other dealers' vehicles", icon: "giveCover", summary: "Find vehicles in the live feed and price them.", steps: [

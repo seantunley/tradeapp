@@ -101,6 +101,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
 
   const shown = report?.request === request ? report : null;
   const url = shown && "url" in shown ? shown.url : null;
+  const externalViewer = web && typeof navigator !== "undefined" && navigator.pdfViewerEnabled === false;
   const email = () => {
     if (ownerCopy !== "customer") return;
     if (!web) {
@@ -135,21 +136,27 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
   };
   return (
     <Sheet open onClose={onClose} title="Trust Report" width={path ? 1120 : 740} testID="trust-report-sheet" accent={C.reportGold} icon="vinReports"
-      actions={builderActions ?? (path && (url || !web) ? <>
+      actions={builderActions ?? (path && (url || !web) ? <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
         <Btn small kind="graphite" label={web ? "Print" : ownerCopy ? "Preview / Print" : "Preview PDF"}
           testID="trust-report-print" disabled={busy} onPress={print} />
         {ownerCopy ? <Btn small kind="graphite" label="Email" testID="trust-report-email"
           disabled={busy || ownerCopy !== "customer"} onPress={email} /> : null}
-        <Btn small kind="report" icon="download" label="Download PDF" disabled={busy} testID="trust-report-download"
+        <Btn small kind="report" icon={desk ? "download" : undefined} label={desk ? "Download PDF" : "Download"} disabled={busy} testID="trust-report-download"
           onPress={() => { if (web && url) saveAs(url, filename); else void openNative("download"); }} />
-      </> : undefined)}>
+      </View> : undefined)}>
       {controls}
       {ownerCopy && shown && "url" in shown ? <Text style={[TYPE.textXs, { color: C.sand, marginBottom: 8 }]}>
-        Preview opened · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? "  ·  Email downloads an Outlook draft with this PDF attached." : "  ·  Customer email disabled."}
+        PDF ready · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? "  ·  Email downloads an Outlook draft with this PDF attached." : "  ·  Customer email disabled."}
       </Text> : null}
-      {url ? (
+      {url && externalViewer ? (
+        <View style={{ gap: 10, marginVertical: 16, alignItems: "center" }} testID="trust-report-preview">
+          <Text style={[TYPE.textSm, { color: C.sand }]}>This browser needs a separate PDF viewer.</Text>
+          <Btn small kind="graphite" icon="external" label="Open PDF" testID="trust-report-open"
+            onPress={() => window.open(url, "_blank", "noopener,noreferrer")} />
+        </View>
+      ) : url ? (
         <iframe ref={frame} src={url} title={`${editionLabel} PDF`} data-testid="trust-report-preview"
-          style={{ display: "block", width: "100%", height: Math.max(180, Math.floor(height * (controls ? (desk ? 0.50 : 0.35) : (desk ? 0.64 : 0.53)))),
+          style={{ display: "block", width: "100%", height: Math.max(180, Math.floor(height * (controls ? (desk ? 0.55 : 0.45) : (desk ? 0.64 : 0.53)))),
             border: 0, borderRadius: 7, background: C.slate }} />
       ) : shown && "error" in shown ? (
         <Callout lead="Couldn't open the Trust Report">

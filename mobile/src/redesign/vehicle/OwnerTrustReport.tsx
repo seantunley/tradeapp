@@ -52,7 +52,7 @@ function Readiness({ screen: x }: { screen: VehicleScreen }) {
   const checks = [
     ["Vehicle details", x.sub.make_name && x.sub.model_name],
     ["Valuation", x.valuation != null],
-    [x.historyArriving ? "History pending" : "Ownership history", !x.historyArriving && x.v.cartrust?.status === "completed"],
+    [x.historyArriving ? "History pending" : "Ownership history", !x.historyArriving && x.v.cartrust?.status === "completed" && x.v.cartrust.ownership_status === "populated"],
     ["Inspection", !x.sub.unseen && x.condition],
     ["Photos", x.v.carouselPhotos?.length],
   ] as const;

@@ -180,3 +180,32 @@ describe("a car a dealer can't open (#621)", () => {
     expect(screen.queryByText("This car has expired")).toBeNull();
   });
 });
+
+describe("owning dealer Trust Report delivery", () => {
+  const { TrustReportSheet } = require("@/src/redesign/TrustReportSheet");
+
+  it("automatically opens the selected native preview once and blocks email for internal copies", async () => {
+    mockGuardedPdf.mockClear();
+    const path = "/api/submissions/s1/valuation-dealer-file.pdf?include_offer=false";
+    const props = { onClose: jest.fn(), filename: "internal.pdf", ownerCopy: "internal" };
+    const dialog = await render(<TrustReportSheet {...props} path={null} />);
+    expect(mockGuardedPdf).not.toHaveBeenCalled();
+    await dialog.rerender(<TrustReportSheet {...props} path={path} />);
+    await waitFor(() => expect(mockGuardedPdf).toHaveBeenCalledTimes(1));
+    expect(mockGuardedPdf.mock.calls[0].slice(0, 3)).toEqual([path, "internal.pdf", "view"]);
+    expect(screen.getByTestId("trust-report-email")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("trust-report-email"));
+    expect(mockGuardedPdf).toHaveBeenCalledTimes(1);
+    await dialog.rerender(<TrustReportSheet {...props} path={null} />);
+    expect(screen.queryByTestId("trust-report-download")).toBeNull();
+  });
+
+  it("prepares an unsent customer draft with a local PDF attachment and no recipient", () => {
+    const { reportDraft } = require("@/src/redesign/reportDraft");
+    const draft = reportDraft("customer.pdf", "JVBERi0xLjQ=");
+    expect(draft).toContain("X-Unsent: 1\r\n");
+    expect(draft).not.toMatch(/^To:/im);
+    expect(draft).toContain('attachment; filename="customer.pdf"');
+    expect(draft).toContain("\r\n\r\nJVBERi0xLjQ=\r\n");
+  });
+});

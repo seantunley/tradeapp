@@ -314,7 +314,7 @@ describe("Trust Report builder", () => {
     expect(screen.getByTestId("trust-report-covers")).toBeDisabled();
     expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
     await fireEvent.press(screen.getByTestId("trust-report-offer-info"));
-    expect(screen.getByTestId("trust-report-offer-info-text")).toHaveTextContent("manager");
+    expect(screen.getByTestId("trust-report-offer-info-text")).toHaveTextContent("Ask a dealership manager to record My Offer on this vehicle.");
     await fireEvent.press(screen.getByTestId("trust-report-generate"));
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation.pdf");
     expect(patches()).toHaveLength(0);
