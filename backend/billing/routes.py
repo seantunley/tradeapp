@@ -17,6 +17,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
+import governance
 from core.auth import require_admin
 from core.db import db
 from core.util import now_utc
@@ -194,4 +195,5 @@ async def status(response: Response, current: dict = Depends(require_admin)):
 async def sync_now(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
     capture._wake()
-    return {"ok": True}
+    # The screen polls /status until a pass that started after this time has finished (sync.STATUS).
+    return {"ok": True, "requested_at": governance.now_iso()}
