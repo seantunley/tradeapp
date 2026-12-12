@@ -3,6 +3,8 @@ import { describe, expect, it, jest } from "@jest/globals";
 import React, { useEffect, useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
+// Exercise the final selection state without an animation timer racing the interaction assertions.
+jest.mock("@/src/redesign/useReduceMotion", () => ({ useReduceMotion: () => true }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 // eslint-disable-next-line import/first
@@ -166,6 +168,29 @@ describe("car pages", () => {
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("loads existing photos on demand in the owner editor and reuses the signed links", async () => {
+    const request = jest.mocked(apiFetch);
+    const panels = [{ panel: "bonnet", state: "Dents", microns: null }];
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 0, marked_panels: panels })
+      .mockResolvedValueOnce({ panel_photos: { bonnet: "https://example.test/bonnet.webp" } });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras="" panels={panels}
+      owner={{ id: "car-1", setSub: () => {} }} photoIds={["bonnet"]} photoSubId="car-1" />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByText("Edit panels"));
+    const view = await waitFor(() => screen.getByText("View captured photo"));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("/api/submissions/car-1/condition", expect.anything());
+    await fireEvent.press(view);
+    await waitFor(() => expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy());
+    expect(request).toHaveBeenCalledWith("/api/submissions/car-1/panel-photos", expect.anything());
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    expect(screen.queryByTestId("captured-panel-photo")).toBeNull();
+    await fireEvent.press(screen.getByTestId("panel-row-bonnet"));
+    expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("views the stored photo from the panel without loading it for other panels", async () => {
