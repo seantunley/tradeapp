@@ -4,7 +4,7 @@ import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import type { MarkedPanel } from "@/src/features/submit/options";
 
-type ReconLine = { category?: string | null; label?: string | null; area?: string | null; description?: string | null; amount_zar?: number | null };
+type ReconLine = { body_panel?: string; category?: string | null; label?: string | null; area?: string | null; description?: string | null; amount_zar?: number | null };
 type ConditionSnapshot = {
   revision: number;
   overall_condition: string | null;

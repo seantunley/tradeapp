@@ -469,6 +469,10 @@ When dealer limits are exceeded, `partial` replaces the period and revision resu
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
 ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
 
+## Body panel inputs (#948, in review)
+
+Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -479,3 +483,4 @@ ranking cannot be established. See [route tests](../../backend/tests_docstore/te
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
 | 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
+| 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
