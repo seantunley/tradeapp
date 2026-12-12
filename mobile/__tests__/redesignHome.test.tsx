@@ -1,6 +1,6 @@
 /** Home (#477): the to-do list, new covers since the last visit, the activity, and the counts (never a failure as zero). */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
@@ -207,7 +207,11 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/In Progress · None yet/)).toBeTruthy();
+    const bare = within(screen.getByTestId("home-row-bare"));
+    expect(bare.getByText("In Progress")).toBeTruthy();
+    expect(bare.getByText("None yet")).toBeTruthy();
+    expect(bare.getByText("View Vehicle")).toBeTruthy();
+    expect(within(screen.getByTestId("home-row-ready")).getByText("Choose a cover")).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h

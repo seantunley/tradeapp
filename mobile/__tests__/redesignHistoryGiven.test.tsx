@@ -52,6 +52,21 @@ async function openGiven() {
   expect(screen.queryByTestId("history-export")).toBeNull(); // the CSV is of the dealer's own cars: not on this tab
 }
 
+it("labels the historical highest cover separately from the reference source and sale price on a phone", async () => {
+  mockAgent = false;
+  mockDesk = false;
+  mockApiFetch.mockResolvedValue({ submissions: [{
+    id: "sold", created_at: new Date().toISOString(), status: "priced", highest_cover_zar: 220000,
+    deal: { done: true, sale_price_zar: 215000 }, tu_values_trade: 200000,
+  }] });
+  await render(<HistoryRedesign />);
+  const sold = within(await screen.findByTestId("history-row-sold"));
+  expect(sold.getByText(/TransUnion/)).toBeTruthy();
+  expect(sold.getByText("Highest cover")).toBeTruthy();
+  expect(sold.getByLabelText("Highest cover R 220 000")).toBeTruthy();
+  expect(sold.queryByText("Sold for")).toBeNull();
+});
+
 describe("History: Covers given", () => {
   it("phone: this month's covers, then all time across pages, each car opens", async () => {
     mockDesk = false;
