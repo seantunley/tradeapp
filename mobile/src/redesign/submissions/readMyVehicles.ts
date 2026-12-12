@@ -3,7 +3,7 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 import type { Row } from "./board";
 import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
-type VehicleList = { submissions: Row[]; truncated: boolean };
+type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null };
 type Flight = { generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
 let current: Flight | null = null;
 
@@ -20,7 +20,7 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
     const unsubscribe = subscribeAuthGeneration(() => controller.abort());
     const result = apiFetch("/api/submissions/my", { signal: controller.signal, generation })
       .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
-        truncated: !!response?.truncated }))
+        truncated: !!response?.truncated, changeVersion: response?.change_version }))
       .finally(() => {
         unsubscribe();
         if (current === flight) current = null;

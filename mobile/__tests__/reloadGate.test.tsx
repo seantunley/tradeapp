@@ -16,7 +16,8 @@ const mockApiFetch = jest.fn(async (path: string) => {
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
+let mockWatch: (v: string | null) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockWatch) => { mockWatch = fn; } }));
 jest.mock("expo-router", () => {
   const R = require("react");
   return { useFocusEffect: (fn: () => void | (() => void)) => R.useEffect(fn, [fn]) };
@@ -51,6 +52,30 @@ describe("the gate", () => {
 });
 
 describe("useScopedLoad with skipUnchanged", () => {
+  it("does not interrupt a slow read and catches up if a write landed during it", async () => {
+    const pending: { signal: AbortSignal; done: (version: string | null) => void }[] = [];
+    const { result } = await renderHook(() => useScopedLoad(
+      signal => new Promise<string | null>(done => pending.push({ signal, done })),
+      { watch: true, skipUnchanged: true, versionOf: v => v }));
+    expect(mockApiFetch).not.toHaveBeenCalled();
+    await act(async () => mockWatch("e1.aa"));
+    expect(pending[0].signal.aborted).toBe(false);
+    await act(async () => pending[0].done("e1.aa"));
+    expect(pending).toHaveLength(1);
+    await act(async () => result.current.reload());
+    await act(async () => mockWatch("e1.bb"));
+    expect(pending).toHaveLength(2);
+    await act(async () => pending[1].done("e1.aa"));
+    expect(pending).toHaveLength(3);
+    await act(async () => pending[2].done("e1.bb"));
+    await act(async () => mockWatch(null));
+    expect(pending).toHaveLength(4);
+    await act(async () => pending[3].done(null)); // no version on an older server
+    await act(async () => mockWatch("e1.bb"));
+    expect(pending).toHaveLength(5);
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
   it("skips an automatic reload while nothing changed, never one the person asks for", async () => {
     let onState: ((s: string) => void) | undefined;
     jest.spyOn(AppState, "addEventListener").mockImplementation(((_t: string, fn: (s: string) => void) => {

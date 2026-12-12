@@ -25,42 +25,49 @@ const SKIP = Symbol("skip");
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
-type Options = { watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean; immediateColdRead?: boolean };
+type Options<T> = {
+  watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean;
+  /** The server version captured before ALL reads for this result. Missing on older servers. */
+  versionOf?: (data: T) => string | null | undefined;
+};
 
-export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false, immediateColdRead = false }: Options = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
-  const loader = useRef({ load, key });
-  useEffect(() => { loader.current = { load, key }; });
+  const loader = useRef({ load, key, versionOf });
+  useEffect(() => { loader.current = { load, key, versionOf }; });
   const [gate] = useState(reloadGate);
-  const lastComplete = useRef<string | null>(null);
+  const pendingChange = useRef<string | null | undefined>(undefined);
 
-  const refresh = useCallback((auto: boolean) => {
+  const refresh = useCallback(function refresh(auto: boolean, observed?: string | null) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
     if (auto && skipUnchanged && flight.current) return;
+    const { load: fn, key: ask, versionOf: version } = loader.current;
+    const k = `${scope}|${ask?.() ?? ""}`;
+    if (skipUnchanged && version && observed !== undefined) {
+      // A slow first load must not be cancelled by the first poll. Compare once the read finishes.
+      if (flight.current) { pendingChange.current = observed; return; }
+      if (gate.fresh(k, observed)) return;
+    }
+    pendingChange.current = undefined;
     flight.current?.abort();
     const c = new AbortController();
     flight.current = c;
-    const { load: fn, key: ask } = loader.current; // the loader and its question, from the same render
-    const k = `${scope}|${ask?.() ?? ""}`;
     const run = async () => {
-      // An initial Home read has nothing to reuse. Only a version observed before a later read can certify it.
-      const cold = immediateColdRead && lastComplete.current !== k;
-      const g = skipUnchanged && !cold ? await gate.check(k) : null;
+      // Versioned lists only need a preflight when a warm visit could reuse the existing result.
+      const check = skipUnchanged && (!version || (auto && gate.reusable(k)));
+      const g = check ? await gate.check(k) : null;
       if (c.signal.aborted) return SKIP;
       if (auto && g?.fresh) return SKIP;
       const data = await fn(c.signal, auto, partial => {
         if (!c.signal.aborted) setState(previous => previous.scope === scope && previous.data !== null
           ? previous : { scope, data: partial, error: null });
       });
-      if (!c.signal.aborted) {
-        lastComplete.current = k;
-        if (skipUnchanged) gate.loaded(k, g?.v ?? null);
-      }
+      if (!c.signal.aborted && skipUnchanged) gate.loaded(k, (version ? version(data) : g?.v) ?? null);
       return data;
     };
     run().then(
@@ -72,8 +79,14 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
         const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
         setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
       },
-    ).finally(() => { if (flight.current === c) flight.current = null; });
-  }, [scope, skipUnchanged, gate, clearOnDenied, immediateColdRead]);
+    ).finally(() => {
+      if (flight.current !== c) return;
+      flight.current = null;
+      const pending = pendingChange.current;
+      pendingChange.current = undefined;
+      if (!c.signal.aborted && pending !== undefined) refresh(false, pending);
+    });
+  }, [scope, skipUnchanged, gate, clearOnDenied]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);
@@ -84,7 +97,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
     };
   }, [refresh]));
-  useChangeWatch(() => refresh(false), watch);
+  useChangeWatch(v => refresh(false, v), watch);
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;

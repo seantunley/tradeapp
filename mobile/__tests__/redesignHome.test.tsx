@@ -15,8 +15,10 @@ let mockActing: string | null = null;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
 jest.mock("@/src/utils/storage", () => ({ storage: { getItem: () => new Promise(() => {}), setItem: () => Promise.resolve(true) } }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
-jest.mock("@/src/redesign/reloadGate", () => ({ reloadGate: () => ({ check: async () => ({ v: null, fresh: false }), loaded: () => {} }) })); // its own tests: reloadGate
+let mockWatch: (v: string | null) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({
+  useChangeWatch: (fn: typeof mockWatch, enabled: boolean) => { if (enabled) mockWatch = fn; },
+}));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
@@ -137,6 +139,24 @@ beforeEach(() => {
 });
 
 describe("Home screen", () => {
+  it("skips an unchanged baseline only when every parallel read agrees", async () => {
+    await render(<HomeRedesign />);
+    const finish = async (history: string) => {
+      const batch = mockPending.splice(0);
+      expect(batch).toHaveLength(4);
+      await act(async () => {
+        batch.forEach(p => p.resolve({ submissions: [], change_version: p.path.includes("all=1") ? history : "ab.01" }));
+      });
+    };
+    await finish("ab.01");
+    await act(async () => mockWatch("ab.01"));
+    expect(mockPending).toHaveLength(0);
+    await act(async () => mockWatch("ab.02"));
+    await finish("ab.02");
+    await act(async () => mockWatch("ab.01"));
+    expect(mockPending).toHaveLength(4);
+  });
+
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { apiFetch } from "@/src/api";
+import { readMyVehicles } from "../submissions/readMyVehicles";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { heading } from "../fonts";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
@@ -60,11 +60,11 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   const layout = useVehicleLayout("get-cover");
   const [sort, setSort] = useState<TableSort>();
   const [query, setQuery] = useState("");
-  const { data, error, loading, reload } = useScopedLoad(async signal => {
-    const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my", { signal });
-    const submissions = Array.isArray(mine) ? mine : mine?.submissions ?? [];
-    return submissions.filter(car => !car.retracted && submissionStatusOf(car) === "progress");
-  }, { watch: true });
+  const { data, error, loading, reload } = useScopedLoad(async (signal, auto) => {
+    const mine = await readMyVehicles(signal, auto);
+    const rows = (mine.submissions as Submission[]).filter(car => !car.retracted && submissionStatusOf(car) === "progress");
+    return { rows, version: mine.changeVersion };
+  }, { watch: true, skipUnchanged: true, clearOnDenied: true, versionOf: result => result.version });
   const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
@@ -87,7 +87,7 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
     ) },
   ];
   const term = query.trim();
-  const matches = (data ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
+  const matches = (data?.rows ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
   const rows = sortTableRows(matches, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
   const listColumns = columns.filter(column => !compact || column.key !== "st");
   const empty = <Empty text={loading ? "Loading current covers…" : error ? "Couldn't load current covers." : term ? "No current covers match your search." : "No current covers."}>

@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
-        const data = await apiFetch("/api/auth/me");
+        const data = await apiFetch("/api/auth/me?startup=1");
         registerForPush();
         return { user: data.user };
       } catch (e: any) {

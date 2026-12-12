@@ -47,6 +47,10 @@ Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py
 | PDFs | per-key build lock, bounded concurrent builds | STORED_DOCUMENTS_MAX_BUILDS 4, waiting default 16, 30 s admission, 120 s caller wait |
 | R2 | bounded concurrency 8, 5 s connect, 30 s read, 3 attempts | MEDIA_STORE and R2 settings; network actual unverified |
 
+Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them.
+
+`/api/submissions/my`, `/api/history`, `/api/cover/submissions` and `/api/cover/mine` return `change_version`, the opaque session version sampled before the first list query. A write during the read therefore changes the next poll. Home requires matching values across the parallel lists and monthly history pages, plus a complete response for the requested batch of covers. A missing version on an older server disables reuse. The version only controls refresh of data already held by that screen. It grants no access and adds no database read.
+
 ## 3. Measurement plan and capacity model
 ```mermaid
 flowchart LR

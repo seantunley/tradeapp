@@ -295,7 +295,9 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
 
     """
+    version = live_changes.list_version(current)
     result = await _available_cover_submissions(visit, current)
+    result["change_version"] = version
     work = result["submissions"]
     if worklist and work:
         viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
@@ -756,18 +758,20 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     reuse the same CoverItem renderer for both the "Available to
     cover" and "Cover given" tabs.
     """
+    version = live_changes.list_version(current)
     mine = {"agent_user_id": current["id"]}
     if all:  # the history: one page, newest first, id breaking ties so a page boundary never repeats or skips one
         rows = await db.cover_offers.find(mine, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(
             page * limit).limit(limit + 1).to_list(limit + 1)
         page_out = await _given_rows(rows[:limit], standing_only=False)
-        return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False}
+        return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False,
+                "change_version": version}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
     my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1)
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
     return {"submissions": await _given_rows(my_covers, standing_only=True), "truncated": truncated,
-            "limit": GIVEN_CAP}
+            "limit": GIVEN_CAP, "change_version": version}
 
 
 async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships: frozenset = frozenset()) -> list:

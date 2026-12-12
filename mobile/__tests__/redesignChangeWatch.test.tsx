@@ -89,6 +89,7 @@ describe("the shared watcher", () => {
     }
     // baseline, same, changed, signal lost (one reload re-establishes it), still none, fresh baseline
     expect(counts).toEqual([1, 1, 2, 3, 3, 4]);
+    expect(onChange.mock.calls).toEqual([["e1.aa"], ["e1.bb"], [null], ["e1.bb"]]);
   });
 
   it("an answer from an earlier visit is dropped when the screen is left and opened again meanwhile", async () => {

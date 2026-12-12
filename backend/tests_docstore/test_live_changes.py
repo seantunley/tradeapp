@@ -30,6 +30,34 @@ def _read():
     return {u: live_changes.version_for(_claims(u)) for u in ("ua", "ub", "adm")}
 
 
+def test_list_versions_match_the_watcher_and_precede_the_first_read(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import submissions
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        headers = auth(tokens["a"])
+
+        async def get(path):
+            response = await api.get("/api/" + path, headers=headers)
+            assert response.status_code == 200
+            return response.json()
+
+        for path in ("history", "cover/submissions?worklist=1", "cover/mine", "cover/mine?all=1", "submissions/my"):
+            result = await get(path)
+            assert result["change_version"] and result["change_version"] == (await get("changes"))["version"]
+        before = result["change_version"]
+        scope = submissions.my_submissions_scope
+
+        async def mid_read(user):
+            live_changes.bump({"d:DA"})
+            return await scope(user)
+
+        monkeypatch.setattr(submissions, "my_submissions_scope", mid_read)
+        assert (await get("submissions/my"))["change_version"] == before
+        assert (await get("changes"))["version"] != before
+
+    run(monkeypatch, scenario)
+
+
 def test_writes_move_only_the_versions_they_concern(monkeypatch):
     async def scenario(api, tokens, db):
         monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # as at server start
