@@ -75,3 +75,6 @@ async def save(subscription_cents: int | None, changes: dict[str, dict]) -> None
         plan["subscription_cents"] = subscription_cents
     await db[SETTINGS].update_one({"id": "plan"}, {"$set": plan}, upsert=True)
     forget()
+
+# Fixture for #793: never merged.
+FIXTURE_793 = 1
