@@ -24,6 +24,7 @@ import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch, listImageUri } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
@@ -472,6 +473,7 @@ function SlotEditorModal({
           duration_months: months,
         }),
       });
+      toast.success("Ad saved", `Slot ${slot.slot_number} is updated.`);
       onSaved();
     } catch (e: any) {
       setError(e?.message || "Could not save the ad.");
@@ -485,6 +487,7 @@ function SlotEditorModal({
     setError(null); setDeleting(true);
     try {
       await apiFetch(`/api/admin/ads/${slot.slot_number}`, { method: "DELETE" });
+      toast.success("Ad cleared", `Slot ${slot.slot_number} is empty.`);
       onSaved();
     } catch (e: any) {
       setError(e?.message || "Could not clear the ad.");
