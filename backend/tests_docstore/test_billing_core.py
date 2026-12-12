@@ -31,7 +31,8 @@ def fresh(monkeypatch):
     items.forget()
     clients.forget()
     capture.WAKE["fn"] = None
-    monkeypatch.setattr(sync, "STATUS", {"last_pass_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None})
+    monkeypatch.setattr(sync, "STATUS", {"last_pass_at": None, "last_done_at": None, "last_pass_ok": None, "circuit": "closed",
+                                         "last_error": None})
     monkeypatch.setattr(sync, "_last_log", {"at": 0.0})
     monkeypatch.setattr(lago_client, "BACKOFF_S", 0)
     yield
@@ -800,6 +801,21 @@ def test_stopping_a_client_sends_its_usage_then_ends_its_subscription(monkeypatc
     calls = [(m, p) for m, p, _ in fake.calls]
     assert calls.index(("POST", "/events/batch")) < calls.index(("DELETE", "/subscriptions/sub-dlr-DA"))
     assert "sub-dlr-DA" not in fake.subs and rec["synced"] == [] and rec["sync_pending"] is False
+
+
+def test_a_pass_records_when_it_finished_so_sync_now_can_wait_for_it(monkeypatch):
+    fake = FakeLago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        r = await api.post("/api/admin/billing/sync", headers=auth(tokens["admin"]))
+        asked = r.json()["requested_at"]
+        await _pass(fake)
+        st = (await api.get("/api/admin/billing/status", headers=auth(tokens["admin"]))).json()
+        return asked, st
+
+    asked, st = _admin_app_scenario(monkeypatch, scenario)
+    assert st["last_pass_at"] >= asked and st["last_done_at"] >= st["last_pass_at"] and st["last_pass_ok"] is True
 
 
 def test_a_stopped_client_keeps_its_subscription_until_every_charge_is_sent(monkeypatch):

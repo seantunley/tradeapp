@@ -42,7 +42,9 @@ LEASE_S = 600
 HOLDER = uuid.uuid4().hex  # this server, for the lease
 LOG_EVERY_S = 3600
 COUNTERS = ("sent", "duplicates", "rejected", "reconciled")
-STATUS = {"last_pass_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None}  # this server's reading
+# This server's reading. last_pass_at is when the latest pass started, last_done_at when the latest one finished: a pass
+# is over once last_done_at >= last_pass_at, and only then do last_pass_ok and last_error describe it.
+STATUS = {"last_pass_at": None, "last_done_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None}
 _last_log = {"at": 0.0}
 
 
@@ -202,7 +204,8 @@ async def run_pass(lago: Lago) -> None:
     """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour."""
     STATUS["last_pass_at"] = governance.now_iso()
     if not await _lease():
-        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)")
+        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)",
+                      last_done_at=governance.now_iso())
         return
     try:
         plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1, "metric_ids": 1}) or {}
@@ -240,6 +243,7 @@ async def run_pass(lago: Lago) -> None:
             _last_log["at"] = time.monotonic()
             logger.warning("billing: pass failed (%s); tried again later", error)
     finally:
+        STATUS["last_done_at"] = governance.now_iso()
         await _release()
 
 
