@@ -5,7 +5,8 @@
  * never shown. A failure keeps what loaded before and reports the error, for a Retry. Economy mode (manualMonitoring)
  * skips the foreground refresh; focus and Retry still load. With `watch`, a list also reloads when the server says
  * something changed (useChangeWatch, #332); that reload counts as the person's (`auto` false), not a visit. The server
- * reports a change once, so when the read that should show it fails, the next healthy checks try again. With
+ * reports a change once, so it stays owed until a read succeeds: one that replaces another (a reload, the app coming
+ * back) takes it over, and when the read fails, the next healthy checks try again. With
  * `skipUnchanged`, for data the change version covers (cars and covers), an automatic load is skipped while nothing
  * changed since the last good one (reloadGate, #556).
  */
@@ -43,7 +44,9 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
   useEffect(() => { loader.current = { load, key, versionOf }; });
   const [gate] = useState(reloadGate);
   const pendingChange = useRef<string | null | undefined>(undefined);
-  const missed = useRef<{ version: string | null; tries: number } | null>(null); // a change whose read failed
+  // A reported change no read has shown yet, and how often it was tried again. Cleared by a good read, a refusal,
+  // leaving the screen and a change of user or dealership.
+  const owed = useRef<{ version: string | null; tries: number } | null>(null);
 
   const refresh = useCallback(function refresh(auto: boolean, observed?: string | null, tries = 0) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
@@ -54,10 +57,11 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
     if (version && observed !== undefined) {
       // A slow first load must not be cancelled by the first poll. Compare once the read finishes.
       if (flight.current) { pendingChange.current = observed; return; }
-      if (gate.fresh(k, observed)) return;
+      if (gate.fresh(k, observed)) { owed.current = null; return; }
     }
-    const change = observed !== undefined ? observed : missed.current?.version; // what this read should show
-    missed.current = null;
+    // What this read should show: the change that started it, or what the read it replaces was told about or owed.
+    if (observed !== undefined) owed.current = { version: observed, tries };
+    else if (pendingChange.current !== undefined) owed.current = { version: pendingChange.current, tries: 0 };
     pendingChange.current = undefined;
     flight.current?.abort();
     const c = new AbortController();
@@ -66,7 +70,8 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       // Versioned lists only need a preflight when a warm visit could reuse the existing result.
       const check = skipUnchanged && (!version || (auto && gate.reusable(k)));
       const g = check ? await gate.check(k) : null;
-      if (c.signal.aborted || (auto && g?.fresh)) return;
+      if (c.signal.aborted) return;
+      if (auto && g?.fresh) { owed.current = null; return; }
       const data = await fn(c.signal, auto, partial => {
         if (c.signal.aborted) return;
         // This preview can replace the only complete snapshot. A switch back must reload even at the same version.
@@ -75,6 +80,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
           ? previous : { scope, data: partial, error: null });
       });
       if (c.signal.aborted) return;
+      owed.current = null;
       if (version || skipUnchanged) gate.loaded(k, (version ? version(data) : g?.v) ?? null);
       setState({ scope, data, error: null });
     };
@@ -83,8 +89,9 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       c.abort(); // Stop sibling requests when one required read fails.
       gate.loaded(k, null); // a failure: the next automatic load tries again
       // The watcher won't report this change again. Only a server or network fault is tried again, never a refusal.
-      const owed = pendingChange.current !== undefined ? pendingChange.current : change;
-      if (owed !== undefined && tries < MISSED_TRIES && (!e?.status || e.status >= 500)) missed.current = { version: owed, tries: tries + 1 };
+      const due = pendingChange.current !== undefined ? { version: pendingChange.current, tries: 0 } : owed.current;
+      owed.current = due && due.tries < MISSED_TRIES && (!e?.status || e.status >= 500)
+        ? { version: due.version, tries: due.tries + 1 } : null;
       const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
       setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
     }).finally(() => {
@@ -103,11 +110,12 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       sub?.remove();
       flight.current?.abort();
       flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
-      missed.current = null;
+      pendingChange.current = undefined;
+      owed.current = null;
     };
   }, [refresh]));
   useChangeWatch(v => refresh(false, v), watch, healthy => {
-    if (healthy && missed.current && !flight.current) refresh(false, missed.current.version, missed.current.tries);
+    if (healthy && owed.current && !flight.current) refresh(false, owed.current.version, owed.current.tries);
   }, !!versionOf);
   const reload = useCallback(() => refresh(false), [refresh]);
 

@@ -158,6 +158,69 @@ describe("useScopedLoad with skipUnchanged", () => {
       expect(reads).toHaveLength(2);
     });
 
+    // Give cover's options: coming back to the app replaces a read under way (no skipUnchanged).
+    describe.each(["the app coming back", "a reload"])("replaced by %s", how => {
+      const start = async () => {
+        let onState: ((s: string) => void) | undefined;
+        jest.spyOn(AppState, "addEventListener").mockImplementation(((_t: string, fn: (s: string) => void) => {
+          onState = fn;
+          return { remove: () => {} };
+        }) as any);
+        const reads: Read[] = [];
+        const view = await renderHook(() => useScopedLoad(
+          signal => new Promise<string>((done, fail) => reads.push({ signal, done, fail })), { watch: true, versionOf: v => v }));
+        await act(async () => reads[0].done("e1.aa"));
+        const replace = () => act(async () => { if (how === "a reload") view.result.current.reload(); else onState?.("active"); });
+        return { reads, replace, ...view };
+      };
+
+      it("the new read takes over the change, and its failure is tried again", async () => {
+        const { reads, replace, result } = await start();
+        await act(async () => mockWatch("e1.bb"));
+        await replace();
+        expect(reads[1].signal.aborted).toBe(true);
+        await act(async () => reads[2].fail(new Error("Network error")));
+        expect(result.current.error).toBe("Network error");
+        await poll();
+        expect(reads).toHaveLength(4);
+        await act(async () => reads[3].done("e1.bb"));
+        expect(result.current.data).toBe("e1.bb");
+        for (let i = 0; i < 4; i++) await poll();
+        expect(reads).toHaveLength(4);
+      });
+
+      it("so does one queued behind the read it replaces", async () => {
+        const { reads, replace, result } = await start();
+        await act(async () => mockWatch("e1.bb"));
+        await act(async () => mockWatch("e1.cc")); // newer, while B is being read
+        await replace();
+        await act(async () => reads[2].fail(new Error("Network error")));
+        await poll();
+        await act(async () => reads[3].done("e1.cc"));
+        expect(result.current.data).toBe("e1.cc");
+        await poll();
+        expect(reads).toHaveLength(4);
+      });
+
+      it("keeps the count of tries, and a good or refused read ends it", async () => {
+        const { reads, replace } = await start();
+        await act(async () => mockWatch("e1.bb"));
+        for (let i = 1; i <= 3; i++) { // the change's read and two more fail
+          await act(async () => reads[i].fail(new Error("Network error")));
+          await poll();
+        }
+        await replace(); // during the third and last try
+        await act(async () => reads[5].fail(new Error("Network error")));
+        await poll();
+        expect(reads).toHaveLength(6);
+        await act(async () => mockWatch("e1.cc")); // a new change starts its own count
+        await replace();
+        await act(async () => reads[7].fail(Object.assign(new Error("No"), { status: 403 })));
+        await poll();
+        expect(reads).toHaveLength(8);
+      });
+    });
+
     it("leaves the change behind when the dealership changes", async () => {
       const { reads, rerender } = await setup();
       await act(async () => mockWatch("e1.bb"));
