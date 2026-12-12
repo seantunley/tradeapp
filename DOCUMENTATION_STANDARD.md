@@ -1,6 +1,6 @@
 # TradeAPP documentation standard
 
-Version 1.3 — proposed activation — 2026-12-12. Normative for material changes and new modules.
+Version 1.4 — 2026-12-12. Review guidance for material changes and new modules; activation of the simple check remains separate.
 Implementation tracking: [#790](https://github.com/seantunley/tradeapp/issues/790).
 
 Every mapped source change updates its affected module references in the same PR. The
@@ -9,13 +9,11 @@ canonical [technical index](docs/architecture/technical-reference.md) and
 Pattern matches indicate possible impact; an independent reviewer evaluates actual
 contracts and may reject generic explanations even when all checks pass.
 
-## Required sections
+## Recommended sections for independent technical review
 
-New modules use these exact level-two headings. Existing references retain their
-content and specific baseline gaps until reviewed; adding unrelated boilerplate does
-not resolve a gap. Explain inapplicability with source evidence and module implications.
+Use these suggested sections when applicable; see the [module template](docs/templates/module-architecture.md). The checker does not require any fixed number of sections, evidence keywords, source SHA, source links, or diagram types. The minimum automated requirement for a new capability is a titled reference at `docs/modules/<id>.md`, valid local links, its registry mapping and index link. Review verifies accuracy and appropriate engineering depth.
 
-| Section | Required engineering substance |
+| Section | Suggested engineering substance |
 | --- | --- |
 | Identity and scope | Stable module ID, responsibility, owner, dependencies, exact source SHA, revision, PR and evidence status |
 | Architecture | Components, process/trust/storage boundaries, synchronous/asynchronous calls and deployment topology |
@@ -34,8 +32,8 @@ not resolve a gap. Explain inapplicability with source evidence and module impli
 
 ## Diagrams and source evidence
 
-New capabilities need a component flowchart and sequence diagram. Add state/ER and
-failure/recovery diagrams for stateful or operationally significant modules. Use
+Use component and sequence diagrams where they help explain a capability. Add state/ER and
+failure/recovery diagrams where appropriate. Diagram presence and type are not automated requirements. Use
 editable fenced Mermaid, actual component names and meaningful trust/transaction
 boundaries. Explain planned connections. Render every diagram of changed canonical
 references; syntax checks alone are insufficient. Strict, network-disabled rendering
@@ -49,7 +47,7 @@ Link authoritative schemas instead of duplicating them without maintenance owner
 
 ## Changes and review
 
-No per-PR declaration, waiver request or generated inventory is required. Map every source file to its owning module reference using the small registry. A new capability requires its own completed reference under docs/modules, a registry glob and an index link. Added helpers, deleted files and renamed files follow the same doc-must-change rule. The validator uses the union of base and head mappings, so removing a mapping does not erase the former document requirement. A new sibling feature directory or source file with only a cross-cutting match is unmapped until assigned an owner. Test and asset classifications are kept separately. Governance files are subject to the existing code-owner and external-review rules, not a declaration form.
+No per-PR declaration, waiver request or generated inventory is required. Map every source file to its owning module reference using the small registry. A new capability requires a titled reference at `docs/modules/<id>.md`, valid links, a registry glob and an index link. Added helpers, deleted files and renamed files follow the same doc-must-change rule. The validator uses the union of base and head mappings, so removing a mapping does not erase the former document requirement. A new sibling feature directory or source file with only a cross-cutting match is unmapped until assigned an owner. Test and asset classifications are kept separately. Governance files are subject to the existing code-owner and external-review rules, not a declaration form.
 
 Revision dates, whitespace and link-only edits do not satisfy the source change rule. Explain new behavior, deleted behavior or relocated code in the affected reference itself. No routine bypass. Emergency recovery follows the existing owner-authorized incident procedure; never weaken branch protections.
 
@@ -67,10 +65,7 @@ and ownership files require independent review. Base validation and proposed
 validation both run after bootstrap, but a PR-controlled workflow is not tamper-proof:
 protected reviews and, where available, an externally required workflow are essential.
 
-Specific legacy section gaps are recorded by path/rule; no expansion, new-document
-exemption or new-module baseline is permitted. Touched sections cannot introduce new
-failures. The review matrix and weekly source-aware remediation queue track unresolved depth work; baseline is not acceptance. Resolve historical gaps in the actual reference, reduce the recorded baseline rule list, and retain its empty key when complete. Independent review verifies source/test/unknown evidence on the exact head; no separate promotion form. The queue reports stable work items only. An authorized maintainer creates a single labelled issue per job according to CLAUDE.md. No issue writes or automatic acceptance.
-Provider snapshots remain separate from current code references.
+Legacy section and diagram gaps are advisory findings in the review matrix and weekly read-only remediation report. They do not block a PR; reviewers decide whether the documentation is accurate and sufficiently detailed. Placeholder scanning is restricted to docs/architecture and docs/modules. Links and any included Mermaid diagrams still need to be valid. Provider snapshots remain separate from current code references.
 
 Activate the required check only after real CI and independent review, with explicit owner authorization. Historical reconciliation remains tracked under #909 and does not become accepted merely because the gate is active. Verify a failing fixture PR is blocked and
 a compliant approved PR eligible without merging the failing PR. Until then, describe

@@ -1,6 +1,6 @@
 # Documentation review status
 
-**12 December review correction:** The earlier inspection below remains historical evidence, not current-main certification. The public-safe #766 branch is the historical source baseline library. The 12 December review simplified governance to 25 path-to-document mappings; no declaration is required. Coverage is checked against the integrated tree, not a complete semantic review. Governance is proposed pending explicit owner adoption.
+**12 December review correction:** The earlier inspection below remains historical evidence, not current-main certification. The public-safe #766 branch is the historical source baseline library. The 12 December review simplified governance to 25 path-to-document mappings; no declaration is required. Coverage is checked against the integrated tree, not a complete semantic review. The owner selected the simple check on 12 December; activation still requires explicit authorization.
 
 Review date: 2026-12-09. Inspected main: `7f4dd8cc5cb00583186e71567c43f6e9a03ce164`;
 initial architecture branch: `8d65a2cb55aa2265a755c1530d5de4ee97139d50`. Both were checked before
@@ -13,7 +13,7 @@ This is a review ledger, not a certification. Existing prose was read for gaps a
 specific source symbols cited in the expanded references were inspected. A full
 independent line-by-line source review of every claim has not been performed. Baseline
 section/diagram-kind failures are recorded by exact path/rule in
-[documentation-baseline.json](documentation-baseline.json). They may only shrink.
+[documentation-baseline.json](documentation-baseline.json). They are advisory historical findings, not CI exemptions or merge gates.
 Source-specific additions and corrected historical language do not automatically close
 all section or assurance gaps.
 
@@ -65,7 +65,7 @@ All paths below are under `docs/architecture/`. The canonical index links each d
 
 ## Retrospective remediation
 
-The trusted-main weekly remediation planner produces a read-only report of baseline structural gaps and owned source paths. Stable IDs support consolidation by an authorized maintainer under the one-labelled-issue-per-job rule. No automatic issue creation, editing, approval or closure. Resolve historical rule debt within the actual document, retaining the empty baseline key when cleared. Independent technical review checks current evidence; no separate acceptance form.
+The trusted-main weekly remediation planner produces a read-only report of baseline structural gaps and owned source paths. Stable IDs support consolidation by an authorized maintainer under the one-labelled-issue-per-job rule. No automatic issue creation, editing, approval or closure. Resolve historical documentation gaps within the actual document; template findings are advisory only. Independent technical review checks current evidence; no separate acceptance form.
 
 ## Automated evidence and activation gates
 
@@ -90,3 +90,4 @@ The trusted-main weekly remediation planner produces a read-only report of basel
 | 2026-12-09 | 1.1 | Added remediation queue, promotion evidence and interpreter pin; GitHub exact-head CI pending |
 | 2026-12-12 | 1.2 | Refreshed mapping against integrated main, retained #766 public-safe baseline, reduced CI overhead, removed issue-writing automation; CI and owner decision pending |
 | 2026-12-12 | 1.3 | Simplified path ownership, removed all forms, classified tests/assets separately; current-source reconciliation remains #909 |
+| 2026-12-12 | 1.4 | New module template and historical structure advisory; scoped placeholder checks; billing and bot-protection integration before activation |

@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-Version 1.3 — 12 December 2026. Source-verified design at the reviewed branch; activation remains proposed. [#790](https://github.com/seantunley/tradeapp/issues/790), [#795](https://github.com/seantunley/tradeapp/pull/795), lower [#766](https://github.com/seantunley/tradeapp/pull/766). Integrated main evidence commit: `1b312d496d46d37ae4b59eec82b798eace21a5d3`. The historical library is not a current deployment certification. The owner chose the simpler doc-must-change rule; this is not a per-PR form or an automatic merge authorization. Owner and external-review rules in CLAUDE.md remain unchanged.
+Version 1.4 — 12 December 2026. Source-verified design at the reviewed branch; activation remains proposed. [#790](https://github.com/seantunley/tradeapp/issues/790), [#795](https://github.com/seantunley/tradeapp/pull/795), lower [#766](https://github.com/seantunley/tradeapp/pull/766). Integrated main evidence commit: `1b312d496d46d37ae4b59eec82b798eace21a5d3`. The historical library is not a current deployment certification. The owner chose the simpler doc-must-change rule; this is not a per-PR form or an automatic merge authorization. Owner and external-review rules in CLAUDE.md remain unchanged.
 
 ## Architecture
 
@@ -39,8 +39,8 @@ sequenceDiagram
 | --- | --- |
 | [common.py](../scripts/documentation/common.py) | Exact Git object reads, safe paths and compact registry validation |
 | [detect_impact.py](../scripts/documentation/detect_impact.py) | Changed paths including deletes/renames, union of old/new mapping, source coverage and new references |
-| [validate.py](../scripts/documentation/validate.py) | Actual document change, historical debt ratchet, new module structure, links and diagram selection |
-| [quality.py](../scripts/documentation/quality.py) | Substantive-content heuristic, section checks, local links and Mermaid safety |
+| [validate.py](../scripts/documentation/validate.py) | Actual document change, new module title and path, advisory template findings, links and diagram selection |
+| [quality.py](../scripts/documentation/quality.py) | Substantive-content heuristic, advisory section checks, local links and Mermaid safety |
 | [generate_reference.py](../scripts/documentation/generate_reference.py) | Optional on-demand static inventory and explicit local new-module scaffold |
 | [remediation.py](../scripts/documentation/remediation.py) | Read-only retrospective review queue by reference |
 | [render.mjs](../.github/documentation-tools/render.mjs) | Pinned offline Mermaid rendering |
@@ -52,7 +52,7 @@ Git blobs are read without importing application code. Source path globs are seg
 
 [documentation-registry.json](documentation-registry.json) is schema 2: each module has only an id, a list of globs, and a canonical Markdown doc path. Shared system references may overlap functional paths so one change can legitimately affect several documents. Cross-cutting patterns such as all route files require the API reference but do not alone establish ownership of a new source file. Existing named feature folders can use subtree globs; do not map the entire application or all features as a catch-all. Add a new named module and a dedicated document under docs/modules for a new capability.
 
-[documentation-non-source.json](documentation-non-source.json) contains approved test roots and exact legacy asset paths, separately from the module map. New asset classification is limited to known asset path/types and reviewed as policy. The checker inspects the entire head tree for unmapped source; base/head union preserves previous obligations for deletions, renames and mapping removal. [documentation-baseline.json](documentation-baseline.json) lists existing structural gaps. It cannot expand after bootstrap; when a historical reference meets the standard, remove its resolved rule values but retain the empty key. No baseline for a new dedicated module.
+[documentation-non-source.json](documentation-non-source.json) contains approved test roots and exact legacy asset paths, separately from the module map. New asset classification is limited to known asset path/types and reviewed as policy. The checker inspects the entire head tree for unmapped source; base/head union preserves previous obligations for deletions, renames and mapping removal. [documentation-baseline.json](documentation-baseline.json) lists existing structural gaps. This historical ledger is advisory; section, evidence and diagram-kind gaps do not block CI. The [module template](templates/module-architecture.md) is guidance for reviewers, not a mandatory format.
 
 ## API and events
 
@@ -71,7 +71,7 @@ The scaffold refuses overwrite; complete it, add its path glob and index link, a
 | --- | --- |
 | Existing mapped source modification | Meaningful update to each affected document |
 | Added helper under existing module | Existing module reference update; register path if not already matched |
-| New module | Dedicated completed doc, named glob, index link |
+| New module | Titled docs/modules/<id>.md, valid links, named glob and index link; content and depth checked by review |
 | Delete or rename source | Update former and new affected reference; historical source links may point to pinned commits |
 | Docs-only, preclassified tests/assets | No source-document form; changed Markdown still validated |
 | Governance policy | Existing code-owner/external review; no separate declaration |
@@ -90,11 +90,11 @@ No generated inventory commit or repeated full source AST parse on the PR path. 
 
 ## Reliability and failure
 
-Required status is `documentation-governance`. Missing mapping, missing document, unchanged substantive content, broken links, malformed fences, placeholders in required references, unsafe diagrams and failed render/test stages cause failure. Date-only or link-only edits are not meaningful updates. The aggregate fails if its validate job is unsuccessful. A skipped renderer is legitimate only when no affected diagrams/tool changes need it. These are structural safeguards, not proof that prose is accurate. Review actual source and tests.
+Required status is `documentation-governance`. Missing mapping, missing document, unchanged substantive content, broken links, malformed fences, placeholders in docs/architecture or docs/modules, unsafe diagrams and failed render/test stages cause failure. Date-only or link-only edits are not meaningful updates. The aggregate fails if its validate job is unsuccessful. A skipped renderer is legitimate only when no affected diagrams/tool changes need it. There is no CI requirement for 14 sections, evidence-status words, source SHA, source links or two diagrams. These are review guidance only. Other Markdown, including README.md and CLAUDE.md, may contain placeholder terms. These are structural safeguards, not proof that prose is accurate. Review actual source and tests.
 
 ## Monitoring and operations
 
-Open GitHub Actions job summary or sanitized JSON report to see affected modules, missing/satisfied docs, unknown paths, baseline debt and diagram locations. [Remediation workflow](../.github/workflows/documentation-remediation.yml) produces a read-only report weekly on trusted main and manually. It has no issue-write permission; an authorized agent handles one labelled issue per job, referencing existing #909 or other agreed work. It does not automatically approve, rewrite or merge docs.
+Open GitHub Actions job summary or sanitized JSON report to see affected modules, missing/satisfied docs, unknown paths, advisory template gaps and diagram locations. [Remediation workflow](../.github/workflows/documentation-remediation.yml) produces a read-only report weekly on trusted main and manually. It has no issue-write permission; an authorized agent handles one labelled issue per job, referencing existing #909 or other agreed work. It does not automatically approve, rewrite or merge docs.
 
 The [offline drift audit](../.github/workflows/documentation-drift.yml) reports visibility loss until private collectors are authorized under #794. Compare approved sanitized observations privately:
 
@@ -106,7 +106,7 @@ Exit 0 fresh complete match; 2 drift or unavailable; 1 invalid input. Do not int
 
 ## Deployment and recovery
 
-Land #766 first after independent review and explicit owner clearance. Retarget #795 to main, integrate main and rerun CI; the check recomputes changed paths, with no declaration or inventory rewrite. Obtain external review and owner decision before merging. Activate mandatory protection separately under #793 only after a real failing fixture is blocked and a compliant approved fixture is eligible. Preserve all existing checks, no bypass, no force pushes, and use externally required workflow where available. Rollback via a reviewed policy PR, not by removing required checks to merge unrelated code. No application restart or infrastructure mutation is required by documentation validation itself.
+Land #766 and the billing stack culminating in #908 before #795, after independent review and explicit owner clearance for each. Land the open bot-protection documentation PR #907 before governance activation as well, or explicitly reconcile it in the final integration. After #908 merges, add the billing mapping for `backend/billing/**` to `docs/architecture/billing.md` (the existing approved architecture reference, not a second module document), link it in the index, and inspect all new/changed source paths on actual main including any bot-protection code. Then retarget #795 to main, integrate main and rerun CI; the check recomputes changed paths, with no declaration or inventory rewrite. Obtain external review and owner decision before merging. Activate mandatory protection separately under #793 only after a real failing fixture is blocked and a compliant approved fixture is eligible. Preserve all existing checks, no bypass, no force pushes, and use externally required workflow where available. Rollback via a reviewed policy PR, not by removing required checks to merge unrelated code. No application restart or infrastructure mutation is required by documentation validation itself.
 
 ## Testing
 
@@ -116,7 +116,7 @@ npm ci --ignore-scripts --prefix .github/documentation-tools
 npm test --prefix .github/documentation-tools
 ```
 
-[Fixtures](../scripts/documentation/tests/test_governance.py) cover mapped changes without forms, new modules, unmapped paths, deletions/renames, old mappings, governance and test-only changes, structural regressions, bad links, baseline ratchet, and offline drift. Exact-head GitHub CI is authoritative; no new pass is claimed in this text.
+[Fixtures](../scripts/documentation/tests/test_governance.py) cover mapped changes without forms, new modules, unmapped paths, deletions/renames, old mappings, governance and test-only changes, minimal titled module references, advisory template gaps, bad links, scoped placeholders, and offline drift. Exact-head GitHub CI is authoritative; no new pass is claimed in this text.
 
 ## Known limitations and decisions
 
@@ -128,3 +128,4 @@ Path matching cannot infer whether an addition under an existing named feature i
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial staged design |
 | 2026-12-12 | 1.3 | Simple path-map doc-must-change rule; no per-PR declaration; compact map, separate non-source classification, conditional rendering and report-only remediation |
+| 2026-12-12 | 1.4 | Template depth advisory only, scoped placeholder scan, pre-activation billing/bot-protection sequencing |

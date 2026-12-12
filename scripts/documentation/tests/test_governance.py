@@ -123,9 +123,36 @@ class Repository(unittest.TestCase):
         self.add_module()
         self.assertEqual(self.finish()["errors"], [])
 
-    def test_incomplete_new_module_fails(self):
+    def test_short_new_module_passes_without_template_or_diagrams(self):
         _, doc = self.add_module(complete=False)
-        self.assertIn("section:Testing", self.finish()["quality"][doc])
+        result = self.finish()
+        self.assertEqual(result["errors"], [])
+        self.assertIn("section:Testing", result["baseline_debt"][doc])
+
+    def test_new_module_title_required(self):
+        _, doc = self.add_module(complete=False)
+        self.write(doc, "A module without a title.\n")
+        self.assertIn("title", self.finish()["quality"][doc])
+
+    def test_new_module_links_required_to_be_valid(self):
+        _, doc = self.add_module(complete=False)
+        self.write(doc, "# New\n\n[Broken](missing.md)\n")
+        self.assertIn("link-missing:missing.md", self.finish()["quality"][doc])
+
+    def test_new_module_filename_matches_id(self):
+        _, doc = self.add_module(complete=False)
+        self.policy["modules"][-1]["id"] = "different-id"
+        self.write(REGISTRY, dump(self.policy))
+        self.assertTrue(any("docs/modules/<id>.md" in e for e in self.finish()["errors"]))
+
+    def test_placeholder_words_allowed_in_non_engineering_markdown(self):
+        self.write("README.md", "# README\n\nThe words TODO and TBD are legitimate here.\n")
+        self.assertEqual(self.finish()["errors"], [])
+
+    def test_placeholder_still_detected_in_engineering_reference(self):
+        _, doc = self.add_module(complete=False)
+        self.write(doc, "# New\n\nFILL_ME\n")
+        self.assertIn("placeholder", self.finish()["quality"][doc])
 
     def test_new_module_needs_index_entry(self):
         self.add_module()
@@ -262,29 +289,20 @@ class Repository(unittest.TestCase):
         with self.assertRaises(Invalid):
             self.git.read(self.commit(), "docs/link.md")
 
-    def test_baseline_cannot_expand(self):
+    def test_baseline_is_advisory_not_a_pr_gate(self):
         self.write(BASELINE, dump({OLD_DOC:["section:Testing"]}))
-        self.assertTrue(any("baseline cannot expand" in e for e in self.finish()["errors"]))
+        self.assertEqual(self.finish()["errors"], [])
 
-    def test_baseline_cannot_waive_broken_links(self):
+    def test_baseline_cannot_waive_actual_broken_links(self):
         self.write(BASELINE, dump({OLD_DOC:["link-missing:missing.md"]}))
-        with self.assertRaisesRegex(Invalid, "baseline cannot waive"):
-            self.finish()
+        self.write(OLD_DOC, "# Historical reference\n\n[Broken](missing.md)\n")
+        self.assertIn("link-missing:missing.md", self.finish()["quality"][OLD_DOC])
 
-    def test_baseline_ledger_cannot_be_deleted(self):
-        (self.root / BASELINE).unlink()
-        with self.assertRaisesRegex(Invalid, "missing baseline debt ledger"):
-            self.finish()
-
-    def test_new_module_cannot_inherit_legacy_exemption(self):
-        _, doc = self.add_module(complete=False)
-        self.write(BASELINE, dump({doc:["section:Testing"]}))
-        with self.assertRaisesRegex(Invalid, "invalid historical baseline path"):
-            self.finish()
-
-    def test_accepted_doc_cannot_regress(self):
-        self.write(DOC, "# Thing\n\nA deliberately thin replacement.\n")
-        self.assertIn("section:Testing", self.finish()["quality"][DOC])
+    def test_thin_existing_doc_is_a_review_finding_not_a_template_failure(self):
+        self.write(DOC, "# Thing\n\nA short replacement for independent review.\n")
+        result = self.finish()
+        self.assertEqual(result["errors"], [])
+        self.assertIn("section:Testing", result["baseline_debt"][DOC])
 
     def test_merge_base_advancement_no_form(self):
         self.write("docs/independent.md", "# Independent\n\nUnrelated documentation.\n")

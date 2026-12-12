@@ -12,8 +12,7 @@ uses an isolated environment and refuses network access.
 ## Decision
 
 Use Python standard-library Git-object checks and one JSON registry. Union base/head
-requirements, validate proposed and base implementation, maintain a path/rule baseline
-ratchet and render Mermaid with pinned isolated tooling. Keep API_REFERENCE.md canonical.
+requirements, validate proposed and base implementation, report historical path/rule gaps as guidance and render Mermaid with pinned isolated tooling. Keep API_REFERENCE.md canonical.
 Use dedicated references for new capabilities and derive affected documents directly from the base/head path map; no per-PR declarations. Require
 independent source-depth review and owner-authorized branch activation separately.
 
@@ -36,3 +35,7 @@ invented. See [maintainer runbook](../documentation-runbook.md).
 ## 12 December refinement
 
 Do not commit generated source inventories or require declaration files. Compute changed paths directly; delete and rename are ordinary changes. Use the compact module registry and separate test/asset classification. Render only changed Mermaid documents or renderer tooling changes; audit dependencies separately. Retrospective remediation is report-only. Preserve existing CLAUDE.md and CODEOWNERS. Adoption and protected-branch activation require explicit owner decision and independent review.
+
+## 12 December re-review refinement
+
+The owner's simple check requires a module reference and mapping, not a mandatory 14-section template, evidence words or diagram kinds. Template findings are advisory, and placeholder checks apply only to engineering reference directories. Merge the billing stack culminating in #908 before governance, register the landed billing architecture, reconcile #907 and retest against actual main before activation.

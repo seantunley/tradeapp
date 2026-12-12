@@ -62,7 +62,7 @@ def unsafe_diagram(source):
                 and re.search(r"%%\{|^---|\bclick\b|\bhref\b|https?://|<\s*/?\s*[a-zA-Z]|@\{", source, re.M))
 
 
-def check_document(text, sections=(), diagram_kinds=()):
+def check_document(text, sections=(), diagram_kinds=(), *, placeholders=True):
     errors = []
     content = headings(text)
     if not text.startswith("# "):
@@ -73,7 +73,7 @@ def check_document(text, sections=(), diagram_kinds=()):
             errors.append("section:" + section)
         elif re.fullmatch(r"(?:N/?A|not applicable|TODO|TBD)[.\s]*", body, re.I):
             errors.append("unsupported-section:" + section)
-    if re.search(r"\b(?:TODO|TBD|FILL_ME|REPLACE_ME)\b", text):
+    if placeholders and re.search(r"\b(?:TODO|TBD|FILL_ME|REPLACE_ME)\b", text):
         errors.append("placeholder")
     if sections:
         if not re.search(r"source-verified|provider-observed|operator-confirmed|test-verified|proposed|unknown", text):

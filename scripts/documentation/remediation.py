@@ -51,7 +51,7 @@ def issue_body(item):
         "- Render accurate component and sequence diagrams; add state, ER and recovery diagrams where relevant.",
         "- Distinguish source evidence, provider observations, tests, unknowns and proposals. Never invent deployed settings or run paid/vendor/customer operations.",
         "- Split large references into dedicated module documents where ownership warrants it. Update registry and index.",
-        "- Record source SHA, test evidence, remaining unknowns and specific review scope in the reference. Remove resolved baseline exemptions but retain an empty ledger key; independently review exact head and retain all existing controls.",
+        "- Record source SHA, test evidence, remaining unknowns and specific review scope in the reference. Update the advisory historical ledger as gaps are resolved; independently review exact head and retain all existing controls.",
         "- No automatic acceptance or closure. Close only after reviewed remediation merges; no cosmetic heading-only upgrades.",
         "",
         "Generated from trusted main; this is a work queue, not a semantic review or compliance certificate."
