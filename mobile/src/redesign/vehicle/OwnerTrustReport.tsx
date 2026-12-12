@@ -43,7 +43,7 @@ function Option({ name, detail, reason, checked, saving, toggle, testID }: {
           <View style={[s.thumb, checked && { backgroundColor: C.green }]} />
         </View>
       </Pressable>
-      {reason ? <InfoTip label={"About " + name} text={reason} testID={testID + "-info"} /> : null}
+      {reason ? <InfoTip label={"About " + name} text={reason} testID={testID + "-info"} /> : <View style={{ width: 28 }} />}
     </View>
   );
 }
@@ -147,7 +147,7 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     ownerCopy={current.internal ? "internal" : "customer"} controls={controls} onClose={x.closeTrustReport}
     builderActions={!preview ? <View style={[s.actions, !desk && s.phone]}>
       <Text style={s.detail}>Opens in preview</Text>
-      <Btn kind="report" icon="eye" label="Generate PDF" testID="trust-report-generate" disabled={blocked}
+      <Btn block={!desk} kind="report" icon="eye" label="Generate PDF" testID="trust-report-generate" disabled={blocked}
         onPress={() => setPreview(current)} />
     </View> : undefined} />;
 }
