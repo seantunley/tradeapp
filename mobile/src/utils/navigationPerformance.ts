@@ -48,8 +48,10 @@ export class NavigationAttempts {
 
 const attempts = new NavigationAttempts();
 if (PERF_ENABLED) subscribeAuthGeneration(() => attempts.clear());
-export function beginNavigation(path: string) {
-  if (!PERF_ENABLED) return;
+/** Starts timing a menu press. A web click with a key held opens elsewhere: this screen goes nowhere (#952). */
+export function beginNavigation(path: string, press: object) {
+  const { ctrlKey, metaKey, shiftKey, altKey } = press as Partial<MouseEvent>;
+  if (!PERF_ENABLED || ctrlKey || metaKey || shiftKey || altKey) return;
   const target = navigationTarget(path);
   attempts.begin(target === "home" || target === "submissions" ? target : null);
 }
