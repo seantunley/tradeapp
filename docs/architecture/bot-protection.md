@@ -51,8 +51,15 @@ hourly limits.
 - **A read limit** ends with the account's hour.
 - **A 15-minute hold or a lock:** Operations console, Security: the finding shows the account, the signal and the
   requests behind it, with **Release**, **Unlock** and **Sign out everywhere**. Each action is recorded.
-- **Kill switch:** set `THREAT_DETECTION_MODE=observe` (and `READ_BUDGETS_MODE=observe`) on Railway; the API restarts
-  in about two minutes and blocks nobody, while still recording.
+- **Kill switch, in two parts.**
+  1. *Stop new restrictions:* set `THREAT_DETECTION_MODE=observe` (and `READ_BUDGETS_MODE=observe`) on Railway. The API
+     restarts in about two minutes; from then on nothing new is refused, held or locked, while findings are still
+     recorded.
+  2. *Release the ones already made:* observe does **not** undo them. A hold (`security_hold_until`) or lock
+     (`security_locked_at`) stays on the account and sign-in checks it whatever the mode, and sessions already ended
+     stay ended. In Operations console, Security, list the findings since the false positives began, and for each
+     affected account press **Release** (a hold) or **Unlock** (a lock). Tell those dealers to sign in again, since
+     their sessions were ended. Refusals and read limits need nothing: they end on their own within the hour.
 
 ### Proposed rollout
 
