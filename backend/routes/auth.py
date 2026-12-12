@@ -524,6 +524,10 @@ async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends
     if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
         raise HTTPException(400, "Invalid path")
     user, claims = session
+    # A download a held dealership can't make is refused here already (402 with its message), so the app shows the
+    # message instead of opening a link that answers with a bare refusal (#887). Nothing while billing is off.
+    from billing import suspension
+    await suspension.guard(user, "GET", payload.path)
     return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 

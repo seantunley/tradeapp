@@ -368,8 +368,17 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     (X-Dealership-Id: an id, or "all" on list screens); anyone else's header is ignored."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
-    return await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                     writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+    session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
+                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+    await _billing_hold(session[0], request)
+    return session
+
+
+async def _billing_hold(user: dict, request: Request) -> None:
+    """A dealership on hold for an unpaid invoice can view, not act or download (billing/suspension.py). Nothing while
+    billing is off."""
+    from billing import suspension
+    await suspension.guard(user, request.method, request.url.path)
 
 
 async def get_current_user(request: Request, authorization: Optional[str] = Header(None),
@@ -399,10 +408,13 @@ async def get_user_flexible(
     """For GET endpoints that return documents: the Authorization header, or an `?access_token=` download grant
     for this exact path (see sign_download_grant)."""
     if authorization and authorization.startswith("Bearer "):
-        return await _user_from_token(authorization.split(" ", 1)[1])
-    if access_token:
-        return await _user_from_token(access_token, url_path=request.url.path)
-    raise HTTPException(401, SESSION_ENDED)
+        user = await _user_from_token(authorization.split(" ", 1)[1])
+    elif access_token:
+        user = await _user_from_token(access_token, url_path=request.url.path)
+    else:
+        raise HTTPException(401, SESSION_ENDED)
+    await _billing_hold(user, request)
+    return user
 
 
 # Two separate dealer permissions (DEAL-12). The old `is_pricing_agent` flag did both jobs; users who only

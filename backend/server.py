@@ -594,6 +594,11 @@ async def shutdown_db_client():
     await client._pool.close()
 
 
+if os.environ.get("BILLING_ENABLED", "").strip().lower() == "true":  # billing on Lago (#862): routes and the sync loop
+    from billing import install as _billing  # noqa: E402
+    _billing(app, _BACKGROUND_TASKS)
+
+
 # ============ Web app ============
 # Serves the Expo web export (mobile/dist, built by `npm run build:web`) on the same origin as
 # /api, so the site and its API share one domain. Registered last, so every

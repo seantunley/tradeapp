@@ -1,0 +1,139 @@
+# Permissions and tenancy
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## Scope resolution
+
+```mermaid
+flowchart TD
+  A[Authenticated account] --> B{Role and current scope}
+  B -->|Admin| C[All dealerships subject to route checks]
+  B -->|Dealer| D[Home dealership]
+  B -->|Group manager| E[Live group dealership IDs]
+  E --> F[Acting dealership or all for list]
+  B -->|Cover agent| G[Separate sanitized read and offer rules]
+  C --> H[Record and action check]
+  D --> H
+  F --> H
+  G --> H
+  H -->|Allowed| I[Return permitted fields or write]
+  H -->|Denied| J[Refuse]
+```
+
+core.tenancy resolves admin scope None; ordinary dealer home; group manager scope from current group and live dealerships. X-Dealership-Id selects acting scope; a forged header is not authority. All-dealership view is not a general write scope. Cover agent cross-tenant reads use separate narrower rules. Regional hierarchy is pending verification, not included in current role claims.
+
+| Test case | Expected |
+| --- | --- |
+| Ordinary dealer requests other tenant record | Deny unless explicitly sanctioned cover view |
+| Group manager acts for unauthorized dealership | Deny |
+| Group member removed or suspended | Re-evaluate scope |
+| Cover agent attempts arbitrary other-dealer edit | Deny |
+| Admin endpoint without admin role | Deny |
+| Report/photo access | Recheck entitlement and object scope |
+
+Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/core/dealerships.py), [auth](../../backend/core/auth.py), [groups](../../backend/routes/dealer_groups.py). Update permission matrix and negative tests whenever new roles, endpoints or scope semantics land.
+
+
+## 2. Detailed authorization semantics
+| Function | Source behavior |
+| --- | --- |
+| live | Evaluate active/nondeleted lifecycle |
+| dealership_scope | Admin None (all); dealer home; group current live membership |
+| attach_group | Resolve selected acting dealership or all view; reject invalid selection |
+| in_scope | Whole group reach; used for e.g. no cover on own group |
+| owns | Owner scope; group writes only selected dealer; legacy dealer_id fallback only same user |
+| recheck_admin | Re-read locked user and current admin role |
+| recheck_reach | Revalidate session and current dealership/group on locked rows |
+| write_guard | Prepare collections then transaction, dealer advisory lock and recheck |
+| require_owner | 403 on unauthorized |
+GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
+
+```mermaid
+sequenceDiagram
+ participant C as Group manager
+ participant A as API
+ participant D as Database
+ C->>A: Request with selected dealership
+ A->>D: Resolve active user and group
+ A->>D: Begin transaction and lock dealership scope
+ A->>D: Lock dealership rows sorted by ID
+ A->>D: Lock user then group as required
+ alt Scope or session changed
+ A-->>C: 401/403/409/429 according to failure
+ else Authorized
+ A->>D: Persist action and audit
+ A-->>C: Result
+ end
+```
+recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
+
+
+## 3. Authoritative access evaluation and database locking
+
+The inspected baseline does not contain the later proposed regional manager hierarchy; do not treat a proposed role or pending PR as deployed. Core tenancy currently works on role=admin or dealer, dealership_id, dealer_group_id and request-derived scope. Cover agent is a separate blind-read/offer rule. See [core/tenancy.py](../../backend/core/tenancy.py), [core/auth.py](../../backend/core/auth.py) and [core/dealerships.py](../../backend/core/dealerships.py).
+
+| Symbol | Input | Contract |
+| --- | --- | --- |
+| dealership_scope | current user | None for admin (unbounded by tenant only), frozen set of group dealership_ids, or home ID/empty set |
+| visible_dealerships | current user | query selector for one acting dealership; all view uses $in; caller handles admin |
+| attach_group | user, acting, writing | reads group and live dealership metadata; attaches home_dealership_id/dealership_ids/dealer_group_name/_writing; all sets view_all; invalid explicit dealership 403 |
+| in_scope | user, record | whole-scope membership; independent of acting write scope |
+| owns | user, record, optional write | admin true at helper layer; group write narrows to chosen dealer; all write false; legacy record falls back to dealer_id equality |
+| require_owner | user, record | raises 403 when owns false |
+| recheck_admin | user | locks latest user; verifies account/session and current role=admin |
+| recheck_reach | user, target dealer | revalidates account, home/target and membership under row locks |
+| write_guard | target dealer, user | prepare tables, transaction, advisory lock per dealership, recheck then yield for writes |
+
+attach_group selects only live other dealerships (active not false; not archived/deleted); capped at 500 fetched rows, not unlimited hierarchical capacity. Group deletion/stale group ID falls back to ordinary dealer; invalid non-home selector refused. Read scope may span group even when list filter is one dealership, so record route must apply correct access rule, not rely on client screen filter. Admin scope None is not permission to perform dealer-only actions. GET/HEAD/OPTIONS are normally read; charging or vendor lookup on GET must explicitly use write semantics.
+
+### Transaction lock protocol (critical concurrency contract)
+
+```mermaid
+sequenceDiagram
+ participant R as Route
+ participant T as Docstore transaction
+ participant D as Dealership rows
+ participant U as User row
+ participant G as Group row
+ R->>T: Prepare write collections before transaction
+ R->>T: Acquire dealership-write advisory lock
+ R->>U: Read current role/home projection
+ R->>D: Lock target and home in sorted ID order
+ R->>U: Lock current account
+ R->>U: Recheck session generation and account
+ opt Acting beyond home
+   R->>G: Lock current group and check membership
+ end
+ R->>T: Write state and durable events
+ R->>T: Commit or rollback
+```
+
+WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_orders, report_orders, cover_offers. Prepare before acquiring transactional connection. Lock key dealership-write:<id> serializes cooperating writes for a dealer. Recheck reads current role/home before row locks, then locks target and home sorted by ID, locks user, then group for external reach. If role/home changed since initial read, 409 rather than checking wrong dealership. Locked user must be live, not security-locked, not under hold (429), and session iat, sv, pwv must still match. Missing dealership is 400 unless current locked role is admin. Group all writes fail 400. Invalid chosen reach, suspended target/home or removed group membership fail 403. Session revocation 401. A write that holds relevant locks commits before a cooperating revocation; if revocation wins first, write must refuse. This is not proof arbitrary ad hoc SQL or every route follows lock ordering; inventory all writers and tests when changing rules. Per-dealer serialization can be contention at scale; do not remove lock without equivalent invariant.
+
+### Negative-case acceptance matrix
+
+| Case | Expected invariant |
+| --- | --- |
+| Ordinary dealer sends other dealership header | Cannot expand access |
+| Group manager selects live member | Acting writes use that dealer and audit attribution |
+| Group all view | List read allowed within scope; writes blocked until specific dealer selected |
+| Foreign/nonmember/archived dealer | Cannot use scope to read/write inaccessible record |
+| Group removed mid-request | Guarded mutation rechecks; no stale authorization |
+| Session revoked mid-write | Ordered lock protocol defines winning transaction |
+| Admin demoted after initial auth | recheck_admin denies guarded admin write |
+| Legacy record without dealership_id | Only matching dealer_id (or authorized admin) |
+| Cover-agent read | Independent permission check plus sanitized field allowlist; no owner private price/disc data |
+| PDF/image grant forwarded | Bound path and session/account checked; no cross-object grant reuse |
+
+Test actual HTTP routes in addition to core helper tests. Verify both row filters and response field allowlists. Live Neon catalog shows no RLS and no physical FK constraints for application schema; application helpers are security-critical. Do not claim every endpoint covered simply because helper exists. Changes to hierarchical permissions require an updated role graph, migration/rollback plan, route inventory, lock order, cached profile invalidation and tests for mixed old/new clients.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
+| 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

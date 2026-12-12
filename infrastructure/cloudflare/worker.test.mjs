@@ -159,3 +159,28 @@ for (const [name, path, headers, status] of [
     assert.equal(calls.match.length + calls.put.length, 0);
   });
 }
+
+// #872: Lago's signed invoice webhook reaches the API server byte for byte (the HMAC covers the exact body), with its
+// signature headers, and neither the request nor the answer is ever cached.
+test('billing webhook POST passes through unchanged and uncached', async t => {
+  const { calls, request } = setup(t, { originHeaders: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' } });
+  const body = '{"webhook_type":"invoice.created","invoice":{"lago_id":"inv-1","total_amount_cents":11500}}';
+  const res = await request('/api/billing/lago/webhook', {
+    method: 'POST', body,
+    headers: { ...ip, 'Content-Type': 'application/json', 'X-Lago-Signature': 'c2lnbmF0dXJl',
+      'X-Lago-Signature-Algorithm': 'hmac', 'X-Lago-Unique-Key': 'delivery-1' },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(calls.fetch.length, 1);
+  const sent = calls.fetch[0];
+  assert.equal(sent.method, 'POST');
+  assert.equal(new URL(sent.url).pathname, '/api/billing/lago/webhook');
+  assert.equal(await sent.text(), body);
+  assert.equal(sent.headers.get('X-Lago-Signature'), 'c2lnbmF0dXJl');
+  assert.equal(sent.headers.get('X-Lago-Signature-Algorithm'), 'hmac');
+  assert.equal(sent.headers.get('X-Lago-Unique-Key'), 'delivery-1');
+  assert.equal(sent.headers.get('X-TradeApp-Origin-Secret'), 'mock-api-secret');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('cdn-cache-control'), 'no-store');
+  assert.equal(calls.match.length + calls.put.length, 0);
+});

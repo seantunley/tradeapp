@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
+from billing import capture as billing_capture
 from core import business_events
 from core.auth import get_current_user, get_user_flexible
 from core.car_fields import car_fields
@@ -400,10 +401,12 @@ async def order_submission_report(
         "note": note,
         "mocked": False,
     }
-    done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
-    if not done.matched_count:
-        # Cancelled while the vendor was answering: a stale completion is dropped.
-        raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+    async with billing_capture.atomic():  # the delivery and its charge commit together (billing, #863)
+        done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
+        if not done.matched_count:
+            # Cancelled while the vendor was answering: a stale completion is dropped.
+            raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+        await billing_capture.report(payload.type, order_id, dealership_id, current)
     await business_events.emit("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
                                dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
                                submission_id=sub_id, status=order.get("status"))
