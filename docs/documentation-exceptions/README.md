@@ -1,3 +1,3 @@
-# Documentation exceptions
+# Documentation policy
 
-Routine exceptions are disabled in the governance validator for all event types. Keep the PR declaration `exceptions` list empty. No reviewer approval can bypass this restriction. A future separately reviewed implementation must bind exact path/rule/document, strongest applicable rule, reviewer eligibility and durable approval across merge events before enabling waivers. Emergency recovery is handled by the approved incident process outside CI; never weaken branch safeguards without owner authorization and recorded restoration.
+There are no per-PR declaration or exception forms. Changed module source requires the affected reference to change in the same PR. Governance and ownership changes require the existing independent/code-owner review. No bypass labels or weakened branch protection. See [maintainer runbook](../documentation-runbook.md).

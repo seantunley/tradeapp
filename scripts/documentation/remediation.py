@@ -12,19 +12,19 @@ MARKER = "<!-- tradeapp-doc-debt:"
 def plan(git, ref):
     policy = registry(git, ref)
     ledger = git.json(ref, BASELINE)
-    grouped = {}
-    for module in policy["modules"]:
-        if module["status"] == "baseline":
-            grouped.setdefault(module["canonical_doc"], []).append(module)
     queue = []
-    for path, modules in sorted(grouped.items()):
+    for module in sorted(policy["modules"], key=lambda m: m["doc"]):
+        path = module["doc"]
         text = git.read(ref, path)
-        sections = sorted(set(SECTIONS) | {s for m in modules for s in m["required_sections"]})
-        kinds = sorted({"component", "sequence"} | {k for m in modules for k in m["required_diagrams"]})
-        gaps = sorted(set(check_document(text, sections, kinds) + check_links(git, ref, path, text)))
+        gaps = sorted(set(check_document(text, SECTIONS, ("component", "sequence")) +
+                          check_links(git, ref, path, text)))
+        # Historical baseline is a remediation task even when headings now
+        # match. Semantic review and evidence are independent of this report.
+        if not gaps and path not in ledger and "Historical baseline" not in text:
+            continue
         source_paths = sorted(p for p in git.tree(ref) if any(
-            matches(p, glob) for m in modules for glob in m["source_globs"]))
-        queue.append({"id": digest(path), "document": path, "modules": sorted(m["id"] for m in modules),
+            matches(p, g) for g in module["globs"]))
+        queue.append({"id": digest(path), "document": path, "modules": [module["id"]],
                       "source_sha": ref, "source_paths": source_paths, "structural_gaps": gaps,
                       "recorded_baseline": ledger.get(path, []),
                       "semantic_review": "required; automated structure is not evidence of technical accuracy"})
@@ -51,7 +51,7 @@ def issue_body(item):
         "- Render accurate component and sequence diagrams; add state, ER and recovery diagrams where relevant.",
         "- Distinguish source evidence, provider observations, tests, unknowns and proposals. Never invent deployed settings or run paid/vendor/customer operations.",
         "- Split large references into dedicated module documents where ownership warrants it. Update registry and index.",
-        "- Record source SHA, test evidence, remaining unknowns and specific review scope for every promoted module. Remove its resolved baseline exemptions; independently review exact head and retain all existing controls.",
+        "- Record source SHA, test evidence, remaining unknowns and specific review scope in the reference. Remove resolved baseline exemptions but retain an empty ledger key; independently review exact head and retain all existing controls.",
         "- No automatic acceptance or closure. Close only after reviewed remediation merges; no cosmetic heading-only upgrades.",
         "",
         "Generated from trusted main; this is a work queue, not a semantic review or compliance certificate."

@@ -1,6 +1,6 @@
 # Documentation review status
 
-**12 December review correction:** The earlier inspection below remains historical evidence, not current-main certification. The redacted #766 branch is now the source baseline library; current source coverage was refreshed from the integrated Git tree, not a complete semantic review. Governance is proposed pending explicit owner adoption.
+**12 December review correction:** The earlier inspection below remains historical evidence, not current-main certification. The public-safe #766 branch is the historical source baseline library. The 12 December review simplified governance to 25 path-to-document mappings; no declaration is required. Coverage is checked against the integrated tree, not a complete semantic review. Governance is proposed pending explicit owner adoption.
 
 Review date: 2026-12-09. Inspected main: `7f4dd8cc5cb00583186e71567c43f6e9a03ce164`;
 initial architecture branch: `8d65a2cb55aa2265a755c1530d5de4ee97139d50`. Both were checked before
@@ -58,14 +58,14 @@ All paths below are under `docs/architecture/`. The canonical index links each d
 | ha-slo-and-operations.md | Existing SLO/operation proposals retained | Owner acceptance and measured SLI/error-budget/alert evidence |
 | ha-target.md | Diagram HTML removed and rendered | Clearly dated topology; do not treat historical DB-only media or outbox claims as current |
 | hosted-development-2026-12-04.md | Historical observation preserved; diagram syntax normalized only | Later provider snapshots supersede details; no new verification date claimed |
-| hosting-configuration-2026-12-09.md | Dated provider evidence retained | Secret-free runtime setting/region/deploy reconciliation; not refreshed here |
-| cloudflare-live-configuration-2026-12-09.md | Dated Worker/R2 evidence retained | Zone/WAF and direct EU bucket management permissions remain unverified |
-| neon-live-catalog-2026-12-09.md | Dated physical database evidence retained | Runtime endpoint/role/TLS and actual restore proof; do not regenerate from AST |
+| hosting-configuration-2026-12-09.md | Public-safe architectural summary only; deployment details private | Secret-free runtime setting/region/deploy reconciliation; not refreshed here |
+| cloudflare-live-configuration-2026-12-09.md | Public-safe architectural summary only; deployed settings private | Zone/WAF and direct EU bucket management permissions remain unverified |
+| neon-live-catalog-2026-12-09.md | Public-safe architectural summary only; physical catalog is private | Runtime endpoint/role/TLS and actual restore proof; do not regenerate from AST |
 | technical-reference.md | Added standard/registry/runbook/matrix; distinguished staged CI from active enforcement | Maintain canonical links as new modules are accepted |
 
 ## Retrospective remediation
 
-The trusted-main weekly remediation planner produces a read-only report of baseline structural gaps and owned source paths. Stable IDs support consolidation by an authorized maintainer under the one-labelled-issue-per-job rule. No automatic issue creation, editing, approval or closure. Each promotion requires full standard structure, current source evidence and independent technical review.
+The trusted-main weekly remediation planner produces a read-only report of baseline structural gaps and owned source paths. Stable IDs support consolidation by an authorized maintainer under the one-labelled-issue-per-job rule. No automatic issue creation, editing, approval or closure. Resolve historical rule debt within the actual document, retaining the empty baseline key when cleared. Independent technical review checks current evidence; no separate acceptance form.
 
 ## Automated evidence and activation gates
 
@@ -76,7 +76,7 @@ The trusted-main weekly remediation planner produces a read-only report of basel
 | Negative/positive validator fixtures | Local unittest suite exercises temporary Git repositories; exact results also required in PR CI |
 | Renderer fixtures | Valid component/sequence/state diagrams render; malformed diagram fails; unsafe callbacks/directives/HTML/URLs rejected |
 | Renderer dependency audit | Isolated npm audit returned zero vulnerabilities on 2026-12-09; separate scheduled audit checks high/critical advisories; not a universal PR dependency |
-| Source inventory | Derived AST/lexical comparison of exact Git commits; no checked-in generated snapshot. Runtime API reference stays canonical |
+| Source inventory | Optional on-demand AST/lexical report, not a PR gate. Changed Git paths determine required docs. Runtime API reference stays canonical |
 | Governance tamper boundary | Base/proposed checks; existing CODEOWNERS unchanged, PR-editable workflow is not tamper-proof |
 | Protected branch settings | Read returned 403 through integration; ruleset listing empty does not establish absence of protection |
 | DG-27 and DG-28 | Real blocked/eligible fixture PR verification pending owner-authorized activation (#793) |
@@ -89,3 +89,4 @@ The trusted-main weekly remediation planner produces a read-only report of basel
 | 2026-12-09 | 1.0 | Baseline inspection, source-specific expansions and automated rendering; independent acceptance pending |
 | 2026-12-09 | 1.1 | Added remediation queue, promotion evidence and interpreter pin; GitHub exact-head CI pending |
 | 2026-12-12 | 1.2 | Refreshed mapping against integrated main, retained #766 public-safe baseline, reduced CI overhead, removed issue-writing automation; CI and owner decision pending |
+| 2026-12-12 | 1.3 | Simplified path ownership, removed all forms, classified tests/assets separately; current-source reconciliation remains #909 |

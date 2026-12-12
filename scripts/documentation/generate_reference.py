@@ -89,7 +89,7 @@ def scaffold(root, module_id, sources):
     with path.open("x", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     return {"document": path.relative_to(root).as_posix(), "source_globs": sorted(set(sources)),
-            "next": "Complete all sections; add accepted module registry entry, index link and PR declaration. No registry changes were made."}
+            "next": "Complete all sections; add module registry entry and index link; no PR declaration is needed. No registry changes were made."}
 
 
 if __name__ == "__main__":

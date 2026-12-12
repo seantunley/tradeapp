@@ -3,6 +3,8 @@
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v2.2 | 2026-12-09**  
+Evidence status: source-verified at the historical 9 December baseline only; current implementation and deployed settings remain unknown pending #909.
+
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code baseline supplemented by dated live catalog; not a test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
 ## 1. Physical model

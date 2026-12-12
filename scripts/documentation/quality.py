@@ -80,7 +80,7 @@ def check_document(text, sections=(), diagram_kinds=()):
             errors.append("evidence-status")
         if not re.search(r"\b[a-f0-9]{40}\b", text):
             errors.append("source-sha")
-        if not re.search(r"\]\((?:\.\./)+(?:backend|mobile|scripts)/", text):
+        if not re.search(r"\]\((?:(?:\.\./)+(?:backend|mobile|scripts)/|https://github\.com/seantunley/tradeapp/blob/[a-f0-9]{40}/(?:backend|mobile|scripts)/)", text):
             errors.append("source-links")
     try:
         diagrams = blocks(text)

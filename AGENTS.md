@@ -6,7 +6,7 @@ issue/label discipline, external review, no unapproved merges and no production 
 Proposed governance policy (pending explicit owner adoption): documentation is part of every material change. Follow
 [DOCUMENTATION_STANDARD.md](DOCUMENTATION_STANDARD.md) and the
 [maintainer runbook](docs/documentation-runbook.md). Update affected source references,
-contracts, editable Mermaid diagrams and evidence in the same PR. New capabilities
+contracts, editable Mermaid diagrams and evidence in the same PR. There is no per-PR declaration. New capabilities
 need a dedicated reference and registry/index entries. Scaffolds are incomplete until
 their placeholders are replaced with source-specific explanations.
 

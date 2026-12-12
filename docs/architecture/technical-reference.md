@@ -12,8 +12,9 @@ This index is the entry point for historical repository engineering contracts. T
 - [Documentation governance maintainer runbook](../documentation-runbook.md)
 - [Documentation quality review status](../documentation-review-status.md)
 - [Coverage and module registry](../documentation-registry.json)
+- [Separate test and asset classification](../documentation-non-source.json)
 
-The governance check is staged in PR #795, not a claim that mandatory repository protection is active. CI derives source facts from exact base/head commits rather than committing a generated inventory. The retrospective remediation report is advisory until independent source review and owner acceptance.
+The governance check is staged in PR #795, not a claim that mandatory repository protection is active. CI derives changed paths from exact base/head commits and uses the compact registry to require affected reference changes. No per-PR declaration or generated inventory is required. The retrospective remediation report is advisory until independent source review and owner acceptance.
 
 ## Technical library
 

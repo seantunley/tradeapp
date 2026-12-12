@@ -1,5 +1,6 @@
 """Git-object-only input boundary for documentation checks (no application imports)."""
 import hashlib
+from functools import lru_cache
 import json
 import posixpath
 import re
@@ -41,11 +42,15 @@ def safe_path(path, pattern=False):
     return path
 
 
-def matches(path, pattern):
+@lru_cache(maxsize=4096)
+def compiled_glob(pattern):
     safe_path(pattern, pattern=True)
-    # Unlike fnmatch, * never crosses a slash; ** can. Full-path matches only.
     regex = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
-    return re.fullmatch(regex, path) is not None
+    return re.compile(regex)
+
+
+def matches(path, pattern):
+    return compiled_glob(pattern).fullmatch(path) is not None
 
 
 def keys(obj, required, optional=()):
@@ -129,56 +134,87 @@ class Git:
         return merge_base, sorted(changes, key=lambda x: x["paths"])
 
 
+NON_SOURCE = "docs/documentation-non-source.json"
+
+
+def governance_path(path):
+    # Repository-wide owner review remains the policy boundary for these files.
+    return (path in {"AGENTS.md", "CLAUDE.md", "DOCUMENTATION_STANDARD.md",
+                     ".github/CODEOWNERS", ".github/pull_request_template.md"}
+            or path.startswith(("scripts/documentation/", ".github/documentation-tools/",
+                                "docs/documentation-"))
+            or bool(re.fullmatch(r"\.github/workflows/documentation(?:-[a-z-]+)?\.yml", path)))
+
+
+def non_source(git, ref):
+    data = git.json(ref, NON_SOURCE)
+    keys(data, ["globs", "paths"])
+    # Only reviewed test roots may have broad exemptions; assets remain exact.
+    test_globs = {"backend/tests_docstore/**", "mobile/__tests__/**",
+                  "infrastructure/cloudflare/worker.test.mjs"}
+    if not isinstance(data["globs"], list) or not isinstance(data["paths"], list):
+        raise Invalid("invalid non-source classification")
+    if set(data["globs"]) - test_globs:
+        raise Invalid("non-source glob outside approved test roots")
+    for path in data["paths"]:
+        safe_path(path)
+        if not (path.startswith(("mobile/assets/", "mobile/public/icons/", "data/", "zip/"))
+                and (path.rsplit(".", 1)[-1].lower() in
+                     {"jpeg", "jpg", "png", "svg", "ttf", "mp4", "bak", "json", "sha256", "xlsx"}
+                     or path.endswith("/LICENSE"))):
+            raise Invalid("non-source path outside reviewed asset types")
+    return data
+
+
+def exempt(path, policy):
+    return (path.endswith(".md") or path.startswith("docs/") or governance_path(path)
+            or path in policy["paths"] or any(matches(path, g) for g in policy["globs"]))
+
+
+# Cross-cutting selectors update their corresponding system references, but
+# cannot alone establish ownership of a new capability. Map new source to a
+# named file or an existing named feature subtree.
+CROSS_CUTTING = frozenset({"backend/routes/*.py", "backend/services/*.py",
+                          "backend/models/*.py", "backend/*.sql", "backend/*indexes.py",
+                          "backend/core/*outbox.py", "backend/core/ops_*.py",
+                          "backend/routes/operations*.py"})
+
+
+def owned(path, policy):
+    return any(g not in CROSS_CUTTING and matches(path, g)
+               for m in policy["modules"] for g in m["globs"])
+
+
 def registry(git, ref):
     data = git.json(ref, REGISTRY)
-    keys(data, ["schema_version", "discovery_roots", "modules", "impact_rules", "non_material_paths"])
-    if data["schema_version"] != 1:
+    keys(data, ["schema_version", "modules"])
+    if data["schema_version"] != 2 or not isinstance(data["modules"], list):
         raise Invalid("unsupported registry version")
-    for root in data["discovery_roots"]:
-        safe_path(root)
-    ids = set()
+    ids, documents = set(), set()
     index = git.read(ref, INDEX)
     for module in data["modules"]:
-        keys(module, ["id", "kind", "source_globs", "canonical_doc", "dependencies", "owner",
-                      "required_sections", "required_diagrams", "status"])
+        keys(module, ["id", "globs", "doc"])
         mid = module["id"]
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", mid) or mid in ids:
+        if not isinstance(mid, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", mid) or mid in ids:
             raise Invalid("duplicate or invalid module ID")
         ids.add(mid)
-        if module["kind"] not in ("functional", "shared", "governance") or module["status"] not in ("baseline", "accepted"):
-            raise Invalid("invalid module kind/status: " + mid)
-        if module["owner"] != "@seantunley":
-            raise Invalid("unverified documentation owner")
-        for glob in module["source_globs"]:
-            safe_path(glob, pattern=True)
-        if not module["source_globs"]:
+        if not isinstance(module["globs"], list) or not module["globs"]:
             raise Invalid("module needs owned sources: " + mid)
-        path = safe_path(module["canonical_doc"])
+        for glob in module["globs"]:
+            safe_path(glob, pattern=True)
+            # A feature root must be named, not an entire application catch-all.
+            if glob in {"backend/**", "backend/*", "backend/routes/**", "backend/routes/*",
+                        "mobile/**", "mobile/*", "mobile/src/**", "mobile/src/features/**",
+                        "mobile/src/redesign/**", "mobile/app/**"}:
+                raise Invalid("unbounded module glob: " + glob)
+        path = safe_path(module["doc"])
+        if not path.startswith(("docs/architecture/", "docs/modules/")) or not path.endswith(".md"):
+            raise Invalid("module reference must be a Markdown engineering document: " + mid)
+        if path in documents:
+            raise Invalid("duplicate module reference; combine its globs: " + path)
+        documents.add(path)
         git.read(ref, path)
         relative = posixpath.relpath(path, posixpath.dirname(INDEX))
         if f"]({relative})" not in index and f"](<{relative}>)" not in index:
             raise Invalid("missing index entry: " + path)
-        if set(module["required_sections"]) - set(SECTIONS):
-            raise Invalid("unknown required section")
-        if set(module["required_diagrams"]) - {"component", "sequence", "state", "data", "failure"}:
-            raise Invalid("unknown diagram kind")
-        if module["status"] == "accepted" and set(module["required_sections"]) != set(SECTIONS):
-            raise Invalid("accepted modules require the full standard")
-    for module in data["modules"]:
-        if set(module["dependencies"]) - ids or module["id"] in module["dependencies"]:
-            raise Invalid("dangling/self module dependency: " + module["id"])
-    rule_ids = set()
-    for rule in data["impact_rules"]:
-        keys(rule, ["id", "globs", "required_docs", "classification"])
-        if rule["id"] in rule_ids or rule["classification"] not in ("material", "review_required"):
-            raise Invalid("invalid impact rule")
-        rule_ids.add(rule["id"])
-        if not rule["globs"] or not rule["required_docs"]:
-            raise Invalid("empty impact rule")
-        for pattern in rule["globs"]:
-            safe_path(pattern, pattern=True)
-        for path in rule["required_docs"]:
-            git.read(ref, safe_path(path))
-    for path in data["non_material_paths"]:
-        safe_path(path)  # Exact reviewed paths only; no future catch-all.
     return data
