@@ -44,17 +44,19 @@ export function TrustSeal() {
   );
 }
 
-export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false }: {
+export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false }: {
   onPress: () => void; testID: string; pending?: boolean; disabled?: boolean; block?: boolean; preview?: boolean;
+  /** The vehicle history is still arriving (#838): the report can't be opened yet. */
+  waiting?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const face = `report-${useId().replace(/[^a-z0-9]/gi, "")}`;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? "Open" : "Download"} Trust Report PDF`}
-      accessibilityState={{ disabled: disabled || pending, busy: pending }} disabled={disabled || pending}
+      accessibilityState={{ disabled: disabled || pending || waiting, busy: pending || waiting }} disabled={disabled || pending || waiting}
       onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} testID={testID}
       style={({ pressed, hovered }) => [s.button, block && s.block, hovered && s.hover, pressed && s.pressed,
-        focused && s.focused, (pending || disabled) && s.disabled]}>
+        focused && s.focused, (pending || disabled || waiting) && s.disabled]}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
         <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
           <Defs>
@@ -69,8 +71,8 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
       </View>
       <View style={s.mark} aria-hidden><TradeAppMark size={29} tone="onDark" /></View>
       <View style={s.labels}>
-        <Text style={s.title}>{pending ? "Preparing PDF…" : "Trust Report"}</Text>
-        <Text style={s.sub}>PDF · Verified by TradeApp</Text>
+        <Text style={s.title}>{pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : "Trust Report"}</Text>
+        <Text style={s.sub}>{waiting ? "Vehicle history still arriving" : "PDF · Verified by TradeApp"}</Text>
       </View>
       <TrustSeal />
     </Pressable>

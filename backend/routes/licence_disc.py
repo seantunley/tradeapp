@@ -633,7 +633,7 @@ async def attach_license_disk(
     """
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
 
     # Access: admin OR dealer on the owning dealership OR original submitter.
     role = current.get("role")
@@ -643,7 +643,7 @@ async def attach_license_disk(
 
     existing_vin = clean_vin(sub.get("vin"))
     if existing_vin and existing_vin != "TBC":
-        raise HTTPException(400, "This submission already has a VIN captured; nothing to attach.")
+        raise HTTPException(400, "This valuation already has a VIN captured; nothing to attach.")
 
     # Extract VIN + engine number from the scanned barcode string.
     parsed = _parse_license_disk_string(payload.license_disk_data or "")

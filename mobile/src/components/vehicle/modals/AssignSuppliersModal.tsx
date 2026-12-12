@@ -48,6 +48,7 @@ export type AssignSuppliersModalProps = {
   visible: boolean;
   onClose: () => void;
   submissionId: string;
+  conditionRevision?: number;
   reconItems: ReconLineForAssignment[];
   colors: Palette;
   // Called after a supplier is assigned/cleared so the parent can
@@ -60,6 +61,7 @@ export default function AssignSuppliersModal({
   visible,
   onClose,
   submissionId,
+  conditionRevision = 0,
   reconItems,
   colors,
   onAssignmentsChanged,
@@ -88,7 +90,7 @@ export default function AssignSuppliersModal({
         `/api/submissions/${submissionId}/reconditioning/${lineIndex}/supplier`,
         {
           method: "POST",
-          body: JSON.stringify({ supplier_id: supplierId }),
+          body: JSON.stringify({ supplier_id: supplierId, condition_revision: conditionRevision }),
         },
       );
       onAssignmentsChanged();
@@ -129,7 +131,7 @@ export default function AssignSuppliersModal({
           ) : reconItems.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>
-                No reconditioning items captured on this submission.
+                No reconditioning items captured for this valuation.
               </Text>
             </View>
           ) : (

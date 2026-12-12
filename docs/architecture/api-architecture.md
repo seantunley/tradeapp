@@ -1,0 +1,451 @@
+# API architecture and contracts
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Code baseline:** [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Source and generated endpoint reference inspected at this baseline; Cloudflare Worker v12 directly inspected on 2026-12-09. Deployed API revision may differ. No new live endpoint test or CI run in this documentation change. [Maintenance index](technical-reference.md).
+
+## 1. System boundaries and execution model
+
+TradeAPP is a FastAPI modular monolith: route modules own transport contracts, core modules enforce domain and cross-cutting rules, services encapsulate suppliers, and the Motor-compatible docstore persists to PostgreSQL via asyncpg. Routers are not independently deployable microservices. Railway hosts the API and Vercel the Expo frontend; Cloudflare Worker routes exact /api and /api/ prefixes to Railway, remaining requests to Vercel. One API replica was observed. Optional backend SPA fallback is registered last only if WEB_DIST_DIR/index.html exists; unknown API paths are not served HTML. See [hosting snapshot](hosting-configuration-2026-12-09.md) and [edge source verification](cloudflare-live-configuration-2026-12-09.md).
+
+```mermaid
+flowchart LR
+  C[PWA and native Expo] --> E[Cloudflare Worker]
+  B[External partner] --> E
+  W[Supplier callback] --> E
+  E -->|Web| V[Vercel]
+  E -->|API| A[Railway FastAPI]
+  A --> M[ASGI middleware]
+  M --> R[Routes and dependencies]
+  R --> S[Domain services]
+  S --> D[(Neon PostgreSQL)]
+  S --> O[(R2 encrypted objects)]
+  S --> P[Supplier clients]
+  S --> Q[Durable outbox and jobs]
+```
+
+| Interface | Authentication and transport | Trust boundary |
+| --- | --- | --- |
+| PWA / native | HTTPS, bearer JWT or optional web session cookie; JSON, multipart or binary | User, session and tenant scope checked server-side |
+| Partner | Separate bearer API key, optional client IP allowlist | Contracted partner permissions, per-client accounting and rate limits |
+| Supplier webhook | HMAC and timestamp, no user session | Callback authentication, freshness, replay protection |
+| Edge to API | Shared origin credential and Cloudflare-derived visitor IP | Backend gate off/enforce; app authentication still required |
+| API to DB | Asyncpg pool; docstore transactions and conditional writes | Application tenant isolation; no RLS observed |
+| API to media | S3 SigV4, server-side AES-GCM sealing | Private object access through permission-checked API |
+| API to suppliers | Service-specific credential, timeout, response handling | Untrusted external data; do not reuse vendor credentials in clients |
+
+Sources: [server.py](../../backend/server.py), [routes](../../backend/routes/), [core](../../backend/core/), [services](../../backend/services/), [mobile api.ts](../../mobile/src/api.ts).
+
+## 2. Complete API inventory and versioning
+
+[API_REFERENCE.md](../../API_REFERENCE.md) is the canonical generated route list. It contains **260 operations in 59 families** at this baseline (HEAD and OPTIONS deliberately omitted). The access label represents minimum dependency access plus reviewed overrides; a no-session label does not establish unrestricted access. For example /api/changes manually validates JWT claims; registration always refuses 403. Actual handler ownership, scope, feature flags and side effects remain authoritative. Most internal paths have /api without a version segment; partner endpoints use /api/partner/v1. No global deprecation policy verified. Counts reflect repository inventory, not live route discovery.
+
+| Method | Operations |
+| --- | ---: |
+| POST | 99 |
+| GET | 124 |
+| DELETE | 14 |
+| PUT | 8 |
+| PATCH | 15 |
+
+| Minimum access label | Operations |
+| --- | ---: |
+| admin | 100 |
+| signed in | 80 |
+| no session | 24 |
+| cover agent | 13 |
+| security operator, recent step-up | 11 |
+| signed in, or a download grant for this path | 10 |
+| admin (Rewards switched on) | 6 |
+| signed in, recent step-up | 5 |
+| sign-in ticket | 3 |
+| partner key | 2 |
+| signed in (Rewards switched on) | 2 |
+| security operator | 1 |
+| admin (checked in the handler) | 1 |
+| signed webhook (HMAC, checked in the handler) | 1 |
+| session optional | 1 |
+
+| Route family | Operations |
+| --- | ---: |
+| access-requests | 1 |
+| admin/ads | 4 |
+| admin/ai | 10 |
+| admin/audit | 6 |
+| admin/covers | 1 |
+| admin/dealer-groups | 4 |
+| admin/dealer-rating | 1 |
+| admin/dealers | 9 |
+| admin/dealerships | 5 |
+| admin/findings | 4 |
+| admin/governance | 1 |
+| admin/makes-catalogue | 2 |
+| admin/partner-clients | 6 |
+| admin/public-submissions | 7 |
+| admin/report-orders | 1 |
+| admin/reports | 3 |
+| admin/reward-redemptions | 3 |
+| admin/rewards | 3 |
+| admin/staff | 2 |
+| admin/stats | 2 |
+| admin/submissions | 7 |
+| admin/system-logs | 2 |
+| admin/trash | 4 |
+| admin/users | 5 |
+| admin/vehicle-specs | 4 |
+| ads | 2 |
+| app-config | 1 |
+| auth | 24 |
+| changes | 1 |
+| client-errors | 1 |
+| cover | 12 |
+| dealer | 1 |
+| drafts | 4 |
+| history | 1 |
+| kredo | 11 |
+| live-listings | 1 |
+| my-dealership | 3 |
+| notifications | 2 |
+| operations | 26 |
+| partner | 3 |
+| partner-api | 1 |
+| photo-uploads | 1 |
+| public | 3 |
+| push | 3 |
+| referral | 1 |
+| register-push | 1 |
+| reports | 1 |
+| rewards | 2 |
+| root | 2 |
+| scan-events | 1 |
+| scan-links | 4 |
+| stats | 3 |
+| stock | 4 |
+| submissions | 28 |
+| suppliers | 4 |
+| support | 1 |
+| unregister-push | 1 |
+| vehicles | 2 |
+| vin-reports | 7 |
+
+### OpenAPI, generation and contract ownership
+
+Non-production FastAPI exposes /api/openapi.json, /api/docs and /api/redoc. All disabled under IS_PRODUCTION. The generated inventory heading currently says /docs; that is stale compared with server.py. Correct location here, not a reason to enable public production introspection. [Generator](../../backend/scripts/gen_api_reference.py) imports registered routes in a separate allowlisted child environment, with placeholder credentials, dotenv disabled and network/DNS refused; checks duplicate routes, unexpected settings and stale overrides. It inspects effective router contexts and route dependencies, not live behaviour or all handler checks. CI's --check compares the generated Markdown with the repository. Route signatures, Pydantic types and handler behaviour determine request/response contracts. The generated endpoint inventory is not a full OpenAPI schema or guaranteed client SDK contract.
+
+```sh
+cd backend
+python scripts/gen_api_reference.py
+python scripts/gen_api_reference.py --check
+```
+
+## 3. ASGI middleware, admission and exceptions
+
+Starlette's last-added middleware is outermost. Effective application middleware order below excludes framework-managed ServerErrorMiddleware and ExceptionMiddleware. Responses unwind in reverse. Earlier rejections do not necessarily acquire the inner CORS, audit or response-security headers.
+
+```mermaid
+flowchart TD
+  E[Cloudflare] --> O[OriginGuardMiddleware]
+  O --> B[_BodyLimit]
+  B --> M[_operations_metrics]
+  M --> A[_admission]
+  A --> N[_no_cache_for_authed_api]
+  N --> G[GZipMiddleware]
+  G --> C[CORSMiddleware]
+  C --> S[SessionCookieMiddleware]
+  S --> U[GovernanceMiddleware]
+  U --> T[ThreatMiddleware]
+  T --> R[FastAPI routing and dependency validation]
+  R --> H[Handler and domain services]
+```
+
+| Layer | Behaviour and failure |
+| --- | --- |
+| Cloudflare | Fixed origins; blocked method/path checks; per-IP rate bindings; strips caller private and proxy headers; 400/403/429/503 or 502 on fetch exception; no shared API caching |
+| OriginGuardMiddleware | Validates configuration at import; off/enforce, single secret, authenticated visitor identity; strips private headers; 403 no-store in enforce mode or WS close 1008; exact GET/HEAD health exceptions |
+| _BodyLimit | MAX_REQUEST_BYTES default 48 MiB; rejects oversized declared length 413; chunked without valid length 411; counts refusal; does not itself stream-count every body |
+| _operations_metrics | Monotonic elapsed/status, registered route templates only; excludes /api/operations/ from endpoint/module metrics; default failure status 500 |
+| _admission | MAX_CONCURRENT_REQUESTS=200 default, per-event-loop semaphore, wait 5s; busy 503 Retry-After:5. Exact live/ready paths excluded. Permit released when call_next returns, not necessarily at end of streaming body |
+| _no_cache_for_authed_api | /api/* private,no-store,max-age=0 except reviewed 200/304 photo/ad responses. nosniff, DENY, no-referrer, JSON CSP; HSTS in production |
+| GZipMiddleware | threshold 1024 bytes, level 5, excludes PDF and default excluded types; not blanket compression of media |
+| CORSMiddleware | exact origins, allow credentials, GET/POST/PUT/PATCH/DELETE, explicitly allowed Authorization, Content-Type, Idempotency-Key, X-Dealership-Id, X-Session-Transport |
+| SessionCookieMiddleware | Optional host-only cookie to Authorization conversion; cookie-authenticated writes require trusted Origin and transport header |
+| GovernanceMiddleware | Request correlation, actor attribution, audit, logged failures |
+| ThreatMiddleware | Detection inside governance context; not managed Cloudflare WAF |
+| FastAPI routes | Path, query, typed body/dependency validation then business logic; explicit error mapping |
+
+Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
+
+## 4. Identity and authentication
+
+[core/auth.py](../../backend/core/auth.py), [routes/auth.py](../../backend/routes/auth.py), [MFA routes](../../backend/routes/mfa.py), [passkey routes](../../backend/routes/passkeys.py).
+
+```mermaid
+sequenceDiagram
+ participant C as Client
+ participant A as Authentication routes
+ participant D as PostgreSQL
+ C->>A: Login
+ A->>D: Current account and password checks
+ alt Factor required
+   A-->>C: Sign-in ticket
+   C->>A: MFA verification or enrolment
+   A->>D: Check ticket and factor
+ end
+ A-->>C: Session bearer or cookie
+ C->>A: Protected API request
+ A->>D: Reload account and session epoch
+ A-->>C: Authorized response or refusal
+```
+
+JWT signature and expiry validated in core.jwt_keys. _session_from_token resolves the current account, not the role claim alone. _user_for_claims rejects missing/deleted/archived/suspended/security-locked accounts, suspended home dealership and active security hold (429); checks sessions_valid_from, integer session version sv, password version pwv when present, role-required MFA methods, restricted test session. Removes password_hash from handler's user object. Excludes profile and cover photos from standard auth query. Attaches internal _session for later rechecks. Non-session typed tokens cannot be used as normal bearer sessions. Admin/manager MFA requirement is checked against current account. Recent step-up uses 600 seconds for applicable routes. Passwords bcrypt cost 12, min 12 characters, max 72 UTF-8 bytes.
+
+### Cookie transport (optional, not verified active)
+
+Backend WEB_SESSION_COOKIE and client EXPO_PUBLIC_WEB_SESSION_COOKIE=true both needed for web mode; native uses bearer. __Host-tradeapp_session is Secure, HttpOnly, SameSite=Strict, Path=/, host-only, Max-Age derived from JWT expiry. When a valid session token appears in a successful /api/auth/* JSON response, middleware moves it to the cookie and returns token:null and session:cookie. /api/auth/download-grant excluded. An explicit Authorization header takes precedence. Cookie-authenticated non-safe requests need X-Session-Transport: cookie and a configured Origin; otherwise 403. Logout expires the cookie. Verify same-site/host deployment and cross-origin CORS before enabling. Never paste tokens into docs. Source [session_cookie.py](../../backend/core/session_cookie.py).
+
+### Download and photo grants
+
+GET binary resources often cannot attach bearer headers (browser image/open-tab). POST /api/auth/download-grant yields a 300-second token bound to exact path. Client appends access_token; general sign-in tokens are refused in URL. Photo grant lifetime PHOTO_GRANT_HOURS default 12, with path and acting scope preserved. get_user_flexible accepts session or appropriate path grant and reloads account/session. Authorization of the object is still necessary on every media request. Access-log grant redaction is implemented in auth.py. Treat all grant-bearing URLs as sensitive; never expose to third-party referrers. Public share link schemes are separate contracts, not ordinary user grants.
+
+## 5. Authorization and tenant scoping
+
+```mermaid
+flowchart TD
+  A[Verified session] --> B[Current user and home dealership]
+  B --> C[Resolve group membership and acting scope]
+  C --> D[Route role and feature checks]
+  D --> E[Object authorization owns or in_scope]
+  E --> F{Side effect}
+  F -->|Read only| G[Projected authorized result]
+  F -->|Write| H[write_guard and locked recheck]
+  H --> I[Commit domain state and audit/outbox]
+```
+
+[core/tenancy.py](../../backend/core/tenancy.py) resolves current group membership on ordinary authentication, filtering other dealerships by live state; group lookups capped at 500 returned rows. No longer valid group falls back to ordinary dealer reach; invalid explicit dealership ->403. The X-Dealership-Id header is a selector, not a credential. Group manager can read all eligible dealerships; acting "all" cannot write a group record. Client selects record dealership for a write from all view. owns() checks dealership_id, legacy rows without it use dealer_id ownership; in_scope() checks whole group for such rules as own-car cover exclusions. Admin's unrestricted scope in a helper does not authorize every operation; route role rules still apply. GET with side effect (vendor charge, lookup) must explicitly check write reach. Recheck relevant locked user/dealership and scope before committing; use write_guard where appropriate. Database RLS not observed; isolation relies on application correctness. See [tenancy](tenancy-architecture.md) and [Neon catalog](neon-live-catalog-2026-12-09.md).
+
+## 6. Client transport and session-safe concurrency
+
+[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
+
+| Header | Meaning | Boundary |
+| --- | --- | --- |
+| Authorization | Bearer user JWT or distinct partner key | Never send to arbitrary destination |
+| X-Session-Transport | cookie | Only optional web session flow |
+| X-Dealership-Id | Acting dealer scope | Validated by server |
+| Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it |
+| Content-Type | JSON or multipart/binary as contract | Validate payload size and schema |
+| X-Request-Id | Correlation where returned | No authorization or deduplication effect |
+| If-None-Match / ETag | Private media validation | Access rechecked before 304 |
+
+## 7. Request validation and response/error contract
+
+FastAPI/Pydantic validation before business handler; custom RequestValidationError maps 422 to detail array containing only type, loc, msg (not submitted input or context). Typed models in [models](../../backend/models/) and route-local classes. Business rules can reject otherwise valid schemas. Global docstore PoolTimeout, asyncpg QueryCanceledError and LockNotAvailableError map to 503 and Retry-After:5. Default exceptions and specific endpoint errors differ; no universal envelope exists. Client Error.data retains body for route-specific handling; detail may be array, string or object. Avoid showing raw internal/vendor details as a generic UX.
+
+| Status | Meaning / recovery |
+| --- | --- |
+| 200/2xx | Endpoint-specific success; may contain duplicate marker, async accepted state or no binary body |
+| 304 | Conditional private-media response; use only after reauthorization |
+| 400 | Business/format invalid; correct input |
+| 401 | Invalid/expired/revoked session, grant or partner key; appropriate re-auth |
+| 403 | Role, tenant, CSRF, origin or partner IP refusal; do not retry blindly |
+| 404 | Missing/inaccessible resource or disabled route; preserve privacy semantics |
+| 409 | State conflict, stale quote, already retracted; reload/reconcile |
+| 411 | Chunked body refused by body limit |
+| 413 | Body/media too large; resize/reduce |
+| 422 | Schema validation; map loc/type/msg |
+| 428 | Recent step-up required for applicable auth/security routes |
+| 429 | Security hold or rate limiter; respect provided wait; no aggressive retries |
+| 500 | Unknown server error; mutation outcome may be unknown |
+| 502 | Upstream failure/edge origin exception |
+| 503 | Busy/admission/DB/temporary dependency; Retry-After where emitted |
+
+Do not assume 2xx means every downstream notification or vendor job completed; inspect response fields and persisted state. Do not blindly retry POST after timeout. Preserve idempotency key where supported and reconcile by domain ID. The client helper has no universal automatic retry contract.
+
+## 8. Submission and media request flows
+
+Source [routes/submissions.py](../../backend/routes/submissions.py), [submission model](../../backend/models/submission.py), [core/photo_store.py](../../backend/core/photo_store.py), [drafts](../../backend/routes/drafts.py).
+
+```mermaid
+sequenceDiagram
+ participant C as Dealer client
+ participant A as Submission route
+ participant V as Quote service
+ participant M as Media adapter
+ participant D as Docstore
+ participant Q as Outbox
+ C->>A: POST /api/submissions with idempotency key
+ A->>D: Look up prior dealer/key
+ alt Existing attempt
+   A-->>C: Existing submission and duplicate true
+ else New attempt
+   A->>V: Validate accepted quote or determine value
+   A->>M: Prepare media and verify upload refs
+   A->>D: write_guard and insert
+   A->>M: Persist submission media
+   A->>Q: Enqueue saved-search and reward work
+   A->>D: Commit database changes
+   A-->>C: id and submission without photos
+ end
+```
+
+POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, priced status, unretracted, 14-day window, chained version; do not infer generic idempotency support.
+
+| Route | Inputs/output and scope |
+| --- | --- |
+| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership |
+| GET /api/drafts | Own drafts, light projection excluding photos/disc/recon; admin handled separately |
+| GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
+| POST /api/drafts | SubmissionDraft model; create/update own draft |
+| DELETE /api/drafts/{draft_id} | Owner check; 404 absent |
+| GET /api/submissions/my | Scoped list, cap MY_CAP=1000 |
+| GET /api/submissions/{sub_id} | Ownership/cover-agent rules; light parameter compatibility depends on off-record media phase |
+| GET /api/submissions/{sub_id}/media | Authorized display media; original flag; cross-dealership cover-agent allowlist excludes disc |
+| GET /api/submissions/{sub_id}/photos/{digest} | Session or scoped grant; content-hash path; private,no-cache, conditional ETag |
+| GET /api/submissions/{sub_id}/people/{user_id}/photos/{digest} | Same record access plus permitted person relationship |
+| GET /api/submissions/{sub_id}/market-values | Narrow projection for 3s polling; never invokes supplier |
+
+At origin the reviewed photo/ad exceptions allow private revalidation; Cloudflare v12 currently replaces all API Cache-Control with no-store, so do not promise identical browser caching through the edge. ETag can still be transmitted; test effective 304 behaviour on public route. Media encryption and recovery: [media architecture](media-architecture.md), [Cloudflare reference](cloudflare-live-configuration-2026-12-09.md).
+
+## 9. External API and supplier contracts
+
+### Partner VIN API v1
+
+[partner_api.py](../../backend/routes/partner_api.py). Partner auth SHA256 hashes high-entropy keys, looks up active client, optional explicit IP allowlist using governance.request_ip; 401 missing/invalid/revoked key, 403 IP refusal. Admin create/rotate/revoke and usage endpoints separate from consumer interface. Partner health public, lookup and current-month usage require key.
+
+| Method and route | Contract |
+| --- | --- |
+| GET /api/partner/v1/health | {ok,service,version}; no session |
+| GET /api/partner/v1/vin-lookup/{vin} | Clean VIN, length 11–25, key required; {vin,data,source,cached,call_id} on success |
+| GET /api/partner/v1/usage/current-month | Client-scoped UTC month summary, lookup counts and amount_zar |
+| GET /api/partner-api/docs.pdf | Public guide |
+| POST /api/admin/partner-clients | Admin create |
+| POST /api/admin/partner-clients/{client_id}/rotate-key | Admin key rotation |
+| POST /api/admin/partner-clients/{client_id}/revoke | Admin revoke |
+| PATCH /api/admin/partner-clients/{client_id} | Admin update |
+| GET /api/admin/partner-clients/{client_id}/usage | Admin month report |
+
+Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. IMPORTANT implementation discrepancy: runtime uses int(client.get("rate_limit_per_min") or 30), so configured zero falls back to 30 although model describes zero disables; do not document zero as working. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively in dictionaries (not blanket sanitization of arbitrary arrays/values). Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Upstream exception details can reach HTTP detail in this route; review redaction. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
+
+### CarTrust callback
+
+[cartrust.py](../../backend/routes/cartrust.py). POST /api/kredo/cartrust/callback must reach edge then satisfy callback's own HMAC and timestamp verification; default signature header x-wz-signature, timestamp x-wz-timestamp, max age 900s, max body 1 MiB, max JSON depth 32. Claim delivery identity in durable ledger, lease 120s, keep 2 × max age + 300s, fence application by signed timestamp and lease ownership; duplicate/in-flight handling and retry status determined by route. Download certificate with host/URL validation and 30s timeout; lease margin 20s; certificate retries capped 8. Quarantine/unmatched handling and audit separate. Never relax HMAC verification merely to make origin rollout succeed.
+
+```mermaid
+sequenceDiagram
+ participant K as Supplier
+ participant A as Callback route
+ participant D as Delivery ledger
+ participant P as Certificate fetch
+ K->>A: Signed timestamp and body
+ A->>A: Bounds and signature checks
+ A->>D: Claim delivery lease
+ alt New valid delivery
+   A->>P: Validated PDF URL
+   A->>D: Fenced application and mark
+   A-->>K: Handler response
+ else Duplicate or in-flight
+   A-->>K: Deduplication or retry response
+ end
+```
+
+Other integration routes (Kredo, TU, live listings, report suppliers, AI) are listed in canonical API reference; service-specific settings and fallback described in [integration architecture](integrations-architecture.md). Do not equate every external request with a read-only operation.
+
+## 10. Change polling, health and lifecycle
+
+GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
+
+GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
+
+## 11. Settings and deployment dependencies
+
+Values below are source defaults unless explicitly provider-observed. Railway names-only inventory does not confirm actual values; read [configuration register](configuration-register.md) for complete variable list.
+
+| Setting | Default or observed | Contract |
+| --- | --- | --- |
+| EXPO_PUBLIC_BACKEND_URL | Vercel name present; actual withheld | Base origin, callers append /api; never secret |
+| APP_ENV / APP_STAGE | Names present | Production docs/security behaviour and deployment context |
+| TRADEAPP_ORIGIN_MODE | off default; actual withheld | off or enforce; invalid value stops import |
+| TRADEAPP_ORIGIN_SECRET | Railway + Worker names observed | Same secret in Railway and Worker; never log or embed client |
+| VERCEL_PROTECTION_BYPASS | Worker secret binding present | Frontend only |
+| CORS_ALLOWED_ORIGINS | https://www.tradeapp.co.za,https://tradeapp.co.za default | Exact origin list, CSRF check |
+| WEB_SESSION_COOKIE | off default | Server cookie toggle |
+| EXPO_PUBLIC_WEB_SESSION_COOKIE | false unless literal true | Web transport pair |
+| MAX_REQUEST_BYTES | 50,331,648 bytes | Declared request limit |
+| MAX_CONCURRENT_REQUESTS | 200 | Per loop admission |
+| DB_ACQUIRE_TIMEOUT_S | 10s code default | DB connection acquisition |
+| DATABASE_URL / DB_NAME / DB_POOL_SIZE | names present | actual connection and schema settings withheld |
+| PHOTO_GRANT_HOURS | 12 | Photo grant lifetime |
+| APP_BASE_URL / PUBLIC_BASE_URL / APP_PUBLIC_URL | names present | Generated public URLs; verify effective host separately |
+| TRUSTED_PROXY_HOPS | name present | Fallback proxy identity; authenticated edge IP preferred |
+| API_RATE_LIMITER | 300/60s v12 observed | Worker IP general |
+| AUTH_RATE_LIMITER | 10/60s v12 observed | Classified auth POST |
+| SENSITIVE_RATE_LIMITER | 5/60s v12 observed | Classified sensitive POST |
+| MEDIA_STORE / R2_* / FIELD_ENCRYPTION_KEY | names present | Storage mode, destination, credentials and file encryption |
+| KREDO_CARTRUST_MAX_AGE_SECONDS | 900 | Callback freshness |
+| KREDO_CARTRUST_HMAC_HEADER / TIMESTAMP_HEADER | x-wz-signature / x-wz-timestamp | callback header names (full second variable KREDO_CARTRUST_TIMESTAMP_HEADER) |
+
+Railway service one replica, configured readiness path /api/operations/ready, timeout 300s; application readiness diagnostic timeout 2s is different. Cloudflare v12 source inspected; application origin mode, deployed frontend backend URL, cookie mode and exact API deployment revision not freshly checked. No guarantee that direct origin protection follows from binding presence.
+
+## 12. Operational troubleshooting and contract acceptance
+
+| Symptom | Triage and next action |
+| --- | --- |
+| API HTML instead of JSON | Inspect exact path/base URL, Worker route branch, Vercel response and content type; wrong frontend route is not API success |
+| 403 before route | Check Worker screening, Railway origin gate, CSRF/CORS, account and tenant; edge response versus app request ID |
+| 401 after switch | Check captured generation, current session epoch, factor requirement; stale request must not sign out new session |
+| 429 | Identify Worker category or app security/partner limit, respect Retry-After; NAT can share visitor IP budget |
+| 503 busy | Distinguish edge missing limiter/secret, admission and pool/lock/statement timeout; check readiness, metrics and DB pool |
+| Slow home/list | Check endpoint template timing, payload size, media projections, DB warm state, client reload behaviour; do not cache private API globally |
+| Duplicate submission after network loss | Reconcile prior dealer/key before retry; confirm unique index; preserve original key |
+| Missing callback | Check signed timestamp, origin delivery route, ledger lease, vendor retry and certificate fetch; do not disable authentication |
+| Media unavailable | Check authorization, grant expiration, object references and encryption key, R2 endpoint/jurisdiction; do not make bucket public |
+| Partner usage mismatch | Reconcile call_id and partner_api_calls; inspect best-effort log failures; don't replay billable GET blindly |
+
+### Acceptance checklist for future route changes (required review proposal)
+
+1. State exact method/path, version, caller, dependency and object-level permission, including acting scope and side effects.
+2. Specify request/response model and examples with synthetic data, validation limits and every documented error; test response privacy for every caller type.
+3. State transaction boundaries, deduplication key scope, race handling, supplier retry semantics, cancellation and outcome reconciliation.
+4. Document pagination/limits, projection, query indexes, media/binary streaming and cache policy. Test first/last/empty pages and scope changes.
+5. Cover invalid token, revoked account, cross-tenant ID, group-all write, step-up, feature off, bad schema and dependency unavailable; test concurrency and retry for mutation.
+6. Regenerate API_REFERENCE.md, inspect schema diff, maintain compatibility with old native and PWA builds, update frontend callers and integration guidance.
+7. Verify CI, deployment revision, edge route, positive and negative public probes and direct-origin policy. Record evidence date and rollback conditions.
+8. Update this architecture and the affected domain references; no secret values or live user records.
+
+Proposed: version explicit public breaking changes, retain compatibility window and consumer inventory; contract tests for response field removal/types, limit change and idempotency; generated OpenAPI snapshot reviewed in CI. Existing reference-generation check does not prove these protections. See [testing](testing-and-quality.md), [workflow](workflow-architecture.md), [performance](performance-architecture.md), [DR](disaster-recovery.md).
+
+## 13. Known gaps requiring engineering review
+
+- Generated reference header points to /docs rather than /api/docs.
+- Minimum access labels are not complete endpoint authorization evidence; manually checked /changes may be labeled no session.
+- Partner zero-rate setting mismatch, exception detail exposure, and best-effort usage ledger noted in code inspection; not fixed in docs-only PR.
+- Submission duplicate return scope and different-content key reuse require focused tests.
+- API response cache policy differs between origin's reviewed private exceptions and edge's blanket no-store.
+- No live contract probe, CI execution, OpenAPI schema extraction, complete per-endpoint payload review or load test in this pass. Future change must test against actual deployed revision.
+
+## Dedicated module contracts
+
+[Public valuation](public-valuation-architecture.md); [Scan routes](licence-disc-scanning-architecture.md); [Rewards](rewards-architecture.md); [Advertising](advertising-architecture.md); [AI](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
+## Dealer Home activity (#811)
+
+The signed-in `GET /api/dealer/recent-submissions-ticker` in `backend/routes/submissions.py` accepts
+`today=true`. It returns the SAST date in `day`, up to 50 `entries` and the platform-wide count of covers
+created since local midnight in `covers_today`. Each source is filtered through the request time before
+limiting. Legacy submissions without a creation timestamp use `submitted_at`. Drafts, retractions and
+deleted public enquiries are excluded. Callers omitting the flag still receive the entries-only envelope.
+
+Only in-scope dealer submissions or those viewed by an admin can include a `submission_id` in today's feed.
+Other dealers' entries use synthetic identifiers, anonymous labels and hourly timestamps. Public enquiries
+have no lead link. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial reference |
+| 2026-12-09 | 2.0 | Basic execution and transport contracts |
+| 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Documented the optional daily ticker response and visibility rules (#811) |

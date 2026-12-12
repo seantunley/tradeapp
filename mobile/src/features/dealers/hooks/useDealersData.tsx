@@ -8,6 +8,14 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { type Dealer } from "@/src/features/dealers/model";
 import { makeStyles } from "@/src/features/dealers/styles";
+import { EMPTY_ADDRESS } from "@/src/features/dealers/addressLines";
+
+/** A blank New dealer form: the address on separate lines and the province (#834). */
+export const emptyDealershipForm = () => ({
+  name: "", ...EMPTY_ADDRESS, province: "", company_reg_no: "", vat_no: "",
+  // The dealership's accounts contact: optional at create time, editable later.
+  accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
+});
 import { useCockpitColors } from "@/src/theme/cockpit";
 
 /** Dealer list state and loading, creating dealerships, inviting users and confirmations. */
@@ -41,12 +49,7 @@ export function useDealersData() {
   const [inviteError, setInviteError] = useState<string | null>(null);
   // Create-new-dealership modal state (admin-only quick onboarding)
   const [creatingDealership, setCreatingDealership] = useState(false);
-  const [newDealershipForm, setNewDealershipForm] = useState({
-    name: "", address: "", company_reg_no: "", vat_no: "",
-    // Accounts contact — the dealership's contact for accounts. Optional at
-    // create-time; can be filled in via PATCH later.
-    accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
-  });
+  const [newDealershipForm, setNewDealershipForm] = useState(emptyDealershipForm);
   const [newDealershipSubmitting, setNewDealershipSubmitting] = useState(false);
   const [newDealershipError, setNewDealershipError] = useState<string | null>(null);
   const submitCreateDealership = async () => {
@@ -62,7 +65,8 @@ export function useDealersData() {
         method: "POST",
         body: JSON.stringify({
           name,
-          address: newDealershipForm.address.trim(),
+          address_lines: Object.fromEntries(Object.keys(EMPTY_ADDRESS).map(k => [k, (newDealershipForm as any)[k].trim()])),
+          province: newDealershipForm.province || undefined,
           company_reg_no: newDealershipForm.company_reg_no.trim() || undefined,
           vat_no: newDealershipForm.vat_no.trim() || undefined,
           accounts_contact_name: newDealershipForm.accounts_contact_name.trim() || undefined,
@@ -74,10 +78,7 @@ export function useDealersData() {
       // Close the create modal and immediately open the Add-User modal for the
       // brand-new dealership so the admin can complete the onboarding in one flow.
       setCreatingDealership(false);
-      setNewDealershipForm({
-        name: "", address: "", company_reg_no: "", vat_no: "",
-        accounts_contact_name: "", accounts_contact_phone: "", accounts_contact_email: "",
-      });
+      setNewDealershipForm(emptyDealershipForm());
       toast.success("Dealership created", `${name} is set up. Add its first user now.`);
       // Refresh the dealers list so the empty dealership header appears too.
       await load(showArchived);
@@ -92,7 +93,7 @@ export function useDealersData() {
   };
   const submitInvite = async () => {
     if (!invitingDealership) return;
-    for (const [k, label] of [["first_name", "First name"], ["last_name", "Last name"], ["email", "Email"], ["password", "Password"], ["sa_id_number", "SA ID Number"]] as const) {
+    for (const [k, label] of [["first_name", "First name"], ["last_name", "Last name"], ["email", "Email"], ["password", "Password"]] as const) {
       if (!inviteForm[k].trim()) {
         setInviteError(`${label} is required`);
         return;
@@ -103,8 +104,8 @@ export function useDealersData() {
       return;
     }
     const digits = inviteForm.sa_id_number.replace(/\D+/g, "");
-    if (digits.length !== 13) {
-      setInviteError("SA ID Number must be 13 digits");
+    if (digits && digits.length !== 13) { // optional (#834); checked when entered
+      setInviteError("SA ID Number must be 13 digits, or leave it blank");
       return;
     }
     setInviteSubmitting(true);
@@ -121,7 +122,7 @@ export function useDealersData() {
             phone: inviteForm.phone.trim(),
             job_title: inviteForm.job_title.trim() || undefined,
           },
-          sa_id_number: digits,
+          sa_id_number: digits || null,
           referred_by_code: inviteForm.referred_by_code.trim().toUpperCase() || null,
           active: true,
         }),

@@ -9,9 +9,11 @@ from pydantic import BaseModel
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _kredo_502
 
+from billing import capture as billing_capture
 from core import business_events
 from core.auth import get_current_user
 from core.db import db
+from core.report_catalog import vendor_result_has_data
 from core.tenancy import owns
 from core.util import now_utc
 from core.vin import VIN_RE, VIN_RULE, clean_vin, typed_vin
@@ -118,10 +120,10 @@ async def kredo_vin_history(
             {"id": payload.submission_id}, {"_id": 0}
         )
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         # Dealers may only look up VINs on their own dealership's submissions.
         if not is_admin and not await owns(current, sub):
-            raise HTTPException(403, "You cannot access this submission")
+            raise HTTPException(403, "You cannot access this valuation")
         # A fresh (paid) lookup is the owning dealership's to order; a cover agent from another dealership may
         # only see what the owner already ordered (RTE-19..28).
         if not is_admin and not payload.cache_only and not await owns(current, sub):
@@ -159,46 +161,53 @@ async def kredo_vin_history(
     now = now_utc()
 
     if payload.submission_id:
-        await db.submissions.update_one(
-            {"id": payload.submission_id},
-            {"$set": {"reports.kredo_vin_history": {
-                "result": normalised,
-                "fetched_at": now,
-                "fetched_by_id": current["id"],
-                "fetched_by_role": current.get("role"),
-            }}},
-        )
-        # One report row per (submission, kredo_vin_history), refreshed on a later fetch. Its `result_data`
-        # lets the valuation PDF render the accident-and-claim details on their own page.
-        existing = await db.report_orders.find_one(
-            {"submission_id": payload.submission_id, "type": "kredo_vin_history"}
-        )
-        if not existing:
-            await db.report_orders.insert_one({
-                "id": str(uuid.uuid4()),
-                "submission_id": payload.submission_id,
-                "dealer_id": current["id"],
-                "dealership_id": current.get("dealership_id"),
-                "vin": vin,
-                "type": "kredo_vin_history",
-                "name": "Accident / Claim History",
-                "status": "delivered",
-                "ordered_at": now,
-                "ordered_by": current["id"],
-                "delivered_at": now,
-                "note": "Accident and claim history, looked up from the VIN.",
-                "result_data": normalised,
-            })
-        else:
-            # Refresh / cache hit — keep the delivered `result_data`
-            # up-to-date so the PDF always renders the latest fetch.
-            await db.report_orders.update_one(
-                {"id": existing["id"]},
-                {"$set": {
-                    "result_data": normalised,
-                    "delivered_at": now,
-                }},
+        async with billing_capture.atomic():  # the stored report and its charge commit together (billing, #863)
+            await db.submissions.update_one(
+                {"id": payload.submission_id},
+                {"$set": {"reports.kredo_vin_history": {
+                    "result": normalised,
+                    "fetched_at": now,
+                    "fetched_by_id": current["id"],
+                    "fetched_by_role": current.get("role"),
+                }}},
             )
+            # One report row per (submission, kredo_vin_history), refreshed on a later fetch. Its `result_data`
+            # lets the valuation PDF render the accident-and-claim details on their own page.
+            existing = await db.report_orders.find_one(
+                {"submission_id": payload.submission_id, "type": "kredo_vin_history"}
+            )
+            order_id = existing["id"] if existing else str(uuid.uuid4())
+            if not existing:
+                await db.report_orders.insert_one({
+                    "id": order_id,
+                    "submission_id": payload.submission_id,
+                    "dealer_id": current["id"],
+                    "dealership_id": current.get("dealership_id"),
+                    "vin": vin,
+                    "type": "kredo_vin_history",
+                    "name": "Accident / Claim History",
+                    "status": "delivered",
+                    "ordered_at": now,
+                    "ordered_by": current["id"],
+                    "delivered_at": now,
+                    "note": "Accident and claim history, looked up from the VIN.",
+                    "result_data": normalised,
+                })
+            else:
+                # Refresh / cache hit — keep the delivered `result_data`
+                # up-to-date so the PDF always renders the latest fetch.
+                await db.report_orders.update_one(
+                    {"id": existing["id"]},
+                    {"$set": {
+                        "result_data": normalised,
+                        "delivered_at": now,
+                    }},
+                )
+            # A paid lookup (the first, or a refresh: each is a new call to the supplier) that found something. A clean or
+            # empty answer isn't charged, as in the VIN reports (core.report_catalog.vendor_result_has_data).
+            if vendor_result_has_data(normalised):
+                await billing_capture.report("kredo_vin_history", order_id if not existing else f"{order_id}:{now}",
+                                             sub.get("dealership_id") or current.get("dealership_id"), current)
 
     await business_events.emit("report.ordered", "VIN history looked up (paid)", "submissions", getattr(payload, "submission_id", None),
                                dealership_id=current.get("dealership_id"), kind="kredo_vin_history")

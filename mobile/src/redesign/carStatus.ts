@@ -2,7 +2,6 @@
  * A dealer's own car status and its time in the live feed.
  */
 import { dayMonthYear } from "./format";
-import { stageOf, type Stage } from "./vehicle/model";
 
 /** The live feed (#454): a loaded car is in Give cover for 14 days from loading; covers stay open until the outcome. */
 export const FEED_DAYS = 14;
@@ -27,22 +26,32 @@ export function feedLine(s: Record<string, any> | null | undefined, now = Date.n
   return t > now ? `In the live feed until ${dayMonthYear(new Date(t).toISOString())}` : "No longer in the live feed";
 }
 
-/** Owner-facing status. The underlying deal stage still governs actions. */
-export type CarStatus = Stage | "none" | "waiting";
+export const SUBMISSION_STATUS = {
+  progress: { label: "In Progress", tone: "dim" },
+  done: { label: "Deal Done", tone: "green" },
+  nodeal: { label: "No Deal Done", tone: "line" },
+} as const;
+
+export type SubmissionStatus = keyof typeof SUBMISSION_STATUS;
+
+export function submissionStatusOf(s: { id?: string; deal?: { done?: boolean | null } | null } | null | undefined): SubmissionStatus {
+  if (s?.deal?.done === true) return "done";
+  if (s?.deal?.done === false) return "nodeal";
+  return "progress";
+}
+
+export const CHECK_SUBMISSION = "Check valuation";
+
+export function needsSubmissionCheck(s: { status?: string | null; deal?: { done?: boolean | null } | null } | null | undefined) {
+  return s?.status === "declined" && submissionStatusOf(s) === "progress";
+}
+
+/** Internal cover workflow, used to work out actions and feed eligibility. */
+export type CarStatus = "await" | "decide" | "done" | "nodeal" | "none" | "waiting";
 export const statusOf = (s: Record<string, any>): CarStatus => {
-  const st = stageOf(s);
-  if (st === "done" || st === "nodeal") return st;
+  const state = submissionStatusOf(s);
+  if (state !== "progress") return state;
   if (s?.status === "declined") return "none";
   if (s?.can_place_cover === true && s.cover_count === 0) return "waiting";
   return s?.status === "priced" ? "decide" : "await";
 };
-
-/** The status tag: amber while it's your call, mist while it waits, white once sold, outlined for no deal or no value. */
-export const STATUS = {
-  decide: { label: "Ready to sell", tone: "green" },
-  waiting: { label: "Awaiting covers", tone: "dim" },
-  await: { label: "In progress", tone: "dim" },
-  done: { label: "Deal done", tone: "white" },
-  nodeal: { label: "No deal", tone: "line" },
-  none: { label: "Check submission", tone: "line" },
-} as const satisfies Record<CarStatus, { label: string; tone: "green" | "dim" | "white" | "line" }>;

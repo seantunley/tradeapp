@@ -379,7 +379,7 @@ export function useHomeScreen() {
         // -------------------------------------------------
         {
           key: "my-evaluations",
-          label: "My Evaluations",
+          label: "My Valuations",
           hint: "Your priced & pending vehicles",
           iconLib: "mci",
           icon: "clipboard-text-outline",

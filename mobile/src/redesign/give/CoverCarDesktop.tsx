@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Barcode from "lucide-react-native/icons/barcode";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
+import Car from "lucide-react-native/icons/car";
 import CarFront from "lucide-react-native/icons/car-front";
 import Fuel from "lucide-react-native/icons/fuel";
 import Gauge from "lucide-react-native/icons/gauge";
@@ -93,7 +94,9 @@ function MileageHeatmap({ sub, now }: { sub: CarDetail["sub"]; now: number }) {
 
 function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: number; stretch: boolean }) {
   const identities: VehicleFact[] = [
-    { Icon: CarFront, label: "Make / Model", value: [sub.make_name || sub.make, sub.model_name || sub.model, sub.derivative_name || sub.derivative].filter(Boolean).join(" ") },
+    { Icon: CarFront, label: "Make", value: sub.make_name || sub.make },
+    { Icon: Car, label: "Model", value: sub.model_name || sub.model },
+    { Icon: Settings2, label: "Derivative", value: sub.derivative_name || sub.derivative },
     { Icon: CalendarDays, label: "Year", value: yearOf(sub) },
     { Icon: CarFront, label: "Plate", value: sub.license_number, plate: true },
     { Icon: Settings2, label: "M&M code", value: sub.tu_values_mm_code ?? sub.mm_code, code: true },
@@ -111,13 +114,13 @@ function VehicleDetails({ sub, now, stretch }: { sub: CarDetail["sub"]; now: num
       <Section compact title="Vehicle details" testID="cover-vehicle-details">
         <View style={s.specs}>
           {[identities, specs].map((rows, i) => (
-            <View key={i} style={[s.specColumn, i === 1 && s.specDivider]}>
+            <View key={i} style={[s.specColumn, i === 0 ? s.identityColumn : [s.specDivider, s.equipmentColumn]]}>
               {rows.map(({ Icon, label, value, code, plate }) => (
-                <View key={label} style={[s.fact, plate && s.plateFact]}>
+                <View key={label} style={[s.fact, i === 1 && s.equipmentFact, plate && s.plateFact]}>
                   <Icon size={13} color={C.paper} aria-hidden />
-                  <Text style={s.factLabel}>{label}</Text>
+                  <Text style={[s.factLabel, i === 1 && s.equipmentLabel]}>{label}</Text>
                   {plate && typeof value === "string" && value ? <Plate small text={value} style={s.factPlate} /> : (
-                    <Text style={[s.factValue, code && s.code]}>{value || "—"}</Text>
+                    <Text style={[s.factValue, i === 1 && s.equipmentValue, code && s.code]}>{value || "—"}</Text>
                   )}
                 </View>
               ))}
@@ -146,24 +149,24 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
   const metadata = [sub.reference, sub.mileage != null ? km(sub.mileage) : null, sub.dealership_province].filter(Boolean).join("  ·  ");
   return (
     <Page fit testID="cover-car" style={s.page}>
-      <VehicleDetailHeader testID="cover-vehicle-header"
+      <VehicleDetailHeader testID="cover-vehicle-header" year={yearOf(sub)}
+        make={sub.make_name} model={sub.model_name} derivative={sub.derivative_name}
         back={<Back compact label="Back to Give cover" onPress={onBack} testID="cover-back" />}
-        report={<TrustReportButton preview testID="open-trust-report" onPress={onTrustReport} />}
+        report={<TrustReportButton preview waiting={d.historyArriving} testID="open-trust-report" onPress={onTrustReport} />}
         actions={queue ? (
           <View style={s.metadata} accessibilityLabel="Give cover queue">
             <Btn small kind="graphite" icon="back" label="Previous" onPress={queue.previous} style={s.button} testID="cover-prev" />
             <Text style={s.label}>{queue.position}</Text>
-            <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={s.button} testID="cover-next" />
+            <Btn small kind="graphite" icon="chevron" label="Next" onPress={queue.next} style={[s.button, s.nextButton]} testID="cover-next" />
           </View>
         ) : null}>
-        <Text accessibilityRole="header" style={s.title}>{title}</Text>
         <View style={s.metadata}>
           {metadata ? <Text style={s.metaText}>{metadata}</Text> : null}
           {condition ? <Tag label={condition} tone={condition === "Excellent" || condition === "Very good" ? "green" : "dim"} /> : null}
           {d.canPlace && d.feedUntil ? (
             <View style={s.feed}>
               <NavIcon name="clock" size={14} color={C.amber} />
-              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now)}</Text>
+              <Text style={s.feedText}>{feedCountdown(d.feedUntil, now, "open-for-cover")}</Text>
             </View>
           ) : null}
         </View>
@@ -208,7 +211,6 @@ export function CoverCarDesktop({ d, title, now, market, onBack, onReports, onLi
 const s = StyleSheet.create({
   page: { paddingTop: 12, gap: 12 },
   metadata: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  title: { ...body(700), color: C.white, fontSize: 29, lineHeight: 36 },
   metaText: { ...TYPE.textSm, color: C.paper },
   label: { ...TYPE.textXs, color: C.paper },
   feed: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.amber, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
@@ -231,17 +233,23 @@ const s = StyleSheet.create({
   reportsLabel: { fontSize: 13 },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   button: { borderRadius: 7 },
+  nextButton: { flexDirection: "row-reverse" },
   coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 6, backgroundColor: C.slate },
   coverHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   coverTitle: { ...body(700), fontSize: 20, lineHeight: 25, color: C.white },
   specs: { flexDirection: "row", alignItems: "stretch", gap: 10 },
   specColumn: { flex: 1, minWidth: 0, gap: 5 },
+  identityColumn: { flex: 1.13 },
+  equipmentColumn: { flex: 0.87 },
   specDivider: { borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 10 },
   fact: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  equipmentFact: { flexWrap: "wrap", rowGap: 0 },
   plateFact: { alignItems: "center" },
   factPlate: { alignSelf: "center", marginLeft: "auto", flexShrink: 1 },
   factLabel: { ...body(400), color: C.paper, fontSize: 14, lineHeight: 19, flexShrink: 0 },
   factValue: { ...body(500), color: C.white, fontSize: 14, lineHeight: 19, flex: 1, minWidth: 0, textAlign: "right" },
+  equipmentLabel: { flexShrink: 1 },
+  equipmentValue: { flexBasis: 70, flexShrink: 0 },
   code: { ...mono, letterSpacing: 0.3 },
   mileage: { flex: 1.15, alignItems: "flex-start", paddingLeft: 12, gap: 4 },
   mileageTitle: { flexDirection: "row", alignItems: "center", gap: 6 },

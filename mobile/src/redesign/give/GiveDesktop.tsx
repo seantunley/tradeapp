@@ -11,11 +11,10 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import House from "lucide-react-native/icons/house";
 import Star from "lucide-react-native/icons/star";
 
-import { carValues, estimateLine, valueSource } from "@/src/features/vehicle/tuAnswer";
-import { TransUnionWordmark } from "../DesktopValuation";
+import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { ValueSourceBadge } from "../DesktopValuation";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { body, heading, TYPE } from "../fonts";
-import { EstimateBadge } from "../InfoTip";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
 import { Page, PageControls, PageHead } from "../Page";
@@ -28,7 +27,7 @@ import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, Vehic
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
 import { conditionLabel } from "../vehicle/model";
-import { BAND_LABELS, BODY_TYPES, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
+import { BAND_LABELS, BODY_TYPES, giveVehicleIdentity, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
 import { FeedDeadlinesSheet } from "./FeedDeadlinesSheet";
 import { ListStatus } from "./ListStatus";
@@ -101,7 +100,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     { key: "car", label: "Car", flex: 2.5, minWidth: fit.compact ? 136 : 308, render: (c) => {
       const tag = rowTag(c, g.tab);
       return (
-        <VehicleRowPreview photo={c.thumbnail} title={carTitle(c)} compact={fit.compact}
+        <VehicleRowPreview photo={c.thumbnail} vehicle={giveVehicleIdentity(c)} compact={fit.compact}
           description={[c.body_type, conditionLabel(c), !fit.province && c.dealership_province].filter(Boolean).join(" · ")}>
           {fit.summary ? <View style={s.compactIdentity}>
             {c.reference || c.mileage != null ? <Text style={s.controlText}>{[c.reference, c.mileage != null ? km(c.mileage) : null].filter(Boolean).join(" · ")}</Text> : null}
@@ -118,7 +117,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     { key: "prov", label: "Province", width: 118, render: (c) => c.dealership_province || "—" },
     { key: "trade", label: "Trade value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="trade" /> },
     { key: "retail", label: "Retail value", width: fit.money, align: "right", render: (c) => <Money v={carValues(c)} what="retail" /> },
-    { key: "source", label: "Source", width: 96, align: "center", render: c => valuationSource(carValues(c)) },
+    { key: "source", label: "Source", width: 96, align: "center", render: c => {
+      const values = carValues(c);
+      return valueSource(values) ? <ValueSourceBadge values={values} testID="give-source" /> : "—";
+    } },
     { key: "covers", label: "Covers", width: fit.covers, align: "right", render: (c) => (
       <View style={{ alignItems: "flex-end" }}>
         <Text style={s.figure}>{c.open_cover_count ?? "—"}</Text>
@@ -218,10 +220,10 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
-                  <VehicleBlock photo={c.thumbnail} title={carTitle(c)} description={description} plate={c.license_number}
+                  <VehicleBlock photo={c.thumbnail} vehicle={giveVehicleIdentity(c)} fallback={c.reference} description={description} plate={c.license_number}
                     photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
                     titleBadge={<Tag label={countdown} tone={countdown.endsWith(" left") ? "amber" : "dim"} />}
-                    plateAside={valuationSource(values, null)}
+                    plateAside={valueSource(values) ? <ValueSourceBadge values={values} testID="give-source" /> : null}
                     action={expanded ? "Hide details" : "View details"} expanded={expanded}
                     onPress={() => onSelect(c)} testID={`give-block-${c.id}`}>
                     {tag || g.savedCars.has(c.id) ? (
@@ -268,20 +270,6 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       </Sheet>
       <FeedDeadlinesSheet open={deadlines} onClose={() => setDeadlines(false)} now={now} />
     </Page>
-  );
-}
-
-function valuationSource(values: ReturnType<typeof carValues>, missing: string | null = "—") {
-  const source = valueSource(values);
-  if (!source) return missing;
-  const description = source === "TransUnion"
-    ? "The trade and retail figures shown come from TransUnion."
-    : estimateLine(values.answered);
-  return (
-    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description } } as object)}
-      testID={source === "TransUnion" ? "give-source-transunion" : "give-source-estimate"}>
-      {source === "TransUnion" ? <TransUnionWordmark small /> : <EstimateBadge compact />}
-    </View>
   );
 }
 

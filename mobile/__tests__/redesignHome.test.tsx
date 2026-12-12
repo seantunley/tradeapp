@@ -2,11 +2,12 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
+import * as visibility from "@/src/utils/appVisible";
+import * as economy from "@/src/features/operations/economy";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
-import { sastDay } from "@/src/utils/sast";
-import { sastMonth, sastMonthStart } from "@/src/utils/sast";
+import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
 type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -53,10 +54,10 @@ describe("Home model", () => {
     // Owner, 8 Dec 2026: every open car of yours is listed, covers or not ("none"); a deal done ("sold") is not.
     expect(items.map((t) => t.id)).toEqual(["back", "q1", "b", "q2", "a", "none"]); // declined first, then soonest first
     expect(items.find((t) => t.id === "none")).toMatchObject({ k: "mine" });
-    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("Ready to sell");
+    expect(mineLabel(car("none", 1, { open_cover_count: 0 }))).toBe("In Progress");
     const nv = todo([car("nv", 1, { status: "declined" })], [], {}, null); // no valuation: listed, not ready to sell
     expect(nv).toMatchObject([{ k: "mine", id: "nv" }]);
-    expect(mineLabel(nv[0].s)).toBe("Check submission");
+    expect(mineLabel(nv[0].s)).toBe("In Progress");
     expect(items.find((t) => t.id === "a")).toMatchObject({ k: "call", isNew: true });
     expect(items.find((t) => t.id === "back")).toMatchObject({ k: "give", declined: 280000 });
     expect(items.filter((t) => inFilter("today", t, NOW)).map((t) => t.id)).toEqual(["q1"]);
@@ -139,6 +140,72 @@ beforeEach(() => {
 });
 
 describe("Home screen", () => {
+  it("clears yesterday's activity at SAST midnight before the new response arrives", async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-12-10T21:59:59.500Z"));
+      const view = await render(<PlatformActivity />);
+      const yesterday = { day: "2026-12-10", covers_today: 4, entries: [] };
+      await act(async () => mockPending[0].resolve(yesterday));
+      expect(screen.getByText("4 covers placed across TradeApp today.")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(510); });
+      expect(screen.queryByText("4 covers placed across TradeApp today.")).toBeNull();
+      expect(mockPending).toHaveLength(2);
+      await act(async () => mockPending[1].resolve(yesterday));
+      expect(screen.getByText("Checking today’s activity…")).toBeTruthy();
+      await view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("drops a suspended tab's old day on resume in economy mode", async () => {
+    jest.useFakeTimers();
+    let resume = () => {};
+    const subscription = jest.spyOn(visibility, "onAppVisible").mockImplementation(fn => {
+      resume = fn;
+      return () => {};
+    });
+    const economyMode = jest.spyOn(economy, "manualMonitoring").mockReturnValue(true);
+    try {
+      jest.setSystemTime(new Date("2026-12-10T21:55:00Z"));
+      const view = await render(<PlatformActivity />);
+      await act(async () => mockPending[0].resolve({ day: "2026-12-10", covers_today: 2, entries: [] }));
+      expect(screen.getByText("2 covers placed across TradeApp today.")).toBeTruthy();
+      jest.setSystemTime(new Date("2026-12-10T22:05:00Z"));
+      await act(async () => { resume(); });
+      expect(mockPending).toHaveLength(2);
+      expect(screen.queryByText("2 covers placed across TradeApp today.")).toBeNull();
+      await act(async () => mockPending[1].resolve({ day: "2026-12-11", covers_today: 0, entries: [] }));
+      expect(screen.getByText("No platform activity yet today.")).toBeTruthy();
+      await view.unmount();
+    } finally {
+      subscription.mockRestore();
+      economyMode.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it("offers a retry when refreshing a previously linked event fails", async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+      const view = await render(<PlatformActivity />);
+      await act(async () => mockPending[0].resolve({ day: sastDay(Date.now()), covers_today: 0, entries: [
+        { id: "t1", submission_id: "own", action: "cover", year: 2022, make: "Ford", model: "Ranger", created_at: new Date().toISOString() },
+      ] }));
+      await act(async () => { jest.advanceTimersByTime(60000); });
+      await act(async () => mockPending[1].reject(new Error("Offline")));
+      expect(screen.getByText("Activity paused")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Activity could not be refreshed."));
+      await fireEvent.press(screen.getByText("Refresh activity ↻"));
+      expect(mockPending).toHaveLength(3);
+      await view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("opens today's platform activity with an anonymous cross-dealership submission and cover total", async () => {
     await render(<PlatformActivity />);
     const request = mockPending.find(p => p.path.includes("recent-submissions-ticker?today=true"));
@@ -156,9 +223,9 @@ describe("Home screen", () => {
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
-    expect(screen.queryByText("No cars ready to sell")).toBeNull();
+    expect(screen.queryByText("No covers to review")).toBeNull();
     await answer(2, 0);
-    expect(screen.getByText("2 cars ready to sell")).toBeTruthy();
+    expect(screen.getByText("2 cars with covers to review")).toBeTruthy();
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
   });
 
@@ -203,7 +270,7 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-row-ready")).toBeTruthy();
     expect(screen.getByTestId("home-row-q1")).toBeTruthy();
     expect(screen.queryByTestId("home-row-sold")).toBeNull();  // a deal done: History
-    expect(screen.getByText(/Awaiting covers · None yet/)).toBeTruthy();
+    expect(screen.getByText(/In Progress · None yet/)).toBeTruthy();
     expect(screen.getByTestId("home-cut")).toBeTruthy();        // the server cut the list: said
     await fireEvent.press(screen.getByTestId("home-pf-today"));
     expect(screen.getByTestId("home-row-bare")).toBeTruthy();   // leaves within 24h
@@ -222,6 +289,8 @@ describe("Home screen", () => {
     const batch = mockPending.splice(0);
     await act(async () => { batch.forEach((p) => p.reject(new Error("Server error"))); });
     expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
+    const history = mockApiFetch.mock.calls.find(([path]) => path.includes("all=1"));
+    expect((history?.[1] as RequestInit).signal?.aborted).toBe(true);
     expect(screen.getByText("Couldn't load your Home (Server error).")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("home-counts-retry"));
     await answer(0, 3);
@@ -250,9 +319,32 @@ describe("Home screen", () => {
         : { submissions: [], has_more: false }));
     });
     const reads = mockPending.splice(0);
-    expect(reads.length).toBe(12); // 14 cars ready to sell, covers read for the first 12
-    await act(async () => { reads.forEach((p, i) => (i === 0 ? p.reject(new Error("down")) : p.resolve({ covers: [] }))); });
-    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open Submissions to see them.")).toBeTruthy();
+    expect(reads.map(p => p.path)).toEqual(["/api/cover/received-batch?" +
+      Array.from({ length: 12 }, (_, i) => `ids=s${i}`).join("&")]);
+    expect(screen.getByTestId("home-row-s0")).toBeTruthy();
+    expect(screen.queryAllByText(/Cover amounts unavailable/)).toHaveLength(0);
+    expect(screen.getAllByText(/Checking amounts/).length).toBeGreaterThan(0);
+    await act(async () => { reads[0].resolve({ covers: Object.fromEntries(
+      Array.from({ length: 11 }, (_, i) => [`s${i + 1}`, []])) }); });
+    expect(screen.getByText("Covers on 3 of your cars couldn't be checked here. Open My Valuations to see them.")).toBeTruthy();
+    expect(screen.getAllByText(/Cover amounts unavailable/).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {
+    await render(<HomeRedesign />);
+    const requests = mockPending.splice(0);
+    const history = requests.find(p => p.path.includes("all=1"))!;
+    await act(async () => { requests.filter(p => p !== history).forEach(p => p.resolve({
+      submissions: p.path === "/api/submissions/my" ? [car("early", 1)] : [],
+    })); });
+    expect(screen.getByTestId("home-row-early")).toBeTruthy();
+    expect(screen.getByText("Checking cover activity…")).toBeTruthy();
+    await act(async () => {
+      mockPending.shift()!.resolve({ covers: { early: [] } });
+      history.reject(new Error("offline"));
+    });
+    expect(screen.getByTestId("home-row-early")).toBeTruthy();
+    expect(screen.getByText("Cover history is unavailable.")).toBeTruthy();
   });
 
   it("counts the covers given from the full record, page by page back to this month", async () => {

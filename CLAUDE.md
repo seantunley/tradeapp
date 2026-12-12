@@ -45,14 +45,15 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
-- Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected: PR required, an approval from someone other than the last pusher, code-owner review, stale approvals dismissed, required checks (backend, mobile, secrets), no bypass actors, no force-push.
+- Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected by the "Protect main" ruleset (owner, 12 Dec 2026, #793): PR required, required checks (backend, mobile, secrets, documentation-governance), not strict, no force-push, no deletion, no bypass actors, merge commits and squash allowed. It has no GitHub approval rule: there is one GitHub account, which can't approve its own PRs. Approval is the external reviewer's written pass plus the owner's "clear". A required approval is added only if the reviewer gets their own account.
 - Never add bypass rules, and never bypass the protection.
 - Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
 - A pasted reviewer verdict ("Passed", "Passed, awaiting CI") is **not** clearance (7 Dec 2026). Report it and wait.
 - Never set up a background auto-merge without the owner's "clear".
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
-- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Never delete branches.
+- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Don't delete branches when merging.
+- Branch cleanup happens only when the owner asks (11 Dec 2026, #820). It deletes only branches whose tip commit is reachable from `main` (`git merge-base --is-ancestor <tip> origin/main`), so every commit stays in git after the branch goes. A merged PR's head that is not in `main`'s history (squash or rebase merge) is kept, or first saved as a verified git bundle in the private reports store. It never deletes `main`, a branch an open PR uses (head or base), unmerged work, or commits pushed after a merge. Keep the list of names and tip commits in the private reports store, so a deleted branch can be recreated from `main`'s history (`git push origin <tip>:refs/heads/<name>`).
 - **No extra CI run for independent changes on `main`** (owner, 8 Dec 2026). A PR whose CI passed on its reviewed head may merge on that run, without merging `main` in, only when all of these hold. Otherwise merge `main` in and re-run as usual.
   - **No shared files.** Compare `git diff --name-only <passed head>...origin/main` (what `main` gained) with `git diff --name-only origin/main...<passed head>` (the PR's own files). No file may be in both. This is only the first screen.
   - **Clearly independent.** `main`'s new changes can't interact with the PR. Qualifying examples: documentation that doesn't run, or web-app-only changes against a backend-only PR, with no shared contract.
@@ -70,10 +71,10 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ## Issues and labels
 
-- Anything that needs fixing gets a labelled issue **before** its branch or PR (owner, 6 Dec 2026): bugs found while working, review findings that need separate work, activation or deployment gaps, owner decisions that need code, and agent work.
-- Every PR body says "Closes #N". Only GitHub closing keywords link the PR and close the issue; "Part of #N" does neither.
-- Use "Part of #N" only inside a genuine multi-PR stack; the last PR says "Closes". If a PR finishes only part of an issue, split the leftover into its own labelled issue.
-- Review findings fixed inside the PR under review are covered by that PR's issue. Anything separate gets a new issue straight away.
+- **One issue per job** (owner, 12 Dec 2026; relaxes the 6 Dec rule). Each job that needs fixing or building gets a labelled issue **before** its branch or PR: bugs found while working, features, activation or deployment gaps, owner decisions that need code, and agent work.
+- A job done in several PRs keeps its one issue; don't open sub-issues for the parts. Give the issue a checklist of the parts. Each PR says "Part of #N", and the PR that finishes the job says "Closes #N". Only "Closes" links the PR and closes the issue on merge.
+- Small test-only, documentation or CI fixes for work that already has an issue use that issue; they don't need one of their own.
+- Review findings fixed inside the PR under review are covered by that PR's issue. A finding that is a separate job (a different bug, a follow-up for later) gets its own issue straight away.
 - Every new issue gets labels at creation (5 Dec 2026), from the existing set only (`gh label list`):
   - a type: bug, enhancement, feature, documentation or testing;
   - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;
@@ -155,18 +156,18 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - The 30-day archive (`ARCHIVE_AFTER_DAYS`) is unchanged. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 
-### Buy-in lock (7 Dec 2026, #463, PR #465)
-- On a done deal, a buy-in that was never entered can still be added once.
-- A recorded buy-in is locked: the server refuses changes (409) and screens show it read-only ("Locked: the deal is done"). "Change outcome" unlocks it.
+### Dealer buy-in (11 Dec 2026, PR #819)
+- Dealers record My Offer on the vehicle page. Dealers no longer record a buy-in.
+- The API keeps historical buy-in values and their existing lock for compatibility. The remaining dealer profit displays and PDF are being retired under #833.
 
 ### Outcome storage (3 Dec 2026, #211)
 - Deal done = `done: true`, `sold: true`, `sale_price_zar` (agreed), `deal.buyer` {kind cover | outside | stock, `cover_id`}.
 - No deal = `done: false` + `deal.no_deal_reason`.
-- My buy-in = `purchase_price_zar`, kept whatever the outcome. Admin stats unchanged.
+- My Offer = `deal.dealer_offer_zar`. Historical buy-in = `deal.purchase_price_zar`, retained on existing deals. Dealers do not enter it when recording an outcome.
 
 ### TradeAPP Trust Report (7 Dec 2026, #489, #491, PR #492)
 - The valuation PDF is the "TradeAPP Trust Report" everywhere: the document, its filename and the app's buttons.
-- It never prints "My offer", cover offers or summaries of them. Photos stay.
+- The standard Trust Report and the Give Cover copy contain vehicle information and photos. The submitting dealership can also choose **Trust Report + Offer** for the customer or **Dealer File** for internal use (11 Dec 2026, #817). Both can include the recorded My Offer, which is separate from the actual buy-in. If the dealer skips the offer, its section is omitted. The cover schedule appears only in the Dealer File, which is marked internal on every page.
 - Every report is digitally sealed when built (`core/pdf_seal.py`). Production needs a CA-issued document-signing certificate; development uses a self-signed one from `backend/scripts/make_pdf_seal.py`.
 - It fails closed: a configured but unusable certificate stops the report; the commercial service never builds an unsealed one; a hosted non-commercial server needs a certificate or `PDF_SEAL_ALLOW_UNSIGNED=true`.
 - Supplier data is printed only through the cleaner in `services/cartrust_ownership` (`_json_sections`, `cell`, `person_text`), never straight into a Paragraph. Add sentinel tests (`test_trust_report_privacy.py`) for any new path. Known side effect: engine numbers are hidden in ownership tables (#498).
@@ -175,10 +176,15 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Show the owner the rendered PDF opened on screen; file cards in chat were not visible to them.
 - TradeAPP gives no valuation of its own: the TransUnion trade value is accepted at submission.
 
-### Billing (3 Dec 2026, PR #210, #209)
-- The billing module was removed; it will be rebuilt on a third-party platform (subscription model). Open billing items live in #47.
-- Add no charges, prices, fees or fee wording anywhere until #47 decides. VIN reports show no prices; there is no submission fee or agreement popup.
-- Kept from billing: rewards, partner API usage counting, the dealer's own invoice details (and its PDF button), and the dealer-write security recheck (`tenancy.write_guard`).
+### Billing (11 Dec 2026, #862; replaces the 3 Dec "no charges" rule)
+- Billing runs on Lago, self-hosted, and is off unless `BILLING_ENABLED` and the Lago settings are set. The design is in `docs/architecture/billing.md`.
+- Charges: a monthly subscription per payer (pro-rata by day), plus history reports, VIN reports and the Trust Report (once per car). Each item can be switched on or off; every price is set by an admin, never in code.
+- A dealer group or each dealership pays, set per client. Tax invoices with 15% VAT, issued on the 1st, due on the 7th; reminders on the 7th and 14th; on hold 14 days after the due date.
+- Lago does the billing (usage totals, pro-rata, VAT, numbering, issuing). TradeAPP records charges, draws and seals the invoice PDF, takes payments, sends the emails and decides holds.
+- A charge is recorded only for what the dealer received, once, in the same write as the delivery. Never for an admin, a failed order or a switched-off item.
+- On hold: sign in, view everything, pay, record outcomes and My Offer, decline covers. No submitting, report orders, covers or downloads. Invoices and balances show to managers only.
+- No price or fee wording outside billing: VIN reports and report screens show no prices; there is no submission fee or agreement popup.
+- Kept from the old module: rewards, partner API usage counting, the dealer's own invoice details (and its PDF button), and the dealer-write security recheck (`tenancy.write_guard`).
 - Trash keeps deleted records indefinitely (`TRASH_RETENTION_DAYS` stays 0).
 
 ### Stored PDFs (6 Dec 2026, PR #384)

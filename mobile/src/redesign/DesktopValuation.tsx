@@ -1,8 +1,8 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
-import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { EstimateTag } from "./InfoTip";
+import { estimateLine, valueLabel, valueSource, type carValues } from "@/src/features/vehicle/tuAnswer";
+import { EstimateBadge, EstimateTag } from "./InfoTip";
 import { body, TYPE } from "./fonts";
 import { rand } from "./format";
 import { C, radius } from "./tokens";
@@ -12,6 +12,21 @@ const TRANSUNION_WORDMARK = require("@/assets/transunion-logo.png");
 export function TransUnionWordmark({ small = false }: { small?: boolean }) {
   const mark = <Image source={TRANSUNION_WORDMARK} style={small ? s.wordmarkSmall : s.wordmark} resizeMode="contain" accessibilityLabel="TransUnion" />;
   return small ? <View style={s.wordmarkPill}>{mark}</View> : mark;
+}
+
+export function ValueSourceBadge({ values, testID }: { values: ReturnType<typeof carValues>; testID?: string }) {
+  const source = valueSource(values);
+  if (!source) return null;
+  const official = source === "TransUnion";
+  const description = official
+    ? "The vehicle’s trade and retail reference figures come from TransUnion."
+    : estimateLine(values.answered);
+  return (
+    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description } } as object)}
+      testID={testID && `${testID}-${official ? "transunion" : "estimate"}`}>
+      {official ? <TransUnionWordmark small /> : <EstimateBadge compact />}
+    </View>
+  );
 }
 
 export function DesktopValuation({ trade, retail, estimate, answered, actions }: {

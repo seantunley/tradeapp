@@ -7,9 +7,11 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { CHECK_SUBMISSION } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { C, radius, useDesk } from "../tokens";
@@ -19,6 +21,7 @@ import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { VehicleListName, type VehicleListIdentity } from "../VehicleListName";
 import { CoversGivenPages, givenOutcome, type GivenPages } from "./CoversGiven";
 import { CHIPS, plural, TIMEFRAMES, TONE } from "./model";
 import { useHistory, type History } from "./useHistory";
@@ -101,11 +104,17 @@ function MineSearch({ h }: { h: History }) {
 }
 
 function MineFilters({ h, scroll }: { h: History; scroll?: boolean }) {
+  const selected = h.chip === CHECK_SUBMISSION;
+  const needsCheck = h.counts[CHECK_SUBMISSION];
   return (
-    <View role="group" accessibilityLabel="Status" style={s.filters}>
-      <Chips scroll={scroll}>
-        {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
-      </Chips>
+    <View style={s.filterControls}>
+      <View role="group" accessibilityLabel="Valuation status" style={s.filters}>
+        <Chips scroll={scroll}>
+          {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
+        </Chips>
+      </View>
+      {needsCheck || selected ? <Btn small kind="graphite" on={selected} icon="info" iconColor={selected ? C.void : C.amber}
+        label={`${CHECK_SUBMISSION} · ${needsCheck}`} onPress={() => h.setChip(selected ? "All" : CHECK_SUBMISSION)} testID="history-check-submissions" /> : null}
     </View>
   );
 }
@@ -145,8 +154,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const [sort, setSort] = useState<TableSort>();
   const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
   const columns: Col<Mine>[] = [
-    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw }) => (
-      <VehicleRowPreview photo={photo(raw)} title={titleOf(raw)} compact={compact} />
+    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw, needsCheck }) => (
+      <VehicleRowPreview photo={photo(raw)} vehicle={raw} fallback={raw.reference} compact={compact}>
+        {needsCheck ? <SubmissionAttention /> : null}
+      </VehicleRowPreview>
     ) },
     ...vehicleIdentityColumns<Mine>(row => row.raw),
     { key: "submitted", label: "Submitted", width: 104, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
@@ -167,13 +178,14 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
           </HistoryControls>
           {layout.layout === "grid" ? (
             <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
-              <VehicleBlock photo={photo(r.raw)} title={titleOf(r.raw)} description={description(r.raw)} plate={r.raw.license_number} action="Open submission"
+              <VehicleBlock photo={photo(r.raw)} vehicle={r.raw} fallback={r.raw.reference} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
                 titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <VehicleBlockStats items={[
                   { label: "Top cover", value: rand(r.raw.highest_cover_zar || null) },
                   { label: "Recorded value", value: rand(valuation(r)) },
                   { label: "Submitted", value: dayMonthYear(r.raw.created_at) },
                 ]} />
+                {r.needsCheck ? <SubmissionAttention /> : null}
               </VehicleBlock>
             )} />
           ) : (
@@ -201,14 +213,15 @@ function HistoryToolbar<T>({ layout, columns, sort, onSort, testID, search, filt
 }
 
 /** `.list` row on the phone: photo, name and line, the tag and the figure on the right. */
-function ListRow({ uri, name, line, tag, tone, amount, onPress, testID }: {
-  uri: string | null; name: string; line: string; tag: string; tone: React.ComponentProps<typeof Tag>["tone"]; amount: string; onPress: () => void; testID: string;
+function ListRow({ uri, vehicle, line, tag, tone, amount, onPress, testID }: {
+  uri: string | null; vehicle: VehicleListIdentity & { reference?: string | null }; line: string;
+  tag: string; tone: React.ComponentProps<typeof Tag>["tone"]; amount: string; onPress: () => void; testID: string;
 }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="link" testID={testID} style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
       <Thumb uri={uri} w={72} h={72} r={radius.thumbLg} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={s.pname}>{name}</Text>
+        <VehicleListName vehicle={vehicle} fallback={vehicle.reference ?? undefined} small />
         <Text style={s.sand}>{line}</Text>
       </View>
       <View style={{ alignItems: "flex-end", gap: 4 }}>
@@ -251,7 +264,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
   if (layout) {
     const columns: Col<Given>[] = [
       { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: r => titleOf(r) || r.reference, render: r => (
-        <VehicleRowPreview photo={photo(r)} title={titleOf(r) || r.reference} compact={compact} />
+        <VehicleRowPreview photo={photo(r)} vehicle={r} fallback={r.reference} compact={compact} />
       ) },
       ...vehicleIdentityColumns<Given>(row => row),
       { key: "placed", label: "Placed", width: 108, sortValue: r => sortDate(placedAt(r)), render: givenAt },
@@ -270,7 +283,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
         </HistoryControls>
         {layout.layout === "grid" ? (
           <VehicleBlocks label="Covers given" rows={shown} rowKey={givenKey} empty={noRows} testID="history-given-blocks" renderBlock={r => (
-            <VehicleBlock photo={photo(r)} title={titleOf(r) || r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
+            <VehicleBlock photo={photo(r)} vehicle={r} fallback={r.reference} description={description(r)} plate={r.license_number} action="Open vehicle"
               titleBadge={<Tag label={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} />}
               onPress={() => open(r)} testID={`history-given-block-${givenKey(r)}`}>
               <VehicleBlockStats items={[
@@ -290,7 +303,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
   return (
     <View testID="history-given">
       {rows.map((r) => (
-        <ListRow key={r.my_cover?.id ?? r.id} uri={photo(r)} name={titleOf(r) || r.reference} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
+        <ListRow key={r.my_cover?.id ?? r.id} uri={photo(r)} vehicle={r} line={[r.reference, `placed ${givenAt(r)}`].filter(Boolean).join(" · ")}
           tag={givenOutcome(r.my_cover?.status)} tone={givenTone(r.my_cover?.status)} amount={rand(r.my_cover?.price_zar)}
           onPress={() => open(r)} testID={`given-${r.id}`} />
       ))}
@@ -313,8 +326,8 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
           <MineSearch h={h} />
           <MineFilters h={h} scroll />
           <View>
-            {h.shown.map(({ raw: r, status }) => (
-              <ListRow key={r.id} uri={photo(r)} name={titleOf(r)} line={[r.reference, r.mileage != null ? km(r.mileage) : null].filter(Boolean).join(" · ")}
+            {h.shown.map(({ raw: r, status, needsCheck }) => (
+              <ListRow key={r.id} uri={photo(r)} vehicle={r} line={[r.reference, r.mileage != null ? km(r.mileage) : null, needsCheck ? CHECK_SUBMISSION : null].filter(Boolean).join(" · ")}
                 tag={status} tone={TONE[status]} amount={r.highest_cover_zar ? rand(r.highest_cover_zar) : "—"}
                 onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`} />
             ))}
@@ -340,6 +353,7 @@ export function HistoryRedesign() {
 }
 
 const s = StyleSheet.create({
+  filterControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 },
   filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },

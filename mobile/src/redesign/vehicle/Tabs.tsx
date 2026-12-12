@@ -2,22 +2,25 @@
  * My car's tabs (Car Feed #479, app.js vCar `tabBody`): Market (TransUnion values and the live-listing logo buttons),
  * Condition & recon, Photos (phone only), VIN reports and Offer history, each a list on mist hairlines.
  */
-import React from "react";
+import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { extrasText, panelsText } from "@/src/features/submit/options";
+import { extrasText, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { dayMonthTime, rand } from "../format";
+import { dayMonthTime, rand, reconRand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { Btn, Row, Rows } from "../ui";
+import { BodyPanels } from "./BodyPanels";
+import { EditConditionSheet } from "./ConditionEditor";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
+import type { ConditionOwner } from "./useConditionEdit";
 
 export type TabKey = "market" | "recon" | "photos" | "reports" | "history";
 const ALL: { key: TabKey; label: string }[] = [
@@ -88,8 +91,10 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
   );
 }
 
-export function ReconTab({ items, condition, service, extras, panels, compact }: {
-  items: any[]; condition: string | null; service: string | null; extras: string; panels: string; compact?: boolean;
+export function ReconTab({ items, condition, service, extras, panels, unseen, compact, owner, panelsEditedAt, photoIds, photoSubId }: {
+  items: any[]; condition: string | null; service: string | null; extras: string;
+  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; panelsEditedAt?: string;
+  photoIds?: string[]; photoSubId?: string;
 }) {
   const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
   const long = (v: string) => <Text style={[s.longValue, compact && s.compactText]}>{v || "—"}</Text>;
@@ -98,15 +103,16 @@ export function ReconTab({ items, condition, service, extras, panels, compact }:
       <Row compact={compact} label="Overall" value={condition || "—"} />
       <Row compact={compact} label="Service history" value={service || "—"} />
       <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" />
-      <Row compact={compact} label="Body panels" value={long(panels)} testID="recon-panels" />
+      <BodyPanels compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
+        photoIds={photoIds} photoSubId={photoSubId} />
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
         return (
           <Row compact={compact} key={i} label={<Text style={[compact ? TYPE.textSm : TYPE.textMd, { color: C.white, flexShrink: 1 }]}>{r?.category || "Reconditioning"}{area ? <Text style={{ color: C.sand }}>{` · ${area}`}</Text> : null}</Text>}
-            value={rand(Number(r?.amount_zar) || 0)} />
+            value={reconRand(Number(r?.amount_zar) || 0)} />
         );
       })}
-      <Row compact={compact} label="Recon estimate" value={rand(total)} />
+      <Row compact={compact} label="Recon estimate" value={reconRand(total)} />
     </Rows>
   );
 }
@@ -163,8 +169,20 @@ export function HistoryTab({ history }: { history: any[] }) {
 }
 
 export function VehicleRecon({ x, compact }: { x: VehicleScreen; compact?: boolean }) {
-  return <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
-    service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)} panels={panelsText(x.sub)} />;
+  const [editing, setEditing] = useState(false);
+  const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
+  const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub } : undefined;
+  return <>
+    {owner ? <View style={s.reconActions}>
+      <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>
+      <Btn small kind="graphite" icon="edit" label="Edit condition & recon" onPress={() => setEditing(true)} />
+    </View> : null}
+    <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
+      service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
+      panels={x.sub?.marked_panels} unseen={x.sub?.unseen} owner={owner} panelsEditedAt={x.sub?.body_panels_edited_at}
+      photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
+    {editing && owner ? <EditConditionSheet owner={owner} onClose={() => setEditing(false)} /> : null}
+  </>;
 }
 
 /** The phone uses tabs to show the same vehicle information in a smaller space. */
@@ -178,6 +196,8 @@ export function TabBody({ x }: { x: VehicleScreen }) {
 }
 
 const s = StyleSheet.create({
+  reconActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
+  editNote: { ...TYPE.textSm, color: C.sand },
   fig: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"] },
   longValue: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
   compactText: { fontSize: 14, lineHeight: 21 },

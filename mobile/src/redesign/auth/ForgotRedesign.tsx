@@ -13,6 +13,7 @@ import { AccessLayout } from "./AccessLayout";
 import { C, LAYOUT } from "../tokens";
 import { Back, Btn, Field } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
+import { useSecurityCheck } from "./securityCheck";
 
 function Forgot() {
   const router = useRouter();
@@ -24,21 +25,23 @@ function Forgot() {
   // One request at a time, however it is started (a double press, Enter while sending, Send it again): a ref, set
   // before the await, so a second start in the same frame finds it taken.
   const sending = useRef(false);
+  const check = useSecurityCheck("forgot_password");
   const send = async () => {
-    if (sending.current) return;
+    if (sending.current || !check.ready) return; // the security check's token is still to come (web)
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || !trimmed.includes("@")) return setError("Please enter a valid email address.");
     sending.current = true;
     setError(null);
     setBusy(true);
     try {
-      await apiFetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: trimmed }) });
+      await apiFetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json", ...check.headers }, body: JSON.stringify({ email: trimmed }) });
       setSent(true); // the same answer whether or not the address has an account
     } catch (e: any) {
       setError(e?.message || "Could not reach the server. Please try again."); // shown on either view, Send it again too
     } finally {
       sending.current = false;
       setBusy(false);
+      check.reset(); // a token is good for one request
     }
   };
   const failure = error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="forgot-error">{error}</Text> : null;
@@ -54,8 +57,9 @@ function Forgot() {
             {failure ? <View style={{ marginTop: 16 }}>{failure}</View> : null}
             <View style={s.row}>
               <Btn kind="primary" label="Back to sign in" onPress={toSignIn} testID="forgot-return-login" />
-              <Btn label={busy ? "Sending…" : "Send it again"} onPress={send} disabled={busy} testID="forgot-resend" />
+              <Btn label={busy ? "Sending…" : "Send it again"} onPress={send} disabled={busy || !check.ready} testID="forgot-resend" />
             </View>
+            {check.widget ? <View style={{ marginTop: 16 }}>{check.widget}</View> : null}
           </View>
         ) : (
           <View>
@@ -68,7 +72,8 @@ function Forgot() {
                   autoCorrect={false} keyboardType="email-address" autoComplete="email" testID="forgot-email" />
               </Labelled>
               {failure}
-              <Btn kind="primary" label={busy ? "Sending…" : "Send reset link"} onPress={send} disabled={busy} block testID="forgot-submit" />
+              {check.widget}
+              <Btn kind="primary" label={busy ? "Sending…" : "Send reset link"} onPress={send} disabled={busy || !check.ready} block testID="forgot-submit" />
             </View>
           </View>
         )}

@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
+import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { sastDay, sastLocaleTimeString, sastStartOfDay } from "@/src/utils/sast";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -25,9 +27,16 @@ function message(e: Entry) {
   if (e.action === "evaluation") return `A public enquiry came in for a ${car}.`;
   return e.action === "cover" ? `${who} is looking for cover on a ${car}.` : `${who} submitted a ${car} for trade.`;
 }
-function foreground() {
-  return Platform.OS === "web" ? typeof document === "undefined" || document.visibilityState !== "hidden"
-    : AppState.currentState === "active";
+
+function ActivityLight({ ready, failed }: { ready: boolean; failed: boolean }) {
+  const color = failed ? C.amber : ready ? C.green : C.fog;
+  return (
+    <LinearGradient colors={["#08090B", "#52565D"]} style={styles.socket} aria-hidden>
+      <View style={[styles.lens, { backgroundColor: color, boxShadow: `0 0 7px ${color}80` }]}>
+        <LinearGradient colors={["#FFFFFF99", "#FFFFFF00", "#00000040"]} style={styles.glass} />
+      </View>
+    </LinearGradient>
+  );
 }
 
 export function PlatformActivity() {
@@ -36,34 +45,53 @@ export function PlatformActivity() {
   const reduce = useReduceMotion();
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
-  const opacity = useRef(new Animated.Value(1)).current;
+  const [opacity] = useState(() => new Animated.Value(1));
   const { data, error, reload } = useScopedLoad<Feed>(signal =>
     apiFetch(`/api/dealer/recent-submissions-ticker?today=true&limit=${limit}`, { signal }), { clearOnDenied: true });
-  const [, setDay] = useState(() => sastDay(Date.now()));
+  const [day, setDay] = useState(() => sastDay(Date.now()));
   useFocusEffect(useCallback(() => {
-    const untilMidnight = () => sastStartOfDay(new Date()).getTime() + 86400000 - Date.now() + 1;
-    function rollover() {
-      setDay(sastDay(Date.now()));
-      if (foreground()) reload();
-      midnight = setTimeout(rollover, untilMidnight());
+    // Home can remain mounted across midnight, including in a suspended tab.
+    // useScopedLoad already refreshes on focus and normal foreground transitions.
+    let midnight: ReturnType<typeof setTimeout>;
+    let observed = sastDay(Date.now());
+    setDay(observed);
+    function syncDay(resuming: boolean) {
+      const now = new Date();
+      const next = sastDay(now);
+      if (observed !== next) {
+        setDay(next);
+        setIndex(0);
+        if (isAppVisible()) {
+          observed = next;
+          if (!resuming || manualMonitoring()) reload();
+        }
+      }
+      clearTimeout(midnight);
+      const remaining = sastStartOfDay(now).getTime() + 86400000 - now.getTime();
+      midnight = setTimeout(() => syncDay(false), remaining + 1);
     }
-    let midnight = setTimeout(rollover, untilMidnight());
-    const poll = manualMonitoring() ? null : setInterval(() => { if (foreground()) reload(); }, 60000);
-    return () => { clearTimeout(midnight); if (poll) clearInterval(poll); };
+    syncDay(true);
+    const unsubscribe = onAppVisible(() => syncDay(true));
+    const poll = manualMonitoring() ? null : setInterval(() => { if (isAppVisible()) reload(); }, 60000);
+    return () => {
+      unsubscribe();
+      clearTimeout(midnight);
+      if (poll) clearInterval(poll);
+    };
   }, [reload]));
-  const today = data?.day === sastDay(Date.now()) ? data : null;
+  const today = data?.day === day ? data : null;
   const entries = today?.entries ?? [];
   const covers = today?.covers_today ?? 0;
   const summary = `${covers} cover${covers === 1 ? "" : "s"} placed across TradeApp today.`;
   const count = entries.length + Number(covers > 0);
   useFocusEffect(useCallback(() => {
     if (reduce || open || count < 2) return;
-    const timer = setInterval(() => { if (foreground()) setIndex(i => (i + 1) % count); }, 8000);
+    const timer = setInterval(() => { if (isAppVisible()) setIndex(i => (i + 1) % count); }, 8000);
     return () => clearInterval(timer);
   }, [count, reduce, open]));
   const entry = entries[index % Math.max(count, 1)];
   const fallback = error ? "Activity could not be refreshed." : today ? "No platform activity yet today." : "Checking today’s activity…";
-  const line = entry ? message(entry) : covers ? summary : fallback;
+  const line = error ? fallback : entry ? message(entry) : covers ? summary : fallback;
   useEffect(() => {
     if (reduce) { opacity.setValue(1); return; }
     opacity.setValue(0.3);
@@ -79,27 +107,34 @@ export function PlatformActivity() {
   return (
     <>
       <View testID="platform-activity" style={[styles.strip, wide && styles.horizontal]}>
+        <LinearGradient colors={["#26292F", "#191B20", "#121317"]} pointerEvents="none" style={StyleSheet.absoluteFill} />
         <Pressable accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
-          onPress={() => setOpen(true)} style={[styles.label, wide && styles.divider]}>
-          <View style={styles.dot} /><Text style={styles.title}>Live on TradeApp</Text>
-          {!wide && <NavIcon name="chevron" size={14} color={C.sand} />}
+          accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
+          style={({ pressed }) => [styles.label, wide && styles.divider, pressed && styles.pressed]}>
+          <ActivityLight ready={!!today} failed={!!error} />
+          <Text style={styles.title}>{error ? "Activity paused" : "Live on TradeApp"}</Text>
+          {!wide && <View style={styles.grow} />}
+          {!wide && <NavIcon name="chevron" size={16} color={C.paper} />}
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => visit(entry)} style={[styles.event, wide && styles.grow]}>
+        <Pressable accessibilityRole="button" onPress={() => visit(error ? undefined : entry)}
+          style={({ pressed }) => [styles.event, wide ? styles.grow : styles.phoneEvent, pressed && styles.pressed]}>
           <Animated.Text numberOfLines={wide ? 1 : 2} style={[styles.copy, styles.grow, { opacity }]}>{line}</Animated.Text>
-          {entry && wide && <Text style={styles.time}>{clock(entry.created_at)}</Text>}
-          {wide && <NavIcon name="chevron" size={16} color={C.sand} />}
+          {entry && !error && wide && <Text style={styles.clock}>{clock(entry.created_at)} SAST</Text>}
+          {wide && <View style={styles.key}><NavIcon name="chevron" size={15} color={C.white} /></View>}
         </Pressable>
       </View>
       <Sheet open={open} title="Today on TradeApp" onClose={() => setOpen(false)}>
-        {today && <Text style={styles.copy}>{summary}</Text>}
+        {today && <Text style={styles.summary}>{summary}</Text>}
         {error && <Pressable accessibilityRole="button" onPress={reload}><Text style={styles.copy}>Refresh activity ↻</Text></Pressable>}
         {!entries.length && <Text style={styles.time}>{today ? "No submissions yet today." : fallback}</Text>}
         {entries.length === limit && <Text style={styles.time}>Latest {limit} submissions today</Text>}
         {entries.map((e, i) => {
           const row = <><Text style={styles.time}>{clock(e.created_at)}</Text><Text style={[styles.copy, styles.grow]}>{message(e)}</Text></>;
           const key = `${e.id}-${i}`;
-          return e.submission_id ? <Pressable key={key} style={styles.row} accessibilityRole="button" onPress={() => visit(e)}>
-            {row}<NavIcon name="chevron" size={16} color={C.sand} /></Pressable> : <View key={key} style={styles.row}>{row}</View>;
+          return e.submission_id ? <Pressable key={key} style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            accessibilityRole="button" onPress={() => visit(e)}>
+            {row}<View style={styles.key}><NavIcon name="chevron" size={15} color={C.white} /></View>
+          </Pressable> : <View key={key} style={styles.row}>{row}</View>;
         })}
       </Sheet>
     </>
@@ -107,14 +142,33 @@ export function PlatformActivity() {
 }
 
 const styles = StyleSheet.create({
-  strip: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: C.ink, borderColor: C.mist, borderWidth: 1, borderRadius: radius.thumb },
-  horizontal: { flexDirection: "row", alignItems: "center", gap: 15 },
-  label: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 30 },
-  divider: { borderRightWidth: 1, borderColor: C.mist, paddingRight: 15 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.green },
-  event: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 30 },
+  strip: {
+    overflow: "hidden", backgroundColor: C.ink, borderColor: "#393C43", borderWidth: 1,
+    borderTopColor: "#575B62", borderBottomColor: "#292C32", borderRadius: radius.thumb,
+    boxShadow: "0 2px 4px #00000040",
+  },
+  horizontal: { flexDirection: "row", alignItems: "center" },
+  label: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 40, paddingHorizontal: 14 },
+  divider: { borderRightWidth: 1, borderColor: "#3C3F45", minHeight: 34, paddingRight: 18 },
+  socket: { width: 18, height: 18, borderRadius: 9, justifyContent: "center", alignItems: "center" },
+  lens: { width: 11, height: 11, borderRadius: 6 },
+  glass: { flex: 1, borderRadius: 6 },
+  event: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44, paddingHorizontal: 14 },
+  phoneEvent: { paddingBottom: 9 },
+  pressed: { backgroundColor: "#00000033" },
+  clock: {
+    ...TYPE.textXs, color: C.paper, fontVariant: ["tabular-nums"], backgroundColor: "#101114",
+    borderRadius: 5, borderWidth: 1, borderColor: "#292B30", borderBottomColor: "#41434A",
+    paddingHorizontal: 8, paddingVertical: 3,
+  },
+  key: {
+    width: 26, height: 26, alignItems: "center", justifyContent: "center", borderRadius: 6,
+    backgroundColor: "#292C32", borderWidth: 1, borderColor: "#41444B", borderTopColor: "#5C6068",
+    boxShadow: "0 2px 2px #00000055",
+  },
   grow: { flex: 1, minWidth: 0 },
   title: { ...TYPE.textSm, ...body(700), color: C.white },
+  summary: { ...TYPE.textMd, ...body(600), color: C.green },
   copy: { ...TYPE.textSm, color: C.paper },
   time: { ...TYPE.textXs, color: C.sand },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44, paddingVertical: 8, borderBottomColor: C.mist, borderBottomWidth: 1 },

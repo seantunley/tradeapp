@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import { availableReportTypes } from "@/src/components/vehicle/VinLinkedReportsCard";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { tuFigures } from "@/src/features/vehicle/tuAnswer";
-import { STATUS, statusOf } from "../carStatus";
+import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { km, parseRand, rand } from "../format";
 import {
-  conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, STAGE_LABEL, stageOf, steps,
+  conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, stageOf, steps,
   titleOf,
   validLine, valuationOf, type Cover,
 } from "./model";
@@ -19,8 +19,26 @@ import { useOutcomeSheet } from "./useOutcomeSheet";
 const BADGE: Record<string, string> = { kredo_vin_history: "VIN", kredo_cartrust: "OWN" };
 const SUB: Record<string, string> = {
   kredo_vin_history: "Accident and claim records for this VIN",
-  kredo_cartrust: "Ownership, finance and microdot",
+  kredo_cartrust: "Registered ownership history",
 };
+
+function usePriceDraft(saved: number | null, persist: (amount: number | null) => Promise<boolean>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [flash, setFlash] = useState(false);
+  return {
+    text: draft ?? (saved != null ? rand(saved) : ""),
+    onChange: setDraft,
+    dirty: draft != null && parseRand(draft) !== saved,
+    flash,
+    save: async () => {
+      if (draft == null || !await persist(parseRand(draft))) return;
+      setDraft(null);
+      setFlash(true);
+      setTimeout(() => setFlash(false), 1400);
+    },
+    saved,
+  };
+}
 
 export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const v = view as any;
@@ -32,9 +50,12 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
   const [tab, setTab] = useState<TabKey>("market");
   const market = useMarket(sub, desk || tab === "market");
-  const [buyIn, setBuyIn] = useState<string | null>(null);
-  const [flash, setFlash] = useState(false);
-  const savedBuyIn = sub?.deal?.purchase_price_zar ?? null;
+  const [trustReportOpen, setTrustReportOpen] = useState(false);
+  const [ownershipOpen, setOwnershipOpen] = useState(false);
+  const deal = sub?.deal ?? {};
+  const savedOffer: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? null;
+  const offer = usePriceDraft(savedOffer, outcome.saveOffer);
+  const openTrustReport = () => setTrustReportOpen(true);
 
   const reportRows: ReportRow[] = useMemo(() => {
     const ordered: Set<string> = v.orderedReportTypes;
@@ -54,20 +75,23 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       const ct = v.cartrust;
       rows.push({
         key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
-        cta: ct?.status === "completed" ? "Open" : ct?.status === "pending" ? "Ordered" : "Order",
-        disabled: ct?.status === "pending" || v.cartrustLoading,
-        onPress: ct?.status === "completed" ? gate(v.openCartrust)
+        cta: ct?.status === "completed" ? "View" : ct?.status === "pending" ? "Ordered" : "Order",
+        disabled: ct?.status === "pending" || v.cartrustArriving || v.cartrustLoading,
+        onPress: ct?.status === "completed" ? gate(() => setOwnershipOpen(true))
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
       });
     }
-    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: "Condition, tyre estimate and purchased reports",
-      cta: v.downloadingPdf ? "Preparing…" : "Download", disabled: !!v.downloadingPdf, onPress: v.handleDownloadPdf });
+    rows.push({ key: "pdf", badge: "PDF", title: "Trust Report", sub: v.cartrustArriving ? "In progress: the vehicle history is still arriving" : "Condition, tyre estimate and purchased reports",
+      cta: v.cartrustArriving ? "In progress" : "Open", disabled: v.cartrustArriving, onPress: openTrustReport });
     return rows;
   }, [sub, v]);
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, coverActivity: view.coverActivity ?? null, stage, stageLabel: STAGE_LABEL[stage], statusBadge: STATUS[statusOf(sub)], valuation, outcome, sheet, tab, setTab, market, reportRows,
+    v, sub, covers, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
+    needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, tab, setTab, market, reportRows,
+    trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false), historyArriving: !!v.cartrustArriving,
+    ownershipOpen: ownershipOpen && !!v.canOrderReports, closeOwnership: () => setOwnershipOpen(false),
     title: titleOf(sub),
     reference: sub?.reference ?? "",
     meta: metaLine(sub),
@@ -89,22 +113,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       { k: "Service history", v: serviceLabel(sub) || "—" },
       { k: "Province", v: sub?.dealership_province || "—" },
     ],
-    buyIn: {
-      text: buyIn ?? (savedBuyIn != null ? rand(savedBuyIn) : ""),
-      onChange: (s: string) => setBuyIn(s),
-      dirty: buyIn != null && parseRand(buyIn) !== savedBuyIn,
-      // As in the prototype: Save reads "Saved" for a moment after saving.
-      flash,
-      save: async () => {
-        if (buyIn == null) return;
-        if (await outcome.saveBuyIn(parseRand(buyIn))) {
-          setBuyIn(null);
-          setFlash(true);
-          setTimeout(() => setFlash(false), 1400);
-        }
-      },
-      saved: savedBuyIn,
-    },
+    offer,
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
     openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
   };

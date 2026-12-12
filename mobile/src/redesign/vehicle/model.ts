@@ -2,6 +2,7 @@
 import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
+import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
@@ -20,7 +21,6 @@ export type Cover = {
 };
 
 export type Stage = "await" | "decide" | "done" | "nodeal";
-export const STAGE_LABEL: Record<Stage, string> = { await: "In progress", decide: "Your call", done: "Deal done", nodeal: "No deal" };
 
 export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other"];
 
@@ -29,8 +29,8 @@ export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere
  * it starts at your call; a legacy pending submission is still in progress. Then the outcome.
  */
 export function stageOf(sub: any, _coverCount?: number): Stage {
-  if (sub?.deal?.done === true) return "done";
-  if (sub?.deal?.done === false) return "nodeal";
+  const status = submissionStatusOf(sub);
+  if (status !== "progress") return status;
   return sub?.status === "pending" ? "await" : "decide";
 }
 
@@ -106,10 +106,10 @@ export function validLine(sub: any, now = Date.now()) {
 export function steps(sub: any, covers: Cover[], stage: Stage) {
   return [
     { label: "Submitted", sub: dayMonth(sub?.created_at), on: true },
-    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check submission" : "In progress",
+    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check valuation" : "In progress",
       on: sub?.status === "priced" || sub?.status === "declined" },
     { label: "Covers", sub: `${covers.length} received`, on: covers.length > 0 },
-    { label: "Outcome", sub: STAGE_LABEL[stage], on: stage === "done" || stage === "nodeal" },
+    { label: "Outcome", sub: SUBMISSION_STATUS[submissionStatusOf(sub)].label, on: stage === "done" || stage === "nodeal" },
   ];
 }
 
@@ -218,19 +218,16 @@ export function coverResult(c: Cover, deal: any): { bought: boolean; text: strin
   return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
 }
 
-/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
-export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
-
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {
   const deal = sub?.deal || {};
-  if (deal.done === false) return { title: "No deal", sub: deal.no_deal_reason || "Not specified" };
+  if (deal.done === false) return { title: SUBMISSION_STATUS.nodeal.label, sub: deal.no_deal_reason || "Not specified" };
   if (deal.done !== true) return null;
   const b = deal.buyer || {};
   const who = b.kind === "outside" ? "a dealer outside TradeAPP" : b.kind === "stock" ? "my stock" :
     covers.find((c) => c.id === b.cover_id)?.agent_name || "a dealer";
   const price = deal.sale_price_zar ?? deal.purchase_price_zar;
-  return { title: `Deal done${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
+  return { title: `${SUBMISSION_STATUS.done.label}${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
 }
 
 /** What a completed ownership report says about owners, for its row on My car (#527; the classic card's chips,

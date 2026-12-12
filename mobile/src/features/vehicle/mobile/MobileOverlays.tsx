@@ -124,7 +124,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
               isUpdate ? "Confirm cover update" : "Confirm binding cover",
               isUpdate
                 ? `Update your binding cover to R${n.toLocaleString()}. Cover remains binding subject to physical inspection.`
-                : `Cover of R${n.toLocaleString()}. Cover is binding subject to physical inspection and confirmation that all submission details are accurate.`,
+                : `Cover of R${n.toLocaleString()}. Cover is binding subject to physical inspection and confirmation that all vehicle details are accurate.`,
               "Confirm",
             );
             if (!proceed) return;
@@ -212,6 +212,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
         visible={assignSuppliersOpen}
         onClose={() => setAssignSuppliersOpen(false)}
         submissionId={sub?.id || ""}
+        conditionRevision={sub?.condition_revision}
         reconItems={(sub?.reconditioning_items || []).map(
           (r: any, i: number) => ({
             index: i,

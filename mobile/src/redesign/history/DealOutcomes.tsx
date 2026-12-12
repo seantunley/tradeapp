@@ -1,5 +1,5 @@
 /**
- * Deal outcomes (#627): the dealership's cars from the last 90 days, by outcome (Pending, Deal done, No deal), with
+ * Deal outcomes (#627): the dealership's cars from the last 90 days, by submission status, with
  * the deal-done share of the answered ones. The prototype has no such screen, so it is built like History (app.js
  * vHistory, histTable, histList): a sand "‹ History" link, the title, the summary line with its split bar, the bucket
  * chips, then a table that fits the window on the desktop and a list on the phone. Opened from History.
@@ -13,6 +13,7 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, plateMatches, rand, signed } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
@@ -26,6 +27,7 @@ import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import { VehicleListName } from "../VehicleListName";
 
 export type OutcomeRow = {
   id: string; reference?: string; license_number?: string | null; make_name?: string; model_name?: string; derivative_name?: string; year?: number; mileage?: number;
@@ -36,9 +38,8 @@ type Report = {
   period_days: number; counts: Record<Bucket, number>; percentages: { deal_done: number; no_deal: number };
 } & Record<Bucket, OutcomeRow[]>;
 
-export const BUCKETS: { key: Bucket; label: string; tone: "dim" | "green" | "line" }[] = [
-  { key: "pending", label: "Pending", tone: "dim" }, { key: "deal_done", label: "Deal done", tone: "green" }, { key: "no_deal", label: "No deal", tone: "line" },
-];
+const BUCKET_STATUS = { pending: SUBMISSION_STATUS.progress, deal_done: SUBMISSION_STATUS.done, no_deal: SUBMISSION_STATUS.nodeal } as const;
+export const BUCKETS = ["pending", "deal_done", "no_deal"] as const;
 const isBucket = (v: unknown): v is Bucket => v === "pending" || v === "deal_done" || v === "no_deal";
 
 /** The summary line: how many have an outcome, and the split (pending cars are not counted). */
@@ -61,14 +62,13 @@ function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r:
   );
 }
 
-function outcomeStatus(row: OutcomeRow, bucket: Bucket) {
-  if (row.auto_expired) return { label: "Auto-expired", tone: "amber" as const };
-  const b = BUCKETS.find((x) => x.key === bucket)!;
-  return { label: bucket === "deal_done" && row.sold ? "Sold" : b.label, tone: b.tone };
-}
-
 function OutcomeTag({ row, bucket, large }: { row: OutcomeRow; bucket: Bucket; large?: boolean }) {
-  return <Tag large={large} {...outcomeStatus(row, bucket)} />;
+  return (
+    <View style={s.outcomeStatus}>
+      <Tag large={large} {...BUCKET_STATUS[bucket]} />
+      {row.auto_expired ? <Text style={s.expired}>Auto-expired</Text> : null}
+    </View>
+  );
 }
 
 function DesktopVehicles({ rows, bucket, open, empty, filters }: {
@@ -81,13 +81,13 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
   const amountLabel = bucket === "deal_done" ? "Profit" : "Recorded value";
   const columns: Col<OutcomeRow>[] = [
     { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: titleOf, render: row => (
-      <VehicleRowPreview photo={row.front_photo} title={titleOf(row)} compact={compact} />
+      <VehicleRowPreview photo={row.front_photo} vehicle={row} compact={compact} />
     ) },
     ...vehicleIdentityColumns<OutcomeRow>(row => row),
     { key: "priced", label: "Recorded", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
     { key: "fig", label: amountLabel, width: 120, align: "right", sortValue: row => bucket === "deal_done" ? row.profit_zar : row.price,
       render: row => <Text style={s.fig}>{outcomeFigure(row, bucket)}</Text> },
-    { key: "out", label: "Outcome", width: 116, sortValue: row => outcomeStatus(row, bucket).label, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
+    { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
   ];
   const term = query.trim().toLowerCase();
   const matching = rows.filter(row => !term || [titleOf(row), row.reference].join(" ").toLowerCase().includes(term) || plateMatches(row.license_number, term));
@@ -104,7 +104,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
       </ListToolbar>
       {layout.layout === "grid" ? (
         <VehicleBlocks label="Deal outcomes" rows={shown} rowKey={row => row.id} empty={noRows} testID="outcomes-blocks" renderBlock={row => (
-          <VehicleBlock photo={row.front_photo} title={titleOf(row)} description={row.reference ?? ""} plate={row.license_number} action="Open submission"
+          <VehicleBlock photo={row.front_photo} vehicle={row} fallback={row.reference ?? undefined} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
             titleBadge={<OutcomeTag row={row} bucket={bucket} />} onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <VehicleBlockStats items={[
               { label: amountLabel, value: outcomeFigure(row, bucket) },
@@ -175,8 +175,8 @@ function Screen() {
   const filters = (
     <View role="group" accessibilityLabel="Outcome" style={s.filters}>
       <Chips scroll={!desk}>
-        {BUCKETS.map(b => (
-          <Chip key={b.key} label={`${b.label} · ${r?.counts[b.key] ?? 0}`} on={bucket === b.key} onPress={() => setBucket(b.key)} testID={`bucket-pill-${b.key}`} />
+        {BUCKETS.map(key => (
+          <Chip key={key} label={`${BUCKET_STATUS[key].label} · ${r?.counts[key] ?? 0}`} on={bucket === key} onPress={() => setBucket(key)} testID={`bucket-pill-${key}`} />
         ))}
       </Chips>
     </View>
@@ -202,7 +202,7 @@ function Screen() {
             style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
             <Thumb uri={x.front_photo} w={72} h={72} r={radius.thumbLg} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.pname}>{titleOf(x)}</Text>
+              <VehicleListName vehicle={x} small />
               <Text style={s.sand}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>
             </View>
             <View style={{ alignItems: "flex-end", gap: 4 }}>
@@ -230,6 +230,8 @@ export function DealOutcomesRedesign() {
 }
 
 const s = StyleSheet.create({
+  outcomeStatus: { alignItems: "flex-start", gap: 2 },
+  expired: { ...TYPE.textXs, color: C.amber },
   filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },
   fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },

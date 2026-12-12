@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { carValues } from "@/src/features/vehicle/tuAnswer";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { rand } from "../format";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -40,7 +41,7 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
             <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} ${tv.estimate ? "estimated trade" : "trade"}` : x.sub?.reference}</Text>
           </View>
         </Pressable>
-        {x.focusMissing ? <Text role="status" style={[s.text12, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this submission.</Text> : null}
+        {x.focusMissing ? <Text role="status" style={[s.text12, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this valuation.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
             <Text style={[body(600), s.label, { color: t.muted }]}>{`${n} cover${n > 1 ? "s" : ""} from dealers, highest first`}</Text>
@@ -75,7 +76,7 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
         ) : null}
         {x.state === "done" ? (
           <View style={[s.box, { borderColor: t.text, padding: 18, gap: 8 }]}>
-            <Tag label="Deal done" />
+            <Tag {...SUBMISSION_STATUS.done} />
             <Text style={[heading(600), { fontSize: 24, lineHeight: 24, color: t.text }]}>{x.doneTitle}</Text>
             <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text }]}>{x.doneWho}</Text>
             {x.winner?.agent_phone ? <Btn kind="primary" label={["Call", x.winner.agent_phone]} onPress={() => call(x.winner!.agent_phone!)} style={{ minHeight: 48 }} /> : null}
@@ -84,7 +85,7 @@ export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () =
         ) : null}
         {x.state === "nodeal" ? (
           <View style={[s.box, { borderColor: t.divider, padding: 18 }]}>
-            <Text style={[heading(600), { fontSize: 20, color: t.text }]}>No deal</Text>
+            <Text style={[heading(600), { fontSize: 20, color: t.text }]}>{SUBMISSION_STATUS.nodeal.label}</Text>
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} style={{ marginTop: 8, alignSelf: "flex-start" }} testID="undo" /> : null}
           </View>
         ) : null}

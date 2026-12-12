@@ -106,7 +106,7 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
                   <Text style={styles.docBtnSubtitle}>
                     {sub.status === "priced"
                       ? "Includes condition, tyre estimate & any purchased reports"
-                      : "Snapshot of your submission (no valuation yet)"}
+                      : "Vehicle details as entered (checks pending)"}
                   </Text>
                 </View>
               </View>

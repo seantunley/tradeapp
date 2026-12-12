@@ -47,7 +47,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
                 ["Last Name", "last_name"],
                 ["Phone", "phone"],
                 ["Job Title (optional)", "job_title"],
-                ["SA ID Number", "sa_id_number"],
+                ["SA ID Number (optional)", "sa_id_number"],
                 ["Email", "email"],
                 ["Password (min 12 chars)", "password"],
                 ["Referred By (optional code)", "referred_by_code"],

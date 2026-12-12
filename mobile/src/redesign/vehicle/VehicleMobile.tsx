@@ -4,6 +4,7 @@
  * specs and the Trust Report PDF. A Deal done / No deal bar sticks to the foot once the page is scrolled.
  */
 import React, { useState } from "react";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -14,6 +15,7 @@ import { ago, rand, signed } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { PhoneHead } from "../Page";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
@@ -21,7 +23,8 @@ import { TrustReportButton } from "../TrustReportButton";
 import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
-import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { feedLine, MyOffer, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { DealLogButton } from "./DealLog";
 import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
@@ -101,6 +104,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
             <View style={s.line}>
               <Tag {...x.statusBadge} testID="vehicle-status" />
+              {x.needsCheck ? <SubmissionAttention /> : null}
               {plate ? <Plate small text={plate} /> : null}
               <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{[x.meta, x.reference].filter(Boolean).join(" · ")}</Text>
             </View>
@@ -108,6 +112,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         </View>
         <View style={s.body}>
           <Timeline track={x.track} />
+          <View style={{ alignSelf: "flex-start" }}><DealLogButton sub={x.sub} /></View>
           <StateCallout x={x} />
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
           <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
@@ -125,7 +130,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
               ))}
             </View>
           ) : null}
-          <Panel title="My Offer"><BuyIn x={x} /></Panel>
+          <Panel title="My Offer"><MyOffer x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>
@@ -135,14 +140,14 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           {canClose ? (
             <Panel title="Close the trade">
               <Text style={sand}>{["Covers stay open until you record the outcome.", feedLine(x.sub)].filter(Boolean).join(" ")}</Text>
-              <Btn kind="primary" block label="Deal done" onPress={record} testID="record-sale" />
-              <Btn block label="No deal" onPress={noDeal} testID="no-deal" />
+              <Btn kind="primary" block label={SUBMISSION_STATUS.done.label} onPress={record} testID="record-sale" />
+              <Btn block label={SUBMISSION_STATUS.nodeal.label} onPress={noDeal} testID="no-deal" />
             </Panel>
           ) : null}
           <Panel>
             <KV items={[...x.specs.map((sp) => [sp.k, sp.v] as [string, string]), ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : [])]} />
           </Panel>
-          <TrustReportButton block onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />
+          <TrustReportButton block preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
         </View>
       </ScrollView>
       {canClose && bar ? (
@@ -151,8 +156,8 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
             <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.title}</Text>
             <Text numberOfLines={1} style={[TYPE.textXs, body(400), { color: C.sand }]}>{`Covers ${coverRange(x.covers) ?? "none open"}`}</Text>
           </View>
-          <Btn small label="No deal" onPress={noDeal} />
-          <Btn small kind="primary" label="Deal done" onPress={record} />
+          <Btn small label={SUBMISSION_STATUS.nodeal.label} onPress={noDeal} />
+          <Btn small kind="primary" label={SUBMISSION_STATUS.done.label} onPress={record} />
         </View>
       ) : null}
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />

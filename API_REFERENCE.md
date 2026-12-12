@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-266 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+275 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -183,8 +183,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/submissions` | admin | List all submissions with a `bucket` field and counts per bucket. |
-| GET | `/api/admin/submissions/counts` | admin | Lightweight counts-only endpoint for the admin cockpit home tile. |
+| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket counts cover the newest 4,000 submissions. |
+| GET | `/api/admin/submissions/counts` | admin | Count the admin queue using the same bounded window as the list. |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
@@ -286,6 +286,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
 | GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
+| GET | `/api/cover/received-batch` | signed in | Compact received offers for up to twelve cars on the dealer's Home worklist. |
 | DELETE | `/api/cover/saved-cars/{sub_id}` | cover agent |  |
 | PUT | `/api/cover/saved-cars/{sub_id}` | cover agent |  |
 | GET | `/api/cover/saved-searches` | cover agent |  |
@@ -296,6 +297,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/cover/submissions/{sub_id}` | cover agent |  |
 | DELETE | `/api/cover/submissions/{sub_id}/decline` | cover agent | Undo a decline (used by the client-side "Undo" toast after a swipe). Safe no-op if the decline was never persisted. |
 | POST | `/api/cover/submissions/{sub_id}/decline` | cover agent | Pricing agent swipes-to-decline a submission → it no longer appears in their `available to cover` list. This is a personal filter — the submission remains fully |
+| GET | `/api/cover/submissions/{sub_id}/history-arriving` | cover agent | Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its Trust Report is held, instead of the whole detail.  |
 | GET | `/api/cover/submissions/{sub_id}/trust-report.pdf` | signed in, or a download grant for this path | The full Trust Report rendered from the Give Cover view for an eligible covering dealer. |
 | PUT | `/api/cover/views/{sub_id}` | cover agent | Record an opened Give cover detail for this user and acting dealership. |
 
@@ -362,6 +364,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/operations/alerts/replay-failed` | security operator, recent step-up | Queue up to `limit` alerts that were given up on again (after the webhook is fixed), oldest first. Operator only, with a reason; recorded with who and why in th |
+| POST | `/api/operations/client-performance` | signed in | Accept bounded sampled client performance measurements without raw URLs or identifying fields. |
 | GET | `/api/operations/database` | admin | Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables, replication, and size against the plan limit (OPS_D |
 | GET | `/api/operations/deployments` | admin |  |
 | GET | `/api/operations/encryption` | admin | What is encrypted, checked from here: the database connection's TLS, keys present (never their values), and certificate expiry for the public hosts. At-rest enc |
@@ -498,16 +501,20 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/submissions/{sid}/untransfer-from-stock` | signed in | Reverse a transfer — deletes the stock item and unlocks the submission's My Offer price.  Sold items cannot be un-transferred. |
 | GET | `/api/submissions/{sub_id}` | signed in |  |
 | POST | `/api/submissions/{sub_id}/ad-blurb` | signed in |  |
+| GET | `/api/submissions/{sub_id}/condition` | signed in | Load the current edit snapshot without fetching vehicle media or asking a supplier. |
+| PATCH | `/api/submissions/{sub_id}/condition` | signed in | Save condition changes and their named audit entry in one transaction. |
 | GET | `/api/submissions/{sub_id}/covers` | signed in | List covers on a submission. Owners and admins can request activity=1 for submission-wide offer times. Visible to (a) the submission owner's dealership, (b) adm |
 | POST | `/api/submissions/{sub_id}/covers` | cover agent | Place OR update a binding cover offer. |
 | POST | `/api/submissions/{sub_id}/covers/{cover_id}/decline` | signed in | The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't decline for it, as an admin can't order its report |
 | PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |
+| GET | `/api/submissions/{sub_id}/deal-log` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
 | POST | `/api/submissions/{sub_id}/market-analysis` | signed in | On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in the last 10 minutes from the same fields is ret |
 | GET | `/api/submissions/{sub_id}/market-values` | signed in | Only the car's market values, for the "Fetching" card's poll (#551): a few hundred bytes instead of the whole record every 3 s. get_submission's access check an |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
 | GET | `/api/submissions/{sub_id}/media` | signed in | A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the submitter's pictures (shown to every viewer, SD-7), with |
+| GET | `/api/submissions/{sub_id}/panel-photos` | signed in | Private links to inspection photos, keyed by body panel, for the submitting dealership and admins. |
 | GET | `/api/submissions/{sub_id}/people/{user_id}/photos/{digest}` | signed in, or a download grant for this path | A person's picture shown with a car (#585): its submitter's profile picture and cover photo (to every viewer of the car, SD-7), or the profile picture of a deal |
 | GET | `/api/submissions/{sub_id}/photos/{digest}` | signed in, or a download grant for this path | One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the record, on every request; a cover agent from anot |
 | GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in, or a download grant for this path | Downloadable profit-analysis PDF (see _profit for who may have it). |
@@ -518,6 +525,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in, or a download grant for this path | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
 | POST | `/api/submissions/{sub_id}/resubmit` | signed in |  |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
+| GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer. |
+| GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. |
 | GET | `/api/submissions/{sub_id}/valuation.pdf` | signed in, or a download grant for this path | The owning dealership's Trust Report, including archived snapshots. |
 | POST | `/api/submissions/{sub_id}/vehicle-insights` | signed in | GPT-5.2 pulls together publicly-known recalls, common failure modes, and things a dealer would want to check on this specific make / model / year before buying  |
 

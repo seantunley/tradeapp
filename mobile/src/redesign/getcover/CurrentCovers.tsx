@@ -3,22 +3,24 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
-import { STATUS, statusOf } from "../carStatus";
+import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { heading } from "../fonts";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
 import { ListSearch, ListToolbar } from "../ListToolbar";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
 import { Btn, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useScopedLoad } from "../useScopedLoad";
-import { stageOf, titleOf } from "../vehicle/model";
+import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VEHICLE_PREVIEW_COMPACT_AT, VehicleRowPreview } from "../VehicleRowPreview";
+import type { VehicleListIdentity } from "../VehicleListName";
 import { feedLeft } from "./model";
 
-type Submission = {
+type Submission = VehicleListIdentity & {
   id: string;
   retracted?: boolean;
   status?: string;
@@ -33,7 +35,6 @@ type Submission = {
   cover_count?: number | null;
   top_cover_zar?: number | null;
   highest_cover_zar?: number | null;
-  last_cover_zar?: number | null;
   feed_until?: string | null;
 };
 
@@ -43,7 +44,7 @@ const description = (car: Submission) => [
 ].filter(Boolean).join(" · ");
 const count = (car: Submission) => car.open_cover_count ?? car.cover_count ?? 0;
 const highest = (car: Submission) => car.top_cover_zar ?? (car.open_cover_count == null ? car.highest_cover_zar : null);
-const coverStatus = (car: Submission) => STATUS[statusOf(car)];
+const coverStatus = (car: Submission) => SUBMISSION_STATUS[submissionStatusOf(car)];
 
 function Status({ car, centered }: { car: Submission; centered?: boolean }) {
   return <Tag large {...coverStatus(car)} style={centered ? s.centeredStatus : undefined} />;
@@ -62,24 +63,23 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
   const { data, error, loading, reload } = useScopedLoad(async signal => {
     const mine: Submission[] | { submissions?: Submission[] } | null = await apiFetch("/api/submissions/my", { signal });
     const submissions = Array.isArray(mine) ? mine : mine?.submissions ?? [];
-    return submissions.filter(car => !car.retracted && (stageOf(car) === "await" || stageOf(car) === "decide"));
+    return submissions.filter(car => !car.retracted && submissionStatusOf(car) === "progress");
   }, { watch: true });
   const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
-  const lastCover = (car: Submission) => <Text style={s.figure}>{rand(car.last_cover_zar)}</Text>;
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
 
   const columns: Col<Submission>[] = [
     { key: "car", label: "Vehicle", flex: 2.8, minWidth: compact ? 136 : 300, sortValue: titleOf, render: car => (
-      <VehicleRowPreview photo={photo(car)} title={titleOf(car)} compact={compact}>
+      <VehicleRowPreview photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} compact={compact}>
         {compact ? <Status car={car} /> : null}
+        {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
       </VehicleRowPreview>
     ) },
     ...vehicleIdentityColumns<Submission>(car => car, { referenceWidth: compact ? 138 : 152 }),
     { key: "n", label: "Covers", ...metric(64, 0.55), align: "center", sortValue: count, render: car => <Text style={s.figure}>{count(car)}</Text> },
     { key: "hi", label: "Highest cover", ...metric(compact ? 106 : 114, 1), align: "right", sortValue: highest,
       render: car => <Text style={s.figure}>{rand(highest(car))}</Text> },
-    { key: "last", label: "Last cover", ...metric(compact ? 94 : 100, 0.9), align: "right", sortValue: car => car.last_cover_zar, render: lastCover },
     { key: "feed", label: "Live feed", ...metric(compact ? 94 : 100, 0.9), align: "center", sortValue: car => sortDate(car.feed_until), render: feed },
     { key: "st", label: "Status", ...metric(124, 0.95), align: "center", sortValue: car => coverStatus(car).label, render: car => <Status car={car} centered /> },
     { key: "open", label: "", width: compact ? 68 : 84, align: "right", render: car => (
@@ -110,14 +110,14 @@ export function CurrentCovers({ draftActions }: { draftActions?: React.ReactNode
         <VehicleBlocks label="Current covers" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
-            <VehicleBlock photo={photo(car)} title={titleOf(car)} description={description(car)} plate={car.license_number} action="Open submission"
+            <VehicleBlock photo={photo(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
               titleBadge={<Tag {...coverStatus(car)} />} plateAside={countdown !== "—" ? <Text style={s.blockFeed}>{countdown}</Text> : null}
               onPress={() => open(car)} testID={`current-block-${car.id}`}>
               <VehicleBlockStats items={[
                 { label: "Covers", value: count(car) },
                 { label: "Highest cover", value: rand(highest(car)) },
-                { label: "Last cover", value: rand(car.last_cover_zar) },
               ]} />
+              {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
             </VehicleBlock>
           );
         }} />

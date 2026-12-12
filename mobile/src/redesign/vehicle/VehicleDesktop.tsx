@@ -11,11 +11,12 @@ import Check from "lucide-react-native/icons/check";
 import Svg, { Path } from "react-native-svg";
 import { DesktopValuation } from "../DesktopValuation";
 import { km } from "../format";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
 import { Tag } from "../ui";
-import { BuyIn, OutcomeSheets } from "./parts";
+import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
 import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
 import { stripItems } from "./model";
@@ -47,7 +48,7 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
       <View style={ds.specs}>
         {details.map(sp => <View key={sp.k}><Text style={ds.small}>{sp.k}</Text><Text style={ds.text}>{sp.v}</Text></View>)}
       </View>
-      <BuyIn x={x} inline />
+      <MyOffer x={x} inline />
     </View>
   </View>;
 }
@@ -83,17 +84,19 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
   const now = useNow();
   const { width } = useWindowDimensions();
   const stacked = width < 1440;
+  const feed = feedCountdown(x.sub?.feed_until, now, x.sub?.can_place_cover === false ? "remaining" : "open-for-cover");
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
-      <VehicleDetailHeader testID="vehicle-header"
-        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to Submissions"}</Text></Pressable>}
-        report={<TrustReportButton onPress={x.v.handleDownloadPdf} pending={!!x.v.downloadingPdf} testID="download-pdf" />}>
-        <Text accessibilityRole="header" style={ds.title}>{x.title}</Text>
+      <VehicleDetailHeader testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
+        make={x.sub?.make_name} model={x.sub?.model_name} derivative={x.sub?.derivative_name}
+        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
+        report={<TrustReportButton preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />}>
         <View style={ds.meta}>
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>
             <Tag {...x.statusBadge} testID="vehicle-status" />
-            {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feedCountdown(x.sub?.feed_until, now)}</Text></View> : null}
+            {x.needsCheck ? <SubmissionAttention /> : null}
+            {!x.committed ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
           </View>
         </View>
       </VehicleDetailHeader>

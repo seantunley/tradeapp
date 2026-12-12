@@ -171,6 +171,8 @@ async def _list_cards(subs: list) -> dict:
     how many covers stand on it (`open_cover_count`, Give cover's Covers column, #615): a count only, never whose or
     how much, since agents never see each other's covers."""
     from core.deals import feed_until
+    if not subs:
+        return {}
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
@@ -179,10 +181,12 @@ async def _list_cards(subs: list) -> dict:
     standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
         {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
         {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
-    return {s["id"]: {**cover_view.list_card({**s, "dealership_province": province.get(s.get("dealership_id")),
-                                              "open_until": feed_until(s)}),
+    card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
+                   for s in subs]
+    cards = await cover_view.list_cards(card_inputs)
+    return {s["id"]: {**card,
                       **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]],
-                      "has_trust_report": s["id"] in with_report} for s in subs}
+                      "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
 
 # "New since your last visit" (#211): the visit before this one. A visit starts when Give cover is opened at least
@@ -245,7 +249,7 @@ async def list_declined_cover_submissions(
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
-    ).sort("declined_at", -1).to_list(DECLINED_CAP + 1)
+    ).sort("declined_at", -1).limit(DECLINED_CAP + 1).to_list(DECLINED_CAP + 1)
     truncated = len(declines) > DECLINED_CAP
     declines = declines[:DECLINED_CAP]
     if not declines:
@@ -321,14 +325,14 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False)
         _open_for_cover_query(my_dealerships),
         _LIST_FIELDS,
     ).sort(order)
-    subs = await cursor.to_list(WAITING_CAP + 1)
+    subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
     # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
     redo_ids = [c["submission_id"] for c in await db.cover_offers.find(
         {"agent_user_id": current["id"], "status": "declined"}, {"_id": 0, "submission_id": 1}).sort(
-        "updated_at", -1).to_list(WAITING_CAP) if c.get("submission_id")]
+        "updated_at", -1).limit(WAITING_CAP).to_list(WAITING_CAP) if c.get("submission_id")]
     seen = {s["id"] for s in subs}
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
@@ -387,7 +391,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False)
         return {"submissions": redo + filtered, "truncated": truncated}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
-        {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).to_list(MAX_SAVED_CARS)]
+        {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).limit(MAX_SAVED_CARS).to_list(MAX_SAVED_CARS)]
     return {"submissions": redo + filtered, "truncated": truncated, "limit": WAITING_CAP,
             "last_visit_at": await _visit_baseline(current, visit), "saved_ids": saved_ids}
 
@@ -403,7 +407,7 @@ async def decline_cover_submission(
     decline (see list_cover_submissions above)."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot decline your own stock.")
     await db.cover_declines.update_one(
@@ -432,11 +436,31 @@ async def undo_decline_cover_submission(
     return {"status": "restored"}
 
 
+@router.get("/cover/submissions/{sub_id}/history-arriving")
+async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
+    """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
+    Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
+    from services.cartrust_ownership import history_arriving
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
+        "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
+        "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.ownership_status": 1})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    if await in_scope(current, sub):
+        raise HTTPException(403, "You cannot cover your own stock.")
+    if not open_for_cover(sub) and not await db.cover_offers.find_one(
+            {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"))}
+
+
 @router.get("/cover/submissions/{sub_id}")
 async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     my_cover = await db.cover_offers.find_one(
@@ -465,10 +489,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, {"_id": 0}
     ).to_list(50)
     from core.deals import feed_until
+    from services.cartrust_ownership import history_arriving
+    kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
+        # The Trust Report waits while the vehicle history is still arriving (#838); only the flag, no report data.
+        "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status")),
         "my_cover": my_cover,
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),
@@ -556,7 +584,7 @@ async def place_cover_offer(
         )
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot cover your own stock.")
     if not COVER_MIN_ZAR <= price <= COVER_MAX_ZAR:  # said plainly here, so the app shows the sentence
@@ -636,7 +664,7 @@ async def place_cover_offer(
                     who = (info.get("first_name") or "A dealer") + (f" · {company}" if company else "")
                     await notify_outbox.enqueue(f"cover-repriced:{existing['id']}:{now_iso}", "push", [car["dealer_id"]], {
                         "title": "New price on a cover you declined",
-                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your submission'}",
+                        "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your vehicle'}",
                         "action_url": f"/vehicle/{sub_id}", "pref": "cover_offer_received"})
             else:
                 cover_id = str(uuid.uuid4())
@@ -675,7 +703,7 @@ async def place_cover_offer(
             try:
                 await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                     "title": "Cover reduced",
-                    "message": f"A cover on {sub.get('reference') or 'your submission'} was reduced from R{was:,} to R{price:,}",
+                    "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
@@ -702,7 +730,7 @@ async def place_cover_offer(
             "cover_offer_received",
             data={
                 "title": "New Cover Offer",
-                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your submission'}",
+                "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
                 "action_url": f"/vehicle/{sub_id}",
             },
         )
@@ -735,7 +763,7 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
         page_out = await _given_rows(rows[:limit], standing_only=False)
         return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
-    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).to_list(GIVEN_CAP + 1)
+    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1)
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
     return {"submissions": await _given_rows(my_covers, standing_only=True), "truncated": truncated,
@@ -798,7 +826,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
                                  "enable manager access.")
     sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
     async with write_guard(sub.get("dealership_id"), current):
@@ -848,7 +876,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     """
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealership_id": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     is_admin = current.get("role") == "admin"
     is_owner = await owns(current, sub)
     if not (is_admin or is_owner):
@@ -925,17 +953,25 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     return {"covers": covers, "counts": counts, **({"activity": activity_summary} if activity else {})}
 
 
-async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
-    """At most 100 covers, open first and highest within each group."""
+async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
+    """The first 100 covers, open first and highest within each group."""
     query = {"submission_id": sub_id}
     active = {**query, "status": "active"}
-    covers = await db.cover_offers.find(active, {"_id": 0}).sort("price_zar", -1).to_list(100)
-    open_count = len(covers) if len(covers) < 100 else await db.cover_offers.count_documents(active)
+    covers = await db.cover_offers.find(active, fields).sort("price_zar", -1).limit(100).to_list(100)
+    open_rows = len(covers)
     if len(covers) < 100:
         # A cover may have closed between reads in the ordinary (non-snapshot) list.
         covers += await db.cover_offers.find({**query, "status": {"$ne": "active"},
-                                             "id": {"$nin": [c["id"] for c in covers]}}, {"_id": 0}).sort(
-            "price_zar", -1).to_list(100 - len(covers))
+                                             "id": {"$nin": [c["id"] for c in covers]}}, fields).sort(
+            "price_zar", -1).limit(100 - len(covers)).to_list(100 - len(covers))
+    return covers, open_rows
+
+
+async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
+    query = {"submission_id": sub_id}
+    covers, open_count = await _cover_rows(sub_id, {"_id": 0})
+    if open_count == 100:
+        open_count = await db.cover_offers.count_documents({**query, "status": "active"})
     counts = {"open": open_count, "all": await db.cover_offers.count_documents(query)}
     if not activity:
         return covers, counts, None
@@ -956,6 +992,54 @@ async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | N
     return covers, counts, summary.result(truncated)
 
 
+
+
+@router.get("/cover/received-batch")
+async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_length=12),
+                               current: dict = Depends(get_current_user)):
+    """Compact received offers for up to twelve cars on the dealer's Home worklist."""
+    from routes.submissions import my_submissions_scope
+    if any(not sid or len(sid) > 128 for sid in ids):
+        raise HTTPException(422, "Invalid submission id")
+    scope = await my_submissions_scope(current)
+    cars = await db.submissions.find({**scope, "id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids))
+    fields = {"_id": 0, "id": 1, "agent_user_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
+    result = {car["id"]: [] for car in cars}
+    if not result:
+        return {"covers": {}}
+    # Home's activity feed includes closed offers. Keep the book's open-first order and
+    # per-car cap. Small books across the whole worklist fit in a single bounded query.
+    offers = await db.cover_offers.find({"submission_id": {"$in": list(result)}},
+                                        {**fields, "submission_id": 1}).sort("price_zar", -1).limit(101).to_list(101)
+    failed = []
+    if len(offers) <= 100 and all(isinstance(c.get("submission_id"), str) for c in offers):
+        for cover in sorted(offers, key=lambda c: c.get("status") != "active"):
+            result[cover.pop("submission_id")].append(cover)
+    else:
+        for sid in list(result):
+            try:
+                result[sid], _ = await _cover_rows(sid, fields)
+            except Exception:
+                logger.exception("Could not read received covers for a Home vehicle")
+                del result[sid]
+                failed.append(sid)
+    agent_ids = {c["agent_user_id"] for rows in result.values() for c in rows if c.get("agent_user_id")}
+    if agent_ids:
+        users = await db.users.find({"id": {"$in": list(agent_ids)}}, {
+            "_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
+        }).to_list(len(agent_ids))
+        agents = {u["id"]: u for u in users}
+        dealer_ids = {u["dealership_id"] for u in users if u.get("dealership_id")}
+        dealers = {d["id"]: d async for d in db.dealerships.find({"id": {"$in": list(dealer_ids)}},
+                   {"_id": 0, "id": 1, "name": 1, "province": 1})} if dealer_ids else {}
+        for rows in result.values():
+            for cover in rows:
+                user = agents.get(cover.pop("agent_user_id", None), {})
+                info = user.get("dealer_info") or {}
+                dealer = dealers.get(user.get("dealership_id"), {})
+                cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
+                             agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
+    return {"covers": result, **({"failed": failed} if failed else {})}
 
 
 class AdminCoverVehicle(BaseModel):

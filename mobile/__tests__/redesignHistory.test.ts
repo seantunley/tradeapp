@@ -17,7 +17,7 @@ const ROWS = [
 
 describe("history", () => {
   it("maps statuses onto the design's", () => {
-    expect(ROWS.map(statusOf)).toEqual(["In progress", "Ready to sell", "Deal done", "Check submission", "No deal", "Ready to sell"]);
+    expect(ROWS.map(statusOf)).toEqual(["In Progress", "In Progress", "Deal Done", "In Progress", "No Deal Done", "In Progress"]);
   });
   it("names the timeframes as their chips do (prototype vHistory, #622)", () => {
     expect(range("this", NOW).label).toBe("This month");
@@ -33,15 +33,16 @@ describe("history", () => {
     expect(v.summary).toBe("This month · 2 vehicles submitted · 0 deals done");
   });
   it("chips, counts and search over all time", () => {
-    const v = view(ROWS, "all", "Deal done", "", NOW);
-    expect(v.counts).toEqual({ All: 5, "Ready to sell": 1, "In progress": 1, "Deal done": 1, "No deal": 1, "Check submission": 1 });
+    const v = view(ROWS, "all", "Deal Done", "", NOW);
+    expect(v.counts).toEqual({ All: 5, "In Progress": 3, "Deal Done": 1, "No Deal Done": 1, "Check valuation": 1 });
     expect(v.shown.map((r) => r.raw.id)).toEqual(["c"]);
+    expect(view(ROWS, "all", "Check valuation", "", NOW).shown.map(row => row.raw.id)).toEqual(["d"]);
     expect(v.summary).toBe("All time · 5 vehicles submitted · 1 deal done");
     expect(view(ROWS, "all", "All", "bmw", NOW).shown.map((r) => r.raw.id)).toEqual(["b"]);
   });
   it("exports plain values and quotes commas", () => {
     const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW).shown).split("\n");
-    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,Ready to sell`);
+    expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,In Progress`);
   });
   it("never lets a cell run as a spreadsheet formula (#244)", () => {
     expect(cell("=HYPERLINK(\"x\")")).toBe(`"'=HYPERLINK(""x"")"`);

@@ -5,7 +5,7 @@ import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 
 import { parseTime, sastStartOfDay } from "@/src/utils/sast";
-import { statusOf, type CarStatus } from "../carStatus";
+import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { body, TYPE } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { NavIcon, type IconName } from "../NavIcon";
@@ -15,39 +15,38 @@ import { C, radius } from "../tokens";
 import { Btn, Panel, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { activity, inFilter, month, when } from "./model";
-import type { Home } from "./useHome";
+import { COVER_READS, type Home } from "./useHome";
 
 const DAY = 86_400_000;
-const MARK = C.lime;
 const BORDER = "#3C4045";
 const PRIORITY_YELLOW = "#F4CE65";
 const marked = (value: number, partial: boolean) => partial ? `${value}+` : String(value);
 const received = (h: Home) => Object.values(h.data?.covers ?? {}).flat();
+const coverSample = `On up to ${COVER_READS} cars with covers to review`;
 
 export function HomeStats({ h }: { h: Home }) {
   if (!h.data) return null;
   const { mine, given, mineCut, queueCut, givenCut } = h.data;
   const totals = month(mine, given, new Date(h.now));
-  const progress = h.items.filter(row => row.k === "mine" && statusOf(row.s) === "await").length;
+  const progress = mine.filter(row => submissionStatusOf(row) === "progress").length;
   const today = sastStartOfDay(new Date(h.now)).getTime();
   const receivedToday = received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) >= today).length;
-  const stats: { label: string; value: string; icon: IconName; note?: string }[] = [
-    { label: "Ready to sell", value: marked(h.ready, mineCut), icon: "check", note: `${marked(h.calls, mineCut)} with open covers` },
-    { label: "Submissions in progress", value: marked(progress, mineCut), icon: "submissions" },
-    ...(h.agent ? [{ label: "Cars needing cover", value: marked(h.gives, queueCut), icon: "giveCover" as const, note: "In your queue" }] : []),
-    { label: "New covers today", value: marked(receivedToday, !!h.data.unread || mineCut), icon: "plus", note: "On ready-to-sell cars" },
-    ...(h.agent ? [{ label: "Covers given this month", value: marked(totals.given ?? 0, givenCut), icon: "clock" as const, note: "By your account" }] : []),
-    { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history", note: "From listed submissions" },
+  const stats: { label: string; value: string; icon: IconName }[] = [
+    { label: "Vehicles with covers to review", value: marked(h.calls, mineCut), icon: "check" },
+    { label: "Valuations in progress", value: marked(progress, mineCut), icon: "submissions" },
+    ...(h.agent ? [{ label: "Cars available to cover", value: marked(h.gives, queueCut), icon: "giveCover" as const }] : []),
+    { label: "New covers today", value: h.data.detailsPending ? "…" : marked(receivedToday, !!h.data.unread || mineCut), icon: "plus" },
+    ...(h.agent ? [{ label: "Covers given this month", value: totals.given === null ? (h.data.detailsPending ? "…" : "Unavailable") : marked(totals.given, givenCut), icon: "clock" as const }] : []),
+    { label: "Deals done this month", value: marked(totals.done, mineCut), icon: "history" },
   ];
   return (
     <View style={s.stats} testID="home-stats">
-      {stats.map(({ label, value, icon, note }) => (
+      {stats.map(({ label, value, icon }) => (
         <View key={label} style={s.stat}>
           <NavIcon name={icon} size={21} color={icon === "giveCover" ? C.amber : C.paper} />
           <View style={s.statCopy}>
             <Text style={s.text}>{label}</Text>
             <Text style={s.statValue}>{value}</Text>
-            {note ? <Text style={s.small}>{note}</Text> : null}
           </View>
         </View>
       ))}
@@ -81,7 +80,7 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
         {recent.length ? recent.map(event => (
           <Pressable key={event.id} accessibilityRole="link" accessibilityLabel={event.text} onPress={() => { onNavigate?.(); router.push(event.to as never); }}
             style={({ hovered }) => [s.activity, hovered && s.hover]}>
-            <NavIcon name={event.kind === "cover" ? "giveCover" : event.kind === "outcome" ? "check" : "submissions"} size={16} color={event.kind === "cover" ? MARK : C.paper} />
+            <NavIcon name={event.kind === "cover" ? "giveCover" : event.kind === "outcome" ? "check" : "submissions"} size={16} color={event.kind === "cover" ? C.brandGreen : C.paper} />
             <View style={s.activityLabel}>
               <Text style={s.text}>{event.kind === "cover" ? (event.id.startsWith("received:") ? "Cover received" : "Cover given")
                 : event.kind === "queue" ? "Car added to the queue" : event.text}</Text>
@@ -89,7 +88,7 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
             </View>
             <Text style={s.small}>{when(event.at, now)}</Text>
           </Pressable>
-        )) : <Text style={s.small}>No recent cover or deal activity.</Text>}
+        )) : <Text style={s.small}>{h.unreadLine ?? "No recent cover or deal activity."}</Text>}
       </ScrollRegion>
     </Panel>
   );
@@ -98,35 +97,33 @@ function RecentActivity({ h, now, embedded, onInsights, onNavigate }: {
 function Pipeline({ h, now }: { h: Home; now: number }) {
   const router = useRouter();
   const [period, setPeriod] = useState<string | null>("30");
-  const [selectedStatus, setSelectedStatus] = useState<CarStatus | null>(null);
-  const own = h.items.filter(row => (row.k === "call" || row.k === "mine")
-    && (period !== "30" || (parseTime(row.s.created_at)?.getTime() ?? 0) >= now - 30 * DAY));
+  const [selectedStatus, setSelectedStatus] = useState<SubmissionStatus | null>(null);
+  const own = (h.data?.mine ?? []).filter(row => period !== "30" || (parseTime(row.created_at)?.getTime() ?? 0) >= now - 30 * DAY);
   const series = [
-    { key: "decide", label: "Ready to sell", color: MARK },
-    { key: "waiting", label: "Awaiting covers", color: "#9BCC49" },
-    { key: "await", label: "In progress", color: "#648A2B" },
-    { key: "none", label: "Check submissions", color: C.amber },
+    { key: "progress", label: SUBMISSION_STATUS.progress.label, color: C.brandGreenMuted },
+    { key: "done", label: SUBMISSION_STATUS.done.label, color: "#91D1B3" },
+    { key: "nodeal", label: SUBMISSION_STATUS.nodeal.label, color: C.amber },
   ] as const;
-  const categories = series.map(part => ({ ...part, rows: own.filter(row => statusOf(row.s) === part.key) }));
+  const categories = series.map(part => ({ ...part, rows: own.filter(row => submissionStatusOf(row) === part.key) }));
   const selected = categories.find(part => part.key === selectedStatus);
   const partial = !!h.data?.mineCut;
   const circumference = 2 * Math.PI * 47;
   let offset = 0;
   return (
     <Panel style={s.panel} testID="home-pipeline">
-      <PanelTitle title="Open vehicles by status">
-        <SelectBox label="Pipeline period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All open cars" }]}
+      <PanelTitle title="Valuations by status">
+        <SelectBox label="Valuation period" value={period} options={[{ value: "30", label: "Last 30 days" }, { value: "all", label: "All listed" }]}
           onChange={value => { if (value) setPeriod(value); }} />
       </PanelTitle>
       <View style={s.pipeline}>
         <View style={s.donut}>
           <Svg width={118} height={118} viewBox="0 0 118 118" aria-hidden>
-            <Circle cx={59} cy={59} r={47} strokeWidth={17} stroke={C.mist} fill="none" />
+            <Circle cx={59} cy={59} r={47} strokeWidth={18} stroke={C.mist} fill="none" />
             {categories.filter(part => part.rows.length > 0).map(part => {
               const length = part.rows.length / own.length * circumference;
               const start = offset;
               offset += length;
-              return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={17} stroke={part.color} fill="none"
+              return <Circle key={part.label} cx={59} cy={59} r={47} strokeWidth={18} stroke={part.color} fill="none"
                 rotation={-90} originX={59} originY={59} strokeDasharray={[Math.max(length - 1, 0), circumference]} strokeDashoffset={-start} />;
             })}
           </Svg>
@@ -147,12 +144,12 @@ function Pipeline({ h, now }: { h: Home; now: number }) {
           ))}
         </View>
       </View>
-      {partial ? <Text style={s.small}>Percentages are of vehicles shown. Older submissions may be outside this list.</Text> : null}
-      <Sheet open={!!selected} title={selected?.label ?? "Open vehicles"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
-        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All open cars"} · ${selected?.rows.length ?? 0} shown`}</Text>
-        {selected?.rows.map(({ id, s: vehicle }) => <Btn key={id} small kind="graphite" label={titleOf(vehicle)}
+      {partial ? <Text style={s.small}>Percentages are of vehicles shown. Older valuations may be outside this list.</Text> : null}
+      <Sheet open={!!selected} title={selected?.label ?? "Valuations"} onClose={() => setSelectedStatus(null)} testID="home-status-vehicles">
+        <Text style={s.small}>{`${period === "30" ? "Last 30 days" : "All listed valuations"} · ${selected?.rows.length ?? 0} shown`}</Text>
+        {selected?.rows.map(vehicle => <Btn key={vehicle.id} small kind="graphite" label={titleOf(vehicle)}
           accessibilityLabel={`Open ${titleOf(vehicle)} ${vehicle.reference ?? ""}`.trim()}
-          onPress={() => { setSelectedStatus(null); router.push(`/vehicle/${id}` as never); }} />)}
+          onPress={() => { setSelectedStatus(null); router.push(`/vehicle/${vehicle.id}` as never); }} />)}
       </Sheet>
     </Panel>
   );
@@ -180,15 +177,15 @@ function CoverActivity({ h, now }: { h: Home; now: number }) {
       </PanelTitle>
       <View style={s.activityChart}>
         <View style={s.activityCopy}>
-          <Text style={s.small}>Received on ready-to-sell cars</Text>
-          <Text style={s.statValue}>{marked(total, !!h.data?.unread || !!h.data?.mineCut)}</Text>
+          <Text style={s.small}>{coverSample}</Text>
+          <Text style={s.statValue}>{h.data?.detailsPending ? "…" : marked(total, !!h.data?.unread || !!h.data?.mineCut)}</Text>
         </View>
         <View style={s.spark}>
-          <Svg width="100%" height={54} viewBox="0 0 180 52" aria-hidden>
-            <Path d={`M4,48 L${line} L176,48 Z`} fill={MARK} fillOpacity={0.12} />
-            <Polyline points={line} stroke={MARK} strokeWidth={1.7} fill="none" />
-            {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={2.5} fill={MARK} />)}
-          </Svg>
+          {!h.data?.detailsPending && <Svg width="100%" height={54} viewBox="0 0 180 52" aria-hidden>
+            <Path d={`M4,48 L${line} L176,48 Z`} fill={C.brandGreenMuted} fillOpacity={0.12} />
+            <Polyline points={line} stroke={C.brandGreenMuted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            {points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={2.6} fill={C.brandGreenMuted} />)}
+          </Svg>}
         </View>
       </View>
       <View style={s.chartFoot}><Text style={s.small}>{days - 1} days ago</Text><Text style={s.small}>Today</Text></View>
@@ -207,7 +204,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
 }) {
   const router = useRouter();
   if (!h.data) return null;
-  const needsAttention = h.items.filter(row => row.k === "mine" && statusOf(row.s) === "none").length;
+  const needsAttention = h.items.filter(row => row.k === "mine" && needsSubmissionCheck(row.s)).length;
   const expiring = h.items.filter(row => inFilter("today", row, now)).length;
   const since = h.since;
   const fresh = since != null ? received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) > since).length : 0;
@@ -215,9 +212,9 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
   if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles leaving the feed within 24h", count: expiring,
     icon: "clock", color: PRIORITY_YELLOW, background: "rgba(244,206,101,0.14)", action: onExpiring });
   if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
-    hint: fresh ? "See the offers received since your last visit" : "Review offers on vehicles ready to sell",
+    hint: fresh ? "See the offers received since your last visit" : "Review offers on your vehicles",
     icon: "giveCover", color: C.green, background: C.greenTint, action: fresh ? () => { onNavigate?.(); router.push("/since"); } : onReady });
-  if (needsAttention) priorities.push({ label: "Check submissions", hint: "Open vehicles that need a follow-up", count: needsAttention,
+  if (needsAttention) priorities.push({ label: "Check valuations", hint: "Open vehicles that need a follow-up", count: needsAttention,
     icon: "submissions", color: C.paper, background: C.slate, action: onCheck });
   return (
     <>
@@ -255,7 +252,7 @@ const s = StyleSheet.create({
   panel: { paddingHorizontal: 12, paddingVertical: 9, gap: 6, borderColor: BORDER, borderRadius: 10 },
   panelHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   title: { ...body(700), color: C.white, fontSize: 17, lineHeight: 23 },
-  link: { color: MARK },
+  link: { ...body(600), color: C.brandGreen },
   activity: { flexDirection: "row", alignItems: "center", gap: 9, borderTopWidth: 1, borderColor: C.mist, paddingVertical: 6 },
   activityPanel: { flex: 1, minHeight: 0 },
   embeddedActivity: { height: 220 },

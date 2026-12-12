@@ -13,7 +13,7 @@ from core import draft_photos, photo_store
 from core.auth import get_current_user
 from core.db import db
 from core.util import now_utc
-from models.submission import clean_extras, clean_extras_other, clean_panels
+from models.submission import clean_extras, clean_extras_other, clean_panel_photos, clean_panels
 
 router = APIRouter()
 
@@ -33,6 +33,8 @@ class SubmissionDraft(BaseModel):
                            ("marked_panels", clean_panels)):
             if key in data:
                 data[key] = clean(data[key])
+        if "panel_photos" in data:
+            data["panel_photos"] = clean_panel_photos(data["panel_photos"], data.get("marked_panels", []))
         return data
 
 

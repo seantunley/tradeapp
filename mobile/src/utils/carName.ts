@@ -39,7 +39,7 @@ export function modelLabel(model?: string | null, derivative?: string | null, ma
 
 /** Year, make, model and derivative, with the model left out when the derivative already starts with it (and the
  *  make left off the derivative when it repeats it too: "ABARTH 124 1.4T SPIDER" under Abarth 124). */
-export function carName(year?: unknown, make?: string | null, model?: string | null, derivative?: string | null): string {
+export function carNameParts(year?: unknown, make?: string | null, model?: string | null, derivative?: string | null) {
   // Each said once (#529, #662: general rules, measured on every catalogue car; the same as core/car_name.py):
   // the make never repeated; a model naming two is the one the derivative names (neither: kept whole, ambiguous);
   // the model left out when the derivative starts with it, and only its end not said twice when it starts with that.
@@ -75,5 +75,10 @@ export function carName(year?: unknown, make?: string | null, model?: string | n
       if (startsWithWord(d, end) && d.toUpperCase() !== end.toUpperCase()) { d = d.slice(end.length).trim(); break; }
     }
   }
-  return [year, mk, m, d].filter(Boolean).join(" ");
+  return { yearAndMake: [year, mk].filter(Boolean).join(" "), modelAndDerivative: [m, d].filter(Boolean).join(" ") };
+}
+
+export function carName(year?: unknown, make?: string | null, model?: string | null, derivative?: string | null): string {
+  const { yearAndMake, modelAndDerivative } = carNameParts(year, make, model, derivative);
+  return [yearAndMake, modelAndDerivative].filter(Boolean).join(" ");
 }
