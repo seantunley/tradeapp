@@ -49,6 +49,26 @@ describe("Dealer vehicle lists", () => {
     expect(mockPush).toHaveBeenCalledWith("/vehicle/open");
   });
 
+  it("shows a sort indicator on every data heading and reverses the row order on a second press", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    for (const key of ["car", "submitted", "source", "covers", "top", "feed", "status"]) {
+      const button = screen.getByTestId(`subs-table-sort-${key}`);
+      expect(within(button).getByTestId(`subs-table-head-${key}-indicator`, { includeHiddenElements: true })).toBeTruthy();
+    }
+    expect(screen.queryByTestId("subs-table-sort-open")).toBeNull();
+    const sort = screen.getByTestId("subs-table-sort-covers");
+    const order = () => screen.getAllByTestId(/^subs-table-row-/).map(row => row.props.testID);
+    await fireEvent.press(sort);
+    expect(screen.getByTestId("subs-table-head-submitted").props["aria-sort"]).toBe("none");
+    expect(screen.getByTestId("subs-table-head-covers").props["aria-sort"]).toBe("ascending");
+    expect(order()).toEqual(["subs-table-row-open", "subs-table-row-sold"]);
+    await fireEvent.press(sort);
+    expect(screen.getByTestId("subs-table-head-covers").props["aria-sort"]).toBe("descending");
+    expect(order()).toEqual(["subs-table-row-sold", "subs-table-row-open"]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   it("shares extra desktop width across the data columns without stretching the vehicle or action", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);

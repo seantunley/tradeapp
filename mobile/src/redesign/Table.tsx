@@ -69,7 +69,7 @@ type Props<T> = {
   flat?: boolean;
   /** More room for tables with larger vehicle previews and figures. */
   spacious?: boolean;
-  /** Landscape vehicle rows, with the sort arrow only on the active heading. */
+  /** Landscape vehicle rows with full-height sortable headings. */
   vehicleRows?: boolean;
   /** Controlled sorting for screens that share their order with another view. */
   sort?: TableSort;
@@ -97,21 +97,22 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function TableHeading({ label, align, style, textStyle, dir, onSort, activeIconOnly, testID, buttonID }: {
+export function TableHeading({ label, align, style, textStyle, dir, onSort, buttonStyle, testID, buttonID }: {
   label: string; align?: Col<unknown>["align"]; style?: StyleProp<ViewStyle>;
   textStyle: React.ComponentProps<typeof Text>["style"]; dir?: TableSort["dir"];
-  onSort?: () => void; activeIconOnly?: boolean; testID?: string; buttonID?: string;
+  onSort?: () => void; buttonStyle?: StyleProp<ViewStyle>; testID?: string; buttonID?: string;
 }) {
   return (
     <View role="columnheader" style={style} testID={testID}
       {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
       {onSort ? (
         <Pressable role="button" onPress={onSort} testID={buttonID}
-          style={[s.sortBtn, align === "right" && s.sortRight, align === "center" && s.sortCenter]}>
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [s.sortBtn, buttonStyle, align === "right" && s.sortRight, align === "center" && s.sortCenter,
+            (hovered || pressed) && s.sortHover]}>
           <Text style={[textStyle, s.sortLabel, dir && s.sortActive]}>{label}</Text>
-          {dir || !activeIconOnly ? <View style={s.sortIcon} aria-hidden>
-            {dir ? <NavIcon name={dir === 1 ? "up" : "downArrow"} size={12} color={C.white} /> : <ChevronsUpDown size={12} color={C.sand} />}
-          </View> : null}
+          <View style={s.sortIcon} aria-hidden testID={testID ? `${testID}-indicator` : undefined}>
+            {dir ? <NavIcon name={dir === 1 ? "up" : "downArrow"} size={12} color={C.white} /> : <ChevronsUpDown size={12} strokeWidth={2.75} color={C.paper} />}
+          </View>
         </Pressable>
       ) : <Text style={textStyle}>{label}</Text>}
     </View>
@@ -150,18 +151,19 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
   };
 
   const scrollAcross = columns.some(c => c.minWidth != null);
-  const gutter = scrollAcross ? 7 : spacious ? 10 : 8;
+  const gutter = vehicleRows ? 6 : scrollAcross ? 7 : spacious ? 10 : 8;
   const edge = vehicleRows ? 10 : spacious ? 18 : 14;
   const pad = (i: number) => ({
     paddingLeft: i === 0 ? (flat ? 0 : edge) : gutter,
     paddingRight: i === columns.length - 1 ? (flat ? 0 : edge) : gutter,
   });
-  const cell = (c: Col<T>, i: number): ViewStyle => {
+  const cell = (c: Col<T>, i: number, heading = false): ViewStyle => {
     const padding = pad(i);
     const horizontal = padding.paddingLeft + padding.paddingRight;
     return {
       ...(c.width ? { width: c.width + horizontal } : { flex: c.flex ?? 1, minWidth: c.minWidth ? c.minWidth + horizontal : 0 }),
-      ...padding,
+      // The vehicle sort button owns its padding so the entire heading responds to clicks.
+      ...(!(heading && vehicleRows) && padding),
       alignItems: c.align === "center" ? "center" : c.align === "right" ? "flex-end" : "flex-start",
     };
   };
@@ -180,7 +182,8 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
       <View role="rowgroup" style={s.header}>
         <View style={[s.head, !flat && { backgroundColor: expand ? C.slate : C.head }, vehicleRows && s.vehicleHead]} role="row">
           {columns.map((c, i) => (
-            <TableHeading activeIconOnly={vehicleRows} key={c.key} label={c.label} align={c.align} style={[cell(c, i), headCell]} textStyle={headText}
+            <TableHeading key={c.key} label={c.label} align={c.align} style={[cell(c, i, true), headCell]} textStyle={headText}
+              buttonStyle={vehicleRows && [s.vehicleSort, i === 0 && { paddingLeft: pad(i).paddingLeft }]}
               dir={activeSort?.key === c.key ? activeSort.dir : undefined}
               onSort={c.label && (onSort || c.sortValue) ? () => onSort ? onSort(c.key) : setLocalSort(previous => nextTableSort(previous, c.key)) : undefined}
               testID={testID ? `${testID}-head-${c.key}` : undefined} buttonID={testID ? `${testID}-sort-${c.key}` : undefined} />
@@ -239,7 +242,8 @@ const s = StyleSheet.create({
   vehicleBlock: { borderColor: vehicleColors.border, backgroundColor: vehicleColors.base },
   vehicleHead: { backgroundColor: vehicleColors.header, borderBottomColor: vehicleColors.border,
     ...(Platform.OS === "web" && { backgroundImage: vehicleColors.headGradient }) },
-  vehicleHeading: { paddingVertical: 12, justifyContent: "center" },
+  vehicleHeading: { paddingVertical: 0, minHeight: 43, justifyContent: "center" },
+  vehicleSort: { flexGrow: 1, gap: 2, paddingHorizontal: 3 },
   vehicleText: { fontSize: 13, lineHeight: 19, color: C.white },
   vehicleCell: { paddingVertical: 8, alignSelf: "stretch" },
   vehicleRow: { borderBottomColor: vehicleColors.rowLine },
@@ -255,6 +259,7 @@ const s = StyleSheet.create({
   thSpacious: { paddingVertical: 12 },
   thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
+  sortHover: { backgroundColor: C.wash },
   sortRight: { justifyContent: "flex-end" },
   sortCenter: { justifyContent: "center" },
   sortLabel: { flexShrink: 1 },
