@@ -27,6 +27,7 @@ import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VehicleListName } from "../VehicleListName";
 import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
 import { NO_AGENT, useHome, type Home } from "./useHome";
+import { AccountHold } from "../billing/Billing";
 
 export { NO_AGENT, dealershipLabel } from "./useHome";
 
@@ -226,6 +227,7 @@ function Desktop({ h }: { h: Home }) {
           </View>
         </View>
         <LoadError h={h} />
+        <AccountHold />
         <HomeStats h={h} />
       </PageControls>
       <View style={[s.dashboard, beside && s.dashboardBeside]}>
@@ -314,6 +316,7 @@ function Phone({ h }: { h: Home }) {
         </Pressable>
       </View>
       <LoadError h={h} />
+      <AccountHold />
       <View>
         <Sec title="Give cover" style={{ marginTop: 14 }} />
         <Pressable onPress={() => router.push("/cover" as never)} disabled={!h.agent} accessibilityRole="button" testID="home-cover"
