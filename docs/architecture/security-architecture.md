@@ -166,6 +166,10 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
+## Inspection field boundaries (#948, in review)
+
+The covering dealer projection restricts `additional_states` to known condition names and caps the list at three. The photo viewer requests signed links through the existing owner endpoint. The report reads validated inspection fields and packaged artwork. It never requests the owner's panel photos.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -176,3 +180,4 @@ Detailed provider configuration and observations belong in the private operating
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |
+| 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |

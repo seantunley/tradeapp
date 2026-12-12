@@ -399,6 +399,10 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
+## Panel storage (#948, in review)
+
+The draft and submission document keep the ordered `marked_panels` array. Multiple conditions on a single panel add a nested `additional_states` array alongside `state`. No new column, index or migration is needed. Existing revision checks and before/after audit records cover the whole array.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -410,3 +414,4 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 | 2026-12-12 | 2.3 | Described the raw_only rule, its first start and rollback (#858); only that section was re-verified |
 | 2026-12-12 | 2.4 | Added how long lists of values are looked up, and the index on cover_offers.submission_id (#933); only those parts were re-verified |
 | 2026-12-12 | 2.5 | A table that refuses the raw_only backfill no longer stops the others (#937); only that section was re-verified |
+| 2026-12-12 | 2.6 | Added “Panel storage” (#948). Only this section was checked. |

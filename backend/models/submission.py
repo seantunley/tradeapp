@@ -44,7 +44,7 @@ def clean_extras_other(value) -> Optional[str]:
 
 
 def clean_panels(value) -> list[dict]:
-    """The marked body panels: [{panel, state, microns}], each panel from PANELS once, with a state from PANEL_STATES
+    """One row per panel. Keep state for older clients, with optional additional_states for other findings
     and/or a whole-number paint-meter reading. A panel with neither isn't marked and is left out. In PANELS's order."""
     if value is None:
         return []
@@ -57,10 +57,17 @@ def clean_panels(value) -> list[dict]:
         state, microns = p.get("state"), p.get("microns")
         if state is not None and state not in PANEL_STATES:
             raise ValueError(f"marked panel {i + 1}: state must be one of {', '.join(PANEL_STATES)}")
+        additional = p.get("additional_states", [])
+        if (not isinstance(additional, list) or len(additional) >= len(PANEL_STATES)
+                or any(item not in PANEL_STATES for item in additional)
+                or (additional and not state) or state in additional or len(set(additional)) != len(additional)):
+            raise ValueError(f"marked panel {i + 1}: additional states need a primary state and distinct known conditions")
         if microns is not None and (isinstance(microns, bool) or not isinstance(microns, int) or not 1 <= microns <= MICRONS_MAX):
             raise ValueError(f"marked panel {i + 1}: microns must be a whole number from 1 to {MICRONS_MAX}")
         if state or microns:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
+            if additional:
+                seen[p["panel"]]["additional_states"] = additional
     return [seen[k] for k in PANELS if k in seen]
 
 

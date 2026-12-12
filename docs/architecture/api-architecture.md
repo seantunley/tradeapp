@@ -435,6 +435,10 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 
 [Public valuation](public-valuation-architecture.md); [Scan routes](licence-disc-scanning-architecture.md); [Rewards](rewards-architecture.md); [Advertising](advertising-architecture.md); [AI](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Body panel inputs (#948, in review)
+
+Submission, draft and condition revision writes accept one row per inspected panel. The existing `state` names the first condition. Optional `additional_states` holds up to three other distinct choices from `PANEL_STATES` and requires a primary state. `microns` remains an optional integer from 1 to 5000. Invalid combinations return 422. Single findings and reading-only rows keep their original shape.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -444,3 +448,4 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
+| 2026-12-12 | 3.3 | Added “Body panel inputs” (#948). Only this section was checked. |

@@ -366,7 +366,8 @@ _SUBMISSION = _obj(
     # Submit's Extras fitted and Body panels (#631): the app's fixed choices, and other extras as one short line
     # (typed, like a recon line's area)
     extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
-    marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX)),
+    marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX),
+                             additional_states=_list(_enum(*PANEL_STATES), len(PANEL_STATES) - 1)),
                         len(PANELS)),
     # who submitted it (SD-7)
     company_name=_label(80), dealer_first_name=_label(60), dealer_name=_label(80), submitted_by_name=_label(80),

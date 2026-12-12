@@ -5,6 +5,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
+import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { Box, Pill, PillRow, Select } from "../submit/controls";
 import { OVERALL } from "../submit/model";
@@ -36,23 +37,37 @@ function LoadState({ error }: { error: string }) {
     : <View style={s.loading}><TradeAppLoading size="small" /><Text style={s.note}>Loading details…</Text></View>;
 }
 
-function PanelForm({ initial, editor, onClose }: { initial: MarkedPanel[]; editor: Editor; onClose: () => void }) {
-  const [marks, setMarks] = useState(initial);
-  const desk = useDesk();
-  const dirty = JSON.stringify(marks) !== JSON.stringify(initial);
-  return <View style={s.form}>
-    <PanelEditor marks={marks} setMarks={setMarks} desk={desk} />
-    <EditActions editor={editor} dirty={dirty} onCancel={onClose}
-      onSave={async () => { if (await editor.save({ marked_panels: marks })) onClose(); }} />
-  </View>;
-}
+type PanelPhotos = { photoIds?: string[]; photo?: (panel: string, name: string) => React.ReactNode };
 
-export function EditPanelsSheet({ owner, onClose }: { owner: ConditionOwner; onClose: () => void }) {
+export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos & { owner: ConditionOwner; onClose: () => void }) {
   const editor = useConditionEdit(owner);
-  return <Sheet open onClose={() => !editor.saving && onClose()} title="Edit body panels" width={740}
-    icon="edit" accent={C.sky} testID="edit-body-panels">
-    {editor.initial ? <PanelForm initial={editor.initial.marked_panels ?? []} editor={editor} onClose={onClose} />
-      : <LoadState error={editor.error} />}
+  const [draft, setDraft] = useState<MarkedPanel[] | null>(null);
+  const desk = useDesk();
+  const initial = editor.initial?.marked_panels ?? [];
+  const marks = draft ?? initial;
+  const dirty = !!draft && JSON.stringify(marks) !== JSON.stringify(initial);
+  const save = async () => {
+    if (await editor.save({ marked_panels: marks })) onClose();
+  };
+  return <Sheet open onClose={() => !editor.saving && onClose()} title="Body panels" width={1040}
+    titleDetail={editor.initial ? marks.length + " marked" : undefined} testID="edit-body-panels"
+    actions={editor.initial ? <View style={[s.panelFooter, !desk && { flexDirection: "column" }]}>
+      <View style={s.audit}>
+        <NavIcon name="clock" color={C.paper} size={15} />
+        <Text style={[s.note, { flexShrink: 1 }]}>Changes are recorded in the audit trail</Text>
+      </View>
+      <View style={s.panelButtons}>
+        <Btn small={!desk} kind="graphite" label="Cancel" disabled={editor.saving} onPress={onClose} />
+        <Btn small={!desk} kind="success" label={editor.saving ? "Saving…" : "Save changes"} icon="check"
+          disabled={!dirty || editor.saving || editor.stale} onPress={() => void save()} />
+      </View>
+    </View> : undefined}>
+    {editor.initial ? <>
+      {editor.error ? <Text accessibilityRole="alert" style={s.error}>{editor.error}</Text> : null}
+      <View pointerEvents={editor.saving ? "none" : "auto"}>
+        <PanelEditor inSheet marks={marks} setMarks={setDraft} desk={desk} photoPanels={photoIds} attachment={photo} />
+      </View>
+    </> : <LoadState error={editor.error} />}
   </Sheet>;
 }
 
@@ -177,6 +192,9 @@ export function EditConditionSheet({ owner, onClose }: { owner: ConditionOwner; 
 
 const s = StyleSheet.create({
   form: { gap: 16 },
+  panelFooter: { width: "100%", gap: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  panelButtons: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
+  audit: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 },
   columns: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   option: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
   cost: { flexGrow: 0.7, flexBasis: 0, minWidth: 0 },

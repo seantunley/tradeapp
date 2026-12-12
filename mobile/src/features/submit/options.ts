@@ -49,7 +49,11 @@ export const PANELS: [string, string][] = [
   ["right_front_door", "Right front door"], ["right_rear_door", "Right rear door"], ["right_rear_quarter", "Right rear quarter"],
 ];
 export const PANEL_STATES = ["Scratches", "Dents", "Resprayed", "Needs replacing"] as const;
-export type MarkedPanel = { panel: string; state: string | null; microns: number | null };
+export type MarkedPanel = { panel: string; state: string | null; additional_states?: string[]; microns: number | null };
+
+export function panelConditions(mark?: Partial<MarkedPanel>): string[] {
+  return mark?.state ? [mark.state, ...(mark.additional_states ?? [])] : [];
+}
 
 export function photosOfMarkedPanels(photos: Record<string, string>, marks: MarkedPanel[]): Record<string, string> {
   return Object.fromEntries(marks.flatMap(({ panel }) => photos[panel] ? [[panel, photos[panel]]] : []));
@@ -63,7 +67,7 @@ export function extrasText(sub: { extras_fitted?: string[] | null; extras_other?
 }
 /** A marked panel as the design's review writes it: "Bonnet (scratches)", "Left front door (180 microns)". */
 export const panelText = (p: Partial<MarkedPanel>) =>
-  `${panelName(p.panel ?? "")} (${[p.state?.toLowerCase(), p.microns ? `${p.microns} microns` : ""].filter(Boolean).join(", ")})`;
+  `${panelName(p.panel ?? "")} (${[...panelConditions(p).map(state => state.toLowerCase()), p.microns ? `${p.microns} microns` : ""].filter(Boolean).join(", ")})`;
 /** Every marked panel, "None marked" when none was, "" for a car from before #631. */
 export function panelsText(sub: { marked_panels?: Partial<MarkedPanel>[] | null } | null | undefined): string {
   if (!sub || !Array.isArray(sub.marked_panels)) return "";

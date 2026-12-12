@@ -207,6 +207,10 @@ Only users with the existing My Offer edit permission can add or change it here.
 
 Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
 
+## Body panel editor (#948, in review)
+
+The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The selected panel, navigation arrows and numbered findings share one selection. The phone layout stacks the controls and can collapse them. No damage clears conditions while preserving a reading. The editor uses the same controls for an audited change.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -223,3 +227,4 @@ Generate PDF pins the chosen URL, filename and audience together in `TrustReport
 | 2026-12-12 | 3.7 | Documented compact desktop vehicle lists, identifier sorting and phone labels for live feed deadlines and amounts (#939). Verification covered the dealer vehicle lists. |
 | 2026-12-12 | 3.8 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.9 | Described how the next photo is fetched and shown (#943); only that paragraph was re-verified |
+| 2026-12-12 | 3.10 | Added “Body panel editor” (#948). Only this section was checked. |

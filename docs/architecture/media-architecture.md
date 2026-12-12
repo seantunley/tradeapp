@@ -78,6 +78,10 @@ Before switching storage copy existing blobs/PDFs via r2_copy.py, compare refere
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
+## Panel photos (#948, in review)
+
+The inspection reuses one optional photo per marked panel, keyed by panel ID. Replacing or removing a photo during capture uses the existing draft and upload path. The owner can view the original capture while editing conditions, using the signed links requested on demand. Editing conditions leaves the original media slots intact.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -88,3 +92,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Added “Panel photos” (#948). Only this section was checked. |

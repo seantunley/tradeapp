@@ -35,6 +35,10 @@ The rule itself is in [database architecture](database-architecture.md).
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
 
+## Panel records (#948, in review)
+
+Submission and draft records keep `marked_panels` inline, including any secondary conditions. The submission's `panel_photo_ids` reference the original panel keys. Actual captures stay in the existing submission media slots. This change introduces no collection or retention rule.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -44,3 +48,4 @@ The startup and writer inventory above is not the observed physical catalog. Com
 | 2026-12-12 | 3.1 | Added the shared schema, function and trigger behind raw_only (#858); only that section was re-verified |
 | 2026-12-12 | 3.2 | Added the query indexes (#933); only that row was re-verified |
 | 2026-12-12 | 3.3 | Added the column comment that marks a table's flags complete (#937); only that row was re-verified |
+| 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |

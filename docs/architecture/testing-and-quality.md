@@ -353,6 +353,10 @@ See exact shard, serial exclusion, mobile ratchet and container contracts in [de
 
 Report pass/fail/skipped and environment separately; do not count a documentation link check as runtime test. Proposed quality gates for this documentation library: validate local links/anchors, Mermaid syntax/render, generated API reference, source references, provider date/unknowns and PR-specific updates. Existing PR checklist is not automated CI enforcement. Release acceptance needs code/CI results plus deployed smoke evidence; no new test runs performed for documentation changes.
 
+## Body panel verification (#948, in review)
+
+Exercise `extrasPanels.test.tsx` for panel bounds, multi-select, mobile collapse and the photo that follows a marked panel. Check draft round trips, projection, private captures, condition revisions and report text in `test_extras_panels.py`, `test_panel_photos.py`, `test_submission_condition.py` and `test_trust_report_seal.py`. On a small screen check taps near the bumper seams and navigation with the keyboard open.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -360,3 +364,4 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-12 | 3.1 | Added “Body panel verification” (#948). Only this section was checked. |

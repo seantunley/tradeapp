@@ -104,6 +104,10 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+## Body panel assets (#948, in review)
+
+Build the backend image from the repository root. Both `mobile/assets/images/body-panels.json` and `body-panels.webp` must reach `/app/mobile/assets/images/`. Release the API that preserves additional conditions before enabling the editor. Smoke-test a Trust Report with a marked panel to exercise asset loading.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -114,3 +118,4 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 | 2026-12-12 | 3.1 | Added the vehicle page browser check (#884); only that paragraph was re-verified |
 | 2026-12-12 | 3.2 | Added the desktop browser check (#891); only that section was re-verified |
 | 2026-12-12 | 3.3 | Updated the vehicle browser check for deferred report generation in review (#940). Only that paragraph was checked. |
+| 2026-12-12 | 3.4 | Added “Body panel assets” (#948). Only this section was checked. |

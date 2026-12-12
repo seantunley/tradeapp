@@ -98,12 +98,36 @@ describe("Body panels", () => {
     expect(last.markedPanels).toEqual([{ panel: "roof", state: "Scratches", microns: null }]);
   });
 
+  it("retains conditions, reading and the existing photo across navigation and collapse", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    await press("panel-bonnet");
+    await press("pstate-Dents");
+    await press("pstate-Scratches");
+    await fireEvent.changeText(screen.getByTestId("panel-microns"), "180");
+    await press("add-panel-photo");
+    await fireEvent.press(screen.getByLabelText("Collapse panel controls"));
+    expect(screen.queryByTestId("panel-microns")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Next panel"));
+    expect(screen.queryByLabelText("Photo of Bonnet")).toBeNull();
+    await press("panel-row-bonnet");
+    expect(screen.getByLabelText("Photo of Bonnet")).toBeTruthy();
+    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Dents", additional_states: ["Scratches"], microns: 180 }]);
+    await press("pstate-Dents");
+    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Scratches", microns: 180 }]);
+    await press("pstate-No damage");
+    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: null, microns: 180 }]);
+    await fireEvent.changeText(screen.getByTestId("panel-microns"), "");
+    expect(last.markedPanels).toEqual([]);
+    expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({});
+  });
+
   it("offers an optional photo once marked and pins it to that panel", async () => {
     await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
     await fireEvent.press(screen.getByTestId("panel-bonnet"));
     expect(screen.queryByTestId("add-panel-photo")).toBeNull();
     await fireEvent.press(screen.getByTestId("pstate-Dents"));
-    expect(screen.getByText("(optional)")).toBeTruthy();
+    expect(screen.getByText(/Panel photo/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("add-panel-photo"));
     expect(screen.getByLabelText("Photo of Bonnet")).toBeTruthy();
     expect(screen.getByLabelText("Bonnet: dents, photo attached")).toBeTruthy();

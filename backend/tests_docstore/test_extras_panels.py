@@ -29,6 +29,10 @@ def test_extras_and_panels_are_stored_validated_and_shown_to_covering_dealers(mo
             "two-line other": {"extras_other": "a\nb"},
             "unknown panel": {"marked_panels": [{"panel": "spoiler", "state": "Dents"}]},
             "unknown state": {"marked_panels": [{"panel": "roof", "state": "Melted"}]},
+            "no primary": {"marked_panels": [{"panel": "roof", "additional_states": ["Dents"]}]},
+            "repeated primary": {"marked_panels": [{"panel": "roof", "state": "Dents", "additional_states": ["Dents"]}]},
+            "repeated extra": {"marked_panels": [{"panel": "roof", "state": "Dents", "additional_states": ["Scratches", "Scratches"]}]},
+            "unknown extra": {"marked_panels": [{"panel": "roof", "state": "Dents", "additional_states": ["other"]}]},
             "panel twice": {"marked_panels": [{"panel": "roof", "state": "Dents"}, {"panel": "roof", "state": "Resprayed"}]},
             "microns text": {"marked_panels": [{"panel": "roof", "microns": "180"}]},
             "microns too high": {"marked_panels": [{"panel": "roof", "microns": 5001}]},
@@ -45,6 +49,9 @@ def test_extras_and_panels_are_stored_validated_and_shown_to_covering_dealers(mo
     assert bad == {k: 422 for k in bad}
     agent = cover_view.for_cover_agent({**stored, "extras_fitted": ["Canopy", "typed offer"],
                                         "marked_panels": [*stored["marked_panels"], {"panel": "roof", "state": "R250 000"}]})
+    multi = cover_view.for_cover_agent({"marked_panels": [{"panel": "roof", "state": "Dents",
+                                                             "additional_states": ["Resprayed", "private text"]}]})
+    assert multi["marked_panels"] == [{"panel": "roof", "state": "Dents", "additional_states": ["Resprayed"]}]
     assert agent["extras_fitted"] == ["Canopy"] and agent["extras_other"] == "Spotlights ‹b›"
     assert agent["marked_panels"] == [{"panel": "bonnet", "state": "Scratches"}, {"panel": "left_front_door", "microns": 180},
                                       {"panel": "roof"}]
@@ -54,7 +61,7 @@ def test_draft_round_trip_validation_and_tenancy(monkeypatch):
     async def scenario(api, tokens, db):
         a, b = auth(tokens["a"]), auth(tokens["b"])
         data = {"make_name": "VW", "extras_fitted": ["Sunroof", "Canopy"], "extras_other": "Bull bar lights",
-                "marked_panels": [{"panel": "rear_bumper", "state": "Dents", "microns": 240}]}
+                "marked_panels": [{"panel": "rear_bumper", "state": "Dents", "additional_states": ["Resprayed"], "microns": 240}]}
         saved = (await api.post("/api/drafts", headers=a, json={"data": data})).json()["draft"]
         back = (await api.get(f"/api/drafts/{saved['id']}", headers=a)).json()["draft"]["data"]
         bad = (await api.post("/api/drafts", headers=a, json={"data": {"extras_fitted": ["Jet pack"]}})).status_code
@@ -64,5 +71,5 @@ def test_draft_round_trip_validation_and_tenancy(monkeypatch):
 
     back, bad, other, overwrite = run(monkeypatch, scenario)
     assert back["extras_fitted"] == ["Canopy", "Sunroof"] and back["extras_other"] == "Bull bar lights"
-    assert back["marked_panels"] == [{"panel": "rear_bumper", "state": "Dents", "microns": 240}]
+    assert back["marked_panels"] == [{"panel": "rear_bumper", "state": "Dents", "additional_states": ["Resprayed"], "microns": 240}]
     assert bad == 422 and other == 404 and overwrite == 404

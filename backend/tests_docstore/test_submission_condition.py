@@ -6,7 +6,7 @@ import docstore
 from test_api_core import RECENT, auth, run, pytestmark
 
 PATH = "/api/submissions/sub-b/condition"
-PANEL = {"panel": "bonnet", "state": "Dents", "microns": 180}
+PANEL = {"panel": "bonnet", "state": "Dents", "additional_states": ["Scratches"], "microns": 180}
 
 
 def test_condition_and_recon_edits_are_atomic_and_audited(monkeypatch):

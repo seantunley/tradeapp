@@ -245,6 +245,10 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 
 [Public valuation portal](public-valuation-architecture.md); [Rewards and referral ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Inspecting body panels (#948, in review)
+
+After photos, choose a panel on the map, select any applicable conditions and optionally enter a paint reading. A reading alone also marks a panel. One number represents the panel regardless of how many findings it has. Selecting a numbered row returns to that panel. On an existing vehicle Save changes uses the condition revision and records the edit in the audit trail.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -254,3 +258,4 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the last cover activity rules (#891); only that section was re-verified |
+| 2026-12-12 | 3.3 | Added “Inspecting body panels” (#948). Only this section was checked. |
