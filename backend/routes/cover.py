@@ -294,6 +294,25 @@ def _view_id(user_id: str, dealership_id: str, sub_id: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
 
 
+async def _viewed(user_id: str, dealership_ids: list[str], sub_ids: list[str]) -> set[str]:
+    """Which of these cars this user has opened for any of these dealerships: one read, narrow either way.
+
+    One dealership: by stored id, one key per car. A group viewed together would need a key for every dealership and
+    car (200 x 500), so its read starts from this user's own views (the GIN index) and the three filters stay apart.
+    Plain SQL because docstore turns a long $in on an ordinary field into one condition per value."""
+    if len(dealership_ids) == 1:
+        keys = [_view_id(user_id, dealership_ids[0], s) for s in sub_ids]
+        return {r["submission_id"] for r in await db.cover_vehicle_views.find(
+            {"_id": {"$in": keys}}, {"_id": 0, "submission_id": 1}).to_list(None)}
+    coll = db.cover_vehicle_views
+    async with docstore._pooled(await coll._conn_pool()) as conn:
+        rows = await conn.fetch(
+            f"SELECT DISTINCT doc->>'submission_id' AS car FROM {coll._tbl} WHERE doc @> $1::jsonb "
+            "AND doc->>'dealership_id' = ANY($2::text[]) AND doc->>'submission_id' = ANY($3::text[])",
+            json.dumps({"user_id": user_id}), dealership_ids, sub_ids)
+    return {r["car"] for r in rows}
+
+
 @router.get("/cover/submissions")
 async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  current: dict = Depends(require_pricing_agent)):
@@ -305,10 +324,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     work = result["submissions"]
     if worklist and work:
         reach = await visible_dealerships(current)  # one dealership, or {"$in": [...]} for a group viewed together
-        views = [_view_id(current["id"], d, card["id"]) for d in (reach["$in"] if isinstance(reach, dict) else [reach])
-                 for card in work]
-        viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
-            {"_id": {"$in": views}}, {"_id": 0, "submission_id": 1}).to_list(None)}
+        viewed = await _viewed(current["id"], reach["$in"] if isinstance(reach, dict) else [reach], [card["id"] for card in work])
         for card in work:
             card["viewed_before"] = card["id"] in viewed
     return result
