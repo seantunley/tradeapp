@@ -48,7 +48,6 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 
 const { GiveRedesign } = require("@/src/redesign/give/GiveRedesign");
 const { layoutFor } = require("@/src/redesign/give/OpenCar");
-const { tableFit } = require("@/src/redesign/give/GiveDesktop");
 
 const car = (id: string, extra: object = {}) => ({ id, make_name: "VW", model_name: id, reference: `TA-${id}`, can_place_cover: true, ...extra });
 const detail = (id: string, extra: object = {}) => ({ submission: { id, make_name: "VW", model_name: id, tu_values_trade: 250000, tu_values_retail: 290000 },
@@ -89,15 +88,25 @@ beforeEach(async () => {
 });
 
 describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {
-  it("lists the prototype's columns: trade and retail values and the covers standing, yours included", async () => {
+  it("shows the compact list, personal status and source for the two reference values", async () => {
     mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
     await render(<GiveRedesign />);
-    for (const h of ["Car", "Province", "Your cover", "Trade value", "Retail value", "Covers", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Vehicle", "Your status", "Trade reference", "Retail", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
     expect(screen.queryByText("Transmission")).toBeNull();
     expect(screen.getByText("R 250 000")).toBeTruthy();
     expect(screen.getByText("R 290 000")).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
-    expect(screen.getByText("incl. yours")).toBeTruthy();
+    expect(screen.getByText("Your cover R 245 000")).toBeTruthy();
+    expect(screen.getByText("TransUnion")).toBeTruthy();
+    expect(screen.getByText("Cover needed")).toBeTruthy();
+  });
+
+  it("keeps opened cars in Waiting and labels estimate-only prices", async () => {
+    mockG.res = [car("a", { viewed_before: true, value_estimate: { trade: 240000 }, open_until: new Date(Date.now() + 56 * 60000).toISOString() })];
+    await render(<GiveRedesign />);
+    expect(screen.getByText("Viewed before")).toBeTruthy();
+    expect(screen.getByText("56m left")).toBeTruthy();
+    expect(screen.getByText("Estimate")).toBeTruthy();
+    expect(screen.queryByText("TransUnion")).toBeNull();
   });
 
   it("keeps the open vehicle and draft amount when switching layouts without placing a cover", async () => {
@@ -112,7 +121,7 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     }
   });
 
-  it("keeps the manufacturer heading and logo when switching from List to Blocks", async () => {
+  it("groups make and model in the list and keeps the branded block heading", async () => {
     mockG.res = [
       car("a", { year_registered: 2022, make_name: "Toyota", model_name: "Fortuner", derivative_name: "Fortuner 2.8 GD-6 4x4" }),
       { id: "b", reference: "TA-legacy", can_place_cover: true },
@@ -120,7 +129,8 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     await render(<GiveRedesign />);
     const heading = (id: string) => within(screen.getByTestId(id));
     const logo = "vehicle-list-make-logo";
-    expect(heading("give-table-row-a").getByTestId(logo, { includeHiddenElements: true })).toBeTruthy();
+    expect(heading("give-table-row-a").getByText("Toyota Fortuner")).toBeTruthy();
+    expect(heading("give-table-row-a").getByText("2022 · 2.8 GD-6 4x4")).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
     const block = heading("give-block-a");
@@ -165,8 +175,8 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
     mockG.savedCars = { has: (id: string) => id === "b", toggle: jest.fn(), forget: jest.fn() };
     mockG.unavailable = ["zz", "yy"];
     await render(<GiveRedesign />);
-    await fireEvent.press(screen.getByTestId("give-saved")); // the Saved filter, with its count
-    expect(screen.getByText("Saved · 2")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("give-tab-saved")); // the Saved filter, with its count
+    expect(screen.getByText("Saved 2")).toBeTruthy();
     expect(mockG.setSavedOnly).toHaveBeenCalledWith(true);
     expect(screen.getByText("2 saved cars are no longer available.")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("give-saved-forget"));
@@ -190,19 +200,18 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
 });
 
 describe("Give cover on the desktop: sorting by the column heads, as the prototype (#622)", () => {
-  it("each labelled head is a button saying its order; pressing one sorts by it; there is no sort select", async () => {
+  it("shows the active order in the header and keeps mileage in the sort menu", async () => {
     mockG.res = [car("a", { mileage: 90000 }), car("b", { mileage: 20000 }), car("c", { mileage: 50000 })];
     await render(<GiveRedesign />);
-    expect(screen.queryByTestId("give-sort")).toBeNull();
     expect(screen.getByTestId("give-table-head-left").props["aria-sort"]).toBe("ascending");
-    expect(screen.getByTestId("give-table-head-km").props["aria-sort"]).toBe("none");
-    expect(screen.getByTestId("give-table-sort-km").props.role).toBe("button");
-    expect(screen.queryByTestId("give-table-sort-photo")).toBeNull(); // the photo column has no head to sort by
-    await fireEvent.press(screen.getByTestId("give-table-sort-km"));
+    await fireEvent.press(screen.getByTestId("give-table-sort-left"));
+    expect(mockG.sortBy).toHaveBeenCalledWith("left");
+    await fireEvent.press(screen.getByTestId("give-sort"));
+    await fireEvent.press(screen.getByTestId("give-sort-km"));
     expect(mockG.sortBy).toHaveBeenCalledWith("km");
     mockG = { ...mockG, sort: { key: "km", dir: -1 } };
     await screen.rerender(<GiveRedesign />);
-    expect(screen.getByTestId("give-table-head-km").props["aria-sort"]).toBe("descending");
+    expect(screen.getByText("Mileage ↓")).toBeTruthy();
     const order = screen.getAllByTestId(/^give-table-row-/).map((r) => r.props.testID);
     expect(order).toEqual(["give-table-row-a", "give-table-row-c", "give-table-row-b"]);
   });
@@ -210,12 +219,13 @@ describe("Give cover on the desktop: sorting by the column heads, as the prototy
   it("sorts TA numbers and plates numerically with missing registrations last", async () => {
     mockG.res = [car("a", { reference: "TA-10", license_number: "CA 10" }), car("b", { reference: "TA-2", license_number: "ca-2" }), car("c", { reference: "TA-20" })];
     await render(<GiveRedesign />);
-    await fireEvent.press(screen.getByTestId("give-table-sort-ref"));
+    await fireEvent.press(screen.getByTestId("give-sort"));
+    await fireEvent.press(screen.getByTestId("give-sort-ref"));
     expect(mockG.sortBy).toHaveBeenCalledWith("ref");
     mockG = { ...mockG, sort: { key: "ref", dir: 1 } };
     await screen.rerender(<GiveRedesign />);
     expect(screen.getAllByTestId(/^give-table-row-/).map(row => row.props.testID)).toEqual(["give-table-row-b", "give-table-row-a", "give-table-row-c"]);
-    await fireEvent.press(screen.getByTestId("give-table-sort-plate"));
+    await fireEvent.press(screen.getByTestId("give-sort-plate"));
     expect(mockG.sortBy).toHaveBeenCalledWith("plate");
     mockG = { ...mockG, sort: { key: "plate", dir: -1 } };
     await screen.rerender(<GiveRedesign />);
@@ -231,22 +241,15 @@ describe("Give cover at every desktop width (review #618)", () => {
     expect(layoutFor(619).cols).toBe(1);
   });
 
-  it("uses a smaller preview and folds province into the car's details on narrower desktops", () => {
-    expect(tableFit(1440)).toMatchObject({ compact: false, province: true });
-    expect(tableFit(1280)).toMatchObject({ compact: false, province: true });
-    expect(tableFit(1024)).toMatchObject({ compact: true, province: false });
-    expect(tableFit(960)).toMatchObject({ compact: true, province: false });
-  });
-
-  it("at 1024 wide the province is in the car's line instead of its own column", async () => {
+  it("at 1024 wide the province is under the status and the reference appears once", async () => {
     mockWidth = 1024;
     mockG.res = [car("a", { dealership_province: "Gauteng", body_type: "SUV" })];
     await render(<GiveRedesign />);
     expect(screen.getByTestId("vehicle-row-photo")).toBeTruthy();
     expect(screen.queryByText("Province")).toBeNull();
-    expect(screen.getAllByText("TA-a")).toHaveLength(2); // vehicle summary and sortable TA number column
-    expect(screen.getByText("SUV · Gauteng")).toBeTruthy();
-    for (const h of ["Trade value", "Retail value", "Covers", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
+    expect(screen.getAllByText("TA-a")).toHaveLength(1);
+    expect(screen.getByText("Gauteng")).toBeTruthy();
+    for (const h of ["Trade reference", "Retail", "Your status", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
   });
 });
 
