@@ -18,7 +18,10 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u
 let mockActing: string | null = null;
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 let mockWatch: (v: string | null) => void;
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockWatch) => { mockWatch = fn; } }));
+let mockHealth: (healthy: boolean) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({
+  useChangeWatch: (fn: typeof mockWatch, _on: boolean, health: typeof mockHealth) => { mockWatch = fn; mockHealth = health; },
+}));
 jest.mock("expo-router", () => {
   const R = require("react");
   return { useFocusEffect: (fn: () => void | (() => void)) => R.useEffect(fn, [fn]) };
@@ -103,6 +106,68 @@ describe("useScopedLoad with skipUnchanged", () => {
     await act(async () => mockWatch("e1.bb"));
     expect(pending).toHaveLength(5);
     expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  describe("a read that fails while a change is owed (#915 review)", () => {
+    type Read = { signal: AbortSignal; done: (version: string) => void; fail: (e: unknown) => void };
+    const setup = async () => {
+      const reads: Read[] = [];
+      const view = await renderHook(() => useScopedLoad(
+        signal => new Promise<string>((done, fail) => reads.push({ signal, done, fail })),
+        { watch: true, skipUnchanged: true, versionOf: v => v }));
+      await act(async () => reads[0].done("e1.aa"));
+      return { reads, ...view };
+    };
+    const poll = () => act(async () => mockHealth(true)); // a healthy check that reports nothing new
+
+    it("shows the change once the server answers, then reads no more", async () => {
+      const { reads, result } = await setup();
+      await act(async () => result.current.reload());
+      await act(async () => mockWatch("e1.bb")); // arrives during the read
+      await act(async () => reads[1].fail(new Error("Network error")));
+      expect(reads).toHaveLength(2); // not at once
+      expect(result.current.data).toBe("e1.aa");
+      expect(result.current.error).toBe("Network error");
+      await act(async () => mockHealth(false)); // still offline
+      expect(reads).toHaveLength(2);
+      await poll();
+      await poll(); // the retry is still under way
+      expect(reads).toHaveLength(3);
+      await act(async () => reads[2].done("e1.bb"));
+      expect(result.current.data).toBe("e1.bb");
+      expect(result.current.error).toBeNull();
+      for (let i = 0; i < 4; i++) await poll();
+      expect(reads).toHaveLength(3);
+    });
+
+    it("also when the read the change started fails, and stops after three more", async () => {
+      const { reads } = await setup();
+      await act(async () => mockWatch("e1.bb"));
+      for (let i = 1; i < 8; i++) {
+        await act(async () => reads[i]?.fail(Object.assign(new Error("Unavailable"), { status: 503 })));
+        await poll();
+      }
+      expect(reads).toHaveLength(5); // the first, the change's, and three more
+    });
+
+    it.each([401, 403, 404, 429])("does not try again after a %s", async status => {
+      const { reads } = await setup();
+      await act(async () => mockWatch("e1.bb"));
+      await act(async () => reads[1].fail(Object.assign(new Error("No"), { status })));
+      await poll();
+      expect(reads).toHaveLength(2);
+    });
+
+    it("leaves the change behind when the dealership changes", async () => {
+      const { reads, rerender } = await setup();
+      await act(async () => mockWatch("e1.bb"));
+      await act(async () => reads[1].fail(new Error("Network error")));
+      mockActing = "B";
+      await rerender({}); // loads B on its own
+      await act(async () => reads[2].done("e1.bb"));
+      await poll();
+      expect(reads).toHaveLength(3);
+    });
   });
 
   it("skips an automatic reload while nothing changed, never one the person asks for", async () => {

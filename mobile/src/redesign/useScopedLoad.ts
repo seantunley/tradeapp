@@ -4,7 +4,8 @@
  * the acting dealership changes. A newer load cancels the one in flight, and data from another user or dealership is
  * never shown. A failure keeps what loaded before and reports the error, for a Retry. Economy mode (manualMonitoring)
  * skips the foreground refresh; focus and Retry still load. With `watch`, a list also reloads when the server says
- * something changed (useChangeWatch, #332); that reload counts as the person's (`auto` false), not a visit. With
+ * something changed (useChangeWatch, #332); that reload counts as the person's (`auto` false), not a visit. The server
+ * reports a change once, so when the read that should show it fails, the next healthy checks try again. With
  * `skipUnchanged`, for data the change version covers (cars and covers), an automatic load is skipped while nothing
  * changed since the last good one (reloadGate, #556).
  */
@@ -29,6 +30,9 @@ type Options<T> = {
   versionOf?: (data: T) => string | null | undefined;
 };
 
+/** Reads tried again for one reported change, one per healthy check (~5 s apart), before it waits for Retry or a visit. */
+const MISSED_TRIES = 3;
+
 export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
@@ -39,8 +43,9 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
   useEffect(() => { loader.current = { load, key, versionOf }; });
   const [gate] = useState(reloadGate);
   const pendingChange = useRef<string | null | undefined>(undefined);
+  const missed = useRef<{ version: string | null; tries: number } | null>(null); // a change whose read failed
 
-  const refresh = useCallback(function refresh(auto: boolean, observed?: string | null) {
+  const refresh = useCallback(function refresh(auto: boolean, observed?: string | null, tries = 0) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
     if (auto && skipUnchanged && flight.current) return;
@@ -51,6 +56,8 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       if (flight.current) { pendingChange.current = observed; return; }
       if (gate.fresh(k, observed)) return;
     }
+    const change = observed !== undefined ? observed : missed.current?.version; // what this read should show
+    missed.current = null;
     pendingChange.current = undefined;
     flight.current?.abort();
     const c = new AbortController();
@@ -75,6 +82,9 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       if (c.signal.aborted) return;
       c.abort(); // Stop sibling requests when one required read fails.
       gate.loaded(k, null); // a failure: the next automatic load tries again
+      // The watcher won't report this change again. Only a server or network fault is tried again, never a refusal.
+      const owed = pendingChange.current !== undefined ? pendingChange.current : change;
+      if (owed !== undefined && tries < MISSED_TRIES && (!e?.status || e.status >= 500)) missed.current = { version: owed, tries: tries + 1 };
       const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
       setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
     }).finally(() => {
@@ -93,9 +103,12 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       sub?.remove();
       flight.current?.abort();
       flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
+      missed.current = null;
     };
   }, [refresh]));
-  useChangeWatch(v => refresh(false, v), watch, undefined, !!versionOf);
+  useChangeWatch(v => refresh(false, v), watch, healthy => {
+    if (healthy && missed.current && !flight.current) refresh(false, missed.current.version, missed.current.tries);
+  }, !!versionOf);
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;

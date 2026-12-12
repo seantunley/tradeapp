@@ -49,7 +49,7 @@ Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py
 
 Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them.
 
-`/api/submissions/my`, `/api/history`, `/api/cover/submissions` and `/api/cover/mine` return `change_version`, the opaque session version sampled before the first list query. A write during the read therefore changes the next poll. Home requires matching values across the parallel lists and monthly history pages, plus a complete response for the requested batch of covers. A missing version on an older server disables reuse. The version only controls refresh of data already held by that screen. It grants no access and adds no database read.
+`/api/submissions/my`, `/api/history`, `/api/cover/submissions` and `/api/cover/mine` return `change_version`, the opaque session version sampled before the first list query. A write during the read therefore changes the next poll. Home requires matching values across the parallel lists and monthly history pages, plus a complete response for the requested batch of covers. A missing version on an older server disables reuse. The version only controls refresh of data already held by that screen. It grants no access and adds no database read. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
 Give cover also versions `/api/cover/declined-submissions`. A matching poll after three consistent responses avoids all three repeat reads, while a return to the tab still records the visit. The waiting and declined lists remove hidden cars before thumbnail sanitisation. Home asks for `all=1&activity=1` on monthly pages to avoid reading thumbnails, building full cards and querying provinces, report availability and standing counts. Full History keeps the original cards.
 
@@ -87,3 +87,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-12 | 3.1 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
