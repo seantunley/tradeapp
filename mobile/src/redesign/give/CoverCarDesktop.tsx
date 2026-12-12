@@ -169,7 +169,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, fromDesk, onRep
       </VehicleDetailHeader>
       <ScrollRegion style={s.fill} contentContainerStyle={s.detailContent} testID="cover-detail-scroll">
         <View style={[s.columns, stacked && s.stacked]}>
-          <View style={[s.column, !stacked && s.galleryColumn]}>
+          <View style={[s.column, { gap: 0 }, !stacked && s.galleryColumn]}>
             <View style={[s.gallery, !stacked && s.grow]} testID="cover-vehicle-gallery">
               <Gallery sub={sub} title={title} aspectRatio={stacked ? 2.25 : 1.7} fill={!stacked}
                 preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
@@ -214,7 +214,7 @@ const s = StyleSheet.create({
   columns: { flexDirection: "row", alignItems: "stretch", gap: 12 },
   stacked: { flexDirection: "column" },
   column: { gap: 10, minWidth: 0 },
-  galleryColumn: { flex: 2.08, gap: 0 },
+  galleryColumn: { flex: 2.08 },
   detailsColumn: { flex: 3 },
   listingsWidth: { flex: 1, minWidth: 230 },
   coverWidth: { flex: 1.38, minWidth: 324 },
