@@ -3,7 +3,8 @@
 Each pass:
 1. registers TradeAPP's webhook endpoint in Lago, once per address (GET then POST or PUT /webhook_endpoints: Lago keeps
    one endpoint per URL, webhook_endpoint.rb:35, so a repeat is refused, never doubled);
-2. runs the month-end check of each new invoice (invoices.check_missed) and sends the charges it found missing as new
+2. fetches the whole invoice from Lago when a payment-status update came first and left it without its period (GET
+   /invoices/:id), then runs the month-end check of each new invoice (invoices.check_missed) and sends the charges it found missing as new
    events dated now (`<key>:late`; Lago keeps one event per transaction_id, so a repeat is never billed twice);
 3. tells Lago about invoices paid in TradeAPP (PUT /invoices/:id {payment_status: succeeded}, the unlicensed way);
 4. once a day, from 08:00 SAST: the reminder on the due date (the 7th), the reminder 7 days later (the 14th), the hold 14
@@ -110,6 +111,23 @@ async def mark_paid(lago: Lago) -> None:
             raise
 
 
+async def fetch_incomplete(lago: Lago) -> None:
+    """Invoices first seen in a payload without their period (a payment-status update ahead of invoice.created): read the
+    whole invoice from Lago once and apply it. If even that has no period, the check runs without one rather than
+    asking again on every pass."""
+    for r in await db[invoices.COLL].find({"check": "incomplete"}, {"_id": 0, "id": 1}).to_list(50):
+        try:
+            full = (await lago.ok("GET", f"/invoices/{r['id']}")).get("invoice")
+        except LagoRefused as e:  # gone or not ours: check what we have (an outage, LagoError, waits for the next pass)
+            logger.warning("billing: Lago refused invoice %s (%s); checked without its period", r["id"], e)
+            full = None
+        await docstore.prepare(db, invoices.TABLES)
+        async with docstore.transaction(db):
+            if isinstance(full, dict):
+                await invoices.apply("invoice.fetched", full)
+            await db[invoices.COLL].update_one({"id": r["id"], "check": "incomplete"}, {"$set": {"check": "pending"}})
+
+
 async def run_checks() -> None:
     for inv in await db[invoices.COLL].find({"check": "pending"}, {"_id": 0}).to_list(500):
         await invoices.check_missed(inv)
@@ -137,7 +155,8 @@ async def send_late(lago: Lago) -> None:
 
 
 async def pending_lago() -> bool:
-    return bool(await db[invoices.COLL].find_one({"$or": [{"check": "pending"}, {"lago_mark": {"$in": ["pending", "sending"]}}]},
+    return bool(await db[invoices.COLL].find_one({"$or": [{"check": {"$in": ["pending", "incomplete"]}},
+                                                          {"lago_mark": {"$in": ["pending", "sending"]}}]},
                                                  {"_id": 0, "id": 1})
                 or await db[capture.CHARGES].find_one({"late.state": "pending"}, {"_id": 1})
                 or (config.seller() and await db[invoices.COLL].find_one(invoice_docs.TODO, {"_id": 0, "id": 1}))
@@ -224,7 +243,7 @@ async def run_once() -> None:
             STATUS["last_error"] = f"invoice PDFs: {type(e).__name__}"
             logger.warning("billing jobs: invoice PDFs failed (%s); tried again later", type(e).__name__)
         async with Lago(config.api_url(), config.api_key()) as lago:
-            for step in (send_late, mark_paid, register_webhook):  # each on its own: one refused doesn't stop the rest
+            for step in (fetch_incomplete, send_late, mark_paid, register_webhook):  # each on its own: one refused doesn't stop the rest
                 try:
                     await step(lago)
                 except LagoError as e:  # a status or a class, never a body (client.py); the next pass tries again

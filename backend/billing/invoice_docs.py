@@ -19,8 +19,10 @@ from billing import clients, config, invoices, notices
 logger = logging.getLogger(__name__)
 BATCH = 20  # per pass: each is a short CPU render; the next pass does the rest
 # The stored PDF (R2 pointer, or base64 without R2) is kept in its own table, never in the invoice record that lists read;
-# the invoice only gets `pdf_at`, which the screens use to offer the download.
-TODO = {"state": {"$in": ["open", "paid"]}, "pdf_at": {"$exists": False}, "pdf_error": {"$exists": False}}
+# the invoice only gets `pdf_at`, which the screens use to offer the download. An invoice still waiting for its period
+# (check "incomplete": a payment update arrived before invoice.created) is drawn once the period is in (invoices.apply).
+TODO = {"state": {"$in": ["open", "paid"]}, "pdf_at": {"$exists": False}, "pdf_error": {"$exists": False},
+        "check": {"$ne": "incomplete"}}
 
 
 async def client_details(payer: str) -> dict:

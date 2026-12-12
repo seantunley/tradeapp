@@ -42,6 +42,8 @@ def test_an_invoice_is_drawn_once_kept_apart_announced_and_served(monkeypatch):
         await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_manager": True}})
         await issued(db)
         await issued(db, "inv-bad", subtotal=9999)  # lines don't add up: never drawn
+        await issued(db, "inv-wait")
+        await db.billing_invoices.update_one({"id": "inv-wait"}, {"$set": {"check": "incomplete"}, "$unset": {"period_from": ""}})
         first, again = await invoice_docs.build_missing(), await invoice_docs.build_missing()
         a, b = auth(tokens["a"]), auth(tokens["b"])
         own = await api.get("/api/billing/invoices/inv-1/pdf", headers=a)
@@ -53,6 +55,7 @@ def test_an_invoice_is_drawn_once_kept_apart_announced_and_served(monkeypatch):
             "built": (first, again),
             "inv": await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0}),
             "bad": await db.billing_invoices.find_one({"id": "inv-bad"}, {"_id": 0, "pdf_error": 1, "pdf_at": 1}),
+            "wait": await db.billing_invoices.find_one({"id": "inv-wait"}, {"_id": 0, "pdf_error": 1, "pdf_at": 1}),
             "kept": await db.billing_invoice_pdfs.count_documents({}),
             "sent": [(r["to"], r["payload"]["subject"]) for r in await outbox(db)],
             "own": (own.status_code, own.content[:5], own.headers.get("cache-control")),
@@ -67,6 +70,7 @@ def test_an_invoice_is_drawn_once_kept_apart_announced_and_served(monkeypatch):
     assert out["built"] == (1, 0) and out["kept"] == 1
     assert "pdf_at" in out["inv"] and "pdf" not in out["inv"]  # the stored PDF is never in the invoice record
     assert out["bad"]["pdf_error"] and "pdf_at" not in out["bad"]
+    assert out["wait"] == {}  # still waiting for its period: not drawn, no error
     assert ("a@example.com", "Your TradeAPP invoice TRA-inv-1") in out["sent"]
     assert any(subject.startswith("Invoice TRA-inv-bad could not be drawn") for _, subject in out["sent"])
     assert out["own"] == (200, b"%PDF-", "no-store") and out["held"] == 200 and out["other"] == 404
