@@ -355,7 +355,7 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 
 ## Body panel verification (#948, in review)
 
-Exercise `extrasPanels.test.tsx` for panel bounds, multi-select, mobile collapse and the photo that follows a marked panel. Check draft round trips, projection, private captures, condition revisions and report text in `test_extras_panels.py`, `test_panel_photos.py`, `test_submission_condition.py` and `test_trust_report_seal.py`. On a small screen check taps near the bumper seams and navigation with the keyboard open.
+`extrasPanels.test.tsx` checks that toggling conditions back preserves their order, costs and photo. `submitPhotoPreviews.test.tsx` verifies that the next step does not request another price. Check old clients, resubmission, supplier retention, audit and malformed reports in `test_extras_panels.py`, `test_panel_photos.py`, `test_submission_condition.py` and `test_trust_report_seal.py`. Exercise price edits and removal alongside unrelated repairs.
 
 ## Revision history
 

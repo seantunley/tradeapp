@@ -401,7 +401,7 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 
 ## Panel storage (#948, in review)
 
-The draft and submission document keep the ordered `marked_panels` array. Multiple conditions on a single panel add a nested `additional_states` array alongside `state`. No new column, index or migration is needed. Existing revision checks and before/after audit records cover the whole array.
+The draft and submission document keep the ordered `marked_panels` array. A priced panel carries `recon_zar` and produces one `reconditioning_items` row identified by `body_panel`. Manual lines have no such key. Condition revisions update both arrays and `reconditioning_total_zar` under the same lock with before/after audit data. No new column, index or migration is needed.
 
 ## Revision history
 

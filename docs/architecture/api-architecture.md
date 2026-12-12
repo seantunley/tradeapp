@@ -435,9 +435,24 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 
 [Public valuation](public-valuation-architecture.md); [Scan routes](licence-disc-scanning-architecture.md); [Rewards](rewards-architecture.md); [Advertising](advertising-architecture.md); [AI](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Dealer Home activity (#811)
+
+The signed-in `GET /api/dealer/recent-submissions-ticker` in `backend/routes/submissions.py` accepts
+`today=true`. It returns the SAST date in `day`, up to 50 `entries` and the platform-wide count of covers
+created since local midnight in `covers_today`. Each source is filtered through the request time before
+limiting. Legacy submissions without a creation timestamp use `submitted_at`. Drafts, retractions and
+deleted public enquiries are excluded. Callers omitting the flag still receive the entries-only envelope.
+
+Only in-scope dealer submissions or those viewed by an admin can include a `submission_id` in today's feed.
+Other dealers' entries use synthetic identifiers, anonymous labels and hourly timestamps. Public enquiries
+have no lead link and also use hourly timestamps. Sorting precedes rounding. The response includes
+`server_time` and a `change_version` matching the signed-in `/api/changes` field `activity_version`.
+The process shares one projected read per SAST day and signal for up to a minute on demand.
+Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+
 ## Body panel inputs (#948, in review)
 
-Submission, draft and condition revision writes accept one row per inspected panel. The existing `state` names the first condition. Optional `additional_states` holds up to three other distinct choices from `PANEL_STATES` and requires a primary state. `microns` remains an optional integer from 1 to 5000. Invalid combinations return 422. Single findings and reading-only rows keep their original shape.
+Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. The condition endpoint rejects direct changes to a linked row and accepts changes on the panel.
 
 ## Revision history
 
@@ -448,4 +463,5 @@ Submission, draft and condition revision writes accept one row per inspected pan
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
-| 2026-12-12 | 3.3 | Added “Body panel inputs” (#948). Only this section was checked. |
+| 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
+| 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |

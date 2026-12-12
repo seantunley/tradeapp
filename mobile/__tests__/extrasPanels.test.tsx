@@ -76,50 +76,53 @@ describe("Body panels", () => {
     }
   });
 
-  it("marks a panel's damage and reading, in the server's panel order, and No damage unmarks it", async () => {
+  it("marks a panel's damage and cost, in the server's panel order, and No damage unmarks it", async () => {
     await render(<Harness>{(vm) => <PanelMap vm={vm} desk />}</Harness>);
     expect(screen.getByText("No panels marked yet")).toBeTruthy();
-    expect(screen.getByText("Click a panel to mark damage or a paint-meter reading")).toBeTruthy();
+    expect(screen.getByText("Click a panel to record damage or a recon cost")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("panel-left_front_door"));
-    await fireEvent.changeText(screen.getByTestId("panel-microns"), "180");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "2350");
     await fireEvent.press(screen.getByTestId("panel-bonnet"));
     await fireEvent.press(screen.getByTestId("pstate-Dents"));
     expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Dents", microns: null },
-      { panel: "left_front_door", state: null, microns: 180 }]);
+      { panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
     expect(screen.getByLabelText("Bonnet: dents")).toBeTruthy();
-    expect(screen.getByText("180 microns")).toBeTruthy();
+    expect(screen.getByText("R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
-    expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: 180 }]);
+    expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
   });
 
   it("works the same on a phone (owner, 8 Dec), saying tap", async () => {
     await render(<Harness>{(vm) => <PanelMap vm={vm} desk={false} />}</Harness>);
-    expect(screen.getByText("Tap a panel to mark damage or a paint-meter reading")).toBeTruthy();
+    expect(screen.getByText("Tap a panel to record damage or a recon cost")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("panel-roof"));
     await fireEvent.press(screen.getByTestId("pstate-Scratches"));
     expect(last.markedPanels).toEqual([{ panel: "roof", state: "Scratches", microns: null }]);
   });
 
-  it("retains conditions, reading and the existing photo across navigation and collapse", async () => {
+  it("retains conditions, recon cost and the existing photo across navigation and collapse", async () => {
     await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
     const press = (id: string) => fireEvent.press(screen.getByTestId(id));
     await press("panel-bonnet");
     await press("pstate-Dents");
     await press("pstate-Scratches");
-    await fireEvent.changeText(screen.getByTestId("panel-microns"), "180");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "2350");
     await press("add-panel-photo");
     await fireEvent.press(screen.getByLabelText("Collapse panel controls"));
-    expect(screen.queryByTestId("panel-microns")).toBeNull();
+    expect(screen.queryByTestId("panel-cost")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Next panel"));
     expect(screen.queryByLabelText("Photo of Bonnet")).toBeNull();
     await press("panel-row-bonnet");
     expect(screen.getByLabelText("Photo of Bonnet")).toBeTruthy();
-    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Dents", additional_states: ["Scratches"], microns: 180 }]);
+    const both = [{ panel: "bonnet", state: "Scratches", additional_states: ["Dents"], microns: null, recon_zar: 2350 }];
+    expect(last.markedPanels).toEqual(both);
+    await press("pstate-Scratches");
+    await press("pstate-Scratches");
+    expect(last.markedPanels).toEqual(both);
     await press("pstate-Dents");
-    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Scratches", microns: 180 }]);
+    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Scratches", microns: null, recon_zar: 2350 }]);
     await press("pstate-No damage");
-    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: null, microns: 180 }]);
-    await fireEvent.changeText(screen.getByTestId("panel-microns"), "");
+    expect(screen.queryByTestId("panel-subtotal")).toBeNull();
     expect(last.markedPanels).toEqual([]);
     expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({});
   });

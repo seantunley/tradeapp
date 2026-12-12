@@ -12,12 +12,12 @@ from core.car_fields import car_fields
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panels
+from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panels, panel_recon_lines
 
 router = APIRouter()
 RECON = photo_store.RECON
 FIELDS = ("overall_condition", "service_history", "extras_fitted", "extras_other", "marked_panels")
-RECON_FIELDS = ("category", "label", "area", "description", "amount_zar")
+RECON_FIELDS = ("body_panel", "category", "label", "area", "description", "amount_zar")
 RECON_EDIT_FIELDS = ("category", "area", "amount_zar")
 PROJECTION = car_fields(*FIELDS, RECON, "reconditioning_total_zar", "reference", "condition_revision",
                         "condition_edited_at", "body_panels_edited_at", "retracted", "deleted_at")
@@ -97,6 +97,8 @@ def recon_changes(before, lines):
         if index is not None and (index >= len(before) or index in sources):
             raise HTTPException(422, "Each existing reconditioning line must be used at most once.")
         update = line.model_dump(include=set(RECON_EDIT_FIELDS), exclude_unset=True)
+        if index is not None and before[index].get("body_panel") and update:
+            raise HTTPException(422, "Edit this repair cost in Body panels.")
         if "amount_zar" in update:
             update["amount_zar"] = float(update["amount_zar"])
         if "category" in update:
@@ -108,6 +110,25 @@ def recon_changes(before, lines):
         after.append(item)
         sources.append(index)
     return after, sources
+
+
+def sync_panel_costs(before, lines, marks):
+    """Keep manual lines and their source indices, then upsert one row per priced panel by ID."""
+    if lines is None:
+        rows, sources = before, range(len(before))
+    else:
+        rows, sources = recon_changes(before, lines)
+    result, indices = [], []
+    for row, index in zip(rows, sources):
+        if not row.get("body_panel"):
+            result.append(row)
+            indices.append(index)
+    linked = {r["body_panel"]: i for i, r in enumerate(before) if r.get("body_panel")}
+    for line in panel_recon_lines(marks):
+        source = linked.get(line["body_panel"])
+        result.append({**before[source], **line} if source is not None else line)
+        indices.append(source)
+    return result, indices
 
 
 def audit_recon(items):
@@ -141,9 +162,10 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         before, after = {key: sub.get(key) for key in update}, dict(update)
         sources = list(range(len(old[RECON])))
         moved_lines = {}
-        if RECON in payload.model_fields_set:
+        if RECON in payload.model_fields_set or "marked_panels" in update:
             old_lines = sub.get(RECON) or []
-            new_lines, sources = recon_changes(old_lines, payload.reconditioning_items)
+            manual = payload.reconditioning_items if RECON in payload.model_fields_set else None
+            new_lines, sources = sync_panel_costs(old_lines, manual, update.get("marked_panels", old["marked_panels"]))
             if new_lines != old_lines or sources != list(range(len(old_lines))):
                 try:
                     await photo_store.rebind_recon(sub_id, old_lines, new_lines, sources)

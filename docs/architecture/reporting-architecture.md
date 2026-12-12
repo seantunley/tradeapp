@@ -134,7 +134,7 @@ The server reads saved values and authorises the request. Dealer Files carry the
 
 ## Body panels in the Trust Report (#948, in review)
 
-`backend/pdf_valuation/panels.py` groups the numbered map with its ordered condition list after vehicle details. Unseen vehicles and inspections with no findings skip the section. The renderer caches the static artwork and layout, and the document fingerprint includes the assets. Private captures are excluded. The section is composed before signing.
+`backend/pdf_valuation/panels.py` groups the numbered map and ordered conditions with their recon costs after vehicle details. Unseen vehicles and empty inspections skip this section. Invalid legacy panel data omits the map with a log warning so report generation can continue. The reconditioning total sums the ordinary and linked rows once. The renderer caches only static artwork and layout, and the fingerprint includes these assets. Private panel photos stay out of the report.
 
 ## Revision history
 

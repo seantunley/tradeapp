@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, type MarkedPanel } from "@/src/features/submit/options";
+import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
@@ -45,7 +45,11 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
   const desk = useDesk();
   const initial = editor.initial?.marked_panels ?? [];
   const marks = draft ?? initial;
-  const dirty = !!draft && JSON.stringify(marks) !== JSON.stringify(initial);
+  const dirty = !!draft && (marks.length !== initial.length || marks.some((mark, i) => {
+    const old = initial[i];
+    return mark.panel !== old.panel || mark.microns !== old.microns || mark.recon_zar !== old.recon_zar
+      || panelConditions(mark).join() !== panelConditions(old).join();
+  }));
   const save = async () => {
     if (await editor.save({ marked_panels: marks })) onClose();
   };
@@ -106,13 +110,15 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
   const [service, setService] = useState(initial.service_history);
   const [extras, setExtras] = useState(initial.extras_fitted ?? []);
   const [other, setOther] = useState(initial.extras_other ?? "");
-  const [lines, setLines] = useState(existing);
+  const linked = initial.reconditioning_items.filter(line => !!line.body_panel);
+  const manual = existing.filter(line => !initial.reconditioning_items[line.key].body_panel);
+  const [lines, setLines] = useState(manual);
   const [nextKey, setNextKey] = useState(existing.length);
   const updateLine = (key: number, update: Partial<DraftLine>) =>
     setLines(rows => rows.map(row => row.key === key ? { ...row, ...update } : row));
 
   const recon = lines.map(line => draftUpdate(line, line.index == null ? undefined : existing[line.index]));
-  const reconChanged = recon.length !== existing.length || recon.some((line, i) => line.index !== i || Object.keys(line).length > 1);
+  const reconChanged = recon.length !== manual.length || recon.some((line, i) => line.index !== manual[i].index || Object.keys(line).length > 1);
   const patch: ConditionPatch = {
     ...(condition !== initial.overall_condition ? { overall_condition: condition } : {}),
     ...(service !== initial.service_history ? { service_history: service } : {}),
@@ -125,7 +131,8 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
     return (line.category === original?.category || RECON_CATEGORIES.some(category => category === line.category))
       && (line.amount === original?.amount || validAmount(line.amount));
   });
-  const total = lines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
+  const panelTotal = linked.reduce((sum, row) => sum + (row.amount_zar ?? 0), 0);
+  const total = lines.reduce((sum, line) => sum + (Number(line.amount) || 0), panelTotal);
   return <View style={s.form}>
     <View style={desk ? s.columns : s.form}>
       <Box label="Overall condition" style={desk ? s.option : undefined}>
@@ -151,6 +158,13 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
         setNextKey(key => key + 1);
       }} />
     </View>
+    {linked.length ? <View style={s.line}>
+      <Text style={s.note}>Included automatically. Edit these costs in Body panels.</Text>
+      {linked.map(line => <View key={line.body_panel} style={s.reconHeader}>
+        <Text style={s.item}>{line.area}</Text>
+        <Text style={s.item}>{reconRand(line.amount_zar ?? 0)}</Text>
+      </View>)}
+    </View> : null}
     {lines.length ? lines.map((line, i) => (
       <View key={line.key} style={s.line}>
         <View style={s.reconHeader}>
@@ -174,7 +188,7 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
           </Box>
         </View>
       </View>
-    )) : <Text style={s.note}>No reconditioning items.</Text>}
+    )) : linked.length ? null : <Text style={s.note}>No reconditioning items.</Text>}
     <View style={s.reconHeader}><Text style={s.heading}>Recon estimate</Text><Text style={s.heading}>{reconRand(total)}</Text></View>
     {!valid ? <Text style={s.note}>Choose a category and enter a cost above R 0 for each new item. Costs can use up to two decimal places.</Text> : null}
     <EditActions editor={editor} dirty={Object.keys(patch).length > 0} valid={valid} onCancel={onClose}

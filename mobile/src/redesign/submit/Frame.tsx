@@ -6,7 +6,7 @@ import React from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { extrasText, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
+import { extrasText, panelCosts, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, heading, TYPE } from "../fonts";
 import { km, rand } from "../format";
@@ -110,6 +110,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
       ["Photos", `${photos} of 6`],
     ]],
     [4, "Recon", vm.unseen ? [["Recon estimate", "Not needed: unseen"]] : [
+      ...panelCosts(vm.markedPanels).map(item => [item.name, rand(item.amount)] as [string, string]),
       ...lines.map((r) => [`${r.category ?? "Other"} · ${r.area || "—"}`, rand(Number(digits(r.amount)) || 0)] as [string, string]),
       ["Recon estimate", rand(vm.reconTotal)],
     ]],

@@ -168,7 +168,7 @@ Detailed provider configuration and observations belong in the private operating
 
 ## Inspection field boundaries (#948, in review)
 
-The covering dealer projection restricts `additional_states` to known condition names and caps the list at three. The photo viewer requests signed links through the existing owner endpoint. The report reads validated inspection fields and packaged artwork. It never requests the owner's panel photos.
+The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
 
 ## Revision history
 

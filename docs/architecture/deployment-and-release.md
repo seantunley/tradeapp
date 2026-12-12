@@ -106,7 +106,7 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 ## Body panel assets (#948, in review)
 
-Build the backend image from the repository root. Both `mobile/assets/images/body-panels.json` and `body-panels.webp` must reach `/app/mobile/assets/images/`. Release the API that preserves additional conditions before enabling the editor. Smoke-test a Trust Report with a marked panel to exercise asset loading.
+Build the backend image from the repository root. Both `mobile/assets/images/body-panels.json` and `body-panels.webp` must reach `/app/mobile/assets/images/`. Release API support for `recon_zar` before enabling price entry. Confirm a priced panel appears once in the recon total on submission, editing and resubmission. Smoke-test a Trust Report with a marked panel to exercise asset loading.
 
 ## Revision history
 

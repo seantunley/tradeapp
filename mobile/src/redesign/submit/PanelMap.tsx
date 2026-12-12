@@ -4,7 +4,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { Image as Artwork } from "expo-image";
 import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
-import { type MarkedPanel, panelConditions, PANEL_STATES, PANELS } from "@/src/features/submit/options";
+import { type MarkedPanel, panelConditions, panelCostTotal, PANEL_STATES, PANELS } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
@@ -12,7 +12,7 @@ import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
 import { Btn, Field } from "../ui";
-import { digits } from "./model";
+import { rand } from "../format";
 
 type PanelShape = { d: string; hit: [number, number, number, number]; label: [number, number] };
 const { size, colors, panels: PANEL_GEOMETRY } = require("../../../assets/images/body-panels.json") as {
@@ -99,13 +99,17 @@ function Badge({ marks, panel }: { marks: MarkedPanel[]; panel: string }) {
 export function PanelReadings({ marks, empty = "No panels marked yet", selected, onSelect }: {
   marks: MarkedPanel[]; empty?: string; selected?: string | null; onSelect?: (id: string) => void;
 }) {
+  const subtotal = panelCostTotal(marks);
   return <View style={s.list}>
-    <Text style={s.listTitle} accessibilityRole="header">Marked panels</Text>
+    <View style={[s.section, { justifyContent: "space-between" }]}>
+      <Text style={s.listTitle} accessibilityRole="header">Marked panels</Text>
+      {subtotal > 0 ? <Text style={[s.label, { color: C.green }]} testID="panel-subtotal">Panel recon {rand(subtotal)}</Text> : null}
+    </View>
     {!marks.length ? <Text style={s.hint}>{empty}</Text> : null}
     {marks.map(mark => {
       const active = selected === mark.panel;
       const name = PANELS.find(([id]) => id === mark.panel)?.[1] ?? mark.panel;
-      const value = [...panelConditions(mark), ...(mark.microns ? [mark.microns + " microns"] : [])].join(" · ");
+      const value = [...panelConditions(mark), ...(mark.recon_zar ? [rand(mark.recon_zar)] : []), ...(mark.microns ? [mark.microns + " microns"] : [])].join(" · ");
       const content = <>
         <Badge marks={marks} panel={mark.panel} />
         <Text style={s.panelName}>{name}</Text>
@@ -133,7 +137,7 @@ export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels
       const on = selected === id;
       return <Pressable key={id} onPress={() => onSelect(id)} testID={`panel-${id}`} accessibilityRole="button"
         accessibilityLabel={`${label}${mark?.state ? `: ${panelConditions(mark).join(", ").toLowerCase()}` : ""}${photo ? ", photo attached" : ""}`}
-        accessibilityHint={mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
+        accessibilityHint={mark?.recon_zar ? `Recon cost ${rand(mark.recon_zar)}` : mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
         accessibilityState={{ selected: on }} aria-pressed={on}
         onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered(value => value === id ? null : value)}
         onFocus={() => setFocused(id)} onBlur={() => setFocused(value => value === id ? null : value)}
@@ -202,22 +206,24 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const name = PANELS[idx]?.[1];
   const cur = marks.find(p => p.panel === sel);
   const conditions = panelConditions(cur);
-  const set = (items: string[], microns: number | null) => {
+  const [costError, setCostError] = useState<string | null>(null);
+  const set = (items: string[], cost?: number, microns = cur?.microns ?? null) => {
     if (!sel) return;
-    const [state, ...others] = items;
-    const next: MarkedPanel = { panel: sel, state: state ?? null, microns,
+    setCostError(null);
+    const [state, ...others] = PANEL_STATES.filter(item => items.includes(item));
+    const next: MarkedPanel = { panel: sel, state: state ?? null, microns, ...(cost ? { recon_zar: cost } : {}),
       ...(others.length ? { additional_states: others } : {}) };
     const all = marks.filter(p => p.panel !== sel);
-    if (state || microns) all.push(next);
+    if (state || microns || cost) all.push(next);
     setMarks(PANELS.flatMap(([id]) => all.filter(p => p.panel === id)));
   };
   const toggle = (value: string) => {
     const items = value === NONE ? [] : conditions.includes(value)
       ? conditions.filter(state => state !== value) : [...conditions, value];
-    set(items, cur?.microns ?? null);
+    set(items, value === NONE ? undefined : cur?.recon_zar);
   };
   const step = (delta: number) => select(PANELS[((idx < 0 && delta < 0 ? 0 : idx) + delta + PANELS.length) % PANELS.length][0]);
-  const prompt = (desk ? "Click" : "Tap") + " a panel to mark damage or a paint-meter reading";
+  const prompt = (desk ? "Click" : "Tap") + " a panel to record damage or a recon cost";
   return <View style={s.outer} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
     {!inSheet ? <View style={s.section}>
       <Text style={s.title} accessibilityRole="header">Body panels</Text>
@@ -247,18 +253,28 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
             <Text style={s.label}>Panel condition</Text>
             <Text style={s.hint}>Select all that apply</Text>
           </View>
-          <Choice label={NONE} checked={!conditions.length} press={() => toggle(NONE)} />
+          <Choice label={NONE} checked={!conditions.length && !cur?.recon_zar} press={() => toggle(NONE)} />
           {[PANEL_STATES.slice(0, 2), PANEL_STATES.slice(2)].map(pair => <View key={pair[0]} style={s.pair}>
             {pair.map(label => <Choice key={label} label={label} checked={conditions.includes(label)} press={() => toggle(label)} />)}
           </View>)}
-          <View style={s.meter}>
-            <Text style={s.label}>Paint thickness <Text style={s.hint}>(optional)</Text></Text>
-            <View>
-              <Field value={cur?.microns ? String(cur.microns) : ""} keyboardType="number-pad" placeholder="e.g. 180"
-                maxLength={4} style={{ paddingRight: 52 }} accessibilityLabel="Paint thickness in microns" testID="panel-microns"
-                onChangeText={v => set(conditions, Math.min(5000, Number(digits(v))) || null)} />
-              <Text pointerEvents="none" style={s.unit}>µm</Text>
-            </View>
+          <View style={s.cost}>
+            <Text style={s.label}>Recon cost <Text style={s.hint}>(optional)</Text></Text>
+            <Field prefix="R" value={cur?.recon_zar ? rand(cur.recon_zar).slice(2) : ""} keyboardType="number-pad"
+              placeholder="0" accessibilityLabel="Panel recon cost in rand" testID="panel-cost"
+              onChangeText={value => {
+                const raw = value.trim().replace(/^R/i, "").replace(/\s/g, "");
+                if (!/^\d*$/.test(raw) || Number(raw) > 10_000_000) {
+                  setCostError(sel);
+                  return;
+                }
+                set(conditions, Number(raw));
+              }} />
+            {costError === sel ? <Text accessibilityRole="alert" style={s.hint}>Amount unchanged. Enter whole rand up to R 10 000 000.</Text>
+              : <Text style={s.hint}>Included in the recon estimate automatically.</Text>}
+            {cur?.microns ? <View style={s.section}>
+              <Text style={s.hint}>Previous reading · {cur.microns} µm</Text>
+              <Btn small kind="graphite" label="Remove reading" onPress={() => set(conditions, cur.recon_zar, null)} />
+            </View> : null}
           </View>
           {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : null}
         </> : null}
@@ -290,8 +306,7 @@ const s = StyleSheet.create({
   half: { flex: 1, minWidth: 0 },
   choiceLabel: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 18, flex: 1 },
   tick: { width: 17, height: 17, alignItems: "center", justifyContent: "center", borderRadius: 10 },
-  meter: { marginTop: 6, gap: 8 },
-  unit: { ...body(500), fontSize: 15, lineHeight: 20, color: C.paper, position: "absolute", right: 14, top: "50%", marginTop: -10 },
+  cost: { marginTop: 6, gap: 8 },
   list: { borderTopColor: C.mist, borderTopWidth: 1, paddingTop: 12, marginTop: 6, gap: 4 },
   listTitle: { ...heading(700), fontSize: 18, lineHeight: 24, marginBottom: 4, color: C.white },
   row: { flexDirection: "row", alignItems: "center", minHeight: 39, gap: 9, paddingHorizontal: 8, paddingVertical: 6,

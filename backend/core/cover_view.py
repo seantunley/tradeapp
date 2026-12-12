@@ -357,7 +357,7 @@ _SUBMISSION = _obj(
     service_history=_enum(*SERVICE_HISTORY), last_service_date=_date, last_service_mileage=_KM,
     registered_after_discontinued=_bool, manual_entry=_bool,
     variant_manufacture_range=_obj(min=_YEAR, max=_YEAR), photos=photos,
-    reconditioning_items=_list(_obj(category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES), area=_label(60),
+    reconditioning_items=_list(_obj(body_panel=_enum(*PANELS), category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES), area=_label(60),
                                     amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30),
     reconditioning_total_zar=_ZAR,
     # Give cover (#211): body type and the dealership's province are fixed choices; when the car stops taking covers
@@ -367,6 +367,7 @@ _SUBMISSION = _obj(
     # (typed, like a recon line's area)
     extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
     marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX),
+                             recon_zar=_num(1, 10_000_000),
                              additional_states=_list(_enum(*PANEL_STATES), len(PANEL_STATES) - 1)),
                         len(PANELS)),
     # who submitted it (SD-7)

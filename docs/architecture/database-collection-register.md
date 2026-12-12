@@ -37,7 +37,7 @@ The startup and writer inventory above is not the observed physical catalog. Com
 
 ## Panel records (#948, in review)
 
-Submission and draft records keep `marked_panels` inline, including any secondary conditions. The submission's `panel_photo_ids` reference the original panel keys. Actual captures stay in the existing submission media slots. This change introduces no collection or retention rule.
+Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
 
 ## Revision history
 
