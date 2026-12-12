@@ -199,11 +199,11 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 ## Trust Report builder for the owning dealership (#940, in review)
 
-`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and the highest received price when the list is complete. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
+`VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
 
 Only users with the existing My Offer edit permission can add or change it here. Saving calls the same deal handler with only `dealer_offer_zar`. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
 
-Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and the unsent email draft use the preview bytes. Email downloads an Outlook-compatible .eml file with the customer PDF attached. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
+Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
 
 ## Revision history
 

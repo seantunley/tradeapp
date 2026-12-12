@@ -8,6 +8,7 @@ import { NavIcon } from "../NavIcon";
 import { C, useDesk } from "../tokens";
 import { TrustReportSheet } from "../TrustReportSheet";
 import { Btn, Field } from "../ui";
+import { bestCoverId } from "./model";
 import type { VehicleScreen } from "./useVehicleScreen";
 
 function selection(id: string, reference: string, offer: boolean, covers: boolean) {
@@ -32,7 +33,7 @@ function Option({ name, detail, reason, checked, saving, toggle, testID }: {
       onPointerEnter: () => setHover(true), onPointerLeave: () => setHover(false),
     } : {})}>
       <Pressable accessibilityRole="switch" accessibilityLabel={name} accessibilityHint={reason || detail}
-        accessibilityState={{ checked, disabled }} testID={testID} disabled={disabled} onPress={toggle}
+        accessibilityState={{ checked, disabled }} aria-checked={checked} testID={testID} disabled={disabled} onPress={toggle}
         style={({ hovered, focused }: any) => [s.switchRow, disabled && s.muted,
           !disabled && (hovered || focused) && { backgroundColor: C.wash }]}>
         <View style={s.copy}>
@@ -74,10 +75,12 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
   const offer = x.offer.saved;
   const hasOffer = offer != null && Number.isInteger(offer) && offer > 0;
   const count = x.v.totalCoverOffers ?? x.covers.length;
-  const highest = x.covers[0]?.price_zar;
+  // The vehicle page's rule: the highest open cover, never a declined or closed one.
+  const best = bestCoverId(x.covers, x.sub.deal);
+  const highest = x.covers.find(cover => cover.id === best)?.price_zar;
   const coverIssue = x.v.coversLoadedAt === null ? "Couldn’t check covers. Refresh the vehicle to try again."
     : count > 0 ? undefined : x.v.coversLoadedAt ? "No covers have been received for this vehicle yet." : "Checking for covers…";
-  const offerIssue = hasOffer ? undefined : x.canEdit ? "Save My Offer on this vehicle to include it."
+  const offerIssue = hasOffer ? undefined : x.canEdit ? "Use Add offer to record My Offer and include it."
     : "Ask a dealership manager to record My Offer on this vehicle.";
   const saving = x.outcome.saving;
   // If a refresh removes a selected extra, require an explicit choice before generating again.
@@ -173,7 +176,7 @@ const s = StyleSheet.create({
   muted: { opacity: 0.58 },
   editor: { alignItems: "flex-start", paddingHorizontal: 14, paddingBottom: 12, gap: 8 },
   actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
-  phone: { flexDirection: "column-reverse", alignItems: "stretch" },
+  phone: { flexDirection: "column-reverse", alignItems: "stretch", flexWrap: "nowrap" },
   field: { width: 170, maxWidth: "100%" },
   summary: { flexDirection: "row", gap: 12, alignItems: "center", marginVertical: 6 },
 });

@@ -3,6 +3,7 @@ import { Platform, Text, useWindowDimensions, View } from "react-native";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { fetchAuthedPdf } from "@/src/utils/authedPdf";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { toast } from "@/src/components/feedback/toast";
@@ -38,6 +39,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
   const pdf = useRef<Blob | null>(null);
   const reader = useRef<FileReader | null>(null);
   const web = Platform.OS === "web";
+  const phoneWeb = web && isTouchScreen();
   // A changed edition, including switching back to an earlier one, must wait for its own PDF.
   const request = useMemo(() => ({ path, attempt }), [path, attempt]);
   useEffect(() => {
@@ -110,6 +112,19 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
       return;
     }
     if (!url || !pdf.current || reader.current) return;
+    if (phoneWeb) {
+      // Phone mail apps don't open an .eml as a draft: share the PDF itself. Called straight from the press.
+      const file = new File([pdf.current], filename, { type: "application/pdf" });
+      if (navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file], title: "TradeAPP Trust Report" }).catch(error => {
+          if (error?.name !== "AbortError") toast.error("Couldn’t share the Trust Report", "Download the PDF and attach it in your email app.");
+        });
+      } else {
+        saveAs(url, filename);
+        toast.info("PDF downloaded", "Attach it in your email app.");
+      }
+      return;
+    }
     const task = new FileReader();
     reader.current = task;
     task.onload = () => {
@@ -146,7 +161,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
       </View> : undefined)}>
       {controls}
       {ownerCopy && shown && "url" in shown ? <Text style={[TYPE.textXs, { color: C.sand, marginBottom: 8 }]}>
-        PDF ready · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? "  ·  Email downloads an Outlook draft with this PDF attached." : "  ·  Customer email disabled."}
+        PDF ready · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? (phoneWeb ? "  ·  Email lets you choose your mail app." : "  ·  Email downloads an Outlook draft with this PDF attached.") : "  ·  Customer email disabled."}
       </Text> : null}
       {url && externalViewer ? (
         <View style={{ gap: 10, marginVertical: 16, alignItems: "center" }} testID="trust-report-preview">

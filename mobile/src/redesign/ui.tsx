@@ -362,7 +362,7 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
       {...props}
       onFocus={(e) => { setFocus(true); onFocus?.(e); }}
       onBlur={(e) => { setFocus(false); onBlur?.(e); }}
-      style={[body(400), s.inputText, prefix ? { flex: 1, minHeight: desk ? 41 : 49 } : box, webOnly({ outlineStyle: "none" }), style]}
+      style={[body(400), s.inputText, prefix ? { flex: 1, minWidth: 0, minHeight: desk ? 41 : 49 } : box, webOnly({ outlineStyle: "none" }), style]}
     />
   );
   if (!prefix) return input;

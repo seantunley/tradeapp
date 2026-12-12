@@ -307,6 +307,19 @@ describe("Trust Report builder", () => {
     expect(patches()).toHaveLength(0);
   });
 
+  it("shows the highest open cover, never a declined one, and says whether each switch is on", async () => {
+    const list = [{ ...covers[0], id: "x", price_zar: 900000, status: "declined" }, { ...covers[0], id: "y", price_zar: 310000, status: "active" }];
+    const r = await render(<VehicleRedesign view={view({ covers: list })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    const option = screen.getByTestId("trust-report-covers");
+    expect(option).toHaveTextContent(/2 covers · Highest R 310 000/);
+    expect(option).not.toBeChecked();
+    await fireEvent.press(option);
+    expect(screen.getByTestId("trust-report-covers")).toBeChecked();
+    await r.rerender(<VehicleRedesign view={view({ covers: [list[0]] })} />);
+    expect(screen.getByTestId("trust-report-covers")).not.toHaveTextContent(/Highest/);
+  });
+
   it("disables unavailable options and never substitutes the buy-in for My Offer", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 280000 }, canEdit: false, covers: [] })} />);
     await fireEvent.press(screen.getByTestId("download-pdf"));
