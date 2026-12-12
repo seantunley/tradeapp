@@ -57,6 +57,9 @@ TradeAPP design assets are versioned in docs/design; screenshots/prototypes are 
 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
+### The dealer's own vehicle page on a computer
+
+[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Only the photo on show is downloaded. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
 
 ## 5. Session and platform storage architecture
 
@@ -153,3 +156,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-12 | 3.1 | Described the photo block on the dealer's own vehicle page (#874); only that section was re-verified |

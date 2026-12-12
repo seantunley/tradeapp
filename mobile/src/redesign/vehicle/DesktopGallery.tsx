@@ -31,8 +31,8 @@ export function DesktopGallery({ sub }: { sub: any }) {
         {photos.length > 1 ? <>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onPress={() => move(-1)} style={[s.arrow, { left: 10 }]}><ChevronLeft size={26} color={D.text} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Next photo" onPress={() => move(1)} style={[s.arrow, { right: 10 }]}><ChevronRight size={26} color={D.text} /></Pressable>
-          <View style={s.count} pointerEvents="none"><Text style={s.countText}>{current.label} · {index + 1} / {photos.length}</Text></View>
         </> : null}
+        <View style={s.count} pointerEvents="none"><Text style={s.countText}>{photos.length > 1 ? `${current.label} · ${index + 1} / ${photos.length}` : current.label}</Text></View>
       </View> : <View style={[s.hero, s.empty]}><ImageOff size={28} color={D.muted} /><Text style={ds.text}>No vehicle photos yet</Text></View>}
     </View>
     <Sheet open={expanded} onClose={() => setExpanded(false)} title={current?.label || "Vehicle photo"} width={1000} testID="photos-sheet" actions={<><Btn small label="Previous photo" disabled={photos.length < 2} onPress={() => move(-1)} /><Btn small label="Next photo" disabled={photos.length < 2} onPress={() => move(1)} /><Btn small label="Close" onPress={() => setExpanded(false)} /></>}>
