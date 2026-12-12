@@ -7,6 +7,8 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
+import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
+import { CoverStatus, CoverVehicle, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
 import { CHECK_SUBMISSION } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
@@ -149,30 +151,31 @@ function Nothing({ h, text }: { h: History; text: string }) {
 function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const compact = width < VEHICLE_PREVIEW_COMPACT_AT;
+  const compact = width < 1360;
   const layout = useVehicleLayout("history");
   const [sort, setSort] = useState<TableSort>();
   const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
   const columns: Col<Mine>[] = [
-    { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw, needsCheck }) => (
-      <VehicleRowPreview photo={photo(raw)} vehicle={raw} fallback={raw.reference} compact={compact}>
+    { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 252 : 320, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw, needsCheck }) => (
+      <CoverVehicle target="history" photo={photo(raw)} car={raw} plate={raw.license_number} compact={compact}>
         {needsCheck ? <SubmissionAttention /> : null}
-      </VehicleRowPreview>
+      </CoverVehicle>
     ) },
-    ...vehicleIdentityColumns<Mine>(row => row.raw),
-    { key: "submitted", label: "Submitted", width: 104, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => dayMonthYear(raw.created_at) },
-    { key: "val", label: "Recorded value", width: 104, align: "right", sortValue: valuation, render: r => fig(rand(valuation(r))) },
-    { key: "top", label: "Top cover", width: 108, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => fig(rand(raw.highest_cover_zar || null)) },
-    { key: "status", label: "Status", width: compact ? 116 : 140, sortValue: ({ status }) => status, render: ({ status }) => <Tag large label={status} tone={TONE[status]} /> },
+    { key: "submitted", label: "Submitted", minWidth: 94, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => submittedTime(raw.created_at) },
+    { key: "val", label: "Recorded value", minWidth: 114, align: "right", sortValue: valuation, render: r => <Text style={row.amount}>{rand(valuation(r))}</Text> },
+    { key: "top", label: "Top cover", minWidth: 96, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => <Text style={row.amount}>{rand(raw.highest_cover_zar || null)}</Text> },
+    { key: "status", label: "Status", minWidth: 104, align: "center", sortValue: ({ status }) => status, render: ({ status }) => <CoverStatus label={status} tone={TONE[status]} /> },
+    { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
   ];
-  const rows = sortTableRows(h.shown, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
+  const sortColumns = [...columns, ...vehicleIdentityColumns<Mine>(r => r.raw)];
+  const rows = sortTableRows(h.shown, sortColumns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
   const empty = <Nothing h={h} text={NO_MATCH} />;
   return (
     <Page fit testID="history-page">
       {h.tab === "mine" ? (
         <>
           <HistoryControls h={h} g={g}>
-            <HistoryToolbar layout={layout} columns={columns} sort={sort} onSort={setSort} testID="history-block-sort"
+            <HistoryToolbar listSort layout={layout} columns={sortColumns} sort={sort} onSort={setSort} testID="history-block-sort"
               search={<ListSearch value={h.q} onChangeText={h.setQ} placeholder="Search reference, make or model" accessibilityLabel="Search history" testID="history-search" />}
               filters={<MineFilters h={h} />} />
           </HistoryControls>
@@ -189,7 +192,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
               </VehicleBlock>
             )} />
           ) : (
-            <DTable spacious label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
+            <DTable vehicleRows label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
               sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} onOpen={open} empty={empty} />
           )}
         </>
@@ -198,14 +201,14 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   );
 }
 
-function HistoryToolbar<T>({ layout, columns, sort, onSort, testID, search, filters }: {
-  layout: ReturnType<typeof useVehicleLayout>; columns: Col<T>[]; sort?: TableSort;
+function HistoryToolbar<T>({ listSort, layout, columns, sort, onSort, testID, search, filters }: {
+  listSort?: boolean; layout: ReturnType<typeof useVehicleLayout>; columns: Col<T>[]; sort?: TableSort;
   onSort: (sort: TableSort | undefined) => void; testID: string; search: React.ReactNode; filters?: React.ReactNode;
 }) {
   return (
     <ListToolbar search={search} filters={<>
       {filters}
-      {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={onSort} testID={testID} /> : null}
+      {listSort || layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={onSort} testID={testID} /> : null}
     </>}>
       <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} />
     </ListToolbar>
@@ -325,11 +328,13 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
         <>
           <MineSearch h={h} />
           <MineFilters h={h} scroll />
-          <View>
+          <View style={row.cards}>
             {h.shown.map(({ raw: r, status, needsCheck }) => (
-              <ListRow key={r.id} uri={photo(r)} vehicle={r} line={[r.reference, r.mileage != null ? km(r.mileage) : null, needsCheck ? CHECK_SUBMISSION : null].filter(Boolean).join(" · ")}
-                tag={status} tone={TONE[status]} amount={r.highest_cover_zar ? rand(r.highest_cover_zar) : "—"}
-                onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`} />
+              <VehicleListCard key={r.id} target="history" photo={photo(r)} car={r} status={{ label: status, tone: TONE[status] }}
+                amount={rand(r.highest_cover_zar || null)} footer={[submittedTime(r.created_at), valueSource(carValues(r))].filter(Boolean).join(" · ")}
+                onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`}>
+                {needsCheck ? <SubmissionAttention /> : null}
+              </VehicleListCard>
             ))}
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
           </View>

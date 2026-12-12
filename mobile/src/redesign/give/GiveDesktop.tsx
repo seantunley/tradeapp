@@ -6,7 +6,7 @@ import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { ValueSourceBadge } from "../DesktopValuation";
 import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { body, heading, TYPE } from "../fonts";
-import { CoverDeadline, CoverVehicle, OpenLabel, coverList as row, localClock } from "../CoverList";
+import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, coverList as row, localClock } from "../CoverList";
 import { ListSearch } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
 import { Sheet } from "../Sheet";
@@ -37,7 +37,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   openId: string | null; onSelect: (c: GiveCar) => void; renderOpen: (c: GiveCar) => React.ReactNode;
 }) {
   const now = useNow();
-  const compact = useWindowDimensions().width < 1120;
+  const compact = useWindowDimensions().width < 1360;
   const [sortOpen, setSortOpen] = useState(false);
   const [searches, setSearches] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -64,8 +64,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports, g.f.newOnly].filter(Boolean).length;
   const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null, newOnly: false });
   const columns: Col<GiveCar>[] = [
-    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 172 : 290, render: c => (
-      <CoverVehicle car={c} photo={c.thumbnail} compact={compact}>
+    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 252 : 320, render: c => (
+      <CoverVehicle target="cover_queue" car={c} photo={c.thumbnail} compact={compact}>
         {g.savedCars.has(c.id) && !g.savedOnly ? <Tag label="Saved" tone="dim" /> : null}
       </CoverVehicle>
     ) },
@@ -74,7 +74,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
     { key: "status", label: "Your status", minWidth: 96, flex: 1.23, render: c => {
       const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
       return <View style={row.stack}>
-        <Text style={[row.strong, tag?.tone === "green" && { color: C.green }]}>{tag?.label ?? (c.viewed_before ? "Viewed before" : "Cover needed")}</Text>
+        <CoverStatus {...(tag ?? (c.viewed_before ? { label: "Viewed before", tone: "dim" } : { label: "Cover needed", tone: "amber" }))} />
         {c.dealership_province ? <Text style={row.secondary}>{c.dealership_province}</Text> : null}
         {c.has_trust_report ? <Text style={[row.secondary, { color: C.green }]}>Trust Report</Text> : null}
       </View>;
@@ -88,7 +88,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       </View>;
     } },
     { key: "retail", label: "Retail", minWidth: 86, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
-    { key: "expand", label: "", width: compact ? 54 : 72, render: c => <OpenLabel expanded={c.id === openId} /> },
+    { key: "expand", label: "", width: 82, render: c => <OpenLabel expanded={c.id === openId} /> },
   ];
   const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
   const sortLabel = g.sort.key === "left" ? g.sort.dir === 1 ? "Soonest first" : "Latest first" : `${sorts[g.sort.key]} ${g.sort.dir === 1 ? "↑" : "↓"}`;
@@ -185,7 +185,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 );
               }} />
           ) : (
-            <DTable label={label} columns={columns}
+            <DTable vehicleRows label={label} columns={columns}
               rows={rows} rowKey={c => c.id} onOpen={onSelect}
               sort={g.sort} onSort={k => g.sortBy(k as GiveSortKey)}
               expand={c => c.id === openId ? renderOpen(c) : null} empty={empty} testID="give-table" />
@@ -234,7 +234,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
 function Money({ v, what, list }: { list?: boolean; v: ReturnType<typeof carValues>; what: "trade" | "retail" }) {
   const n = v[what];
   return (
-    <Text style={list ? [row.amount, what === "retail" && body(400)] : s.figure} accessibilityLabel={v.estimate && n != null ? `Estimated ${what} ${rand(n)}` : undefined}>
+    <Text style={list ? row.amount : s.figure} accessibilityLabel={v.estimate && n != null ? `Estimated ${what} ${rand(n)}` : undefined}>
       {rand(n)}
     </Text>
   );

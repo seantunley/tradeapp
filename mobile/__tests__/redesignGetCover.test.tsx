@@ -88,8 +88,8 @@ describe("Get cover desktop", () => {
     ] });
     await reply("/api/drafts", { drafts: [] });
     const ford = screen.getByTestId("current-row-s1");
-    expect(within(ford).getByText("Ford Ranger")).toBeTruthy();
-    expect(within(ford).getByText("2021 · 2.0 Bi-Turbo")).toBeTruthy();
+    expect(within(ford).getByText("2021 Ford Ranger")).toBeTruthy();
+    expect(within(ford).getByText("2.0 Bi-Turbo")).toBeTruthy();
     expect(within(ford).getByText("Price raised")).toBeTruthy();
     expect(within(ford).getByText("10:07 SAST")).toBeTruthy();
     expect(within(screen.getByTestId("current-row-s3")).getByText("10 Dec · 23:30 SAST")).toBeTruthy();

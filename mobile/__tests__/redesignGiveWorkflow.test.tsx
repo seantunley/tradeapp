@@ -123,15 +123,17 @@ describe("Give cover on the desktop: the table and a car opened in place (#615)"
 
   it("groups make and model in the list and keeps the branded block heading", async () => {
     mockG.res = [
-      car("a", { year_registered: 2022, make_name: "Toyota", model_name: "Fortuner", derivative_name: "Fortuner 2.8 GD-6 4x4" }),
+      car("a", { year_registered: 2022, make_name: "Toyota", model_name: "Fortuner", derivative_name: "Fortuner 2.8 GD-6 4x4", license_number: "PRIVATE", mileage: 44200 }),
       { id: "b", reference: "TA-legacy", can_place_cover: true },
     ];
     await render(<GiveRedesign />);
     const heading = (id: string) => within(screen.getByTestId(id));
     const logo = "vehicle-list-make-logo";
-    expect(heading("give-table-row-a").getByText("Toyota Fortuner")).toBeTruthy();
-    expect(heading("give-table-row-a").getByText("2022 · 2.8 GD-6 4x4")).toBeTruthy();
+    expect(heading("give-table-row-a").getByText("2022 Toyota Fortuner")).toBeTruthy();
+    expect(heading("give-table-row-a").getByText("2.8 GD-6 4x4")).toBeTruthy();
 
+    expect(heading("give-table-row-a").getByText(/44 200 km/)).toBeTruthy();
+    expect(heading("give-table-row-a").queryByText(/PRIVATE/)).toBeNull();
     await fireEvent.press(screen.getByTestId("vehicle-layout-grid"));
     const block = heading("give-block-a");
     expect(block.getByText("2022 Toyota")).toBeTruthy();

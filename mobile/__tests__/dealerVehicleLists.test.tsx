@@ -1,0 +1,69 @@
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
+
+import { CoverDeadline, submittedTime } from "@/src/redesign/CoverList";
+import { SubmissionsRedesign } from "@/src/redesign/submissions/SubmissionsRedesign";
+import { card } from "@/src/redesign/submissions/board";
+
+const mockPush = jest.fn();
+let mockDesk = false;
+const mockCards = [
+  card({ id: "open", reference: "TA-1", year_registered: 2022, make_name: "Ford", model_name: "Ranger 2016 ON",
+    derivative_name: "Ranger 2.0 Auto", mileage: 0, created_at: "2026-12-12T07:14:00Z", feed_until: "2026-12-12T09:48:00Z",
+    can_place_cover: true, cover_count: 1, top_cover_zar: 250000, value_estimate: { trade: 244000 } }),
+  card({ id: "sold", reference: "TA-2", deal: { done: true, sale_price_zar: 215000 }, highest_cover_zar: 220000,
+    created_at: "2026-12-11T07:14:00Z", cover_count: 2, feed_until: "2026-12-12T10:00:00Z" }),
+];
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
+jest.mock("@/src/utils/useScreenPerformance", () => ({ useScreenPerformance: () => {} }));
+jest.mock("@/src/redesign/submissions/useBoard", () => ({ useBoard: () => ({ cards: mockCards, hasData: true, q: "" }) }));
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date("2026-12-12T08:00:00Z"));
+  mockPush.mockClear();
+});
+afterEach(() => { jest.useRealTimers(); });
+
+describe("Dealer vehicle lists", () => {
+  it("keeps the vehicle, source, covers, deadline and status in sortable desktop columns", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    const open = within(screen.getByTestId("subs-table-row-open"));
+    for (const label of ["2022 Ford Ranger", "2.0 Auto", "0 km · TA-1", "12 Dec 09:14", "Estimate", "1h 48m left", "In Progress"]) {
+      expect(open.getByText(label)).toBeTruthy();
+    }
+    expect(screen.getByTestId("subs-table-head-submitted").props["aria-sort"]).toBe("descending");
+    await fireEvent.press(screen.getByTestId("subs-table-sort-top"));
+    expect(screen.getByTestId("subs-table-head-top").props["aria-sort"]).toBe("ascending");
+    expect(screen.getAllByTestId(/^subs-table-row-/)[0].props.testID).toBe("subs-table-row-sold");
+    expect(screen.getByText("R 220 000")).toBeTruthy();
+    await fireEvent.press(open.getByText("Open"));
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/open");
+  });
+
+  it("retains the phone sale figure, fallback reference and off-feed state on a closed deal", async () => {
+    mockDesk = false;
+    await render(<SubmissionsRedesign />);
+    const sold = within(screen.getByTestId("subs-row-sold"));
+    for (const label of ["TA-2", "Deal Done", "Off feed", "R 215 000", "2 covers"]) expect(sold.getByText(label)).toBeTruthy();
+    expect(screen.getByText("Estimate · 1 cover")).toBeTruthy();
+    await fireEvent.press(sold.getByText("Open"));
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/sold");
+  });
+
+  it("uses SAST across year boundaries and honours an early feed closure", async () => {
+    expect(submittedTime("2025-12-31T23:30:00Z")).toBe("1 Jan 01:30");
+    expect(submittedTime("2025-12-31T21:30:00Z")).toBe("31 Dec 2025");
+    expect(submittedTime(null)).toBe("—");
+    const props = { now: Date.now(), until: Date.now() + 6 * 3600000 };
+    const view = await render(<CoverDeadline {...props} />);
+    expect(screen.getByText("6h left")).toBeTruthy();
+    await view.rerender(<CoverDeadline {...props} ended />);
+    expect(screen.getByText("Feed ended")).toBeTruthy();
+  });
+});

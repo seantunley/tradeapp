@@ -16,13 +16,14 @@ import { Sheet } from "../Sheet";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Rows, Sec, Tag, TextLink } from "../ui";
+import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Sec, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
-import { coverRange, coversLine, feedState, inFilter, left, mineLabel, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
+import { coverRange, coversLine, feedState, inFilter, left, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
 import { CHECK_SUBMISSION, needsSubmissionCheck } from "../carStatus";
 import { DEALER_SIDEBAR_WIDTH } from "../DealerSidebar";
 import { useVehicleLayout, VehicleLayoutSwitch } from "../VehicleBlocks";
+import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, VehicleListCard, coverList } from "../CoverList";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { VehicleListName } from "../VehicleListName";
 import { HomeInsights, HomeOverview, HomeStats } from "./HomeOverview";
@@ -35,10 +36,10 @@ const sand = { ...TYPE.textSm, color: C.sand };
 const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 
 /** `.th` / `.dthumb`: the car's photo, slate while there is none. */
-function Thumb({ uri, w, h, r, contain }: { uri?: string | null; w: number; h: number; r: number; contain?: boolean }) {
+function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
   return (
     <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
-      {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={contain ? "contain" : "cover"} accessibilityIgnoresInvertColors aria-hidden /> : null}
+      {uri ? <MeasuredImage target="home" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden /> : null}
     </View>
   );
 }
@@ -178,24 +179,24 @@ function Desktop({ h }: { h: Home }) {
   const matching = h.items.filter(row => matches(filter, row, now)
     && (!q || [titleOf(row.s), row.s.reference, row.s.vin].join(" ").toLowerCase().includes(q) || plateMatches(row.s.license_number, q)));
   const sortBy = (key: string) => { setSort(previous => nextTableSort(previous, key)); setLimit(CARD_PAGE); };
+  const compact = width < 1360;
+  const identifiers = vehicleIdentityColumns<Todo>(row => row.s);
   const columns: Col<Todo>[] = [
-    { key: "car", label: "Vehicle", flex: 1.6, minWidth: 215, sortValue: row => titleOf(row.s), render: row => (
-      <View style={s.worklistRow}>
-        <Thumb uri={photo(row.s)} w={72} h={44} r={7} contain />
-        <View style={s.worklistDetails}>
-          <VehicleListName vehicle={row.s} small />
-          {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
-        </View>
-      </View>
+    { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 245 : 300, sortValue: row => titleOf(row.s), render: row => (
+      <CoverVehicle target="home" photo={photo(row.s)} car={row.s} plate={compact && sort.key !== "plate" ? null : row.s.license_number} compact={compact}>
+        {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
+      </CoverVehicle>
     ) },
-    ...vehicleIdentityColumns<Todo>(row => row.s),
-    { key: "status", label: "Status", flex: 1, minWidth: 116, sortValue: row => worklistStatus(row).label, render: row => <Tag {...worklistStatus(row)} /> },
-    { key: "feed", label: "Feed ends", width: 85, sortValue: row => row.at, render: row => left(row.at, now) || (feedState(row, now) === "out" ? "Ended" : "—") },
-    { key: "open", label: "", width: 130, render: row => <HomeAction row={row} onPress={() => open(row)} /> },
+    { key: "status", label: "Status", align: "center", minWidth: 106, sortValue: row => worklistStatus(row).label, render: row => <CoverStatus {...worklistStatus(row)} /> },
+    { key: "feed", label: "Feed ends", minWidth: 98, sortValue: row => row.at,
+      render: row => <CoverDeadline until={row.at} now={now} ended={feedState(row, now) === "out"} /> },
+    { key: "open", label: "", width: compact ? 124 : 144, render: row => (
+      <OpenLabel label={homeActions[row.k].label} testID={`home-${homeActions[row.k].id}-${row.id}`} />
+    ) },
   ];
   // The default order keeps covers the owner declined at the top of the feed.
   const shown = sort.key === "priority" ? matching : sortTableRows(matching,
-    sort.key === "newest" ? row => sortDate(row.s.created_at) : columns.find(c => c.key === sort.key)?.sortValue, sort.dir);
+    sort.key === "newest" ? row => sortDate(row.s.created_at) : [...columns, ...identifiers].find(c => c.key === sort.key)?.sortValue, sort.dir);
   const available = gridWidth || width - DEALER_SIDEBAR_WIDTH - 50 - (beside ? overviewWidth + 12 : 0) - 24;
   const perRow = available >= 645 ? 3 : available >= 420 ? 2 : 1;
   const cardWidth = Math.floor((available - 10 * (perRow - 1)) / perRow);
@@ -237,10 +238,13 @@ function Desktop({ h }: { h: Home }) {
             <ListToolbar search={<ListSearch value={query} onChangeText={value => { setQuery(value); setLimit(CARD_PAGE); }}
               placeholder="Search vehicle, plate, reference or VIN" testID="home-search" />} filters={<>
               <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
-              {layout.layout === "grid" ? <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
+              <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
                 options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Feed expiry" }] : []), { value: "latest", label: "Latest expiry first" },
-                  { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" }]}
-                onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" /> : null}
+                  { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" },
+                  ...identifiers.map(({ key, label }) => ({ value: key, label }))]}
+                onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" />
+              {identifiers.some(c => c.key === sort.key) ? <Btn small label={sort.dir === 1 ? "Ascending" : "Descending"}
+                icon={sort.dir === 1 ? "up" : "downArrow"} onPress={() => sortBy(sort.key)} testID="home-sort-direction" /> : null}
             </>}>
               <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.brandGreenMuted} />
             </ListToolbar>
@@ -271,7 +275,7 @@ function Desktop({ h }: { h: Home }) {
                 {showMore}
               </ScrollRegion>
             ) : empty : (
-              <DTable label="Vehicle worklist" columns={columns} rows={shown.slice(0, limit)} rowKey={homeRowKey}
+              <DTable vehicleRows onOpen={open} label="Vehicle worklist" columns={columns} rows={shown.slice(0, limit)} rowKey={homeRowKey}
                 sort={sort} onSort={sortBy} empty={empty} testID="home-table" />
             )}
             {layout.layout === "list" ? showMore : null}
@@ -355,9 +359,8 @@ function PhoneCars({ h }: { h: Home }) {
   const filters = TODO_FILTERS.filter((x) => !x.agent || h.agent);
   const shown = h.items.filter((t) => inFilter(f, t, now));
   const sub = (t: Todo) => t.k === "call" ? `${coverRange(t.s, h.data?.covers[t.id], h.data?.detailsPending)} · ${coversLine(t.s)}`
-    : t.k === "mine" ? `${mineLabel(t.s)} · ${coversLine(t.s)}`
-    : t.k === "give" && t.declined != null ? `Declined ${rand(t.declined)} · give another price` : worklistStatus(t).label;
-  const feed = (t: Todo) => { const st = feedState(t, now); return st === "in" ? `${left(t.at, now)} left` : st === "out" ? "Out of the feed" : "—"; };
+    : t.k === "mine" ? coversLine(t.s)
+    : t.k === "give" && t.declined != null ? `Declined ${rand(t.declined)} · give another price` : t.s.dealership_province;
   return (
     <View>
       <Sec title="Your cars" style={{ marginTop: 14 }} />
@@ -369,23 +372,16 @@ function PhoneCars({ h }: { h: Home }) {
       </View>
       <CutNote h={h} />
       {shown.length ? (
-        <Rows>
-          {shown.map((t) => (
-            <Pressable key={homeRowKey(t)} onPress={() => router.push(homeVehiclePath(t) as never)}
-              accessibilityRole="link" testID={`home-row-${t.id}`} style={s.act}>
-              <Thumb uri={photo(t.s)} w={56} h={40} r={8} />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <VehicleListName vehicle={t.s} small />
-                <View style={s.plateRow}>
-                  <Text style={[sand, s.plateMeta]} numberOfLines={1}>{[t.s.reference, sub(t)].filter(Boolean).join(" · ")}</Text>
-                  {t.s.license_number ? <Plate small text={t.s.license_number} /> : null}
-                </View>
-                {t.k === "mine" && needsSubmissionCheck(t.s) ? <SubmissionAttention /> : null}
-              </View>
-              <Text style={sand}>{feed(t)}</Text>
-            </Pressable>
+        <View style={coverList.cards}>
+          {shown.map(t => (
+            <VehicleListCard key={homeRowKey(t)} target="home" car={t.s} photo={photo(t.s)} plate={t.s.license_number}
+              status={worklistStatus(t)} feed={<CoverDeadline until={t.at} now={now} ended={feedState(t, now) === "out"} />}
+              footer={sub(t)} action={homeActions[t.k].label} testID={`home-row-${t.id}`}
+              onPress={() => router.push(homeVehiclePath(t) as never)}>
+              {t.k === "mine" && needsSubmissionCheck(t.s) ? <SubmissionAttention /> : null}
+            </VehicleListCard>
           ))}
-        </Rows>
+        </View>
       ) : (
         <Panel>
           <Text style={[TYPE.textMd, { color: C.sand }]}>{!h.data ? (h.error ? "Couldn't load your cars." : "Checking…") : h.items.length ? "Nothing matches this filter." : "No open cars right now. New cars and covers show here."}</Text>
@@ -404,7 +400,6 @@ export function HomeRedesign() {
 
 
 const s = StyleSheet.create({
-  act: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
   desktopPage: { paddingHorizontal: 25, paddingTop: 9, gap: 13 },
   homeHeading: { justifyContent: "space-between", alignItems: "center", flexDirection: "row", gap: 15 },
   homeHeadingCopy: { flex: 1, minWidth: 0, gap: 3 },
@@ -423,10 +418,7 @@ const s = StyleSheet.create({
   worklistHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   worklistTitle: { ...body(700), color: C.white, fontSize: 17, lineHeight: 24 },
   worklistHeadingLeft: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 },
-  worklistRow: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
-  worklistDetails: { flex: 1, minWidth: 0 },
   plateRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6, rowGap: 3 },
-  plateMeta: { flexShrink: 1 },
   link: { ...body(600), color: C.brandGreen },
   newBanner: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", paddingVertical: 4, paddingHorizontal: 13, gap: 9,
     borderRadius: 8, borderWidth: 1, borderColor: "#2B584A", backgroundColor: "#14231F" },

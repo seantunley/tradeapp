@@ -8,14 +8,15 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
+import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon, type IconName } from "../NavIcon";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
-import { VehicleListName } from "../VehicleListName";
+import { CoverDeadline, VehicleListCard, coverList } from "../CoverList";
+import { useNow } from "../useNow";
 import { giveVehicleIdentity, REPORT_FILTERS, timeLeft, type GiveCar } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
 import { ListStatus } from "./ListStatus";
@@ -37,26 +38,24 @@ function Glyph({ icon, label, onPress, primary, testID }: { icon: IconName; labe
 }
 
 function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["open"] }) {
+  const now = useNow();
   if (!g.res.length && !g.loading) {
     return <Empty text={g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
       : "No declined cars. Cars you decline leave Waiting and show here."} />;
   }
   return (
-    <View>
-      {g.res.map((c, i) => {
+    <View style={coverList.cards}>
+      {g.res.map(c => {
         const tag = rowTag(c, g.tab);
+        const values = carValues(c);
+        const trade = values.trade != null ? `Trade ${rand(values.trade)} · ${valueSource(values)}` : null;
         return (
-          <Pressable key={c.id} onPress={() => open(c)} testID={`car-${c.id}`} accessibilityRole="button" accessibilityLabel={carTitle(c)}
-            style={[s.li, i < g.res.length - 1 && s.rule]}>
-            <View style={s.th}>{c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}</View>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <VehicleListName vehicle={giveVehicleIdentity(c)} small />
-              <Text style={[TYPE.textSm, { color: C.sand }]}>{[km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
-              {tag ? <Text style={[TYPE.textSm, { color: tag.tone === "green" ? C.green : C.sand }]}>{tag.label}{takesCovers(c) ? "" : " · no longer in the live feed"}</Text> : null}
-              {c.has_trust_report === true ? <TrustReportBadge /> : null}
-            </View>
-            <NavIcon name="chevron" size={16} color={C.sand} />
-          </Pressable>
+          <VehicleListCard key={c.id} target="cover_queue" car={{ ...giveVehicleIdentity(c), reference: c.reference, mileage: c.mileage }}
+            photo={c.thumbnail} status={tag ?? { label: "Declined by you", tone: "dim" }} footer={[trade, c.dealership_province].filter(Boolean).join(" · ")}
+            feed={<CoverDeadline until={c.open_until} now={now} ended={!takesCovers(c)} />}
+            onPress={() => open(c)} testID={`car-${c.id}`}>
+            {c.has_trust_report === true ? <TrustReportBadge /> : null}
+          </VehicleListCard>
         );
       })}
     </View>
@@ -165,7 +164,4 @@ const s = StyleSheet.create({
   cell: { alignItems: "center", gap: 6, width: 84 },
   glyph: { borderRadius: 999, borderWidth: 1.5, borderColor: C.white, backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
   lb: { ...TYPE.textXs, color: C.white, textAlign: "center" },
-  li: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
-  rule: { borderBottomWidth: 1, borderBottomColor: C.mist },
-  th: { width: 72, height: 56, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate },
 });

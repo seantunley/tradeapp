@@ -14,7 +14,7 @@ export function TransUnionWordmark({ small = false }: { small?: boolean }) {
   return small ? <View style={s.wordmarkPill}>{mark}</View> : mark;
 }
 
-export function ValueSourceBadge({ values, testID }: { values: ReturnType<typeof carValues>; testID?: string }) {
+export function ValueSourceBadge({ values, testID, plain }: { plain?: boolean; values: ReturnType<typeof carValues>; testID?: string }) {
   const source = valueSource(values);
   if (!source) return null;
   const official = source === "TransUnion";
@@ -24,7 +24,7 @@ export function ValueSourceBadge({ values, testID }: { values: ReturnType<typeof
   return (
     <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description } } as object)}
       testID={testID && `${testID}-${official ? "transunion" : "estimate"}`}>
-      {official ? <TransUnionWordmark small /> : <EstimateBadge compact />}
+      {plain ? <Text style={[TYPE.textSm, { color: C.white }]}>{source}</Text> : official ? <TransUnionWordmark small /> : <EstimateBadge compact />}
     </View>
   );
 }
