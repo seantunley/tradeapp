@@ -73,6 +73,8 @@ class Lago(FakeLago):
         if path.startswith("/invoices/") and request.method == "GET":
             self.calls.append((request.method, path, body))
             inv = self.invoices.get(path.rsplit("/", 1)[1])
+            if isinstance(inv, int):  # a status to answer with, e.g. 401 for a bad key
+                return httpx.Response(inv, json={"status": inv})
             return httpx.Response(200, json={"invoice": inv}) if inv else httpx.Response(404, json={"status": 404})
         return super().handler(request)
 
@@ -270,6 +272,27 @@ def test_an_invoice_still_missing_its_period_is_read_from_lago_once(monkeypatch)
     assert rows["inv-1"]["period_from"] == "2026-10-31T22:00:00Z" and rows["inv-1"]["check"] == "pending"
     assert "period_from" not in rows["inv-2"] and rows["inv-2"]["check"] == "pending"
     assert [p for m, p, _ in fake.calls if m == "GET" and p.startswith("/invoices/")] == ["/invoices/inv-1", "/invoices/inv-2"]
+
+
+def test_a_bad_lago_key_keeps_the_invoice_incomplete_until_it_is_fixed(monkeypatch):
+    """Only "Lago has no such invoice" lets it be checked without a period; a 401/403 is reported and tried again."""
+    fake = Lago()
+    fake.invoices["inv-1"] = 401
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await post(api, "invoice.payment_status_updated", _partial(payment_status="succeeded", updated="2026-12-02T10:00:00Z"))
+        async with fake.lago() as lago:
+            with pytest.raises(lago_client.LagoRefused):
+                await dunning.fetch_incomplete(lago)
+            refused = await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0})
+            fake.invoices["inv-1"] = lago_invoice(payment_status="succeeded", updated="2026-12-02T10:00:00Z")  # key repaired
+            await dunning.fetch_incomplete(lago)
+        return refused, await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0})
+
+    refused, row = with_app(monkeypatch, scenario)
+    assert refused["check"] == "incomplete" and "period_from" not in refused
+    assert row["check"] == "pending" and row["period_from"] == "2026-10-31T22:00:00Z" and row["state"] == "paid"
 
 
 # ---------------------------------------------------------------- month-end
