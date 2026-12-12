@@ -54,7 +54,7 @@ export function CurrentCovers() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const now = useNow();
-  const compact = width < 1120;
+  const compact = width < 1360;
   const layout = useVehicleLayout("get-cover");
   const [sort, setSort] = useState<TableSort | undefined>({ key: "feed", dir: 1 });
   const [query, setQuery] = useState("");
@@ -68,8 +68,8 @@ export function CurrentCovers() {
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
 
   const columns: Col<Submission>[] = [
-    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 175 : 290, sortValue: titleOf, render: car => (
-      <CoverVehicle car={car} photo={photo(car)} compact={compact}>
+    { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 252 : 325, sortValue: titleOf, render: car => (
+      <CoverVehicle target="submissions" car={car} plate={car.license_number} photo={photo(car)} compact={compact}>
         {needsSubmissionCheck(car) ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
@@ -80,11 +80,11 @@ export function CurrentCovers() {
         <Text style={row.strong}>{car.last_cover_activity ? activity[car.last_cover_activity] : car.last_cover_at || count(car) ? "Cover received" : "Awaiting cover"}</Text>
         {car.last_cover_at ? <Text style={row.secondary}>{activityTime(car.last_cover_at, now)}</Text> : null}
       </View> },
-    { key: "n", label: "Open covers", minWidth: compact ? 68 : 102, align: "right", sortValue: count,
+    { key: "n", label: "Open covers", minWidth: compact ? 78 : 102, align: "center", sortValue: count,
       render: car => <Text style={row.amount}>{count(car)}</Text> },
     { key: "hi", label: "Highest", minWidth: 86, align: "right", sortValue: highest,
       render: car => <Text style={row.amount}>{rand(highest(car))}</Text> },
-    { key: "open", label: "", width: compact ? 54 : 72, render: () => <OpenLabel /> },
+    { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
   ];
   const term = query.trim();
   const matches = (data?.rows ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
@@ -121,7 +121,7 @@ export function CurrentCovers() {
           );
         }} />
       ) : (
-        <DTable label="Current valuations" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
+        <DTable vehicleRows label="Current valuations" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
           sort={sort} onSort={sortBy} empty={empty} testID="current" />
       )}
     </View>
