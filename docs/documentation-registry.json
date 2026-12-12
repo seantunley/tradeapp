@@ -65,6 +65,24 @@
       ]
     },
     {
+      "id": "billing",
+      "doc": "docs/architecture/billing.md",
+      "globs": [
+        "backend/billing/**",
+        "backend/pdf_documents/tax_invoice.py",
+        "mobile/src/features/admin-billing/**",
+        "mobile/src/redesign/billing/**"
+      ]
+    },
+    {
+      "id": "bot-protection",
+      "doc": "docs/architecture/bot-protection.md",
+      "globs": [
+        "backend/core/read_budget.py",
+        "backend/core/turnstile.py"
+      ]
+    },
+    {
       "id": "configuration-register",
       "doc": "docs/architecture/configuration-register.md",
       "globs": [
