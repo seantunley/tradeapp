@@ -55,7 +55,7 @@ export function useLastVisit(scope: string) {
 /** One bounded request for the cars due to leave the feed soonest. */
 export const COVER_READS = 12;
 
-/** The covers this dealer gave, newest first, from the full record (`/api/cover/mine?all=1`, #464): pages of 200 until
+/** The covers this dealer gave, newest first, from the compact activity view of the full record (#464): pages of 200 until
  * one reaches back before this month, at most GIVEN_PAGES pages. A page can come back empty while more follow (#464
  * leaves out covers on deleted cars), so only `has_more` false ends the record. Each cover is counted once, by id,
  * across pages. `cut` when the pages ran out first.
@@ -71,7 +71,7 @@ async function readMonthlyCovers(signal: AbortSignal, now: Date) {
   const seen = new Set<string>();
   let version: string | null = null;
   for (let p = 0; p < GIVEN_PAGES; p++) {
-    const r: any = await apiFetch(`/api/cover/mine?all=1&page=${p}&limit=200`, { signal });
+    const r: any = await apiFetch(`/api/cover/mine?all=1&activity=1&page=${p}&limit=200`, { signal });
     if (p === 0) version = r?.change_version ?? null;
     else if (version !== r?.change_version) version = null;
     const page = list(r);

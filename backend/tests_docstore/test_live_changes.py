@@ -41,7 +41,8 @@ def test_list_versions_match_the_watcher_and_precede_the_first_read(monkeypatch)
             assert response.status_code == 200
             return response.json()
 
-        for path in ("history", "cover/submissions?worklist=1", "cover/mine", "cover/mine?all=1", "submissions/my"):
+        for path in ("history", "cover/submissions?worklist=1", "cover/declined-submissions", "cover/mine",
+                     "cover/mine?all=1", "cover/mine?all=1&activity=1", "submissions/my?cover_activity=1"):
             result = await get(path)
             assert result["change_version"] and result["change_version"] == (await get("changes"))["version"]
         before = result["change_version"]
@@ -54,6 +55,57 @@ def test_list_versions_match_the_watcher_and_precede_the_first_read(monkeypatch)
         monkeypatch.setattr(submissions, "my_submissions_scope", mid_read)
         assert (await get("submissions/my"))["change_version"] == before
         assert (await get("changes"))["version"] != before
+
+    run(monkeypatch, scenario)
+
+
+def test_hidden_cars_skip_card_builds_in_both_queues(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import cover
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "sub-b", "declined_at": RECENT})
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "agent_user_id": "ua",
+                                          "created_at": RECENT, "price_zar": 42, "status": "active"})
+
+        async def empty(cars):
+            assert not cars
+            return {}
+
+        monkeypatch.setattr(cover, "_list_cards", empty)
+        for path in ("declined-submissions", "submissions"):
+            r = await api.get("/api/cover/" + path, headers=auth(tokens["a"]))
+            r.raise_for_status()
+            assert not r.json()["submissions"]
+
+    run(monkeypatch, scenario)
+
+
+def test_monthly_activity_skips_card_builds_and_preserves_agent_scope_and_paging(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import cover
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"license_number": "CA123", "mileage": 123,
+                                                                     "thumbnail": "x" * 50000}})
+        for cid, sid, uid in (("c3", "sub-b", "ub"), ("c2", "gone", "ua"), ("c1", "sub-b", "ua")):
+            await db.cover_offers.insert_one({"id": cid, "submission_id": sid, "agent_user_id": uid,
+                                             "created_at": RECENT, "price_zar": 42, "notes": "private"})
+
+        def unexpected(*args, **kwargs):
+            raise AssertionError("Home must skip full card enrichment")
+
+        monkeypatch.setattr(cover, "_list_cards", unexpected)
+        pages = []
+        for page in (0, 1):
+            r = await api.get(f"/api/cover/mine?all=1&activity=1&limit=1&page={page}", headers=auth(tokens["a"]))
+            r.raise_for_status()
+            pages.append(r.json())
+        first, last = pages
+        assert first["submissions"] == [] and first["has_more"]
+        assert not last["has_more"] and last["change_version"]
+        car, = last["submissions"]
+        assert car["reference"] == "TA-9" and car["license_number"] == "CA123" and car["mileage"] == 123
+        assert "thumbnail" not in car and "dealer_id" not in car
+        assert car["my_cover"] == {"id": "c1", "submission_id": "sub-b", "created_at": RECENT, "price_zar": 42}
 
     run(monkeypatch, scenario)
 

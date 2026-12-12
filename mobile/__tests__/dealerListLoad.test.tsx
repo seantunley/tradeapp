@@ -11,7 +11,7 @@ const mockFetch = jest.fn(async (path: string) => {
     await new Promise(resolve => setTimeout(resolve, 300));
     return { version };
   }
-  if (path !== "/api/submissions/my") throw new Error(path);
+  if (path !== "/api/submissions/my?cover_activity=1") throw new Error(path);
   await new Promise(resolve => setTimeout(resolve, 500));
   return { change_version: version, submissions: [{ id: version, status: "pending" }] };
 });
@@ -38,11 +38,11 @@ it("shows My Valuations after one request, skips the unchanged first poll and re
   const { result } = await renderHook(() => useBoard());
   await advance(500);
   expect(result.current.cards[0].id).toBe("e1.aa");
-  expect(requests()).toEqual(["/api/submissions/my"]);
+  expect(requests()).toEqual(["/api/submissions/my?cover_activity=1"]);
   await advance(WATCH_MS);
-  expect(requests()).toEqual(["/api/submissions/my", "/api/changes"]);
+  expect(requests()).toEqual(["/api/submissions/my?cover_activity=1", "/api/changes"]);
   mockVersion = "e1.bb";
   await advance(WATCH_MS + 800);
   expect(result.current.cards[0].id).toBe("e1.bb");
-  expect(requests()).toEqual(["/api/submissions/my", "/api/changes", "/api/changes", "/api/submissions/my"]);
+  expect(requests()).toEqual(["/api/submissions/my?cover_activity=1", "/api/changes", "/api/changes", "/api/submissions/my?cover_activity=1"]);
 });

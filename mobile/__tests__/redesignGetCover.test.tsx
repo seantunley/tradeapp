@@ -41,7 +41,7 @@ async function reply(path: string, value: unknown, fail = false) {
 const status = (code: number) => Object.assign(new Error(`HTTP ${code}`), { status: code });
 const tick = () => act(async () => { jest.advanceTimersByTime(POLL_MS); });
 async function lists(draft = "Polo") {
-  await reply("/api/submissions/my", { submissions: [] });
+  await reply("/api/submissions/my?cover_activity=1", { submissions: [] });
   await reply("/api/drafts", { drafts: [{ id: "d1", title: draft }] });
 }
 async function send(id = "L1") {
@@ -80,13 +80,13 @@ describe("Get cover desktop", () => {
 
   it("shows the manufacturer heading and opens the car from Current covers", async () => {
     await render(<GetCoverDesktop />);
-    await reply("/api/submissions/my", { change_version: "ea.01", submissions: [
+    await reply("/api/submissions/my?cover_activity=1", { change_version: "ea.01", submissions: [
       { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo" },
       { id: "s2", status: "pending", reference: "TA-12345" },
     ] });
     await reply("/api/drafts", { drafts: [] });
     await act(async () => mockWatch("ea.01"));
-    expect(calls("/api/submissions/my")).toBe(1);
+    expect(calls("/api/submissions/my?cover_activity=1")).toBe(1);
     const ford = screen.getByTestId("current-row-s1");
     expect(within(ford).getByText("2021 Ford")).toBeTruthy();
     expect(within(ford).getByText("Ranger 2.0 Bi-Turbo")).toBeTruthy();

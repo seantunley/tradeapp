@@ -15,7 +15,8 @@ const mockApiFetch = jest.fn(async (path: string) => {
 });
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
-jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
+let mockActing: string | null = null;
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 let mockWatch: (v: string | null) => void;
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockWatch) => { mockWatch = fn; } }));
 jest.mock("expo-router", () => {
@@ -24,6 +25,7 @@ jest.mock("expo-router", () => {
 });
 
 beforeEach(() => {
+  mockActing = null;
   mockVersion = "e1.aa";
   mockApiFetch.mockClear();
 });
@@ -52,6 +54,33 @@ describe("the gate", () => {
 });
 
 describe("useScopedLoad with skipUnchanged", () => {
+  it("reloads A after a partial B replaced A, even when both dealerships have the same version", async () => {
+    const loads: string[] = [];
+    let finishB!: (value: string) => void;
+    mockActing = "A";
+    const { result, rerender } = await renderHook(() => useScopedLoad<string>(
+      async (_signal, _auto, publish) => {
+        loads.push(mockActing!);
+        if (mockActing === "B") {
+          publish("B preview");
+          return new Promise<string>(resolve => { finishB = resolve; });
+        }
+        return "A complete";
+      }, { watch: true, skipUnchanged: true, versionOf: () => "e1.aa" }));
+    expect(result.current.data).toBe("A complete");
+    mockActing = "B";
+    await rerender({});
+    expect(result.current.data).toBe("B preview");
+    mockActing = "A";
+    await rerender({});
+    expect(result.current.loading).toBe(false);
+    expect(result.current.data).toBe("A complete");
+    await act(async () => { finishB("B complete"); mockWatch("e1.aa"); });
+    expect(result.current.data).toBe("A complete");
+    expect(loads).toEqual(["A", "B", "A"]);
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
   it("does not interrupt a slow read and catches up if a write landed during it", async () => {
     const pending: { signal: AbortSignal; done: (version: string | null) => void }[] = [];
     const { result } = await renderHook(() => useScopedLoad(

@@ -51,6 +51,10 @@ Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the
 
 `/api/submissions/my`, `/api/history`, `/api/cover/submissions` and `/api/cover/mine` return `change_version`, the opaque session version sampled before the first list query. A write during the read therefore changes the next poll. Home requires matching values across the parallel lists and monthly history pages, plus a complete response for the requested batch of covers. A missing version on an older server disables reuse. The version only controls refresh of data already held by that screen. It grants no access and adds no database read.
 
+Give cover also versions `/api/cover/declined-submissions`. A matching poll after three consistent responses avoids all three repeat reads, while a return to the tab still records the visit. The waiting and declined lists remove hidden cars before thumbnail sanitisation. Home asks for `all=1&activity=1` on monthly pages to avoid reading thumbnails, building full cards and querying provinces, report availability and standing counts. Full History keeps the original cards.
+
+To verify, time focus to first usable rows separately from completion of the optional activity pages. Count requests through the first poll, then repeat with a price change, a lost signal and an interrupted dealership switch. Compare transferred bytes for identical activity pages with and without the flag.
+
 ## 3. Measurement plan and capacity model
 ```mermaid
 flowchart LR

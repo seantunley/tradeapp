@@ -1,17 +1,18 @@
 # Billing on Lago
 
-Issue #862. Built in five PRs:
+Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 
 | PR | What it adds | Status |
 |---|---|---|
-| #870 | Prices, clients and payers, charge capture, the sync to Lago | In review |
-| #878 | Invoices from Lago, manual payments, reminders, holds, billing emails | In review |
-| #893 | The sealed tax invoice PDF, stored and sent | In review |
-| #888 | Dealer screens: Billing in Profile, the on-hold state | In review |
-| #890 | Admin screens: Billing in the cockpit | In review |
-| this PR | This document and the rule change in `CLAUDE.md` | In review |
+| #865 | The tax invoice PDF layout | Merged (`bf60fe94`) |
+| #870 | Prices, clients and payers, charge capture, the sync to Lago | Merged (`c318e94e`) |
+| #878 | Invoices from Lago, manual payments, reminders, holds, billing emails | Merged (`e43f32c5`) |
+| #893 | The sealed tax invoice PDF, stored and sent | Merged (`5ead45f1`) |
+| #888 | Dealer screens: Billing in Profile, the on-hold state | Merged (`445f40b8`) |
+| #890 | Admin screens: Billing in the cockpit | Merged (`0aade102`) |
+| #908 | This document and the rule change in `CLAUDE.md` | Merged (`55946026`) |
 
-Nothing here is on `main` until those PRs merge. Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before.
+**Merged is not switched on.** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. On 12 December 2026 `BILLING_ENABLED` was not set on the development server, and no check against a live Lago had been run.
 
 ## 1. What the owner decided (11 December 2026)
 
@@ -37,14 +38,14 @@ Nothing here is on `main` until those PRs merge. Billing is **off** unless `BILL
 
 ```mermaid
 flowchart LR
-    app["TradeAPP app<br/>web and phone"] --> api["TradeAPP API<br/>(Railway)"]
-    api -- "charge row, same write<br/>as the delivery" --> db[("Postgres<br/>billing_* tables")]
-    db --> sync["Sync loop<br/>(one server, lease)"]
-    sync -- "customers, plans,<br/>usage events" --> lago["Lago<br/>(own Railway project)"]
-    lago -- "signed invoice webhooks<br/>via Cloudflare" --> api
-    api --> jobs["Billing jobs loop<br/>(one server, lease)"]
+    app["TradeAPP app · web and phone"] --> api["TradeAPP API (Railway)"]
+    api -- "charge row, same write as the delivery" --> db[("Postgres · billing_* tables")]
+    db --> sync["Sync loop (one server, lease)"]
+    sync -- "customers, plans, usage events" --> lago["Lago (own Railway project)"]
+    lago -- "signed invoice webhooks via Cloudflare" --> api
+    api --> jobs["Billing jobs loop (one server, lease)"]
     jobs -- "mark paid" --> lago
-    jobs --> pdf["Tax invoice PDF<br/>sealed, stored in R2"]
+    jobs --> pdf["Tax invoice PDF · sealed, stored in R2"]
     jobs --> mail["Email outbox"]
 ```
 

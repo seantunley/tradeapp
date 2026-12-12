@@ -18,7 +18,8 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
   if (!current || current.generation !== generation || current.writeVersion !== committedWriteVersion || !automatic) {
     const controller = new AbortController();
     const unsubscribe = subscribeAuthGeneration(() => controller.abort());
-    const result = apiFetch("/api/submissions/my", { signal: controller.signal, generation })
+    // Current covers needs the latest price-event label (#902). Older servers ignore this optional query.
+    const result = apiFetch("/api/submissions/my?cover_activity=1", { signal: controller.signal, generation })
       .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
         truncated: !!response?.truncated, changeVersion: response?.change_version }))
       .finally(() => {

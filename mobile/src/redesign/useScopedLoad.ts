@@ -21,13 +21,11 @@ import { useChangeWatch } from "./useChangeWatch";
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
 export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (data: T) => void) => Promise<T>;
 
-const SKIP = Symbol("skip");
-
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
 type Options<T> = {
   watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean;
-  /** The server version captured before ALL reads for this result. Missing on older servers. */
+  /** The server version captured before ALL reads. Enables poll reuse independently of skipping focus visits. */
   versionOf?: (data: T) => string | null | undefined;
 };
 
@@ -48,7 +46,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
     if (auto && skipUnchanged && flight.current) return;
     const { load: fn, key: ask, versionOf: version } = loader.current;
     const k = `${scope}|${ask?.() ?? ""}`;
-    if (skipUnchanged && version && observed !== undefined) {
+    if (version && observed !== undefined) {
       // A slow first load must not be cancelled by the first poll. Compare once the read finishes.
       if (flight.current) { pendingChange.current = observed; return; }
       if (gate.fresh(k, observed)) return;
@@ -61,25 +59,25 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       // Versioned lists only need a preflight when a warm visit could reuse the existing result.
       const check = skipUnchanged && (!version || (auto && gate.reusable(k)));
       const g = check ? await gate.check(k) : null;
-      if (c.signal.aborted) return SKIP;
-      if (auto && g?.fresh) return SKIP;
+      if (c.signal.aborted || (auto && g?.fresh)) return;
       const data = await fn(c.signal, auto, partial => {
-        if (!c.signal.aborted) setState(previous => previous.scope === scope && previous.data !== null
+        if (c.signal.aborted) return;
+        // This preview can replace the only complete snapshot. A switch back must reload even at the same version.
+        gate.loaded(k, null);
+        setState(previous => previous.scope === scope && previous.data !== null
           ? previous : { scope, data: partial, error: null });
       });
-      if (!c.signal.aborted && skipUnchanged) gate.loaded(k, (version ? version(data) : g?.v) ?? null);
-      return data;
+      if (c.signal.aborted) return;
+      if (version || skipUnchanged) gate.loaded(k, (version ? version(data) : g?.v) ?? null);
+      setState({ scope, data, error: null });
     };
-    run().then(
-      (data) => { if (data !== SKIP && !c.signal.aborted) setState({ scope, data: data as T, error: null }); },
-      (e: any) => {
-        if (c.signal.aborted) return;
-        c.abort(); // Stop sibling requests when one required read fails.
-        gate.loaded(k, null); // a failure: the next automatic load tries again
-        const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
-        setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
-      },
-    ).finally(() => {
+    run().catch((e: any) => {
+      if (c.signal.aborted) return;
+      c.abort(); // Stop sibling requests when one required read fails.
+      gate.loaded(k, null); // a failure: the next automatic load tries again
+      const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
+      setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
+    }).finally(() => {
       if (flight.current !== c) return;
       flight.current = null;
       const pending = pendingChange.current;
@@ -97,7 +95,7 @@ export function useScopedLoad<T>(load: Loader<T>, { watch = false, skipUnchanged
       flight.current = null; // cancelled on leaving: the next visit loads (its question may differ, see `key`)
     };
   }, [refresh]));
-  useChangeWatch(v => refresh(false, v), watch);
+  useChangeWatch(v => refresh(false, v), watch, undefined, !!versionOf);
   const reload = useCallback(() => refresh(false), [refresh]);
 
   const mine = state.scope === scope;

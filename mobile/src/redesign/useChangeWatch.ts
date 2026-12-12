@@ -48,7 +48,7 @@ export function changed(seen: Seen, version: unknown): boolean {
 }
 
 type OnChange = (version: string | null) => void;
-const subscribers = new Set<{ change: OnChange; health: (healthy: boolean) => void }>();
+const subscribers = new Set<{ change: OnChange; health: (healthy: boolean) => void; recoverNull: boolean; checked?: number }>();
 let seen: Seen = fresh();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
@@ -79,7 +79,13 @@ async function tick() {
         if (g === authGeneration() && mine === visit && subscribers.size) {
           const healthy = typeof r?.version === "string" && /^[0-9a-f]+\.[0-9a-f]+$/.test(r.version);
           subscribers.forEach(subscriber => subscriber.health(healthy));
-          if (changed(seen, r?.version)) subscribers.forEach(subscriber => subscriber.change(r.version));
+          const notify = changed(seen, r?.version);
+          subscribers.forEach(subscriber => {
+            // A visit write can invalidate the session copy before the very first poll. Re-establish it once.
+            const initialNull = subscriber.recoverNull && subscriber.checked !== g && r?.version === null;
+            if (healthy || r?.version === null) subscriber.checked = g;
+            if (notify || initialNull) subscriber.change(r.version);
+          });
         }
       } catch {
         // offline or signed out: the next tick tries again; the screens report their own load errors
@@ -103,12 +109,12 @@ export function resetChangeWatch() {
   running = false;
 }
 
-export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (healthy: boolean) => void) {
+export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (healthy: boolean) => void, recoverNull = false) {
   const latest = useRef({ onChange, onHealth });
   useEffect(() => { latest.current = { onChange, onHealth }; });
   useFocusEffect(useCallback(() => {
     if (!on) return;
-    const subscriber = { change: (v: string | null) => latest.current.onChange(v), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
+    const subscriber = { recoverNull, change: (v: string | null) => latest.current.onChange(v), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
     subscribers.add(subscriber);
     schedule();
     return () => {
@@ -121,5 +127,5 @@ export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (health
         visit += 1; // a check still in flight belongs to this visit: its answer is dropped
       }
     };
-  }, [on]));
+  }, [on, recoverNull]));
 }
