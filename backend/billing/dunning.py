@@ -118,8 +118,10 @@ async def fetch_incomplete(lago: Lago) -> None:
     for r in await db[invoices.COLL].find({"check": "incomplete"}, {"_id": 0, "id": 1}).to_list(50):
         try:
             full = (await lago.ok("GET", f"/invoices/{r['id']}")).get("invoice")
-        except LagoRefused as e:  # gone or not ours: check what we have (an outage, LagoError, waits for the next pass)
-            logger.warning("billing: Lago refused invoice %s (%s); checked without its period", r["id"], e)
+        except LagoRefused as e:
+            if str(e) != "HTTP 404":  # a key or permission problem: stays incomplete, reported, tried again next pass
+                raise
+            logger.warning("billing: Lago has no invoice %s; checked without its period", r["id"])
             full = None
         await docstore.prepare(db, invoices.TABLES)
         async with docstore.transaction(db):
