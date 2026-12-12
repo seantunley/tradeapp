@@ -38,6 +38,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 
 ```mermaid
 flowchart LR
+    broken[["unclosed --> 
     app["TradeAPP app · web and phone"] --> api["TradeAPP API (Railway)"]
     api -- "charge row, same write as the delivery" --> db[("Postgres · billing_* tables")]
     db --> sync["Sync loop (one server, lease)"]
