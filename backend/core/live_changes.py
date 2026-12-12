@@ -106,6 +106,12 @@ def forget_all() -> None:
     _profiles.clear()
 
 
+def list_version(current: dict) -> str | None:
+    """Capture the poll version before a list starts reading, so a mid-read write still triggers a refresh."""
+    session = current.get("_session") or {}
+    return version_for({"sub": current.get("id"), "sv": session.get("sv"), "iat": session.get("iat", 0)})
+
+
 def version_for(claims: dict) -> str | None:
     """The caller's opaque version, or None when there is no current copy of their session (none yet, dropped,
     expired, or it no longer matches the token: signed out, sessions ended)."""

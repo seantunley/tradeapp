@@ -566,9 +566,11 @@ async def _own_pictures(user: dict) -> dict:
 
 
 @router.get("/auth/me")
-async def me(current: dict = Depends(get_current_user)):
+async def me(current: dict = Depends(get_current_user), startup: bool = False):
+    """Restore the session. With startup=1, omit dealer pictures unused by the dealer screens."""
     current["active"] = current.get("active", True)
-    current.update(await _own_pictures(current))
+    if not startup or current.get("role") != "dealer":
+        current.update(await _own_pictures(current))
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

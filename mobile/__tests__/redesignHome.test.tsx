@@ -15,8 +15,10 @@ let mockActing: string | null = null;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
 jest.mock("@/src/utils/storage", () => ({ storage: { getItem: () => new Promise(() => {}), setItem: () => Promise.resolve(true) } }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
-jest.mock("@/src/redesign/reloadGate", () => ({ reloadGate: () => ({ check: async () => ({ v: null, fresh: false }), loaded: () => {} }) })); // its own tests: reloadGate
+let mockWatch: (v: string | null) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({
+  useChangeWatch: (fn: typeof mockWatch, enabled: boolean) => { if (enabled) mockWatch = fn; },
+}));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
@@ -121,7 +123,7 @@ describe("Home model", () => {
 async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
-    batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+    batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
       : p.path === "/api/cover/submissions?worklist=1" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path === "/api/cover/mine" ? { submissions: [] } : { covers: [] }));
@@ -137,6 +139,24 @@ beforeEach(() => {
 });
 
 describe("Home screen", () => {
+  it("skips an unchanged baseline only when every parallel read agrees", async () => {
+    await render(<HomeRedesign />);
+    const finish = async (history: string) => {
+      const batch = mockPending.splice(0);
+      expect(batch).toHaveLength(4);
+      await act(async () => {
+        batch.forEach(p => p.resolve({ submissions: [], change_version: p.path.includes("all=1") ? history : "ab.01" }));
+      });
+    };
+    await finish("ab.01");
+    await act(async () => mockWatch("ab.01"));
+    expect(mockPending).toHaveLength(0);
+    await act(async () => mockWatch("ab.02"));
+    await finish("ab.02");
+    await act(async () => mockWatch("ab.01"));
+    expect(mockPending).toHaveLength(4);
+  });
+
   it("shows checking, not zero, until the counts arrive", async () => {
     await render(<HomeRedesign />);
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
@@ -173,7 +193,7 @@ describe("Home screen", () => {
     const at = (h: number) => new Date(now + h * H).toISOString();
     const batch = mockPending.splice(0);
     await act(async () => {
-      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
         ? { truncated: true, submissions: [
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
           { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, can_place_cover: true, feed_until: at(10) },
@@ -219,7 +239,7 @@ describe("Home screen", () => {
     mockUser = { id: "u2", role: "dealer" };
     await render(<HomeRedesign />);
     await answer(0, 0);
-    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my"]);
+    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual(["/api/submissions/my?cover_activity=1"]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
   });
@@ -228,7 +248,7 @@ describe("Home screen", () => {
     await render(<HomeRedesign />);
     const batch = mockPending.splice(0);
     await act(async () => {
-      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my"
+      batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
         ? { submissions: Array.from({ length: 14 }, (_, i) => car(`s${i}`, 1)), truncated: false }
         : { submissions: [], has_more: false }));
     });
@@ -249,7 +269,7 @@ describe("Home screen", () => {
     const requests = mockPending.splice(0);
     const history = requests.find(p => p.path.includes("all=1"))!;
     await act(async () => { requests.filter(p => p !== history).forEach(p => p.resolve({
-      submissions: p.path === "/api/submissions/my" ? [car("early", 1)] : [],
+      submissions: p.path === "/api/submissions/my?cover_activity=1" ? [car("early", 1)] : [],
     })); });
     expect(screen.getByTestId("home-row-early")).toBeTruthy();
     expect(screen.getByText("Checking cover activity…")).toBeTruthy();
@@ -265,8 +285,8 @@ describe("Home screen", () => {
     const start = sastMonthStart(sastMonth(new Date())).getTime(); // 00:00 SAST on the 1st (#672)
     const given = (id: string, at: number) => ({ id, my_cover: { price_zar: 1, created_at: iso(at) } });
     const pages: Record<string, unknown> = {
-      "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", Date.now())], has_more: true },
-      "/api/cover/mine?all=1&page=1&limit=200": { submissions: [given("g2", start - H)], has_more: true },
+      "/api/cover/mine?all=1&activity=1&page=0&limit=200": { submissions: [given("g1", Date.now())], has_more: true },
+      "/api/cover/mine?all=1&activity=1&page=1&limit=200": { submissions: [given("g2", start - H)], has_more: true },
     };
     const { givenThisMonth } = require("@/src/redesign/home/useHome");
     mockApiFetch.mockImplementation((path: string) => Promise.resolve(pages[path]));
@@ -281,9 +301,9 @@ describe("Home screen", () => {
     const start = sastMonthStart(sastMonth(new Date())).getTime(); // 00:00 SAST on the 1st (#672)
     const given = (id: string, cv: string, at: number) => ({ id, my_cover: { id: cv, price_zar: 1, created_at: iso(at) } });
     const pages: Record<string, unknown> = {
-      "/api/cover/mine?all=1&page=0&limit=200": { submissions: [given("g1", "c1", Date.now())], has_more: true },
-      "/api/cover/mine?all=1&page=1&limit=200": { submissions: [], has_more: true }, // covers on deleted cars left out
-      "/api/cover/mine?all=1&page=2&limit=200": { submissions: [given("g1", "c1", Date.now()), given("g3", "c3", Date.now()), given("g4", "c4", start - H)], has_more: true },
+      "/api/cover/mine?all=1&activity=1&page=0&limit=200": { submissions: [given("g1", "c1", Date.now())], has_more: true },
+      "/api/cover/mine?all=1&activity=1&page=1&limit=200": { submissions: [], has_more: true }, // covers on deleted cars left out
+      "/api/cover/mine?all=1&activity=1&page=2&limit=200": { submissions: [given("g1", "c1", Date.now()), given("g3", "c3", Date.now()), given("g4", "c4", start - H)], has_more: true },
     };
     const { givenThisMonth } = require("@/src/redesign/home/useHome");
     mockApiFetch.mockImplementation((path: string) => Promise.resolve(pages[path]));
