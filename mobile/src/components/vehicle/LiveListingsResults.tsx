@@ -202,16 +202,17 @@ export function LiveListingsResults({
 
   useEffect(() => {
     if (!key || !names || !year) return;
-    let live = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const qs = new URLSearchParams({
       source: site, make: names.make, model: names.model, year: String(year), year_to: String(toYear ?? year),
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
-    apiFetch(`/api/live-listings?${qs}`)
-      .then((r: Result) => live && setLoaded({ key, result: r }))
-      .catch((e: Error) => live && setLoaded({ key, error: e?.message || "Could not load listings" }));
-    return () => { live = false; };
+    apiFetch(`/api/live-listings?${qs}`, { signal })
+      .then((r: Result) => !signal.aborted && setLoaded({ key, result: r }))
+      .catch((e: Error) => !signal.aborted && setLoaded({ key, error: e?.message || "Could not load listings" }));
+    return () => controller.abort();
     // names/derivative are folded into `key`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt]);

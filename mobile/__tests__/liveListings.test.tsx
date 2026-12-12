@@ -6,8 +6,8 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
 
-const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
-jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
+const mockApiFetch = jest.fn<(path: string, options?: { signal: AbortSignal }) => Promise<unknown>>();
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: { signal: AbortSignal }) => mockApiFetch(path, options) }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 
 const row = (variant: string, price: number, km: number, colour: string | null, exact: boolean) => ({
@@ -33,6 +33,15 @@ const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsRe
 const props = { make: "TOYOTA", model: "COROLLA (E210)", derivative: "1.8 Prestige CVT", year: 2019, colors: {} };
 
 describe("live listings results", () => {
+  test("closing the dialog cancels its outstanding search", async () => {
+    mockApiFetch.mockImplementation(() => new Promise(() => {}));
+    const dialog = await render(<LiveListingsResults site="autotrader" {...props} />);
+    const signal = mockApiFetch.mock.calls[0][1]!.signal;
+    expect(signal.aborted).toBe(false);
+    await dialog.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
   test("searches with the original buttons' criteria: production years, fuel and gearbox", async () => {
     mockApiFetch.mockReset();
     mockApiFetch.mockResolvedValue({ ...OK, criteria: { fuel: "Petrol", transmission: "Automatic" } });
@@ -489,6 +498,29 @@ describe("market tab figures (useMarket, #377)", () => {
     const { SiteButtons } = require("@/src/redesign/vehicle/Tabs");
     await render(<SiteButtons sites={result.current} onOpen={() => undefined} />);
     expect(screen.getByTestId("market-autotrader-unstated").props.children).toBe("1 of 2 without every detail stated");
+  });
+
+  test("a correction on the same vehicle cancels previous searches, unrelated renders do not", async () => {
+    mockApiFetch.mockResolvedValue({ status: "ok", car: {}, listings: [listing(300000, "exact")] });
+    const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: SUB } });
+    await waitFor(() => expect(hook.result.current[0].price).toBe(300000));
+    const first = mockApiFetch.mock.calls.map(([, options]) => options!.signal);
+    expect(first).toHaveLength(3);
+    await hook.rerender({ sub: { ...SUB } });
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    mockApiFetch.mockImplementation(() => new Promise(() => {}));
+    await hook.rerender({ sub: { ...SUB, year_of_production: 2022 } });
+    expect(first.every(signal => signal.aborted)).toBe(true);
+    expect(mockApiFetch).toHaveBeenCalledTimes(6);
+    expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
+    await hook.unmount();
+    expect(mockApiFetch.mock.calls.every(([, options]) => options!.signal.aborted)).toBe(true);
+  });
+
+  test("a missing year ends loading without issuing a search", async () => {
+    const hook = await renderHook(() => useMarket({ ...SUB, year_of_production: null }, true));
+    expect(mockApiFetch).not.toHaveBeenCalled();
+    expect(hook.result.current.every((item: any) => !item.loading && item.price === null)).toBe(true);
   });
 
   test("another vehicle never shows the last one's figures while its own load", async () => {
