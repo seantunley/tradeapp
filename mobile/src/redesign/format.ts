@@ -10,6 +10,10 @@ export function reconRand(n: number) {
   return cents === "00" ? rand(Number(rands)) : `${rand(Number(rands))}.${cents}`;
 }
 
+/** Cents as rands and cents, always both: "R 1 234.56" (invoices). */
+export const cents = (c: number | null | undefined) =>
+  c == null || Number.isNaN(c) ? "—" : `${c < 0 ? "−" : ""}R ${group(Math.trunc(Math.abs(c) / 100))}.${String(Math.abs(c) % 100).padStart(2, "0")}`;
+
 export const randK = (n: number) => `R ${Math.round(n / 1000)}k`;
 
 export const km = (n: number | null | undefined) => (n == null ? "—" : `${group(n)} km`);

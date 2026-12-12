@@ -13,12 +13,20 @@ export type PdfOpen = "opened" | "blocked" | "cancelled" | "stale";
 
 export const FAILURES: Record<number, string> = {
   401: "Your session has ended. Sign in again and retry.",
+  402: "Your account is on hold for an unpaid invoice.", // only where the server's own words can't be read (refusal)
   403: "You can't open this report.",
   404: "This report isn't stored, or can't be opened.",
   409: "The report changed while it was being prepared. Try again.",
   422: "This report holds nothing that can be shown.",
   503: "The report is busy being prepared. Try again in a moment.",
 };
+
+/** A refused download as the dealer reads it. An account on hold (402, #887) gets the server's own message. */
+export async function refusal(res: { status: number; json: () => Promise<any> }): Promise<Error> {
+  const held = res.status === 402 ? await res.json().then((d) => d?.detail, () => null) : null;
+  const message = typeof held === "string" && held ? held : FAILURES[res.status] ?? `The report couldn't be opened (the server answered ${res.status}).`;
+  return Object.assign(new Error(message), { status: res.status });
+}
 
 /** Get a report using the active dealership and session. A stale request returns no bytes. */
 export async function fetchAuthedPdf(
@@ -39,7 +47,7 @@ export async function fetchAuthedPdf(
     const base = process.env.EXPO_PUBLIC_BACKEND_URL || "";
     const res = await fetch(`${base}${path}`, { ...session, headers, cache: "no-store" as RequestCache, signal: abort.signal });
     if (!live()) return null;
-    if (!res.ok) throw new Error(FAILURES[res.status] ?? `The report couldn't be opened (the server answered ${res.status}).`);
+    if (!res.ok) throw await refusal(res);
     if (!(res.headers.get("content-type") || "").toLowerCase().includes("application/pdf")) {
       throw new Error("The server didn't send a PDF.");
     }

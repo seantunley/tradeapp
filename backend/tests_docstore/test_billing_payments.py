@@ -504,6 +504,9 @@ def test_a_held_dealership_can_view_but_not_submit_order_cover_or_download(monke
             "trust report": await api.get("/api/submissions/sub-a/valuation.pdf", headers=h),
             "report pdf": await api.get("/api/submissions/sub-a/reports/porsche_vin.pdf", headers=h),
             "vin pdf": await api.get("/api/vin-reports/o-1/pdf", headers=h),
+            "pdf link": await api.post("/api/auth/download-grant", headers=h, json={"path": "/api/submissions/sub-a/valuation.pdf"}),
+            "own invoice details link": await api.post("/api/auth/download-grant", headers=h,
+                                                       json={"path": "/api/my-dealership/invoice-details.pdf"}),
             "view car": await api.get("/api/submissions/sub-a", headers=h),
             "list cars": await api.get("/api/submissions/my", headers=h),
             "own invoice details": await api.get("/api/my-dealership/invoice-details.pdf", headers=h),
@@ -516,8 +519,9 @@ def test_a_held_dealership_can_view_but_not_submit_order_cover_or_download(monke
 
     out = run(monkeypatch, scenario)
     blocked = ("submit", "resubmit", "report order", "vin order", "history lookup", "give cover", "decline cover",
-               "trust report", "report pdf", "vin pdf")
+               "trust report", "report pdf", "vin pdf", "pdf link")
     assert {k: out[k] for k in blocked} == {k: (402, config.HOLD_MESSAGE) for k in blocked}
+    assert out["own invoice details link"][0] == 200  # a link for a download it may make is still given (#887)
     assert out["view car"][0] == 200 and out["list cars"][0] == 200
     assert out["own invoice details"][0] != 402 and out["other dealer orders"][0] == 200
     # Closing off a car already loaded stays open (owner, 11 Dec 2026).
