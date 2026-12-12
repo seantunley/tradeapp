@@ -18,7 +18,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 - **Checked on the hosted server:** the billing routes answer, an unsigned delivery is refused (401), TradeAPP's webhook is registered in Lago, and a real signed delivery from Lago through Cloudflare was accepted (200).
 - **Test details on invoices:** the seller is "TradeAPP TEST, not a real invoice", with made-up VAT, registration and bank numbers. The real details are needed before production.
 - **Emails are not sent yet:** the development server has no email sender settings (`RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`). A queued billing email is tried 10 times, then given up on.
-- **Nothing is charged** until an admin switches items on, sets prices and starts a client. To get an invoice without waiting for the 1st, stop the client: Lago invoices the days used at once.
+- **What starts a charge:** nothing is charged before an admin starts a client. Starting a client activates its subscription at the configured monthly price, even if all report items are off. Usage charges apply only to enabled billable items. For a zero-cost test, check the effective subscription price, including client overrides, before starting. To get an invoice without waiting for the 1st, stop the client: Lago invoices the days used at once.
 
 ## 1. What the owner decided (11 December 2026)
 
