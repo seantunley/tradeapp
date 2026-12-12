@@ -191,8 +191,6 @@ describe("Home dashboard", () => {
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
     mockPending = [];
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
-    expect(mockPending.map(p => p.path)).toEqual(["/api/changes"]);
-    await act(async () => mockPending.shift()!.resolve({ version: "aa.cc", dealer_version: "aa.bb" }));
     expect(mockPending).toHaveLength(0);
     await act(async () => mockDealer("aa.dd"));
     expect(mockPending.some(p => p.path.includes("home-analytics"))).toBe(true);
@@ -201,7 +199,34 @@ describe("Home dashboard", () => {
     mockPending = [];
     await render(<HomeRedesign />);
     expect(screen.getByText("Show analytics")).toBeTruthy();
-    expect(mockPending.some(p => p.path.includes("home-analytics"))).toBe(false);
+    expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+  });
+
+  it("keeps archived deals in an earlier month's ring and detail after a collapsed reload", async () => {
+    const initial = await render(<HomeRedesign />);
+    await fireEvent.press(screen.getByTestId("analytics-toggle"));
+    await initial.unmount();
+    mockPending = [];
+    await render(<HomeRedesign />);
+    await answer(0, 0);
+    expect(screen.getByText("Show analytics")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("dashboard-month"));
+    await fireEvent.press(screen.getByTestId("dashboard-period-2"));
+    expect(mockPending.map(p => p.path)).toEqual(["/api/dealer/home-analytics?months_back=2"]);
+    const now = new Date();
+    const start = sastMonthStart(sastMonth(now) - 2);
+    const archived = car("archived", 100, {
+      deal: { done: true, buyer: { kind: "stock" }, purchased_at: iso(start.getTime() + H) },
+    });
+    await act(async () => mockPending.shift()!.resolve({
+      day: sastDay(now), month: sastDay(start).slice(0, 7), partial: false,
+      current: { daily: [1], deals: [archived] }, revisions: [], makes: [],
+    }));
+    expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toMatch(/, 1$/);
+    expect(screen.queryByText(/Partial results · loaded valuations only/)).toBeNull();
+    await fireEvent.press(screen.getByTestId("dashboard-stock"));
+    await fireEvent.press(screen.getByTestId("dashboard-car-archived"));
+    expect(mockPush).toHaveBeenLastCalledWith("/vehicle/archived");
   });
 
   it("reconciles archived deals, opens the largest gap, lists changes and collapses analytics", async () => {

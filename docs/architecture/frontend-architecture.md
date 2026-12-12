@@ -242,7 +242,8 @@ to contact the supplier. The admin modal shares its result formatting and valida
 [Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above the ticker and
 collapses without leaving the dashboard. The dealer's open list supplies offer gaps and waits.
 The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
-the monthly comparison, revision events and make counts while expanded. Home remembers the setting
+the monthly comparison, revision events and make counts. Deals done uses the same summary for archived
+outcomes even when Analytics is collapsed. Toggling the panel makes no request. Home remembers the setting
 for each user and acting dealership. A warm visit reuses the same day and month when the dealer
 version matches. Another dealership's queue activity does not refresh the summary. Scope changes remount the view. Only a matching day and month can populate the chart.
 The ring falls back to explicitly partial local results while historical outcomes are unavailable.
@@ -270,4 +271,4 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 | 2026-12-12 | 3.8 | Added the owning dealer’s report options and preview flow in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.9 | Described how the next photo is fetched and shown (#943); only that paragraph was re-verified |
 | 2026-12-12 | 3.10 | Documented the Home activity strip lifecycle and display states (#811) |
-| 2026-12-12 | 3.11 | Added the dashboard, drill-downs and ticker controls (#941). Only this flow was inspected. |
+| 2026-12-12 | 3.11 | Added the dashboard, shared monthly summary, drill-downs and ticker controls (#941). Only this flow was inspected. |

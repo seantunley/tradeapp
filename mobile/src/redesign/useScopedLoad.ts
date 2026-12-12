@@ -26,7 +26,7 @@ export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (da
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
 type Options<T> = {
-  enabled?: boolean; requestKey?: string;
+  requestKey?: string;
   channel?: ChangeChannel; watch?: boolean; skipUnchanged?: boolean; key?: () => string; clearOnDenied?: boolean;
   /** The server version captured before ALL reads. Enables poll reuse independently of skipping focus visits. */
   versionOf?: (data: T) => string | null | undefined;
@@ -35,7 +35,7 @@ type Options<T> = {
 /** Reads tried again for one reported change, one per healthy check (~5 s apart), before it waits for Retry or a visit. */
 const MISSED_TRIES = 3;
 
-export function useScopedLoad<T>(load: Loader<T>, { enabled = true, requestKey, channel = "version", watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
+export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "version", watch = false, skipUnchanged = false, key, clearOnDenied = false, versionOf }: Options<T> = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
@@ -50,7 +50,6 @@ export function useScopedLoad<T>(load: Loader<T>, { enabled = true, requestKey, 
   const owed = useRef<{ version: string | null; tries: number } | null>(null);
 
   const refresh = useCallback(function refresh(auto: boolean, observed?: string | null, tries = 0) {
-    if (!enabled) return;
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
     if (auto && skipUnchanged && flight.current) return;
@@ -103,10 +102,9 @@ export function useScopedLoad<T>(load: Loader<T>, { enabled = true, requestKey, 
       pendingChange.current = undefined;
       if (!c.signal.aborted && pending !== undefined) refresh(false, pending);
     });
-  }, [scope, skipUnchanged, gate, clearOnDenied, channel, enabled]);
+  }, [scope, skipUnchanged, gate, clearOnDenied, channel]);
 
   useFocusEffect(useCallback(() => {
-    if (!enabled) return;
     refresh(true);
     const sub = manualMonitoring() ? null : AppState.addEventListener("change", (s) => { if (s === "active") refresh(true); });
     return () => {
@@ -116,8 +114,8 @@ export function useScopedLoad<T>(load: Loader<T>, { enabled = true, requestKey, 
       pendingChange.current = undefined;
       owed.current = null;
     };
-  }, [refresh, enabled, requestKey]));
-  useChangeWatch(v => refresh(false, v), enabled && watch, healthy => {
+  }, [refresh, requestKey]));
+  useChangeWatch(v => refresh(false, v), watch, healthy => {
     if (healthy && owed.current && !flight.current) refresh(false, owed.current.version, owed.current.tries);
   }, !!versionOf, channel);
   const reload = useCallback(() => refresh(false), [refresh]);

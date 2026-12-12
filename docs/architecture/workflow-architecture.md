@@ -305,6 +305,7 @@ The queue and covered lists link to cover detail. Neither list changes a price o
 an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
 count reconciliation, role checks, navigation and ticker controls.
 
+Collapsing Analytics changes only panel visibility. Deals done still loads the chosen month's summary.
 The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
 ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
 by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.

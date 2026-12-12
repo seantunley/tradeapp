@@ -33,12 +33,13 @@ export function useHomeAnalytics(now: number, month: number, offset: number, sco
   const day = sastDay(now);
   const period = sastDay(sastMonthStart(month)).slice(0, 7);
   const query = day + "|" + period;
+  // Deals done needs the same archived outcomes even when the analytics panel is hidden.
   const { data, error, reload } = useScopedLoad<Summary>(async signal => {
     const result = await apiFetch("/api/dealer/home-analytics?months_back=" + offset, { signal });
     if (!result?.month || !result.day) throw new Error("Missing analytics");
     return result;
   }, {
-    clearOnDenied: true, enabled: expanded === true, watch: true, channel: "dealer_version",
+    clearOnDenied: true, watch: true, channel: "dealer_version",
     skipUnchanged: true, requestKey: query, key: () => query, versionOf: result => result.change_version,
   });
   const snapshot = data?.month === period && data.day === day ? data : null;
