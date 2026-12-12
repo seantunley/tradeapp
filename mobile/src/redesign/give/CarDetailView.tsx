@@ -1,7 +1,7 @@
 /** Give cover car detail, full screen on the phone (#6d; the desktop opens a car under its row, #615). Give or decline moves on. */
 import { carName } from "@/src/utils/carName";
 import React, { useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PHOTO_ORDER } from "@/src/types/vehicle";
@@ -10,6 +10,7 @@ import { rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { PhotoStage, photoAhead } from "../PhotoStage";
 import { C, useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Label } from "../ui";
@@ -26,11 +27,14 @@ function Photos({ sub }: { sub: any }) {
   const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label }));
   const [i, setI] = useState(0);
   const cur = list[i];
-  const nav = (d: number) => setI((i + d + list.length) % list.length);
+  const [ahead, setAhead] = useState(0);
+  const uris = list.map((p) => p.uri);
+  const nav = (d: number) => { setAhead(d); setI((i + d + list.length) % list.length); };
   const round = [s.round, { borderColor: C.mist, backgroundColor: C.overPhoto }];
   return (
     <View style={[{ height: 220 }, s.main]}>
-      {cur.uri ? <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+      <PhotoStage photos={uris} photo={cur.uri} next={photoAhead(uris, i, ahead)} label={cur.label} />
+      {!cur.uri ? <Hatch /> : null}
       {!cur.uri ? <Label size={12} style={{ color: t.muted }}>{cur.label}</Label> : null}
       <Pressable onPress={() => nav(-1)} style={[...round, { left: 12 }]} accessibilityLabel="Previous photo"><NavIcon name="back" size={18} color={t.text} /></Pressable>
       <Pressable onPress={() => nav(1)} style={[...round, { right: 12 }]} accessibilityLabel="Next photo"><NavIcon name="chevron" size={18} color={t.text} /></Pressable>
