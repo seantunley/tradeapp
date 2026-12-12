@@ -1,0 +1,105 @@
+name: Documentation governance
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Exact base commit SHA
+        required: true
+        type: string
+      head:
+        description: Exact head commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || (github.event_name == 'workflow_dispatch' && inputs.head) || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.10'
+      - id: context
+        run: python scripts/documentation/event_context.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.context.outputs.base }}
+          path: trusted-policy
+          persist-credentials: false
+      - name: Proposed validator tests
+        run: python -m unittest discover -s scripts/documentation/tests -v
+      - name: Validate with proposed policy
+        env:
+          DOC_BASE: ${{ steps.context.outputs.base }}
+          DOC_HEAD: ${{ steps.context.outputs.head }}
+        run: python scripts/documentation/validate.py --base "$DOC_BASE" --head "$DOC_HEAD" --output "$RUNNER_TEMP/proposed.json" --render-input "$RUNNER_TEMP/diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Validate with base-trusted implementation
+        env:
+          DOC_BASE: ${{ steps.context.outputs.base }}
+          DOC_HEAD: ${{ steps.context.outputs.head }}
+        run: |
+          if test -f trusted-policy/scripts/documentation/validate.py; then
+            python trusted-policy/scripts/documentation/validate.py --repo "$GITHUB_WORKSPACE" --base "$DOC_BASE" --head "$DOC_HEAD" --output "$RUNNER_TEMP/trusted.json" --render-input "$RUNNER_TEMP/trusted-diagrams.json" --summary "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Bootstrap only: base has no validator. Independent governance review and activation remain required.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Determine whether rendering is needed
+        id: render
+        run: |
+          proposed=false
+          trusted=false
+          if test -s "$RUNNER_TEMP/diagrams.json" && jq -e 'length > 0' "$RUNNER_TEMP/diagrams.json" >/dev/null; then proposed=true; fi
+          if test -s "$RUNNER_TEMP/trusted-diagrams.json" && jq -e 'length > 0' "$RUNNER_TEMP/trusted-diagrams.json" >/dev/null; then trusted=true; fi
+          # Renderer changes must exercise their own tests.
+          if jq -e 'any(.paths[]; startswith(".github/documentation-tools/"))' "$RUNNER_TEMP/proposed.json" >/dev/null; then proposed=true; fi
+          echo "proposed=$proposed" >> "$GITHUB_OUTPUT"
+          echo "trusted=$trusted" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.render.outputs.proposed == 'true' || steps.render.outputs.trusted == 'true'
+        with:
+          node-version: '22'
+      - name: Install isolated pinned renderer
+        if: steps.render.outputs.proposed == 'true'
+        working-directory: .github/documentation-tools
+        run: npm ci --ignore-scripts && npx --no-install puppeteer browsers install chrome
+      - name: Render tests and every affected diagram (no network in browser)
+        if: steps.render.outputs.proposed == 'true'
+        working-directory: .github/documentation-tools
+        run: npm test && timeout 600 node render.mjs "$RUNNER_TEMP/diagrams.json"
+      - name: Render with base-trusted tooling after bootstrap
+        if: steps.render.outputs.trusted == 'true'
+        run: |
+          cd trusted-policy/.github/documentation-tools
+          npm ci --ignore-scripts
+          npx --no-install puppeteer browsers install chrome
+          timeout 600 node render.mjs "$RUNNER_TEMP/trusted-diagrams.json"
+      - name: Retain sanitized JSON reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: documentation-governance-reports
+          path: |
+            ${{ runner.temp }}/proposed.json
+            ${{ runner.temp }}/trusted.json
+          if-no-files-found: ignore
+          retention-days: 7
+  documentation-governance:
+    name: documentation-governance
+    needs: [validate]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULT: ${{ needs.validate.result }}
+        run: test "$RESULT" = success

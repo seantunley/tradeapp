@@ -40,8 +40,9 @@ type AuthContextType = {
   loading: boolean;
   /** Why the app was signed out (the server's reason), shown on the sign-in screen. */
   notice: string | null;
-  /** Null when signed in; a SecondStep when a code is needed first. */
-  login: (email: string, password: string) => Promise<SecondStep | null>;
+  /** Null when signed in; a SecondStep when a code is needed first. `headers`: extra request headers, the web
+   *  sign-in form's security check token (#895). */
+  login: (email: string, password: string, headers?: Record<string, string>) => Promise<SecondStep | null>;
   passkeyLogin: () => Promise<void>;
   /** Store a session the server issued (after the code step) and enter the app. */
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
@@ -154,9 +155,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     registerForPush();
   }, [registerForPush]);
 
-  const login = useCallback(async (email: string, password: string): Promise<SecondStep | null> => {
+  const login = useCallback(async (email: string, password: string, headers?: Record<string, string>): Promise<SecondStep | null> => {
     const data = await apiFetch("/api/auth/login", {
       method: "POST",
+      headers,
       body: JSON.stringify({ email, password }),
     });
     if (data.mfa_required) return { method: data.method, ticket: data.ticket };

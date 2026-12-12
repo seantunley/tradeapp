@@ -38,12 +38,14 @@ export function describeError(cause: unknown, fallback?: string): { detail?: str
   const hints: Record<number, string> = {
     400: "Check the details you entered, then try again.",
     401: "Your session has ended. Sign in again to continue.",
+    // On hold for an unpaid invoice (#887): the detail is the server's own message.
+    402: "A manager at your dealership can see the outstanding invoice in Profile.",
     403: "Your account doesn't have permission to do this. Ask an administrator if you need it.",
     404: "It may have been deleted or moved. Refresh the page and try again.",
     409: "Someone else changed this in the meantime. Refresh to see the latest, then try again.",
     413: "The file is too large. Choose a smaller one.",
     422: "Some of the details aren't valid. Check them, then try again.",
-    429: "Too many attempts in a short time. Wait a minute, then try again.",
+    429: "Too many requests in a short time. Wait a few minutes, then try again.",
     500: "Something went wrong on our side. Try again; if it keeps happening, contact TradeAPP support.",
     502: "TradeAPP is restarting or unreachable. Try again in a moment.",
     503: "TradeAPP is busy right now. Try again in a moment.",

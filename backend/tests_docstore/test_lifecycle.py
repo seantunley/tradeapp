@@ -380,8 +380,8 @@ def test_cover_offer_gating(monkeypatch):
 
 def test_public_valuation_state_machine_and_rate_limits(monkeypatch):
     import server
-    from routes import public_valuation as pv
-    monkeypatch.setattr(pv, "TURNSTILE_SECRET", "")
+    from core import turnstile
+    monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "")
     sent = []
 
     async def fake_send_email(to, subject, html):
@@ -504,9 +504,9 @@ def test_production_requires_a_real_pdf_link_secret():
 
 
 def test_production_public_form_fails_closed_without_turnstile(monkeypatch):
-    from routes import public_valuation as pv
-    monkeypatch.setattr(pv, "TURNSTILE_SECRET", "")
-    monkeypatch.setattr(pv, "IS_PRODUCTION", True)
+    from core import turnstile
+    monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "")
+    monkeypatch.setattr(turnstile, "IS_PRODUCTION", True)
 
     async def scenario(api, tokens, db):
         lead = {"seller": {"full_name": "Thandi M", "phone": "0821234567", "email": "s@example.com", "consent_accepted": True},

@@ -9,11 +9,15 @@ import { body, heading, TYPE } from "../fonts";
 import { Page, PageHead } from "../Page";
 import { C, useDesk } from "../tokens";
 import { Btn, Panel, TabsBar } from "../ui";
+import { BillingPanel, HoldBanner } from "../billing/Billing";
+import { outstandingStamp, type Account } from "../billing/model";
+import { useBillingAccount, useInvoices, type Invoices } from "../billing/useBilling";
 import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
 import { cards, fullName } from "./model";
 import { useDetails } from "./useDetails";
 
-type V = ProfileVM & ReturnType<typeof useDetails>;
+/** `account`: null for anyone who isn't a manager, and while billing is off (#887). */
+type V = ProfileVM & ReturnType<typeof useDetails> & { account: Account | null; invoices: Invoices };
 
 /** The sections in the prototype's order; the last (Danger zone) spans both columns on the desktop. */
 function sections(v: V) {
@@ -63,13 +67,16 @@ function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
   const [tab, setTab] = useState("personal");
   const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
   const identity = [fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ");
+  const tabs = v.account ? [...PROFILE_TABS, { key: "billing", label: "Billing" }] : PROFILE_TABS;
   const contents = (
     <>
       {embedded ? <Text style={[TYPE.textMd, { color: C.sand }]}>{identity}</Text> : (
         <PageHead title="Profile" sub={identity}
         right={<Btn small label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />} />
       )}
-      <TabsBar tabs={PROFILE_TABS} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
+      {tab === "billing" ? null : <HoldBanner account={v.account} />}
+      <TabsBar tabs={tabs} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
+      {tab === "billing" && v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       {tab === "personal" ? <View style={s.grid}><View style={s.cell}>{contact}</View><View style={s.cell}>{referral}</View></View> : null}
       {tab === "dealership" ? (
         <View style={s.grid}>
@@ -87,7 +94,9 @@ function Phone({ v }: { v: V }) {
   return (
     <Page testID="profile-phone">
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{fullName(v.user!)}</Text>
+      <HoldBanner account={v.account} />
       {sections(v)}
+      {v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       <Danger v={v} />
       <Btn block label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />
     </Page>
@@ -102,7 +111,9 @@ export function ProfileRedesign({ embedded = false }: { embedded?: boolean } = {
 }
 
 function Screen({ acting, embedded }: { acting: string | null; embedded: boolean }) {
-  const v: V = { ...useProfile({ details: false }), ...useDetails(acting) };
+  const account = useBillingAccount().data;
+  const invoices = useInvoices(outstandingStamp(account));
+  const v: V = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
   const desk = useDesk();
   if (!v.user) return null;
   return (

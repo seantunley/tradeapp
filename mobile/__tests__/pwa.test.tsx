@@ -126,6 +126,18 @@ describe("installable", () => {
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/object-src 'none'/);
     expect(headers("/(.*)")["X-Frame-Options"]).toBe("DENY");  // other sites still can't frame the app
   });
+
+  test("crawlers (#436): every page but the public three says noindex, and robots.txt refuses AI crawlers", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const noindex = routes.find((r: { headers?: Record<string, string> }) => r.headers?.["X-Robots-Tag"]);
+    expect(noindex.headers["X-Robots-Tag"]).toMatch(/noindex/);
+    const re = new RegExp(`^${noindex.src}$`);
+    for (const page of ["/", "/login", "/vehicle/abc", "/cover", "/operations", "/kredo-api/docs"]) expect(re.test(page)).toBe(true);
+    for (const page of ["/why", "/privacy", "/support"]) expect(re.test(page)).toBe(false);
+    const robots = fs.readFileSync(path.join(__dirname, "..", "public", "robots.txt"), "utf8");
+    for (const bot of ["GPTBot", "ClaudeBot", "CCBot", "Google-Extended", "PerplexityBot", "Bytespider"]) expect(robots).toContain(`User-agent: ${bot}`);
+    expect(robots).toMatch(/User-agent: \*\nAllow: \/why\nAllow: \/privacy\nAllow: \/support\nDisallow: \/\n/);
+  });
 });
 
 describe("Android browsers that can only add a badged shortcut (#251)", () => {
