@@ -1,6 +1,6 @@
 # TradeAPP documentation standard
 
-Version 1.4 — 2026-12-12. Review guidance for material changes and new modules; activation of the simple check remains separate.
+Version 1.5 — 2026-12-12. Review guidance for material changes and new modules; activation of the simple check remains separate.
 Implementation tracking: [#790](https://github.com/seantunley/tradeapp/issues/790).
 
 Every mapped source change updates its affected module references in the same PR. The
@@ -47,7 +47,7 @@ Link authoritative schemas instead of duplicating them without maintenance owner
 
 ## Changes and review
 
-No per-PR declaration, waiver request or generated inventory is required. Map every source file to its owning module reference using the small registry. A new capability requires a titled reference at `docs/modules/<id>.md`, valid links, a registry glob and an index link. Added helpers, deleted files and renamed files follow the same doc-must-change rule. The validator uses the union of base and head mappings, so removing a mapping does not erase the former document requirement. A new sibling feature directory or source file with only a cross-cutting match is unmapped until assigned an owner. Test and asset classifications are kept separately. Governance files are subject to the existing code-owner and external-review rules, not a declaration form.
+No per-PR declaration, waiver request or generated inventory is required. Map every source file to its owning module reference using the small registry. A new capability requires a titled reference at `docs/modules/<id>.md`, valid links, a registry glob and an index link. A canonical architecture reference already tracked on the merge base may instead be registered directly; no rewrite is required for a mapping-only change. Changes to its mapped source still require substantive updates. Added helpers, deleted files and renamed files follow the same doc-must-change rule. The validator uses the union of base and head mappings, so removing a mapping does not erase the former document requirement. A new sibling feature directory or source file with only a cross-cutting match is unmapped until assigned an owner. Test and asset classifications are kept separately. Governance files are subject to the existing code-owner and external-review rules, not a declaration form.
 
 Revision dates, whitespace and link-only edits do not satisfy the source change rule. Explain new behavior, deleted behavior or relocated code in the affected reference itself. No routine bypass. Emergency recovery follows the existing owner-authorized incident procedure; never weaken branch protections.
 

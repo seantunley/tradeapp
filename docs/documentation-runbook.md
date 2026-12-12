@@ -50,7 +50,7 @@ Git blobs are read without importing application code. Source path globs are seg
 
 ## Data model
 
-[documentation-registry.json](documentation-registry.json) is schema 2: each module has only an id, a list of globs, and a canonical Markdown doc path. Shared system references may overlap functional paths so one change can legitimately affect several documents. Cross-cutting patterns such as all route files require the API reference but do not alone establish ownership of a new source file. Existing named feature folders can use subtree globs; do not map the entire application or all features as a catch-all. Add a new named module and a dedicated document under docs/modules for a new capability.
+[documentation-registry.json](documentation-registry.json) is schema 2: each module has only an id, a list of globs, and a canonical Markdown doc path. Shared system references may overlap functional paths so one change can legitimately affect several documents. Cross-cutting patterns such as all route files require the API reference but do not alone establish ownership of a new source file. Existing named feature folders can use subtree globs; do not map the entire application or all features as a catch-all. Add a new named module and a dedicated document under docs/modules for a new capability. If the canonical architecture reference already exists on the actual merge base, it may be registered directly without duplicating or rewriting it. Any source changes in that same PR still require a substantive update to the mapped reference.
 
 [documentation-non-source.json](documentation-non-source.json) contains approved test roots and exact legacy asset paths, separately from the module map. New asset classification is limited to known asset path/types and reviewed as policy. The checker inspects the entire head tree for unmapped source; base/head union preserves previous obligations for deletions, renames and mapping removal. [documentation-baseline.json](documentation-baseline.json) lists existing structural gaps. This historical ledger is advisory; section, evidence and diagram-kind gaps do not block CI. The [module template](templates/module-architecture.md) is guidance for reviewers, not a mandatory format.
 
@@ -72,6 +72,7 @@ The scaffold refuses overwrite; complete it, add its path glob and index link, a
 | Existing mapped source modification | Meaningful update to each affected document |
 | Added helper under existing module | Existing module reference update; register path if not already matched |
 | New module | Titled docs/modules/<id>.md, valid links, named glob and index link; content and depth checked by review |
+| Register a previously landed canonical architecture reference | Map the existing base document and add its index link; no forced rewrite unless mapped source also changes |
 | Delete or rename source | Update former and new affected reference; historical source links may point to pinned commits |
 | Docs-only, preclassified tests/assets | No source-document form; changed Markdown still validated |
 | Governance policy | Existing code-owner/external review; no separate declaration |
@@ -129,3 +130,4 @@ Path matching cannot infer whether an addition under an existing named feature i
 | 2026-12-09 | 1.0 | Initial staged design |
 | 2026-12-12 | 1.3 | Simple path-map doc-must-change rule; no per-PR declaration; compact map, separate non-source classification, conditional rendering and report-only remediation |
 | 2026-12-12 | 1.4 | Template depth advisory only, scoped placeholder scan, pre-activation billing/bot-protection sequencing |
+| 2026-12-12 | 1.5 | Register existing canonical references without duplicate documents; retain same-PR source-change enforcement |

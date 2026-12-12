@@ -166,6 +166,47 @@ class Repository(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "missing tracked file"):
             self.finish()
 
+    def register_landed_billing(self):
+        source = "backend/billing/service.py"
+        doc = "docs/architecture/billing.md"
+        # Billing source and canonical document landed before governance
+        # activation. The follow-up only registers this existing capability.
+        self.write(source, "def charge():\n    return 1\n")
+        self.write(doc, "# Billing\n\nBilling uses the existing provider adapter.\n")
+        self.base = self.commit()
+        self.policy["modules"].append({"id":"billing", "globs":["backend/billing/**"], "doc":doc})
+        self.write(REGISTRY, dump(self.policy))
+        self.write(INDEX, "# Index\n\n[Thing](../modules/thing.md)\n[Old](old.md)\n[Billing](billing.md)\n")
+        return source, doc
+
+    def test_register_landed_billing_reference_without_rewriting_it(self):
+        _, doc = self.register_landed_billing()
+        result = self.finish()
+        self.assertEqual(result["errors"], [])
+        self.assertIn("billing", result["new_modules"])
+        self.assertNotIn(doc, result["new_documents"])
+        self.assertNotIn(doc, result["required_documents"])
+
+    def test_register_landed_billing_with_source_change_still_requires_doc(self):
+        source, doc = self.register_landed_billing()
+        self.write(source, "def charge():\n    return 2\n")
+        result = self.finish()
+        self.assertIn(doc, result["missing_changes"])
+        self.assertNotIn(source, result["unknown_paths"])
+        self.assertNotIn(doc, result["new_documents"])
+        self.write(doc, "# Billing\n\nBilling uses the revised charge contract.\n")
+        self.assertEqual(self.finish()["errors"], [])
+
+    def test_new_architecture_doc_cannot_replace_new_module_path(self):
+        source = "backend/billing/service.py"
+        doc = "docs/architecture/billing.md"
+        self.write(source, "def charge():\n    return 1\n")
+        self.write(doc, "# Billing\n\nNew billing reference.\n")
+        self.policy["modules"].append({"id":"billing", "globs":["backend/billing/**"], "doc":doc})
+        self.write(REGISTRY, dump(self.policy))
+        self.write(INDEX, "# Index\n\n[Thing](../modules/thing.md)\n[Old](old.md)\n[Billing](billing.md)\n")
+        self.assertTrue(any("docs/modules/<id>.md" in e for e in self.finish()["errors"]))
+
     def test_helper_mapping_needs_same_module_doc_only(self):
         self.write("backend/routes/helper.py", "x = 1\n")
         self.policy["modules"][0]["globs"].append("backend/routes/helper.py")

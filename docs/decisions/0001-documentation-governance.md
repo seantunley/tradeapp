@@ -39,3 +39,5 @@ Do not commit generated source inventories or require declaration files. Compute
 ## 12 December re-review refinement
 
 The owner's simple check requires a module reference and mapping, not a mandatory 14-section template, evidence words or diagram kinds. Template findings are advisory, and placeholder checks apply only to engineering reference directories. Merge the billing stack culminating in #908 before governance, register the landed billing architecture, reconcile #907 and retest against actual main before activation.
+
+An existing canonical architecture reference on the merge base can be registered without duplication or a cosmetic rewrite. Any accompanying source change remains subject to the doc-must-change rule. The billing registration after #908 uses this route.

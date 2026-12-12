@@ -27,20 +27,24 @@ def detect(git, base, head):
     # A source deleted/renamed from base still needs its old module document.
     for path in paths:
         if path in git.tree(ancestor) and not exempt(path, previous_exempt):
-            if not owned(path, previous):
+            if not owned(path, previous) and not owned(path, current):
                 unknown.add(path)
     old_ids = {m["id"]: m for m in previous["modules"]}
     new_modules = sorted(m["id"] for m in current["modules"] if m["id"] not in old_ids)
     new_docs = set()
-    old_docs = {m["doc"] for m in previous["modules"]}
     for module in current["modules"]:
         if module["id"] in new_modules or (module["id"] in old_ids and old_ids[module["id"]]["doc"] != module["doc"]):
-            required.add(module["doc"])
             modules.add(module["id"])
-            if module["doc"] not in old_docs:
+            # Register an already-landed reference without forcing a duplicate
+            # document or cosmetic edit. The source-path loop above still
+            # requires a substantive update whenever its mapped code changes.
+            # Only a reference absent from the actual base is a new document.
+            if module["doc"] not in git.tree(ancestor):
                 new_docs.add(module["doc"])
+                required.add(module["doc"])
             if module["id"] in old_ids:
                 required.add(old_ids[module["id"]]["doc"])
+                required.add(module["doc"])
     for mid, module in old_ids.items():
         if not any(m["id"] == mid for m in current["modules"]):
             required.add(module["doc"])
