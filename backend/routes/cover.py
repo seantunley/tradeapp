@@ -287,6 +287,31 @@ async def list_declined_cover_submissions(
     return {"submissions": out, "truncated": truncated, "limit": DECLINED_CAP, "change_version": version}
 
 
+def _view_id(user_id: str, dealership_id: str, sub_id: str) -> str:
+    """A view's stored id, so one user's view of a car is written once and read by primary key."""
+    identity = json.dumps([user_id, dealership_id, sub_id], separators=(",", ":"))
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
+
+
+async def _viewed(user_id: str, dealership_ids: list[str], sub_ids: list[str]) -> set[str]:
+    """Which of these cars this user has opened for any of these dealerships: one read, narrow either way.
+
+    One dealership: by stored id, one key per car. A group viewed together would need a key for every dealership and
+    car (200 x 500), so its read starts from this user's own views (the GIN index) and the three filters stay apart.
+    Plain SQL because docstore turns a long $in on an ordinary field into one condition per value."""
+    if len(dealership_ids) == 1:
+        keys = [_view_id(user_id, dealership_ids[0], s) for s in sub_ids]
+        return {r["submission_id"] for r in await db.cover_vehicle_views.find(
+            {"_id": {"$in": keys}}, {"_id": 0, "submission_id": 1}).to_list(None)}
+    coll = db.cover_vehicle_views
+    async with docstore._pooled(await coll._conn_pool()) as conn:
+        rows = await conn.fetch(
+            f"SELECT DISTINCT doc->>'submission_id' AS car FROM {coll._tbl} WHERE doc @> $1::jsonb "
+            "AND doc->>'dealership_id' = ANY($2::text[]) AND doc->>'submission_id' = ANY($3::text[])",
+            json.dumps({"user_id": user_id}), dealership_ids, sub_ids)
+    return {r["car"] for r in rows}
+
+
 @router.get("/cover/submissions")
 async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  current: dict = Depends(require_pricing_agent)):
@@ -299,11 +324,8 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     result["change_version"] = version
     work = result["submissions"]
     if worklist and work:
-        viewed = {r["submission_id"] for r in await db.cover_vehicle_views.find(
-            {"user_id": current["id"], "dealership_id": await visible_dealerships(current),
-             "submission_id": {"$in": [card["id"] for card in work]}},
-            {"_id": 0, "submission_id": 1},
-        ).to_list(None)}
+        reach = await visible_dealerships(current)  # one dealership, or {"$in": [...]} for a group viewed together
+        viewed = await _viewed(current["id"], reach["$in"] if isinstance(reach, dict) else [reach], [card["id"] for card in work])
         for card in work:
             card["viewed_before"] = card["id"] in viewed
     return result
@@ -534,8 +556,7 @@ async def record_cover_view(sub_id: str, current: dict = Depends(require_pricing
     if await coverable_car(current, sub_id) is None:
         raise HTTPException(404, "Car not found")
     # The docstore primary key makes repeat opens (including concurrent opens) idempotent.
-    identity = json.dumps([current["id"], dealership_id, sub_id], separators=(",", ":"))
-    view_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "tradeapp:cover-view:" + identity))
+    view_id = _view_id(current["id"], dealership_id, sub_id)
     try:
         await db.cover_vehicle_views.insert_one({
             "_id": view_id, "id": view_id, "user_id": current["id"], "dealership_id": dealership_id,

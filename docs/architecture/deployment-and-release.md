@@ -86,7 +86,13 @@ flowchart TD
 
 Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
 
+Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Run it when a change alters that page.
+
 [Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
+
+### Desktop browser check (run by hand)
+
+[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
 
 ## 6. Deployment verification, rollback, monitoring
 
@@ -105,3 +111,5 @@ Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmi
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-12 | 3.1 | Added the vehicle page browser check (#884); only that paragraph was re-verified |
+| 2026-12-12 | 3.2 | Added the desktop browser check (#891); only that section was re-verified |

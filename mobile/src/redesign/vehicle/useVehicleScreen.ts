@@ -28,13 +28,15 @@ function usePriceDraft(saved: number | null, persist: (amount: number | null) =>
   return {
     text: draft ?? (saved != null ? rand(saved) : ""),
     onChange: setDraft,
+    reset: () => setDraft(null),
     dirty: draft != null && parseRand(draft) !== saved,
     flash,
     save: async () => {
-      if (draft == null || !await persist(parseRand(draft))) return;
+      if (draft == null || !await persist(parseRand(draft))) return false;
       setDraft(null);
       setFlash(true);
       setTimeout(() => setFlash(false), 1400);
+      return true;
     },
     saved,
   };

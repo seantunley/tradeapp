@@ -35,6 +35,17 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
+### Dealer sidebar, Give cover and Get cover on a computer
+
+| Part | Source | Behaviour |
+| --- | --- | --- |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. Logo with tagline, then the signed-in name and dealership (opens Profile), the dealership switcher for groups, and the menu links. My Valuations, History and VIN reports are direct links; Trading desk and Rewards show only when switched on. The daily joke sits above Help & support and Settings |
+| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx) | `CoverVehicle`, `CoverDeadline`, `OpenLabel`, `localClock`, `activityTime` and the row styles used by both tables. Times are SAST. `activityTime` adds the day unless the activity was today, because a car stays listed for days. Time left turns amber under an hour, then reads "Feed ended". Photos are 100 by 64 px, or 68 by 48 px when the window is under 1120 px wide |
+| Give cover | [GiveDesktop.tsx](../../mobile/src/redesign/give/GiveDesktop.tsx), [useGiveCover.ts](../../mobile/src/redesign/give/useGiveCover.ts) | Tabs are Waiting, Given and Saved; Declined shows as a tab only while it is open. Columns are vehicle, feed deadline, your status, trade reference and retail. Saved joins the three lists already loaded, one row per vehicle, so it makes no extra request. Every load asks for `worklist=1`, so a car opened before reads Viewed before; `visit=1` is added only on a visit |
+| Get cover | [GetCoverDesktop.tsx](../../mobile/src/redesign/getcover/GetCoverDesktop.tsx), [CurrentCovers.tsx](../../mobile/src/redesign/getcover/CurrentCovers.tsx) | Four ways to read a disc, with My phone first, beside typed entry. Current valuations shows time left, last activity, open covers and the highest open cover |
+
+The last activity label comes from the server; its rules are in [workflow](workflow-architecture.md). Dealer screens say valuations, not submissions, for a dealer's own cars (owner, 12 December 2026). Both tables still use `DTable` for keyboard use, and both keep the grid view. Tests: redesignGetCover, redesignGiveRefresh, redesignGiveWorkflow, and the desktop browser check described in [deployment](deployment-and-release.md).
+
 ## 3. Routing and state correctness
 ```mermaid
 flowchart TD
@@ -61,6 +72,24 @@ TradeAPP design assets are versioned in docs/design; screenshots/prototypes are 
 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
+### The dealer's own vehicle page on a computer
+
+[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Only the photo on show is downloaded. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
+
+Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) shows the covers received (#884). Under 1180 px wide, the covers move above the photo.
+
+| Part | Behaviour |
+| --- | --- |
+| Dial | The needle shows the highest open cover against trade, or estimated trade when that is all there is. The green band is 5% either side, both edges inside it and not rounded; the percentage beside the dial takes the colour of the zone the needle is in (red below, green inside, amber above). Give cover's dial and hint use the same band. Without a trade figure the dial is grey and has no needle. It is hidden once the outcome is recorded |
+| List | Dealership and agent name, cover, change, updated. It scrolls inside its panel. Any column except the buttons can be sorted |
+| Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
+| Updated | The time alone for today, with the day for anything older. SAST |
+| Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
+| Record outcome | Offers Deal done or No deal, then opens the same windows as before. No buyer is chosen in advance, and any open cover can be chosen |
+| My offer to customer | Changes `dealer_offer_zar` only |
+| View identifiers | Opens the remaining vehicle details and the valuation timeline |
+
+`useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
 
 ## 5. Session and platform storage architecture
 
@@ -82,6 +111,22 @@ flowchart TD
 Native storage singleton in [index.ts](../../mobile/src/utils/storage/index.ts): AsyncStorage general values, expo-secure-store sensitive values; web Metro picks [index.web.ts](../../mobile/src/utils/storage/index.web.ts), secure* falls through AsyncStorage, NOT equivalent to native Keychain and not inaccessible to script. Optional HttpOnly cookie mode reduces bearer token exposure only when both flags enabled; actual settings withheld. General/secure methods JSON serialize supported primitive values, fallback required, get returns fallback on miss/parse error, set/remove false on failure, never throw (warn path); callers must not silently treat failed sensitive persistence as success. Same token namespace/key on write/read. Avoid raw sensitive local storage/drafts; PWA shell cache not private data cache. Device unregister can use device secret; pending release retained on failed offline logout, retried at launch. Native updateGate version logic independent of web.
 
 Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. Vercel Node26 observed vs package/CI22; verify actual build. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
+
+### The Give cover vehicle page on a computer
+
+[CoverCarDesktop.tsx](../../mobile/src/redesign/give/CoverCarDesktop.tsx) lays out the page a covering dealer sees (#877). [CoverCar.tsx](../../mobile/src/redesign/give/CoverCar.tsx) loads the car and decides between this page and the phone layout, which is separate.
+
+| Part | Behaviour |
+| --- | --- |
+| Photos | One photo with arrows and up to five small photos. A photo that nearly matches the frame fills it; any other shape keeps its margins so the car stays in view. The small photos supply each photo's shape, so the large one doesn't jump |
+| Your cover | The amount, the rand difference from trade as the dealer types, and the trade and retail figures. Estimated figures are labelled as estimated. The warning above retail stays |
+| Skip | Goes to the next car in the Give cover queue, or back when there is no queue. It sends nothing to the server |
+| Review cover | Opens the confirmation. Nothing is sent until the dealer confirms |
+| Declining | Not on this page (owner, 12 December 2026). On a computer, a dealer declines from the opened row in the Give cover list. The phone layout keeps its Decline button |
+| Live listings | One row per site. Pressing a row opens the listings window inside the app |
+| Identifiers | Plate, VIN and engine number are hidden until the dealer chooses View identifiers |
+
+Test: redesignCoverCar.
 
 ## 6. Source route and feature inventory
 
@@ -157,4 +202,8 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
-| 2026-12-12 | 3.1 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
+| 2026-12-12 | 3.1 | Described the photo block on the dealer's own vehicle page (#874); only that section was re-verified |
+| 2026-12-12 | 3.2 | Added the covers panel on that page (#884); only that section was re-verified |
+| 2026-12-12 | 3.3 | Described the Give cover vehicle page on a computer (#877); only that section was re-verified |
+| 2026-12-12 | 3.4 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |
+| 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |

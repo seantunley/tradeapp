@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
+import { sortGive } from "@/src/redesign/give/filters";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
 
 type Reply = { resolve: (v: unknown) => void; reject: (e: unknown) => void; path: string };
@@ -12,6 +13,8 @@ let mockUser = { id: "u1" };
 let mockActing: string | null = null;
 let mockFocus: () => void = () => {};
 
+let mockDesktop = false;
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesktop }));
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: object) => mockApiFetch(path, init) }));
 let mockWatch: (version: string | null) => void;
 jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockWatch) => { mockWatch = fn; } }));
@@ -45,6 +48,7 @@ async function fail(message: string) {
 }
 
 beforeEach(() => {
+  mockDesktop = false;
   mockReplies = [];
   mockApiFetch.mockClear();
   mockUser = { id: "u1" };
@@ -63,10 +67,10 @@ describe("Give cover refresh", () => {
     await settle(["e1.aa", "e1.aa", "e1.aa"]);
     expect(mockApiFetch).toHaveBeenCalledTimes(3);
     await act(() => mockFocus());
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?visit=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&visit=1");
     await act(async () => mockWatch("e1.bb"));
     await settle(["e1.bb", "e1.aa", "e1.bb"]);
-    expect(mockReplies[0].path).toBe("/api/cover/submissions");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1");
     await settle(["e1.bb", "e1.bb", null]);
     await act(async () => mockWatch("e1.bb"));
     await settle(["e1.bb", "e1.bb", "e1.bb"]);
@@ -74,18 +78,54 @@ describe("Give cover refresh", () => {
     await settle(["e1.cc", "e1.cc", "e1.cc"]);
   });
 
+  it("combines saved waiting and given cars on desktop, then drops them on dealership switch", async () => {
+    mockDesktop = true;
+    const { result, rerender } = await renderHook(() => useGiveCover());
+    await answer("first", { saved_ids: ["first-w", "first-g"] });
+    expect(result.current.savedN).toBe(2);
+    await act(() => result.current.setSavedOnly(true));
+    expect(result.current.res.map(car => car.id).sort()).toEqual(["first-g", "first-w"]);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    mockActing = "new-dealership";
+    await rerender({});
+    expect(result.current.res).toEqual([]);
+    expect(result.current.savedN).toBe(0);
+    await answer("second");
+    expect(result.current.res).toEqual([]);
+  });
+
+  it("keeps the phone's saved filter scoped to the current list", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    await answer("first", { saved_ids: ["first-w", "first-g"] });
+    await act(() => result.current.setSavedOnly(true));
+    expect(result.current.res.map(car => car.id)).toEqual(["first-w"]);
+  });
   it("loads on focus as a visit, and again on every return to the tab", async () => {
     const { result } = await renderHook(() => useGiveCover());
     expect(result.current.loading).toBe(true);
-    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?visit=1");
+    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?worklist=1&visit=1");
     await answer("first");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["first-w"]);
     expect(result.current.lastVisit).toBe("2026-12-01T10:00:00+00:00");
 
     await act(() => mockFocus()); // the dealer comes back to the mounted tab
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?visit=1");
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&visit=1");
     await answer("second");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["second-w"]);
+  });
+
+  it("asks which cars were viewed on a visit and on a refresh, and orders Your status by it (#902 review)", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    // The desktop table's own order (GiveDesktop).
+    const shown = () => sortGive(result.current.res, result.current.sort, car => car.id).map(car => [car.id, car.viewed_before]);
+    const queue = (viewed: string[]) => ({ submissions: ["a", "b"].map(id => ({ id, viewed_before: viewed.includes(id) })) });
+    await answer("x", queue([]));
+    await act(() => result.current.sortBy("status"));
+    expect(shown()).toEqual([["a", false], ["b", false]]);
+    await act(() => result.current.reload()); // b was opened without a cover, then Refresh
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1");
+    await answer("x", queue(["b"]));
+    expect(shown()).toEqual([["b", true], ["a", false]]);
   });
 
   it("reloads when the app returns to the foreground", async () => {
@@ -111,7 +151,7 @@ describe("Give cover refresh", () => {
     expect(result.current.countLine).toBe("");
 
     await act(() => result.current.reload());
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions"); // Retry is not a new visit
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1"); // Retry is not a new visit
     await answer("ok");
     expect(result.current.error).toBeNull();
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["ok-w"]);
