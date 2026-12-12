@@ -39,21 +39,30 @@ const surfaces = HOME.surfaces;
 const clamp = (min: number, n: number, max: number) => Math.round(Math.max(min, Math.min(n, max)));
 const monthName = (n: number) => sastLocaleDateString(sastMonthStart(n), "en-GB", { month: "long", year: "numeric" });
 
-function Surface({ tone = "normal" }: { tone?: keyof typeof surfaces }) {
-  return <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill} colors={surfaces[tone]}
-    start={{ x: 0, y: 0 }} end={{ x: tone === "normal" || tone === "action" ? 0.55 : 0, y: 1 }} />;
+type Action = keyof typeof HOME.actions;
+function Surface({ tone = "normal", action }: { tone?: keyof typeof surfaces; action?: Action }) {
+  return <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill}
+    colors={action ? HOME.actions[action].surface : surfaces[tone]}
+    start={{ x: 0, y: 0 }} end={{ x: action ? 0.24 : tone === "normal" ? 0.55 : 0, y: 1 }} />;
 }
 
-function Card({ children, style, onPress, label, id, tone, disabled = false }: {
+function Card({ children, style, onPress, label, id, tone, action, disabled = false }: {
   children: React.ReactNode; style: ViewStyle; onPress: () => void; label: string; id: string;
-  tone?: keyof typeof surfaces; disabled?: boolean;
+  tone?: keyof typeof surfaces; action?: Action; disabled?: boolean;
 }) {
   const [hover, setHover] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const accent = action && HOME.actions[action];
   const { flexDirection, alignItems, justifyContent, gap, ...frame } = style;
   return <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
     onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
-    style={({ pressed }) => [s.panel, frame, hover && !disabled && s.hover, pressed && s.pressed]}>
-    <Surface tone={tone} />
+    onFocus={accent ? () => setFocused(true) : undefined} onBlur={accent ? () => setFocused(false) : undefined}
+    style={({ pressed }) => [s.panel, frame,
+      accent && { borderColor: accent.edge, borderTopColor: accent.rim, borderBottomColor: accent.edge },
+      (hover || focused) && !disabled && (accent
+        ? { borderColor: accent.icon[2], borderTopColor: accent.icon[1], borderBottomColor: accent.icon[2] }
+        : s.hover), pressed && s.pressed]}>
+    <Surface tone={tone} action={action} />
     <View style={{ flexGrow: 1, minWidth: 0, flexDirection, alignItems, justifyContent, gap }}>{children}</View>
   </Pressable>;
 }
@@ -153,13 +162,15 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
       <View style={{ flex: desk ? 1 : undefined, minWidth: 0, gap }}>
         <View style={[s.row, { gap, flexGrow: desk ? 1 : 0 }]}>
           {tasks.map(({ key, title, caption }) => key === "give" && !agent ? null :
-            <Card key={key} tone="action" label={title} id={"dashboard-action-" + key} onPress={buttons[key]}
+            <Card key={key} action={key} label={title} id={"dashboard-action-" + key} onPress={buttons[key]}
               style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: desk ? 9 : 4, paddingVertical: desk ? 10 : 14 }}>
-              <View style={s.art}><ActionArt name={key} size={iconSize} /></View>
+              <View style={{ filter: HOME.artShadow(HOME.actions[key].depth) }}>
+                <ActionArt name={key} size={iconSize} />
+              </View>
               <View style={{ minHeight: titleSize * 2.3, justifyContent: "center", marginTop: desk ? 5 : 9 }}>
                 <Text style={[s.bold, s.center, { fontSize: titleSize, lineHeight: Math.ceil(titleSize * 1.14) }]}>{key === "tu" ? "TransUnion\nvalue lookup" : title}</Text>
               </View>
-              {desk && !narrow && !short && <Text style={[s.muted, s.center, { marginTop: 4 }]}>{caption}</Text>}
+              {desk && !narrow && !short && <Text style={[s.caption, s.center]}>{caption}</Text>}
             </Card>)}
         </View>
         <View style={[s.row, { gap }]}>
@@ -284,7 +295,7 @@ const s = StyleSheet.create({
   number: { ...body(700), color: C.white, letterSpacing: -.8, fontVariant: ["tabular-nums"] },
   muted: { ...body(400), color: HOME.muted, fontSize: 14 },
   warning: { ...body(500), color: C.amber, fontSize: 14, flexShrink: 1 },
-  art: { filter: HOME.artShadow },
+  caption: { ...body(500), color: HOME.caption, fontSize: 14, marginTop: 4 },
   track: { height: 7, borderRadius: 5, backgroundColor: HOME.track, flexDirection: "row" },
   summaryCell: { flexDirection: "row", alignItems: "center", paddingRight: 10, minHeight: 48 },
   split: { borderLeftWidth: 1, borderColor: HOME.divider, paddingLeft: 16, paddingRight: 0 },
