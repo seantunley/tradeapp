@@ -9,7 +9,6 @@ import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { submissionTimeline } from "./desktopModel";
 import { Sheet } from "../Sheet";
-import { DealLogButton } from "./DealLog";
 import { Btn } from "../ui";
 import { D, ds } from "./desktopStyles";
 export const photoList = (sub: any) => PHOTO_ORDER.map(p => resolvePhoto(sub?.photos, p.key, p.fallback)).filter(Boolean) as string[];
@@ -21,7 +20,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
   const current = photos[index];
   const move = (step: number) => { if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
   return <>
-    <View style={[ds.panel, s.gallery]} testID="vehicle-gallery">
+    <View style={s.gallery} testID="vehicle-gallery">
       {/* The photo fills the block as a hero; arrows on it move between photos (#874). */}
       {current ? <View style={s.hero}>
         <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button" accessibilityLabel={`Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill}>
@@ -51,17 +50,17 @@ export function DesktopTimeline({ sub, now }: { sub: any; now: number }) {
         <View style={{ flex: 1, minWidth: 0 }}><Text style={[ds.text, { fontSize: 13, lineHeight: 17, fontWeight: "600", color: !step.current && !step.complete ? "#A0A0A0" : D.text }]}>{step.label}</Text><Text style={ds.small}>{step.detail}</Text></View>
       </View>)}
     </View>
-    <View style={{ marginTop: "auto", paddingBottom: 8 }}><DealLogButton sub={sub} /></View>
   </View>;
 }
 const s = StyleSheet.create({
-  gallery: { flex: 1, minWidth: 0, backgroundColor: D.bg }, hero: { flex: 1, width: "100%", minHeight: 260, backgroundColor: "#202426", overflow: "hidden" },
+  gallery: { flexGrow: 1, minWidth: 0, backgroundColor: D.bg, borderTopLeftRadius: 9, borderTopRightRadius: 9, overflow: "hidden" },
+  hero: { flexGrow: 1, width: "100%", aspectRatio: 1.9, minHeight: 240, backgroundColor: "#202426", overflow: "hidden" },
   count: { position: "absolute", left: 10, bottom: 10, backgroundColor: "rgba(0,0,0,.6)", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   countText: { color: D.text, fontSize: 12, fontWeight: "600" },
   empty: { alignItems: "center", justifyContent: "center", gap: 8 },
   expand: { position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,.6)", padding: 5, borderWidth: 1, borderColor: "#777", borderRadius: 6 },
   arrow: { position: "absolute", top: "50%", marginTop: -22, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,.55)" },
-  timeline: { width: 226, minWidth: 180, paddingHorizontal: 15, paddingTop: 10, paddingBottom: 5 },
+  timeline: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 5 },
   step: { flexDirection: "row", gap: 10, minHeight: 43, paddingBottom: 8, position: "relative" },
   connector: { position: "absolute", top: 19, bottom: 0, left: 9, width: 2, backgroundColor: "#454A46" },
   dot: { width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" }, done: { backgroundColor: "#56BB7A" },

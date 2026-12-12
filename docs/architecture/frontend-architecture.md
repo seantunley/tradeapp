@@ -61,6 +61,21 @@ Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER
 
 [VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Only the photo on show is downloaded. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
 
+Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) shows the covers received (#884). Under 1180 px wide, the covers move above the photo.
+
+| Part | Behaviour |
+| --- | --- |
+| Dial | The needle shows the highest open cover against trade, or estimated trade when that is all there is. The green band is 5% either side, both edges inside it and not rounded; the percentage beside the dial takes the colour of the zone the needle is in (red below, green inside, amber above). Give cover's dial and hint use the same band. Without a trade figure the dial is grey and has no needle. It is hidden once the outcome is recorded |
+| List | Dealership and agent name, cover, change, updated. It scrolls inside its panel. Any column except the buttons can be sorted |
+| Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
+| Updated | The time alone for today, with the day for anything older. SAST |
+| Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
+| Record outcome | Offers Deal done or No deal, then opens the same windows as before. No buyer is chosen in advance, and any open cover can be chosen |
+| My offer to customer | Changes `dealer_offer_zar` only |
+| View identifiers | Opens the remaining vehicle details and the valuation timeline |
+
+`useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
+
 ## 5. Session and platform storage architecture
 
 [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
@@ -157,3 +172,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-12 | 3.1 | Described the photo block on the dealer's own vehicle page (#874); only that section was re-verified |
+| 2026-12-12 | 3.2 | Added the covers panel on that page (#884); only that section was re-verified |

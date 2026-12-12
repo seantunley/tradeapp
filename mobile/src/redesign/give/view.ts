@@ -3,14 +3,21 @@ import { rand } from "../format";
 import type { GiveCar } from "./filters";
 import type { Tab } from "./useGiveCover";
 
+/** The band around the trade value: 5% either side, both edges inside it. Worked out once, so the dial, the hint and the
+ *  colour of a percentage always agree. (trade * 105) / 100 is exact for whole rand at the edge; trade * 1.05 isn't. */
+export const tradeBand = (trade: number) => ({ lo: (trade * 95) / 100, hi: (trade * 105) / 100 });
+export const bandSide = (val: number, trade: number): "below" | "inside" | "above" => {
+  const { lo, hi } = tradeBand(trade);
+  return val < lo ? "below" : val > hi ? "above" : "inside";
+};
+
 /** Where a cover sits against the trade value; against the estimated one when that stands in (#704). */
 export function coverHint(val: number | null, trade: number | null, retail: number | null, estimate = false) {
   const tv = estimate ? "the estimated trade value" : "the trade value";
   if (!val) return "Inside the band is where most covers land";
   if (retail && val > retail) return estimate ? "Above the estimated retail. Double-check." : "Above retail. Double-check.";
-  if (trade && val > trade * 1.05) return `Above ${tv}`;
-  if (trade && val < trade * 0.95) return `Below ${tv}`;
-  return trade ? `Close to ${tv}` : "";
+  if (!trade) return "";
+  return { above: `Above ${tv}`, below: `Below ${tv}`, inside: `Close to ${tv}` }[bandSide(val, trade)];
 }
 
 /**
@@ -23,7 +30,7 @@ export function coverGauge(trade: number | null | undefined, retail: number | nu
   const k = (n: number) => Math.round(n / 1000) * 1000;
   const top = typeof retail === "number" && retail > trade ? retail : trade * 1.1;
   return {
-    lo: k(trade * 0.95), hi: k(trade * 1.05),
+    ...tradeBand(trade), // not rounded: a needle just outside must not sit inside the green
     min: k(Math.min(trade * 0.85, val ?? Infinity)), max: k(Math.max(top * 1.05, val ?? 0)),
   };
 }
