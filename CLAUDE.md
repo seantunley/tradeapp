@@ -52,7 +52,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Never set up a background auto-merge without the owner's "clear".
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
-- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Never delete branches.
+- Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Don't delete branches when merging.
+- Branch cleanup happens only when the owner asks (11 Dec 2026, #820). It deletes only branches whose tip commit is reachable from `main` (`git merge-base --is-ancestor <tip> origin/main`), so every commit stays in git after the branch goes. A merged PR's head that is not in `main`'s history (squash or rebase merge) is kept, or first saved as a verified git bundle in the private reports store. It never deletes `main`, a branch an open PR uses (head or base), unmerged work, or commits pushed after a merge. Keep the list of names and tip commits in the private reports store, so a deleted branch can be recreated from `main`'s history (`git push origin <tip>:refs/heads/<name>`).
 - **No extra CI run for independent changes on `main`** (owner, 8 Dec 2026). A PR whose CI passed on its reviewed head may merge on that run, without merging `main` in, only when all of these hold. Otherwise merge `main` in and re-run as usual.
   - **No shared files.** Compare `git diff --name-only <passed head>...origin/main` (what `main` gained) with `git diff --name-only origin/main...<passed head>` (the PR's own files). No file may be in both. This is only the first screen.
   - **Clearly independent.** `main`'s new changes can't interact with the PR. Qualifying examples: documentation that doesn't run, or web-app-only changes against a backend-only PR, with no shared contract.
@@ -70,10 +71,10 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ## Issues and labels
 
-- Anything that needs fixing gets a labelled issue **before** its branch or PR (owner, 6 Dec 2026): bugs found while working, review findings that need separate work, activation or deployment gaps, owner decisions that need code, and agent work.
-- Every PR body says "Closes #N". Only GitHub closing keywords link the PR and close the issue; "Part of #N" does neither.
-- Use "Part of #N" only inside a genuine multi-PR stack; the last PR says "Closes". If a PR finishes only part of an issue, split the leftover into its own labelled issue.
-- Review findings fixed inside the PR under review are covered by that PR's issue. Anything separate gets a new issue straight away.
+- **One issue per job** (owner, 12 Dec 2026; relaxes the 6 Dec rule). Each job that needs fixing or building gets a labelled issue **before** its branch or PR: bugs found while working, features, activation or deployment gaps, owner decisions that need code, and agent work.
+- A job done in several PRs keeps its one issue; don't open sub-issues for the parts. Give the issue a checklist of the parts. Each PR says "Part of #N", and the PR that finishes the job says "Closes #N". Only "Closes" links the PR and closes the issue on merge.
+- Small test-only, documentation or CI fixes for work that already has an issue use that issue; they don't need one of their own.
+- Review findings fixed inside the PR under review are covered by that PR's issue. A finding that is a separate job (a different bug, a follow-up for later) gets its own issue straight away.
 - Every new issue gets labels at creation (5 Dec 2026), from the existing set only (`gh label list`):
   - a type: bug, enhancement, feature, documentation or testing;
   - an area where one fits: security, governance, reliability, performance, mobile, business-rule, billing, maintainability;

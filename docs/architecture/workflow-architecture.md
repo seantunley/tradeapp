@@ -1,0 +1,234 @@
+# Application workflows and business lifecycle
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## 1. Participants and vehicle lifecycle
+
+```mermaid
+flowchart TD
+  D[Dealer] --> I[Scan or manual vehicle intake]
+  I --> Q[Draft and condition evidence]
+  Q --> S[Submit with idempotency key]
+  S --> V[Valuation or no available value]
+  V --> F[Eligible cover feed]
+  C[Cover agent] --> F
+  F --> O[Offer or decline]
+  O --> T[Dealer records outcome]
+  T -->|Acquired| K[Transfer to stock]
+  K --> Z[Mark sold]
+  T --> H[History]
+  S --> R[Supplier reports and market comparisons]
+  S --> N[Audit and notifications]
+```
+
+A cover is an offer, not a completed acquisition. Admin and group management act within their permitted scope. Access requests and invitations precede authorized dealership use; account status and scope are resolved on sign-in and API calls. Regional-manager work is not assumed merged.
+
+## 2. Submission sequence
+
+```mermaid
+sequenceDiagram
+  participant U as Dealer
+  participant A as API
+  participant V as Valuation adapter
+  participant M as Media adapter
+  participant D as Docstore
+  U->>A: Save draft or submit vehicle
+  A->>A: Validate identity, condition and scope
+  A->>D: Check idempotency
+  A->>V: Resolve valuation
+  A->>M: Prepare media
+  A->>D: Persist submission and related changes
+  A-->>U: Authoritative submission result
+```
+
+POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+
+## 3. States, time and exceptions
+
+```mermaid
+flowchart LR
+  P[Pending or incoming] --> D[Priced or declined]
+  D -->|After archive window| A[Archived]
+  P --> R[Retracted for resubmit]
+  D --> R
+  R --> N[New submission version]
+  D --> O[Deal outcome recorded]
+```
+
+The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission; archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
+
+| Action | Source | Integrity concern |
+| --- | --- | --- |
+| Save/delete draft | routes/drafts.py | Owner/context, media lifetime |
+| Submit/resubmit | routes/submissions.py | Duplicate request, reference, version |
+| Place/decline cover | routes/cover.py | Agent visibility, eligibility, unique offer |
+| Record deal | routes/submission_edits.py | Outcome, permissions, audit |
+| Transfer/return stock | routes/stock.py | One stock item per submission |
+| Mark sold | routes/stock.py | Sale amount and inventory history |
+| Admin decline/delete | routes/admin_submissions.py | Authority, trash and audit |
+
+Supplier reports and notification delivery are separate workflows; failure must remain visible. Check duplicate submit, competing covers, expired/retracted records, closed outcomes, group switching, retries and failed supplier responses.
+
+Sources: [submissions](../../backend/routes/submissions.py), [deals](../../backend/core/deals.py), [cover](../../backend/routes/cover.py), [stock](../../backend/routes/stock.py), [drafts](../../backend/routes/drafts.py). Update on state, actor, expiry, eligibility or event changes.
+
+
+## 5. Detailed route and persistence map
+Paths relative to /api; each route must apply its own authorization.
+| Action | Endpoint | Persistence / invariant |
+| --- | --- | --- |
+| Access application | POST /access-requests | access_requests and outbox; not automatic login |
+| Admin creates dealer | POST /admin/dealerships | dealerships |
+| Admin invites user | POST /admin/dealerships/{id}/users | users, role and home |
+| Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
+| Draft save | POST /drafts | submission_drafts, scoped media |
+| Stage photo | POST /photo-uploads | photo_uploads, blob claim |
+| Submit | POST /submissions | submissions, media; unique idempotency |
+| Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction |
+| Cover feed | GET /cover/submissions | sanitized eligible records, exclude own group |
+| Offer | POST /submissions/{id}/covers | unique submission/agent pair |
+| Feed decline | POST/DELETE /cover/submissions/{id}/decline | cover_declines |
+| Reject offer | POST /submissions/{id}/covers/{cover_id}/decline | offer state |
+| Outcome | PATCH /submissions/{id}/deal | deal and cover settlement |
+| Transfer | POST /submissions/{id}/transfer-to-stock | stock_items, submission backlink |
+| Return | POST /submissions/{id}/untransfer-from-stock | stock and submission |
+| Mark sold | POST /stock/{id}/mark-sold | sale fields |
+| Admin delete | DELETE /admin/submissions/{id} | trash, related records, audit |
+
+## 6. Exact business rules and state boundaries
+Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
+
+TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
+
+Resubmit allowed only priced owned record within 14 days of price date, not already retracted, no sold stock. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds next -vN reference; error path releases claim. Don't describe entire external workflow as one transaction. Review crash/recovery for intermediate claim state.
+
+Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry 14 days from submission, archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
+
+```mermaid
+sequenceDiagram
+ participant D as Dealer
+ participant A as API
+ participant P as PostgreSQL
+ participant V as Valuation supplier
+ D->>A: Submit idempotency key and form
+ A->>P: Check scope and existing request
+ A->>V: Resolve accepted quote
+ alt Quote invalid
+ A-->>D: 409 reconcile before retry
+ else Valid or no accepted quote
+ A->>P: Guarded submission write
+ A-->>D: Persisted identity and price state
+ end
+```
+
+## 7. Operational configuration and tests
+| Variable | Function |
+| --- | --- |
+| TU_LOOKUPS_PER_HOUR | Default 40 paid lookups/user/hour |
+| REWARDS_ENABLED | Off default; feature and earnings switch |
+| LIVE_LISTINGS_ENABLED / MARKET_LISTINGS_STORE | Supplier reading vs separate storage permission |
+| PHOTO_UPLOAD_HOURS / PHOTO_UPLOAD_MAX_MB | Staged media expiry 24 h, max 8 MiB |
+| TRASH_RETENTION_DAYS | Default 0, verify actual purge policy |
+| APP_ECONOMY_MODE | Alters polling/background schedules, not business eligibility |
+| KREDO_SPECS_PATH | Catalogue path override |
+| STORED_DOCUMENTS_ENABLED | Versioned reports switch |
+Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
+
+
+## 4. Source-defined submission and valuation state
+
+[services/tu_valuation.py](../../backend/services/tu_valuation.py), [submission_builder.py](../../backend/services/submission_builder.py), [submissions route](../../backend/routes/submissions.py), [core/deals.py](../../backend/core/deals.py) define the current lifecycle. The old admin-priced workflow remains for legacy records; do not interpret current status=priced as proof an administrator priced the vehicle or a non-null valuation exists.
+
+```mermaid
+stateDiagram-v2
+ [*] --> Draft
+ Draft --> QuoteLookup
+ QuoteLookup --> QuoteShown: Valid positive trade value
+ QuoteLookup --> NoValue: Unavailable or no value
+ QuoteShown --> Submitted: Matching quote accepted
+ QuoteShown --> QuoteLookup: Invalid quote 409
+ NoValue --> Submitted: No quote named
+ Submitted --> OpenCover: Priced status immediately
+ OpenCover --> OutsideFeed: 14 days since submission
+ OutsideFeed --> Archived: 30 days since submission
+ OpenCover --> Outcome: Dealer records outcome
+ OutsideFeed --> Outcome: Existing active cover accepted
+ Submitted --> Retracted: Eligible resubmission
+ Retracted --> Submitted: New version record
+```
+
+State diagram is conceptual; actual record status, computed bucket, cover eligibility and deal.done are separate dimensions. New submission sets status=priced, priced_at, price=trade or null, price_source=transunion, price_notes=null, price_history entry action transunion/no_valuation. If quote accepted stores tu_quote_id, trade, retail, list price, mm code, result code, fetched_at. quote_problem checks same user, dealership, freshness24h (future skew120s), normalized VIN, mileage, manufacture year when both present, licence-disc plate/register when provided, standard condition G/current guide, finite positive trade. Invalid named quote ->409; no quote accepted explicitly proceeds unvalued rather than silently replacing an accepted value. Pre-submit reuse uses canonical lookup identity and scope, matching manufacture year/condition/guide date, scans up to50 matches, takes freshest valid. Per-process lookup lock serializes identical concurrent attempts; no distributed lock across replicas. Fresh hourly cap40/user by monotonic in-memory timestamps; not durable or global. Paid vendor outcomes may be uncertain on transport failure. Reward only when price not null and module enabled; durable reward:<sub_id> enqueue in submission transaction; ledger idempotent per car.
+
+### List buckets and cover time windows
+
+| Condition | Computed behaviour |
+| --- | --- |
+| retracted true | retracted; remains history, not active list |
+| status not priced/declined | incoming (legacy pending) |
+| priced or declined, before archive | priced bucket; declined remains decisioned |
+| priced or declined beyond archive | archived |
+| Invalid date | treated as not archived, warning once/hour per record |
+| open_for_cover | deal_open plus inside COVER_FEED_DAYS window |
+| deal_open | pending/priced, not archived/retracted, no resubmit_in_progress, deal.done unset/null |
+
+ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses submission creation anchor. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with r1.<days> rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
+
+## 5. Historical cover, negotiation and deal outcome invariants
+
+[cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py). One cover per agent user/car (unique index). Pricing agent cannot cover any own/group dealership. Feed eligibility checked before and under same cover_state_lock as deal outcome and decline; write_guard rechecks dealer reach. Cover amount strict integer R1,000–R100,000,000, note max1000, history cap50. Existing cover active can change/renew; accepted/closed refused 409; same price version may still change terms. Owner acceptance specifies expected_price_zar and expected_version (updated_at or created_at), compare current cover on same vehicle, active and not withdrawn; reject stale price/version409, not just price. Legacy null status treated active. Do not use cover agent identity to infer dealer financial rights.
+
+```mermaid
+sequenceDiagram
+ participant D as Dealer manager
+ participant C as Cover route
+ participant L as Dealership and cover locks
+ participant S as Submission and cover records
+ participant O as Outbox
+ D->>C: Outcome or offer mutation
+ C->>L: Validate and acquire applicable locks
+ L->>S: Re-read current car and cover
+ S-->>C: Status, expected price and version
+ alt Valid accepted cover
+   C->>S: Save outcome, accept winner and close other open covers
+   C->>O: Queue winner notification
+ else Conflict
+   C-->>D: 409 reload and choose again
+ end
+```
+
+PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar, purchased_at first set. Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. P&L cost_basis=purchase+recon(default0), profit=sale-cost_basis, margin%=profit/sale×100 rounded1 decimal when sale>0; insufficient data null. No financial ledger equivalence.
+
+## 6. Stock silo and recovery boundaries
+
+[stock.py](../../backend/routes/stock.py): dedicated stock_items, not a live view of submissions. Transfer manager on owner dealership or admin, source priced_at present or committed dealer offer positive, no existing stock_item_id, normalized uppercase stock number unique per dealership. Snapshot year/make/model/derivative/mm code/mileage/VIN/colour/condition/my offer; source photos remain in submission. Required additional stock number and target sell price. Stock edits do not rewrite valuation. source link stock_item_id, stock_number, transferred_to_stock_at/by. Sale sets sold, sold_at, sale_price_zar, recon_cost_zar, buyer_name/notes, days_to_sell computed from entered sale date not today, updated_at. Active list excludes sold; age buckets 0–30/31–60/61–90/90+/unknown, capital/expected profit rollups only where applicable. Export scoped and spreadsheet-formula prefix escaped. Untransfer refuses sold, moves stock record to trash then unsets source link, emits stock.returned. Inspected untransfer and mark-sold route bodies do not show one surrounding transaction across all these actions: do not claim all stock workflows atomic. Verify concurrent sale/untransfer, stale links and retry reconciliation; unique transfer indexes protect some races, not entire lifecycle. A restored trash stock item may need source-link reconciliation; not assumed automatic.
+
+```mermaid
+flowchart LR
+ S[Submission] -->|Eligible transfer| T[Stock snapshot]
+ T -->|Stock edits| T
+ T -->|Mark sold| X[Sold stock record]
+ T -->|Unsold untransfer| R[Trash entry]
+ R -.->|Reviewed restore| T
+ R -->|Source link unset separately| S
+```
+
+Regression: stale quote, no quote, duplicate submit key across scope, retraction race, old list_until rule, end-of-window dates, stale cover same-price terms, concurrent cover and deal, accepted cover closure/notification, manager-only mutations, stock uniqueness, sale/untransfer race, trash restore links, projection of buyer/recon/private fields. Named events and their guarantees in [audit](audit-and-logging.md), API errors in [API](api-architecture.md). No new tests executed.
+
+## Changes since this baseline — not fully reconciled
+
+The 12 December review identifies removal of dealer buy-in and retirement of profit, newer condition/recon edits that cancel covers, the deal log, cover versions and information trading desk. Do not implement the historical deal fields as current business rules. Current source reconciliation is tracked by #909.
+
+## Dedicated module contracts
+
+[Public valuation portal](public-valuation-architecture.md); [Rewards and referral ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
+| 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
