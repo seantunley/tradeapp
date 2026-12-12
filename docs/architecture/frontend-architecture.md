@@ -93,6 +93,8 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 
 ## 5. Session and platform storage architecture
 
+**Web security check (#895, #929).** [securityCheck.tsx](../../mobile/src/redesign/auth/securityCheck.tsx) runs the check on sign in, request access and forgot password. It runs every time and the submit button waits for its token, but its box is drawn only when a click is needed, as wide as the fields and dark, and goes away again once the check answers, expires or fails. A check slower than 1.5 seconds says so in a line of text, including the one that follows an expired token. The phone app has no check.
+
 [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
 
 ```mermaid
@@ -237,5 +239,6 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 | 2026-12-12 | 3.3 | Described the Give cover vehicle page on a computer (#877); only that section was re-verified |
 | 2026-12-12 | 3.4 | Added the desktop sidebar, Give cover and Get cover tables, and mapped CoverList.tsx (#891); only that section was re-verified |
 | 2026-12-12 | 3.5 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
-| 2026-12-12 | 3.6 | Documented the Home activity strip lifecycle and display states (#811) |
-| 2026-12-12 | 3.7 | Added the dashboard, drill-downs and ticker controls (#941). Only this flow was inspected. |
+| 2026-12-12 | 3.6 | Web security check: hidden until a click is needed, and again after it (#929); only that paragraph was re-verified |
+| 2026-12-12 | 3.7 | Documented the Home activity strip lifecycle and display states (#811) |
+| 2026-12-12 | 3.8 | Added the dashboard, drill-downs and ticker controls (#941). Only this flow was inspected. |
