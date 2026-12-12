@@ -105,6 +105,15 @@ flowchart LR
 
 For each supplier change document exact permitted input fields, credential names/rotation, endpoint purpose and legal processing, timeouts, quotas, concurrency, charge boundary, error mapping, response allowlists, storage/retention, vendor status probe (nonbillable), idempotency/reconciliation and tests. This adapter inventory does not certify every adapter's detailed external contract. Provider documentation/contract values and live credentials deliberately excluded from public Git. Review raw exception paths and logs when adding supplier; ops httpx telemetry doesn't prove all external SDK calls. No new provider transactions initiated.
 
+## Dealer Home lookups (#941)
+
+The [direct lookup](../../backend/routes/market_values.py) checks the same user, dealership,
+VIN, registration, mileage, manufacture year, condition and guide period before charging.
+The [quote service](../../backend/services/tu_valuation.py) reuses fresh paid answers including
+a definite no-match (MSG039) and a recognised vehicle awaiting prices. An upstream failure
+is retryable. A reused answer without a valid trade value still cannot be accepted as a price.
+See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
+
 ## Dedicated module contracts
 
 [AI provider controls](ai-processing-architecture.md); [Licence-disc scanning](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
@@ -117,3 +126,4 @@ For each supplier change document exact permitted input fields, credential names
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |

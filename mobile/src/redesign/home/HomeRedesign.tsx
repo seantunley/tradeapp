@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
 import { km, plateMatches, rand } from "../format";
@@ -400,13 +400,19 @@ function PhoneCars({ h }: { h: Home }) {
 }
 
 export function HomeRedesign() {
-  const h = useHome();
+  const { view } = useLocalSearchParams<{ view?: string }>();
+  const worklist = view === "worklist";
+  return <HomeView key={worklist ? "worklist" : "dashboard"} worklist={worklist} />;
+}
+
+function HomeView({ worklist }: { worklist: boolean }) {
+  const router = useRouter();
+  const h = useHome(worklist);
   useScreenPerformance("home", !!h.data, !!h.error);
   const desk = useDesk();
-  const [worklist, showWorklist] = useState(false);
-  if (!worklist) return <DealerDashboard key={h.scope} h={h} worklist={() => showWorklist(true)} />;
+  if (!worklist) return <DealerDashboard key={h.scope} h={h} worklist={() => router.push({ pathname: "/", params: { view: "worklist" } })} />;
   const Worklist = desk ? Desktop : Phone;
-  return <Worklist h={h} back={() => showWorklist(false)} />;
+  return <Worklist h={h} back={() => router.replace("/")} />;
 }
 
 

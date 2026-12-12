@@ -320,6 +320,7 @@
         "mobile/src/components/feedback/toast.ts",
         "mobile/src/components/home/AppIconTile.tsx",
         "mobile/src/components/home/TuValuesGuideModal.tsx",
+        "mobile/src/components/home/tuGuide.ts",
         "mobile/src/components/profile/NotificationPreferencesSection.tsx",
         "mobile/src/components/vehicle/AdBlurbCard.tsx",
         "mobile/src/components/vehicle/CheckLiveListingsCard.tsx",

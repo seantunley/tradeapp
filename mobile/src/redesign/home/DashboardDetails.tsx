@@ -6,7 +6,7 @@ import { body, TYPE } from "../fonts";
 import { ListSearch } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { C } from "../tokens";
+import { C, HOME } from "../tokens";
 import { Btn, Seg } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { dealTime, outcome, type Filter } from "./dashboardModel";
@@ -34,7 +34,8 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
       <ListSearch fluid placeholder="Search vehicle or reference" value={query} onChangeText={v => { search(v); setLimit(25); }} testID="dashboard-search" />
       {!matches.length && <Text style={s.note}>{rows.length ? "No matching vehicles." : "No vehicles in this list yet."}</Text>}
       {matches.slice(0, limit).map(row => {
-        const detail = queue ? row.queueLabel : covered ? rand(row.my_cover?.price_zar) : mine ? coversLine(row)
+        const status = active.has(row.id) ? "Active" : standingCut ? "Status unavailable" : "Closed";
+        const detail = queue ? row.queueLabel : covered ? `${status} · ${rand(row.my_cover?.price_zar)}` : mine ? coversLine(row)
           : [outcome(row).label, dayMonth(dealTime(row))].filter(Boolean).join(" · ");
         const deadline = row.deadline && "Leaves " + dayMonthTime(new Date(row.deadline).toISOString()) + " SAST";
         return <Pressable key={row.id} testID={`dashboard-car-${row.id}`} accessibilityRole="button"
@@ -56,5 +57,5 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
 const s = StyleSheet.create({
   item: { flexDirection: "row", alignItems: "center", gap: 12, borderBottomColor: C.mist, borderBottomWidth: 1, paddingVertical: 10 },
   title: { ...body(600), fontSize: 16, color: C.white },
-  note: { ...TYPE.textSm, color: "#cdd1d4" },
+  note: { ...TYPE.textSm, color: HOME.muted },
 });

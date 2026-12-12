@@ -8,11 +8,11 @@ import CarFront from "lucide-react-native/icons/car-front";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
-import { body } from "../fonts";
+import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { Sheet } from "../Sheet";
-import { C, useDesk } from "../tokens";
+import { C, HOME, useDesk } from "../tokens";
 import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
 import { DashboardDetails } from "./DashboardDetails";
@@ -20,25 +20,20 @@ import { dashboardCars, dealBreakdown, type Filter } from "./dashboardModel";
 import { PlatformActivity } from "./PlatformActivity";
 import { NO_AGENT, type Home } from "./useHome";
 
-const Lookup = React.lazy(() => import("@/src/components/home/TuValuesGuideModal"));
-const mint = "#7ce6af";
+const Lookup = React.lazy(() => import("./TuLookupSheet"));
+const mint = C.green;
 const metrics = [
-  { key: "mine", icon: Layers, label: "Submissions in progress" },
+  { key: "mine", icon: Layers, label: "Valuations in progress" },
   { key: "available", icon: CarFront, label: "Cars available for cover" },
   { key: "today", icon: CalendarDays, label: "New to cover today" },
-  { key: "covered", icon: ShieldCheck, label: "Cars I’ve covered" },
+  { key: "covered", icon: ShieldCheck, label: "Cars covered this month" },
 ] as const;
 const tasks = [
   { key: "get", title: "Get cover", caption: "Request cover on a vehicle." },
   { key: "give", title: "Give cover", caption: "Place cover on a vehicle." },
   { key: "tu", title: "TransUnion value lookup", caption: "Check trade and retail values." },
 ] as const;
-const surfaces = {
-  normal: ["#202327", "#181a1e", "#121416"],
-  action: ["#23282a", "#181c1d", "#121416"],
-  dark: ["#36393e", "#25282c", "#202225"],
-  mint: ["#96f4c5", "#5bde9c"],
-} as const;
+const surfaces = HOME.surfaces;
 const clamp = (min: number, n: number, max: number) => Math.round(Math.max(min, Math.min(n, max)));
 const monthName = (n: number) => sastLocaleDateString(sastMonthStart(n), "en-GB", { month: "long", year: "numeric" });
 
@@ -85,7 +80,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
   const iconSize = desk ? short || narrow ? 52 : 64 : clamp(48, w * .15, 80);
   const count = (n: number, cut?: boolean) => !data ? (h.error ? "—" : "…") : `${n}${cut ? "+" : ""}`;
   const cut = { mine: !!data?.mineCut, available: !!data?.queueCut, today: !!data?.queueCut,
-    covered: !!(data?.standingCut || data?.givenCut || data?.hasOlder || !data?.given) };
+    covered: !!(data?.givenCut || !data?.given) };
   const metric = metrics.find(m => m.key === filter);
   const summaries = agent ? cars.summaries : cars.summaries.slice(0, 1);
   const selected = summaries.flatMap(part => [part.first, part.second, part.due].map(item => ({
@@ -104,22 +99,27 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
       const size = desk ? 22 : 20;
       const space = desk ? narrow ? 8 : 10 : 7;
       return <Card key={key} id={"dashboard-" + key} disabled={!data || pending} onPress={() => open(key)}
-        label={label + ", " + value} style={{ flex: 1, justifyContent: "center", minHeight: desk ? short ? 82 : 94 : 91,
+        label={label + ", " + value + (key === "mine" && h.calls ? ", " + h.reviewLine : "")} style={{ flex: 1, justifyContent: "center", minHeight: desk ? short ? 82 : 94 : 91,
           paddingHorizontal: desk ? narrow ? 12 : 16 : 11, paddingVertical: desk ? 7 : 9, gap: desk ? 2 : 4 }}>
         <View style={[s.inline, { gap: space, minHeight: desk ? 32 : 34 }]}>
-          <Icon size={size} color="#dfe3e8" strokeWidth={1.65} />
+          <Icon size={size} color={C.paper} strokeWidth={1.65} />
           <Text style={[s.label, s.flex, { fontSize: desk ? narrow ? 14 : 15 : small ? 13 : 14 }]}>{label}</Text>
-          {!small && <NavIcon name="chevron" size={16} color="#a7acb1" />}
+          {!small && <NavIcon name="chevron" size={16} color={HOME.hint} />}
         </View>
-        <Text style={[s.number, { marginLeft: size + space, fontSize: desk ? 32 : 28 }]}>{value}</Text>
+        <View style={[s.inline, { marginLeft: size + space, gap: 9 }]}>
+          <Text style={[s.number, { fontSize: desk ? 32 : 28 }]}>{value}</Text>
+          {key === "mine" && h.calls > 0 && <Text style={[s.label, s.flex, { fontSize: 13, color: C.green }]}>
+            {desk && !narrow ? h.reviewLine : `${h.calls}${cut.mine ? "+" : ""} to review`}
+          </Text>}
+        </View>
       </Card>;
     })}</View>;
   }
 
   return <Page testID="home-page" style={{ paddingHorizontal: pad, paddingTop: desk ? pad : 0,
-    paddingBottom: desk ? pad : 0, gap, backgroundColor: "#0b0c0e" }}>
+    paddingBottom: desk ? pad : 0, gap, backgroundColor: HOME.canvas }}>
     <View style={[s.inline, { gap: 12 }]}>
-      <Text accessibilityRole="header" style={[s.bold, s.flex, { fontSize: desk ? 32 : 21 }]}>Home</Text>
+      <Text accessibilityRole="header" style={[s.flex, desk ? TYPE.displayMd : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
       <Pressable testID="dashboard-worklist" accessibilityRole="button" onPress={worklist} style={s.work}>
         <NavIcon name="submissions" size={18} color={mint} /><Text style={s.muted}>Worklist</Text>
       </Pressable>
@@ -136,7 +136,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
       <Text style={s.warning} testID="home-counts-error">{data ? "Couldn’t refresh Home. Showing earlier data." : "Couldn’t load Home."} Tap to retry.</Text>
     </Pressable>}
     {agent && data && !data.detailsPending && !data.given && <Pressable accessibilityRole="button" onPress={h.reload} style={s.work}>
-      <Text style={s.warning}>Cover history unavailable. Showing standing covers only. Tap to retry.</Text>
+      <Text style={s.warning}>Cover history unavailable. Showing active covers from this month only. Tap to retry.</Text>
     </Pressable>}
     <View style={{ flexDirection: desk ? "row" : "column", gap }}>
       {desk || !agent ? stats(agent ? metrics : metrics.slice(0, 1)) : <>
@@ -158,7 +158,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
             </Card>)}
         </View>
         <View style={[s.row, { gap }]}>
-          {[{ id: "submissions", name: "My submissions", icon: Layers, go: () => router.push("/submissions" as never) },
+          {[{ id: "submissions", name: "My Valuations", icon: Layers, go: () => router.push("/submissions" as never) },
             ...(agent ? [{ id: "cover", name: "My cover", icon: ShieldCheck, go: () => open("covered") }] : [])].map(({ id, name, icon: Icon, go }) =>
             <Card key={id} label={name} id={"dashboard-link-" + id} onPress={go} disabled={id === "cover" && (!data || data.detailsPending)}
               style={{ ...s.inline, flex: 1, gap: desk ? 12 : 7, paddingHorizontal: desk ? 14 : 8, minHeight: desk ? 50 : 56 }}>
@@ -178,7 +178,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
             <NavIcon name="down" size={16} color={C.white} />
           </Card>
         </View>
-        {data?.mineCut && <Text style={s.warning}>Partial results · loaded submissions only</Text>}
+        {data?.mineCut && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
         <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: 6, alignItems: "center" }}>
           <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
             <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${monthName(month)}, ${total}`}
@@ -197,7 +197,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
                 <View style={[s.swatch, { backgroundColor: color }]} />
                 <Text style={[s.label, s.flex, { fontSize: small ? 13 : 14 }]}>{label}</Text>
                 <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, data?.mineCut)}</Text>
-                {!small && <NavIcon name="chevron" size={16} color="#a7acb1" />}
+                {!small && <NavIcon name="chevron" size={16} color={HOME.hint} />}
               </Pressable>)}
           </View>
         </View>
@@ -213,7 +213,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
           <View style={[s.inline, { gap: 10 }]}>
             <Text accessibilityRole="header" style={[s.bold, s.flex, { fontSize: 18 }]}>{title}</Text>
             <Text style={[s.label, { color }]}>{percentage != null ? percentage + "% " + unit
-              : !data ? count(0) : partial ? "Partial results" : source === "mine" ? "No open submissions" : "Queue clear"}</Text>
+              : !data ? count(0) : partial ? "Partial results" : source === "mine" ? "No open valuations" : "Queue clear"}</Text>
           </View>
           <View style={s.track} aria-hidden>
             {percentage != null && <View style={{ backgroundColor: color, width: `${percentage}%`, borderRadius: 5 }} />}
@@ -227,7 +227,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
                   <Text style={s.muted}>{item.label}</Text>
                   <Text style={[s.number, { fontSize: 25 }]}>{count(item.rows.length, partial)}</Text>
                 </View>
-                <NavIcon name="chevron" size={16} color="#a7acb1" />
+                <NavIcon name="chevron" size={16} color={HOME.hint} />
               </Pressable>)}
           </View>
           <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)}
@@ -235,7 +235,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
             <NavIcon name="clock" size={17} color={due.rows.length ? C.amber : C.paper} />
             <Text style={[s.label, s.flex]}>Leaving the feed within 24h</Text>
             <Text style={[s.number, { fontSize: 17, color: due.rows.length ? C.amber : C.white }]}>{count(due.rows.length, cut[source])}</Text>
-            <NavIcon name="chevron" size={16} color="#a7acb1" />
+            <NavIcon name="chevron" size={16} color={HOME.hint} />
           </Pressable>
         </View>;
       })}
@@ -249,7 +249,7 @@ export function DealerDashboard({ h, worklist }: { h: Home; worklist: () => void
       </Pressable>)}
     </Sheet>}
     {lookup && <React.Suspense fallback={<Text style={s.muted}>Opening lookup…</Text>}>
-      <Lookup visible onClose={() => showLookup(false)} />
+      <Lookup onClose={() => showLookup(false)} />
     </React.Suspense>}
     {data && filter && <DashboardDetails key={filter} filter={filter} onClose={() => open(null)}
       title={selected?.label ?? metric?.label ?? `${group?.label ?? "Deals done"} · ${monthName(month)}`}
@@ -265,24 +265,24 @@ const s = StyleSheet.create({
   centre: { alignItems: "center", justifyContent: "center" },
   center: { textAlign: "center" },
   work: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 42, paddingHorizontal: 4 },
-  panel: { backgroundColor: "#181a1e", borderWidth: 1, borderColor: "#3a3e42", borderTopColor: "#505459",
-    borderBottomColor: "#292c30", borderRadius: 13, minWidth: 0, overflow: "hidden", boxShadow: "0 3px 7px #0005" },
+  panel: { backgroundColor: HOME.panel, borderWidth: 1, borderColor: HOME.edge, borderTopColor: HOME.light,
+    borderBottomColor: HOME.base, borderRadius: 13, minWidth: 0, overflow: "hidden", boxShadow: HOME.panelShadow },
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 8, gap: 8,
-    borderColor: "#4a4d53", borderTopColor: "#73777c", borderBottomColor: "#303339" },
-  green: { backgroundColor: mint, borderColor: "#77e9a9", borderTopColor: "#ceffe3" },
+    borderColor: HOME.button, borderTopColor: HOME.buttonLight, borderBottomColor: HOME.buttonBase },
+  green: { backgroundColor: mint, borderColor: C.green, borderTopColor: HOME.highlight },
   pressed: { opacity: .78, transform: [{ translateY: 1 }] },
-  hover: { borderColor: "#688378", borderTopColor: "#81a092" },
-  label: { ...body(500), color: "#e8e9eb", fontSize: 14, letterSpacing: -.25 },
-  bold: { ...body(700), color: "#f7f8fa", letterSpacing: -.65 },
-  number: { ...body(700), color: "#f7f8fa", letterSpacing: -.8, fontVariant: ["tabular-nums"] },
-  muted: { ...body(400), color: "#cdd1d4", fontSize: 14 },
+  hover: { borderColor: HOME.hover, borderTopColor: HOME.hoverLight },
+  label: { ...body(500), color: C.paper, fontSize: 14, letterSpacing: -.25 },
+  bold: { ...body(700), color: C.white, letterSpacing: -.65 },
+  number: { ...body(700), color: C.white, letterSpacing: -.8, fontVariant: ["tabular-nums"] },
+  muted: { ...body(400), color: HOME.muted, fontSize: 14 },
   warning: { ...body(500), color: C.amber, fontSize: 14, flexShrink: 1 },
-  art: { filter: "drop-shadow(0 2px 0 #24583e) drop-shadow(0 4px 5px #0009)" },
-  track: { height: 7, borderRadius: 5, backgroundColor: "#3c4147", flexDirection: "row" },
+  art: { filter: HOME.artShadow },
+  track: { height: 7, borderRadius: 5, backgroundColor: HOME.track, flexDirection: "row" },
   summaryCell: { flexDirection: "row", alignItems: "center", paddingRight: 10, minHeight: 48 },
-  split: { borderLeftWidth: 1, borderColor: "#383c42", paddingLeft: 16, paddingRight: 0 },
+  split: { borderLeftWidth: 1, borderColor: HOME.divider, paddingLeft: 16, paddingRight: 0 },
   tint: { backgroundColor: C.wash },
-  dial: { aspectRatio: 1, borderRadius: 200, boxShadow: "0 4px 12px #000b" },
-  segment: { flexDirection: "row", alignItems: "center", paddingVertical: 6, borderTopWidth: 1, borderColor: "#383c42" },
-  swatch: { width: 10, height: 10, borderRadius: 3, borderTopWidth: 1, borderTopColor: "#ffffff77" },
+  dial: { aspectRatio: 1, borderRadius: 200, boxShadow: HOME.dialShadow },
+  segment: { flexDirection: "row", alignItems: "center", paddingVertical: 6, borderTopWidth: 1, borderColor: HOME.divider },
+  swatch: { width: 10, height: 10, borderRadius: 3, borderTopWidth: 1, borderTopColor: HOME.swatch },
 });

@@ -211,10 +211,12 @@ The open sheet pauses rotation. See `mobile/__tests__/redesignHome.test.tsx` for
 
 ## Dealer Home dashboard (#941)
 
-[HomeRedesign](../../mobile/src/redesign/home/HomeRedesign.tsx) owns one scoped Home load.
+[HomeRedesign](../../mobile/src/redesign/home/HomeRedesign.tsx) scopes each view to the signed-in dealer.
 The default [dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) uses the existing
-sidebar and phone header. Worklist switches to the previous view with its filters and insights.
-Back to Home returns to the dashboard. The billing hold is visible in either view.
+sidebar and phone header. Worklist uses `/?view=worklist` so browser Back, refresh and the sidebar Home
+link can distinguish it from `/`. The billing hold is visible in either view. Home shows the number
+of cars with covers to review. Opening the dashboard does not mark any covers seen or request
+the received-cover batch. Worklist and Since use those details.
 
 Desktop places compact actions beside the monthly deal ring and legend. Below them,
 Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
@@ -223,8 +225,9 @@ Phones keep two rows of counters and the existing actions without the desktop su
 The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
-the dashboard and closes local dialogs. Only pressing the lookup tile loads the existing
-TransUnion form. A separate submit is required to contact the supplier.
+the dashboard and closes local dialogs. Only pressing the lookup tile loads the dealer
+[TransUnion sheet](../../mobile/src/redesign/home/TuLookupSheet.tsx). A separate submit is required
+to contact the supplier. The admin modal shares its result formatting and validation.
 
 The ticker can pause rotation independently of day and data refresh. The chevron opens the
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)

@@ -8,6 +8,7 @@ import * as tokens from "@/src/redesign/tokens";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
+import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
 import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
@@ -33,10 +34,13 @@ jest.mock("react-native-safe-area-context", () => {
   return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
+let mockView: string | undefined;
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
-    useRouter: () => ({ push: mockPush }),
+    useLocalSearchParams: () => ({ view: mockView }),
+    useRouter: () => ({ push: mockPush, replace: mockReplace }),
     useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
   };
 });
@@ -138,6 +142,7 @@ async function answer(mine: number, queue: number, cut = false) {
 }
 
 beforeEach(() => {
+  mockView = undefined;
   mockPending = [];
   mockApiFetch.mockClear();
   mockUser = { id: "u1", role: "dealer", is_cover_agent: true, dealership: { name: "Northcliff Motors" } };
@@ -197,12 +202,45 @@ describe("Home dashboard", () => {
     try {
       await render(<HomeRedesign />);
       await answer(0, 2, true);
-      expect(screen.getByText("No open submissions")).toBeTruthy();
+      expect(screen.getByText("No open valuations")).toBeTruthy();
       expect(screen.getByText("Partial results")).toBeTruthy();
       expect(screen.queryByText(/% (viewed|with cover)/)).toBeNull();
     } finally {
       desk.mockRestore();
     }
+  });
+
+  it("shows reviews and current-month statuses without reading the received batch", async () => {
+    await render(<HomeRedesign />);
+    const active = { id: "live", my_cover: cover("a", 300000, 0), make_name: "Ford" };
+    const closed = { id: "past", my_cover: cover("b", 290000, 0, "closed"), make_name: "Kia" };
+    for (const row of [active, closed]) row.my_cover.created_at = iso(Date.now());
+    await act(async () => {
+      mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.includes("/submissions/my") ? [car("one", 1)]
+        : p.path === "/api/cover/mine" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
+    });
+    expect(screen.getByLabelText(/Valuations in progress, 1, 1 car with covers to review/)).toBeTruthy();
+    expect(mockApiFetch.mock.calls.some(([path]) => path.includes("received-batch"))).toBe(false);
+    await fireEvent.press(screen.getByTestId("dashboard-covered"));
+    expect(screen.getByText(/Active · R 300 000/)).toBeTruthy();
+    expect(screen.getByText(/Closed · R 290 000/)).toBeTruthy();
+  });
+
+  it("only requests a lookup after valid input and explicit submission, and shows an unmatched answer", async () => {
+    await render(<TuLookupSheet onClose={() => {}} />);
+    expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
+    await fireEvent.changeText(screen.getByTestId("tu-guide-vin-input"), "wvwzzz1kzaw000001");
+    await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
+    expect(mockPending).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("tu-guide-fetch-btn"));
+    expect(mockApiFetch).toHaveBeenCalledWith("/api/kredo/tu-values", {
+      method: "POST", body: JSON.stringify({ vin: "WVWZZZ1KZAW000001", reg: "CA123456" }),
+    });
+    await act(async () => mockPending[0].resolve({ result_code: "MSG039" }));
+    expect(screen.getByText(/couldn't match this VIN/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tu-guide-new-lookup-btn"));
+    expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
   });
 
   it("pauses and resumes ticker rotation while leaving the day sheet available", async () => {
@@ -242,8 +280,10 @@ describe("Home dashboard", () => {
   it("uses the available queue for today, excludes expired cars and counts each covered vehicle once", () => {
     const queue = [{ id: "today", created_at: "2026-12-06T22:00:00Z", viewed_before: true },
       { id: "old", created_at: "2026-12-06T21:59:59Z" }, { id: "gone", open_until: iso(NOW - 1) }, { id: "active" }];
-    const cars = dashboardCars(todo([], queue, {}, null, [{ id: "active" }]),
-      [{ id: "active" }, { id: "closed" }, { id: "closed" }], NOW);
+    const cars = dashboardCars(todo([], queue, {}, null, [{ id: "active", my_cover: { created_at: iso(NOW) } }]),
+      ["active", "closed", "closed", "older"].map(id => ({ id, my_cover: {
+        created_at: id === "older" ? "2026-11-30T21:59:59Z" : "2026-11-30T22:00:00Z",
+      } })), NOW);
     expect(cars.available.map(r => r.id)).toEqual(["today", "old"]);
     expect(cars.today.map(r => r.queueLabel)).toEqual(["Viewed before"]);
     expect(cars.covered.map(r => r.id)).toEqual(["active", "closed"]);
@@ -266,7 +306,7 @@ describe("Home dashboard", () => {
   });
 
   it("opens the right outcome, changes month locally and keeps the worklist reachable", async () => {
-    await render(<HomeRedesign />);
+    const page = await render(<HomeRedesign />);
     await act(async () => { mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.includes("/submissions/my")
       ? [car("kept", 1, { deal: { done: true, buyer: { kind: "stock" }, purchased_at: iso(Date.now()) } })] : [] })); });
     await fireEvent.press(screen.getByTestId("dashboard-stock"));
@@ -277,7 +317,13 @@ describe("Home dashboard", () => {
     expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toMatch(/, 0$/);
     expect(mockPending).toHaveLength(0);
     await fireEvent.press(screen.getByTestId("dashboard-worklist"));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/", params: { view: "worklist" } });
+    mockView = "worklist";
+    await page.rerender(<HomeRedesign />);
     await fireEvent.press(screen.getByTestId("worklist-back"));
+    expect(mockReplace).toHaveBeenCalledWith("/");
+    mockView = undefined;
+    await page.rerender(<HomeRedesign />);
     expect(screen.getByTestId("dashboard-deals")).toBeTruthy();
   });
 
@@ -374,8 +420,8 @@ describe("Home screen", () => {
   });
 
   it("skips an unchanged baseline only when every parallel read agrees", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     const finish = async (history: string) => {
       const batch = mockPending.splice(0);
       expect(batch.filter(p => !p.path.includes("recent-submissions-ticker"))).toHaveLength(4);
@@ -393,8 +439,8 @@ describe("Home screen", () => {
   });
 
   it("shows checking, not zero, until the counts arrive", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0);
     expect(screen.queryByText("No covers to review")).toBeNull();
     await answer(2, 0);
@@ -403,8 +449,8 @@ describe("Home screen", () => {
   });
 
   it("loads standing covers for Home and shows their status after a car leaves the feed", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     const batch = mockPending.splice(0);
     await act(async () => {
       batch.forEach(p => p.resolve(p.path === "/api/cover/mine"
@@ -425,8 +471,8 @@ describe("Home screen", () => {
   });
 
   it("the phone lists every open car of yours with the same filters, and says when the list was cut (#676)", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     const now = Date.now();
     const at = (h: number) => new Date(now + h * H).toISOString();
     const batch = mockPending.splice(0);
@@ -460,8 +506,8 @@ describe("Home screen", () => {
   });
 
   it("shows a failed load as an error with Retry, never as nothing to do", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     const batch = mockPending.splice(0);
     await act(async () => { batch.forEach((p) => p.reject(new Error("Server error"))); });
     expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
@@ -476,11 +522,10 @@ describe("Home screen", () => {
 
   it("explains cover-agent access to everyone else and does not read the cover queue", async () => {
     mockUser = { id: "u2", role: "dealer" };
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     await answer(0, 0);
     expect(mockApiFetch.mock.calls.map(([path]) => path).sort()).toEqual([
-      "/api/dealer/recent-submissions-ticker?today=true&limit=50",
       "/api/submissions/my?cover_activity=1",
     ]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
@@ -488,8 +533,8 @@ describe("Home screen", () => {
   });
 
   it("checks covers on at most 12 cars and says when some couldn't be checked (a failure too)", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     const batch = mockPending.splice(0);
     await act(async () => {
       batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
@@ -509,8 +554,8 @@ describe("Home screen", () => {
   });
 
   it("keeps the worklist usable while monthly history is pending and after an optional failure", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     const requests = mockPending.splice(0);
     const history = requests.find(p => p.path.includes("all=1"))!;
     await act(async () => { requests.filter(p => p !== history).forEach(p => p.resolve({
@@ -561,8 +606,8 @@ describe("Home screen", () => {
   });
 
   it("shows a cover queue cut at the server's limit as at least that many", async () => {
+    mockView = "worklist";
     await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     await answer(0, 500, true);
     expect(screen.getByText("500+ cars waiting")).toBeTruthy();
   });
@@ -571,8 +616,8 @@ describe("Home screen", () => {
     mockUser = { id: "g1", role: "dealer", is_cover_agent: true, dealership: { name: "Metro Head Office" },
       dealer_group: { id: "G", name: "Metro Group", dealerships: [{ id: "D1", name: "Metro Sandton" }, { id: "D2", name: "Metro Pretoria" }] } };
     mockActing = "D2";
+    mockView = "worklist";
     const view = await render(<HomeRedesign />);
-    await fireEvent.press(screen.getByTestId("dashboard-worklist"));
     expect(screen.getByText("Metro Pretoria")).toBeTruthy();
     mockActing = "all";
     await view.rerender(<HomeRedesign />);

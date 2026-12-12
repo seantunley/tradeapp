@@ -31,7 +31,7 @@ export function dealershipLabel(user: User | null, acting: string | null) {
 }
 
 /**
- * The last visit to Home before this run of the app, per user and dealership, kept on this device: covers that came in
+ * The last visit to the Worklist before this run of the app, per user and dealership, kept on this device: covers that came in
  * after it are "new". It holds still while the app runs, so the new covers stay marked until the next visit. Null on
  * the first visit (nothing is new yet).
  * ponytail: per device; a server-side "last signed in" would follow the dealer across devices.
@@ -102,11 +102,11 @@ async function receivedCovers(ready: Row[], signal: AbortSignal): Promise<Record
     .map(row => [row.id, response.covers[row.id]]));
 }
 
-export function useHome() {
+export function useHome(worklist = true) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
-  const since = useLastVisit(`${user?.id ?? ""}|${acting ?? ""}`);
+  const since = useLastVisit(worklist ? `${user?.id ?? ""}|${acting ?? ""}` : "");
   const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
     const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
@@ -117,7 +117,7 @@ export function useHome() {
       agent ? apiFetch("/api/cover/mine", { signal }) : null,
     ]);
     const mine = list(mineR).filter((s) => !s.retracted);
-    const ready = readyCars(mine);
+    const ready = worklist ? readyCars(mine) : [];
     const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
     if (signal.aborted) throw new Error("Cancelled");

@@ -268,10 +268,12 @@ flowchart LR
 [Home reads](../../mobile/src/redesign/home/useHome.ts). The in-progress counter includes
 open cars with and without covers. Available excludes standing covers and expired windows.
 New today is the subset created today in SAST, falling back to the submission date.
-Covered counts distinct vehicles across standing and loaded historical covers. A plus sign
-marks incomplete lists, including older history beyond the monthly read. If the history
-request fails, the standing count is a lower bound with a retry. Active and closed filters
-require a complete standing list. Pending and failed initial loads cannot produce a zero.
+Cars covered this month counts distinct vehicles with a cover created in the current SAST
+month. The final history page may include older records which do not count. When history
+fails, the current month's active vehicles are a lower bound with a retry. A plus sign
+marks incomplete counts. Active and closed filters require a complete standing list.
+Rows missing from an incomplete standing list show status unavailable. Pending and
+failed initial loads cannot produce a zero.
 
 Receiving cover counts each in-progress submission once, split by positive or zero open
 covers. Giving cover splits available vehicles by the agent's recorded previous view.

@@ -168,15 +168,22 @@ async def _award(to, _payload: dict) -> bool:
 notify_outbox.SENDERS["reward_award"] = _award
 
 
+def _answered(row: dict) -> bool:
+    """A paid answer can be reused even when quote_problem still forbids accepting it as a price."""
+    if _valid_trade(row.get("trade")):
+        return True
+    if row.get("source") != "tu-values-guide" or row.get("trade") is not None:
+        return False
+    code = str(row.get("result_code") or "").strip().upper()
+    return code == "MSG039" or (bool(row.get("mm_code")) and code in ("", "MSG000"))
+
+
 async def recent_quote(canonical: dict) -> Optional[dict]:
-    """The same person's and dealership's lookup of the same car, still fresh and with a trade value: reused, not
-    paid for again."""
+    """Reuse fresh answers for the same user, dealership and lookup inputs, including definite misses."""
     rows = await db.tu_lookup_log.find(
-        {k: canonical[k] for k in ("user_id", "dealership_id", "vin", "plate", "mileage")}, {"_id": 0}).to_list(50)
+        canonical, {"_id": 0}).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
-    same = [r for r in rows if all(r.get(k) == canonical[k] for k in ("manufacture_year", "condition", "guide_year",
-                                                                     "guide_month"))
-            and _fresh(r, now) and _valid_trade(r.get("trade"))]
+    same = [r for r in rows if _fresh(r, now) and _answered(r)]
     return max(same, key=lambda r: _at(r.get("timestamp"))) if same else None
 
 

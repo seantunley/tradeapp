@@ -39,12 +39,9 @@ import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
-import { parseTime, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
+import { VIN_REGEX, fmtZar, fmtWhen, resolveState, noteFor, type LookupState, type LookupResponse } from "./tuGuide";
 
 const TU_WORDMARK = require("../../../assets/vendor-logos/transunion-wordmark.png");
-
-// ISO 3779 VIN: 17 chars, excludes I/O/Q.
-const VIN_REGEX = /^[A-HJ-NPR-Z0-9]{17}$/;
 
 const MONO = Platform.select({
   ios: "Menlo",
@@ -52,86 +49,9 @@ const MONO = Platform.select({
   default: "ui-monospace, SFMono-Regular, Menlo, monospace",
 }) as string;
 
-type LookupState =
-  | "idle"
-  | "loading"
-  | "ok"
-  | "catalogued_no_values"
-  | "not_in_catalogue"
-  | "error";
-
-type LookupResponse = {
-  trade: number | null;
-  retail: number | null;
-  list_price: number | null;
-  mm_code: string | null;
-  result_code: string | null;
-  result_description: string | null;
-  make: string | null;
-  model: string | null;
-  derivative: string | null;
-  year: number | null;
-  fetched_at: string | null;
-};
-
 type Props = {
   visible: boolean;
   onClose: () => void;
-};
-
-const _fmtZar = (n: number | null): string | null => {
-  if (n === null || n === undefined || Number.isNaN(n)) return null;
-  return "R " + Math.round(n).toLocaleString("en-ZA").replace(/,/g, " ");
-};
-
-const _fmtWhen = (iso: string | null): string => {
-  if (!iso) return "Last updated now";
-  try {
-    const d = parseTime(iso) ?? new Date(NaN); // no zone = UTC (#672)
-    return (
-      "Last updated " +
-      sastLocaleDateString(d, "en-ZA", { year: "numeric", month: "short", day: "2-digit" }) +
-      " · " +
-      sastLocaleTimeString(d, "en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false })
-    );
-  } catch {
-    return "Last updated now";
-  }
-};
-
-const _resolveState = (r: LookupResponse): LookupState => {
-  // MSG039 — Kredo's "no vehicle code linked to the input provided".
-  // Returns a non-empty result_code (string "MSG039") and empty mm_code.
-  if (r.result_code && (r.result_code || "").toUpperCase().includes("MSG039")) {
-    return "not_in_catalogue";
-  }
-  if (!r.mm_code) {
-    // No MM resolved → treat as not_in_catalogue even if Kredo didn't
-    // send MSG039 explicitly. Direct-form lookups return null for
-    // every price field in this case so the UX would be a 4-dash
-    // card either way — the "please double-check" note is correct.
-    return "not_in_catalogue";
-  }
-  // We have an MM. Trade + retail both null ⇒ catalogued, no values yet.
-  if (r.trade === null && r.retail === null) return "catalogued_no_values";
-  return "ok";
-};
-
-const _noteFor = (state: LookupState): string | null => {
-  switch (state) {
-    case "catalogued_no_values":
-      return (
-        "TransUnion recognises this vehicle but hasn't published trade/retail " +
-        "values yet. This can happen for newer or low-volume models."
-      );
-    case "not_in_catalogue":
-      return (
-        "TransUnion couldn't match this VIN and registration to a vehicle. " +
-        "Check both against the licence disc."
-      );
-    default:
-      return null;
-  }
 };
 
 export default function TuValuesGuideModal({ visible, onClose }: Props) {
@@ -187,7 +107,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
         body: JSON.stringify({ vin, reg: plate.trim() }),
       })) as LookupResponse;
       setResult(json);
-      setState(_resolveState(json));
+      setState(resolveState(json));
     } catch (e: any) {
       const upstream = e?.data?.detail;
       let msg: string;
@@ -340,7 +260,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
       result.model,
       result.derivative,
     ].filter(Boolean);
-    const note = _noteFor(state);
+    const note = noteFor(state);
     return (
       <View style={styles.resultBlock}>
         {resolvedBits.length ? (
@@ -351,9 +271,9 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
         ) : null}
         <View style={styles.rowsBlock}>
           {renderRow("M&M CODE", result.mm_code, "tu-guide-mm", true)}
-          {renderRow("NEW LIST PRICE", _fmtZar(result.list_price), "tu-guide-new-list")}
-          {renderRow("TRADE VALUE", _fmtZar(result.trade), "tu-guide-trade")}
-          {renderRow("RETAIL VALUE", _fmtZar(result.retail), "tu-guide-retail")}
+          {renderRow("NEW LIST PRICE", fmtZar(result.list_price), "tu-guide-new-list")}
+          {renderRow("TRADE VALUE", fmtZar(result.trade), "tu-guide-trade")}
+          {renderRow("RETAIL VALUE", fmtZar(result.retail), "tu-guide-retail")}
         </View>
         {note ? (
           <View style={styles.statusNote} testID="tu-guide-status-note">
@@ -371,7 +291,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
           </View>
         ) : null}
         <Text style={styles.timestamp} testID="tu-guide-fetched-at">
-          {_fmtWhen(result.fetched_at)}
+          {fmtWhen(result.fetched_at)}
         </Text>
         <View style={styles.actionRow}>
           <Pressable

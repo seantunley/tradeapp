@@ -1,11 +1,12 @@
+import { C, HOME } from "../tokens";
 import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
 import { inFilter, type Row, type Todo, worklistStatus } from "./model";
 
 export const outcomes = [
-  { key: "stock", label: "Kept for stock", color: "#76e6ac" },
-  { key: "cover", label: "Sold for cover", color: "#89b8ff" },
-  { key: "outside", label: "Sold outside TradeApp", color: "#edbd78" },
-  { key: "unknown", label: "Unclassified", color: "#b4bbc4" },
+  { key: "stock", label: "Kept for stock", color: C.green },
+  { key: "cover", label: "Sold for cover", color: C.sky },
+  { key: "outside", label: "Sold outside TradeApp", color: C.amber },
+  { key: "unknown", label: "Unclassified", color: HOME.muted },
 ] as const;
 export type Outcome = typeof outcomes[number]["key"];
 export type SummaryKey = "hasCover" | "needsCover" | "mineDue" | "viewed" | "unseen" | "queueDue";
@@ -36,8 +37,8 @@ export function dashboardCars(items: Todo[], given: Row[] | null, now: number) {
   const mineDue: Row[] = [], queueDue: Row[] = [];
   const covered = new Map<string, Row>();
   for (const row of items) {
-    if (row.k === "given") covered.set(row.id, row.s);
-    else if (row.k === "give") {
+    if (row.k === "given") continue;
+    if (row.k === "give") {
       if (row.s.can_place_cover === false || (row.at != null && row.at <= now)) continue;
       const car = { ...row.s, queueLabel: worklistStatus(row).label };
       available.push(car);
@@ -48,19 +49,26 @@ export function dashboardCars(items: Todo[], given: Row[] | null, now: number) {
       if (inFilter("today", row, now)) mineDue.push({ ...row.s, deadline: row.at });
     }
   }
-  // Standing covers win. The compact history is newest first and may have several offers on one vehicle.
-  for (const car of given ?? []) if (!covered.has(car.id)) covered.set(car.id, car);
+  // Rows are newest first. A page can include vehicles from the previous SAST month.
+  const month = sastMonth(new Date(now));
+  const active = new Set<string>();
+  const add = (car: Row) => {
+    const at = parseTime(car.my_cover?.created_at);
+    if (at && sastMonth(at) === month && !covered.has(car.id)) covered.set(car.id, car);
+  };
+  for (const row of items) if (row.k === "given") { active.add(row.id); add(row.s); }
+  for (const car of given ?? []) add(car);
   // An older server may omit a status. Never count that as "not viewed" or "no cover".
   const earliest = (a: Row, b: Row) => a.deadline - b.deadline;
   const summaries = [
-    { title: "Receiving cover", source: "mine", total: mine.length, unit: "with cover", color: "#7ce6af",
+    { title: "Receiving cover", source: "mine", total: mine.length, unit: "with cover", color: C.green,
       first: { key: "hasCover", label: "With open cover", rows: mine.filter(r => r.open_cover_count > 0) },
       second: { key: "needsCover", label: "No open cover", rows: mine.filter(r => r.open_cover_count === 0) },
-      due: { key: "mineDue", label: "My submissions leaving within 24h", rows: mineDue.sort(earliest) } },
-    { title: "Giving cover", source: "available", total: available.length, unit: "viewed", color: "#89b8ff",
+      due: { key: "mineDue", label: "My valuations leaving within 24h", rows: mineDue.sort(earliest) } },
+    { title: "Giving cover", source: "available", total: available.length, unit: "viewed", color: C.sky,
       first: { key: "viewed", label: "Viewed before", rows: available.filter(r => r.viewed_before === true) },
       second: { key: "unseen", label: "Not yet viewed", rows: available.filter(r => r.viewed_before === false) },
       due: { key: "queueDue", label: "Available cars leaving within 24h", rows: queueDue.sort(earliest) } },
   ] as const;
-  return { mine, available, today, summaries, covered: Array.from(covered.values()), active: new Set(items.filter(i => i.k === "given").map(i => i.id)) };
+  return { mine, available, today, summaries, covered: Array.from(covered.values()), active };
 }
