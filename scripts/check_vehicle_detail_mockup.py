@@ -196,7 +196,10 @@ def main():
         expect(page.get_by_test_id("change-outcome")).to_be_visible()
         assert data["writes"][-1]["done"] is False
         page.get_by_test_id("download-pdf").click()
-        page.wait_for_timeout(500)
+        expect(page.get_by_test_id("trust-report-generate")).to_be_visible()
+        assert not data.get("pdf"), "Opening options should not request a PDF"
+        page.get_by_test_id("trust-report-generate").click()
+        expect(page.get_by_test_id("trust-report-preview")).to_be_visible()
         assert data.get("pdf"), "PDF action did not request the report"
         confirmed_positions = valuation_positions(page)
         data["sub"].update(tu_values_trade=None, tu_values_retail=None,

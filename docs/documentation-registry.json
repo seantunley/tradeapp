@@ -413,6 +413,7 @@
         "mobile/src/redesign/nav.ts",
         "mobile/src/redesign/profile/**",
         "mobile/src/redesign/reloadGate.ts",
+        "mobile/src/redesign/reportDraft.ts",
         "mobile/src/redesign/rewards/**",
         "mobile/src/redesign/scan/**",
         "mobile/src/redesign/sheetFocusContext.ts",
