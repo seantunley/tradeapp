@@ -33,7 +33,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
         <PhotoStage {...stage} onState={setHero} />
         {hero === "failed" ? null : <>
           <Pressable testID="vehicle-hero" onPress={() => setExpanded(true)} accessibilityRole="button"
-            accessibilityLabel={hero === "loading" ? `Loading ${current.label} photo` : `Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill} />
+            accessibilityLabel={hero === "loading" ? "Enlarge photo" : `Enlarge ${current.label} photo`} style={StyleSheet.absoluteFill} />
           <View style={s.expand} pointerEvents="none"><Maximize size={18} color={D.text} /></View>
         </>}
         {photos.length > 1 ? <>
