@@ -83,6 +83,7 @@ CATEGORIES = {"security": "Security", "system": "System failures", "data": "Data
 FAILED_SIGNIN_ACCOUNTS_PER_ADDRESS = 5   # distinct accounts failing from one address in 15 minutes
 FAILED_SIGNIN_ADDRESSES_PER_ACCOUNT = 4  # distinct addresses failing on one account in an hour
 SAME_ERROR_AN_HOUR = 20
+NOTICE_SAMPLE = 20  # ids kept on a day's undelivered-notices finding; its total counts them all
 ERROR_RISE_FACTOR, ERROR_RISE_MIN = 3.0, 10  # last hour against the hourly average of the 7 days before
 CLIENT_ERRORS_AN_HOUR = 20
 REFUSALS_A_PASS = 50
@@ -469,7 +470,9 @@ async def trail_integrity(p: Pass) -> list[dict]:
                             problems=problems, altered=(verify.get("altered") or [])[:20], missing=(verify.get("missing") or [])[:20],
                             chain_breaks=verify.get("chain_breaks"), forged=(verify.get("forged") or [])[:20]))
     elif verify and status == "incomplete":
-        out.append(_finding("trail_unverified", "security", "high", verify["at"][:13], "The audit trail could not be fully verified",
+        # A missing key alone is one standing finding, not one per check (#934); anything else raises its own.
+        when = "unsigned" if verify.get("problems") == [audit_integrity.UNSIGNED] else verify["at"][:13]
+        out.append(_finding("trail_unverified", "security", "high", when, "The audit trail could not be fully verified",
                             "; ".join(verify.get("problems") or []) + ". Nothing wrong was found, but not everything could be checked.",
                             problems=verify.get("problems"), unsealed_overdue=verify.get("unsealed_overdue")))
     # a verification that never ran, or stopped running, is not a pass
@@ -587,7 +590,10 @@ async def background_jobs(p: Pass) -> list[dict]:
 async def undelivered_notices(p: Pass) -> list[dict]:
     """Notices the outbox gave up on. The outbox marks a notice dead once and never revives it, so each is reported
     once by marking it seen, in the rule's own savepoint: if the finding can't be stored, the marks roll back too.
-    No time or position is involved, so a notice that died in a transaction that committed late is still found."""
+    No time or position is involved, so a notice that died in a transaction that committed late is still found.
+    One finding a day per channel and reason (#934): while a sender isn't set up, every notice fails the same way. Its
+    evidence holds the day's number of notices and the last few of their ids, carried on from the finding already stored
+    (read here, in the scan's own transaction and under its lock); the finding's own `count` is the number of scans."""
     from core import notify_outbox
     coll = p.db[notify_outbox.COLL]
     dead = await coll.find({"status": "dead", "dead_seen": {"$ne": True}}, {"_id": 0}).sort("dead_at", 1).to_list(READ_LIMIT)
@@ -596,9 +602,21 @@ async def undelivered_notices(p: Pass) -> list[dict]:
     if len(dead) >= READ_LIMIT:
         p.behind = True
     await coll.update_many({"id": {"$in": [d["id"] for d in dead]}}, {"$set": {"dead_seen": True}})
-    return [_finding("notices_given_up", "system", "medium", f"{_bucket(p.now, 1)}:{dead[0]['id']}", f"{len(dead)} notice(s) could not be delivered",
-                     "TradeAPP gave up on these after its retries: " + "; ".join(f"{d.get('channel')}: {str(d.get('last_error'))[:80]}" for d in dead[:5]),
-                     count=len(dead), keys=[d["id"] for d in dead[:20]])]
+    causes: dict[str, list] = {}
+    for d in dead:
+        causes.setdefault(signature(str(d.get("channel")), str(d.get("last_error"))), []).append(d)
+    out = []
+    for cause, ds in causes.items():
+        key = f"{_bucket(p.now)}:{hashlib.sha256(cause.encode()).hexdigest()[:16]}"
+        stored = await p.db[FINDINGS].find_one({"key": f"notices_given_up:{key}"}, {"_id": 0, "evidence": 1}) or {}
+        earlier = stored.get("evidence") or {}
+        total = int(earlier.get("count") or 0) + len(ds)
+        out.append(_finding("notices_given_up", "system", "medium", key,
+                            f"Notices could not be delivered ({ds[0].get('channel')})",
+                            f"TradeAPP gave up on {total} notice(s) today after its retries: {str(ds[0].get('last_error'))[:200]}. "
+                            "More that fail the same way today are added here.",
+                            count=total, keys=[*(earlier.get("keys") or []), *(d["id"] for d in ds)][-NOTICE_SAMPLE:]))
+    return out
 
 
 async def refusals_before_the_audit_layer(p: Pass) -> list[dict]:
