@@ -70,7 +70,7 @@ def trim(inv: dict) -> dict:
                       "name": str(item.get("invoice_display_name") or item.get("name") or "")[:120],
                       "units": units, "amount_cents": amount, "vat_cents": _int(f.get("taxes_amount_cents"))})
     issued = str(inv.get("issuing_date") or "")[:10]
-    return {
+    row = {
         "id": str(inv["lago_id"]), "number": str(inv.get("number") or "")[:40],
         "payer": str((inv.get("customer") or {}).get("external_id") or "")[:60],
         "type": str(inv.get("invoice_type") or "")[:20], "currency": str(inv.get("currency") or config.CURRENCY)[:3],
@@ -83,6 +83,13 @@ def trim(inv: dict) -> dict:
         "lago_status": str(inv.get("status") or "")[:20], "lago_payment_status": str(inv.get("payment_status") or "")[:20],
         "lago_updated_at": str(inv.get("updated_at") or ""),
     }
+    # Not every webhook carries everything (invoice.payment_status_updated has no billing_periods): what a payload leaves
+    # out is left out here too, so the stored copy keeps it.
+    if "billing_periods" not in inv:
+        row.pop("period_from"), row.pop("period_to")
+    if "fees" not in inv:
+        row.pop("lines")
+    return row
 
 
 async def apply(webhook_type: str, inv: dict) -> None:
